@@ -9,6 +9,7 @@ SOURCE_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 def check_file(filepath):
     errors = []
     in_header = True
+    in_file_annotation = False
     
     with open(filepath, "r", encoding="utf-8", errors="ignore") as fp:
         for idx, line in enumerate(fp, 1):
@@ -20,8 +21,15 @@ def check_file(filepath):
             # Check for inline imports in Kotlin files
             if filepath.endswith(".kt"):
                 trimmed = line.strip()
+                if in_file_annotation:
+                    if ")" in trimmed:
+                        in_file_annotation = False
+                    continue
                 if trimmed.startswith("import ") and not in_header:
                     errors.append(f"Line {idx}: Inline import found '{trimmed}'")
+                elif trimmed.startswith("@file:"):
+                    if "(" in trimmed and ")" not in trimmed:
+                        in_file_annotation = True
                 elif trimmed and not trimmed.startswith("package ") and not trimmed.startswith("import ") and not trimmed.startswith("//") and not trimmed.startswith("/*") and not trimmed.startswith("*"):
                     in_header = False
 

@@ -77,7 +77,8 @@ fun DebtLoanTypeSelectionCard(
     isNewContactMode: Boolean,
     onNewContactModeChange: (Boolean) -> Unit,
     formatter: FinancialPrivacyFormatter,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isNameReadOnly: Boolean = false
 ) {
     val finColors = MaterialTheme.financialColors
     val isLent = debtType == DebtType.LENT_TO_OTHER
@@ -120,13 +121,13 @@ fun DebtLoanTypeSelectionCard(
                         enabled = !isEditMode,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (debtType == DebtType.LENT_TO_OTHER) finColors.income else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (debtType == DebtType.LENT_TO_OTHER) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            contentColor = if (debtType == DebtType.LENT_TO_OTHER) finColors.onIncome else MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                     ) {
                         Text(
                             text = "I Lent",
@@ -146,13 +147,13 @@ fun DebtLoanTypeSelectionCard(
                         enabled = !isEditMode,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (debtType == DebtType.BORROWED_FROM_OTHER) finColors.rose else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (debtType == DebtType.BORROWED_FROM_OTHER) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            contentColor = if (debtType == DebtType.BORROWED_FROM_OTHER) finColors.onRose else MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                     ) {
                         Text(
                             text = "I Borrowed",
@@ -178,7 +179,7 @@ fun DebtLoanTypeSelectionCard(
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                     ) {
                         Text(
                             text = "Bank Loan",
@@ -321,7 +322,7 @@ fun DebtLoanTypeSelectionCard(
                             onClick = { showContactPickerSheet = true },
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.heightIn(min = 36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Search,
@@ -505,7 +506,7 @@ fun DebtLoanTypeSelectionCard(
                     MoneyManagerTextField(
                         value = counterpartyName,
                         onValueChange = onCounterpartyNameChange,
-                        readOnly = isEditMode,
+                        readOnly = isNameReadOnly,
                         label = "$entityLabel Name",
                         placeholder = if (debtType == DebtType.FORMAL_LOAN) "e.g., City Bank, Auto Finance" else "e.g., Friend, Landlord, Colleague",
                         isError = nameError != null,

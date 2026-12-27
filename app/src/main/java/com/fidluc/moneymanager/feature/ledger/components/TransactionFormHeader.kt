@@ -13,6 +13,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -46,21 +47,17 @@ fun TransactionFormHeader(
     onAmountChange: (String) -> Unit,
     onCalculatorClick: () -> Unit,
     currencySymbol: String,
-    themeTabColor: Color
+    themeTabColor: Color,
+    tabsEnabled: Boolean = true
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        // Tab Row (Income | Expense | Transfer)
-        SecondaryTabRow(
-            selectedTabIndex = selectedTabIndex,
-            containerColor = Color.Transparent,
-            contentColor = themeTabColor,
-            divider = {},
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        // Tab Row (scrollable when 4+ tabs such as Friend / Personal IOU)
+        val tabContent: @Composable () -> Unit = {
             tabs.forEachIndexed { index, title ->
                 Tab(
                     selected = selectedTabIndex == index,
-                    onClick = { onTabSelected(index) },
+                    enabled = tabsEnabled || selectedTabIndex == index,
+                    onClick = { if (tabsEnabled) onTabSelected(index) },
                     text = {
                         Text(
                             text = title,
@@ -74,6 +71,26 @@ fun TransactionFormHeader(
                     }
                 )
             }
+        }
+        if (tabs.size >= 4) {
+            SecondaryScrollableTabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = Color.Transparent,
+                contentColor = themeTabColor,
+                edgePadding = 0.dp,
+                divider = {},
+                modifier = Modifier.fillMaxWidth(),
+                tabs = tabContent
+            )
+        } else {
+            SecondaryTabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = Color.Transparent,
+                contentColor = themeTabColor,
+                divider = {},
+                modifier = Modifier.fillMaxWidth(),
+                tabs = tabContent
+            )
         }
 
         Spacer(modifier = Modifier.height(20.dp))

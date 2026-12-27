@@ -7,6 +7,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -15,6 +16,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -31,6 +33,8 @@ internal class InvestmentsAssetDelegate(
     private val onMessage: (String) -> Unit
 ) {
     private val isRegisterInFlight = AtomicBoolean(false)
+    private val isUpdateAssetInFlight = AtomicBoolean(false)
+    private val depreciationInFlight = AtomicBoolean(false)
 
     fun registerCapitalizedAsset(
         name: String,
@@ -50,6 +54,11 @@ internal class InvestmentsAssetDelegate(
         financedAmount: Double = 0.0,
         loanAccountId: Long? = null,
         loanCounterpartyName: String = "",
+        loanInterestRate: Double = 0.0,
+        loanInterestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        loanTenureMonths: Int? = null,
+        loanPaymentDueDay: Int? = null,
+        loanEmiAmount: Double? = null,
         depreciationMethod: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE,
         expectedReturnRate: Double = 0.0,
         opportunityCostRate: Double = 0.0,
@@ -88,7 +97,12 @@ internal class InvestmentsAssetDelegate(
                     downPaymentAccountId = downPaymentAccountId,
                     financedAmount = financedAmount,
                     loanAccountId = loanAccountId,
-                    loanCounterpartyName = loanCounterpartyName
+                    loanCounterpartyName = loanCounterpartyName,
+                    loanInterestRate = loanInterestRate,
+                    loanInterestType = loanInterestType,
+                    loanTenureMonths = loanTenureMonths,
+                    loanPaymentDueDay = loanPaymentDueDay,
+                    loanEmiAmount = loanEmiAmount
                 )
                 onMessage(
                     if (category == AssetCategory.GOLD) {
@@ -131,13 +145,35 @@ internal class InvestmentsAssetDelegate(
         notes: String,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!isUpdateAssetInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
+                if (purchaseCost != null && (!purchaseCost.isFinite() || purchaseCost <= 0.0)) {
+                    onMessage("Purchase cost must be a finite positive number.")
+                    return@launch
+                }
+                if (!salvageValue.isFinite() || salvageValue < 0.0) {
+                    onMessage("Salvage value must be a finite non-negative number.")
+                    return@launch
+                }
+                if (usefulLifeMonths < 0) {
+                    onMessage("Useful life cannot be negative.")
+                    return@launch
+                }
+                if (!quantity.isFinite() || quantity <= 0.0) {
+                    onMessage("Quantity must be a finite positive number.")
+                    return@launch
+                }
                 val existing = assetRepository.getAssetById(assetId) ?: return@launch
+                val resolvedCost = purchaseCost ?: existing.purchaseCost
+                if (salvageValue > resolvedCost) {
+                    onMessage("Salvage value cannot exceed purchase cost.")
+                    return@launch
+                }
                 val updated = existing.copy(
                     assetName = name.trim(),
                     category = category,
-                    purchaseCost = purchaseCost ?: existing.purchaseCost,
+                    purchaseCost = resolvedCost,
                     salvageValue = salvageValue,
                     usefulLifeMonths = usefulLifeMonths,
                     depreciationMethod = depreciationMethod,
@@ -153,12 +189,14 @@ internal class InvestmentsAssetDelegate(
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update asset")
+            } finally {
+                isUpdateAssetInFlight.set(false)
             }
         }
     }
 
     fun updateAssetMarketRate(assetId: Long, newRate: Double) {
-        if (newRate <= 0.0) {
+        if (!newRate.isFinite() || newRate <= 0.0) {
             onMessage("Market rate must be greater than zero.")
             return
         }
@@ -173,14 +211,18 @@ internal class InvestmentsAssetDelegate(
         }
     }
 
+    private val disposalInFlight = AtomicBoolean(false)
+
     fun disposeAsset(
         assetId: Long,
         disposalType: String = "SOLD",
         grossSalePrice: Double = 0.0,
         sellingFees: Double = 0.0,
         destinationAccountId: Long? = null,
-        notes: String = ""
+        notes: String = "",
+        onSuccess: () -> Unit = {}
     ) {
+        if (!disposalInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 assetRepository.disposeAsset(
@@ -192,80 +234,134 @@ internal class InvestmentsAssetDelegate(
                     notes = notes
                 )
                 onMessage("Asset disposal recorded ($disposalType).")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record disposal")
+            } finally {
+                disposalInFlight.set(false)
             }
         }
     }
 
     fun approveDepreciation(schedule: DepreciationScheduleEntity) {
+        if (!depreciationInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 val expenseAccountId = resolveDepreciationExpenseAccountId()
-                val assetName = postDepreciationSchedule(schedule, expenseAccountId)
-                onMessage("Depreciation posted for $assetName.")
+                val result = postDepreciationSchedule(schedule, expenseAccountId)
+                if (result == null) {
+                    onMessage("Depreciation period was already posted.")
+                } else {
+                    val baseMsg = "Depreciation posted for ${result.first}."
+                    onMessage(
+                        if (result.second != null) "$baseMsg Warning: ${result.second}" else baseMsg
+                    )
+                }
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to post depreciation")
+            } finally {
+                depreciationInFlight.set(false)
             }
         }
     }
 
     fun approveAllPendingDepreciation(schedules: List<DepreciationScheduleEntity>) {
+        if (!depreciationInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 var count = 0
+                var reserveWarnings = 0
                 val expenseAccountId = resolveDepreciationExpenseAccountId()
                 schedules.sortedBy { it.periodIndex }.forEach { schedule ->
-                    postDepreciationSchedule(schedule, expenseAccountId)
-                    count++
+                    val result = postDepreciationSchedule(schedule, expenseAccountId)
+                    if (result != null) {
+                        count++
+                        if (result.second != null) reserveWarnings++
+                    }
                 }
-                onMessage("Successfully posted all $count pending depreciation periods.")
+                val suffix = if (reserveWarnings > 0) {
+                    " ($reserveWarnings sinking-fund reserve transfer(s) skipped due to insufficient unallocated cash.)"
+                } else {
+                    ""
+                }
+                onMessage("Successfully posted $count pending depreciation period(s).$suffix")
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to post all depreciation periods")
+            } finally {
+                depreciationInFlight.set(false)
             }
         }
     }
 
     private suspend fun resolveDepreciationExpenseAccountId(): Long {
-        val existingExpense = accountRepository.getAccountByName("Depreciation Expense")
-        return existingExpense?.id ?: accountRepository.createAccount(
+        val existingExpense = accountRepository.observeAllAccountsIncludingArchived()
+            .first()
+            .firstOrNull {
+                it.type == AccountType.EXPENSE &&
+                        it.name.equals("Depreciation Expense", ignoreCase = true)
+            }
+        if (existingExpense != null) {
+            if (!existingExpense.isActive) {
+                accountRepository.restoreAccount(existingExpense)
+            }
+            return existingExpense.id
+        }
+        return accountRepository.createAccount(
             name = "Depreciation Expense",
             type = AccountType.EXPENSE,
             subType = AccountSubType.EXPENSE_CATEGORY
         )
     }
 
+    /**
+     * Posts non-cash depreciation atomically, then attempts the optional sinking-fund envelope
+     * reserve allocation separately so insufficient pool liquidity warns instead of rolling back.
+     * Returns null if the schedule was already executed concurrently.
+     */
     private suspend fun postDepreciationSchedule(
         schedule: DepreciationScheduleEntity,
         expenseAccountId: Long
-    ): String {
+    ): Pair<String, String?>? {
         val asset = assetRepository.getAssetById(schedule.assetId)
             ?: throw IllegalArgumentException("Asset not found")
 
         val description = "Monthly Depreciation: ${asset.assetName} (Month ${schedule.periodIndex})"
+        var posted = false
 
         assetRepository.executeAtomically {
+            val freshSchedule = assetRepository.getScheduleById(schedule.id)
+            if (freshSchedule == null || freshSchedule.isExecuted) {
+                return@executeAtomically
+            }
             val journalId = transactionRepository.recordExpense(
-                amount = schedule.depreciationAmount,
+                amount = freshSchedule.depreciationAmount,
                 fromAccountId = asset.accountId,
                 categoryAccountId = expenseAccountId,
                 description = description,
                 linkedAssetId = asset.id,
-                timestamp = schedule.periodTimestamp,
+                timestamp = freshSchedule.periodTimestamp,
                 sourceType = SourceType.DEPRECIATION
             )
 
-            assetRepository.markScheduleExecuted(schedule.id, journalId)
+            assetRepository.markScheduleExecuted(freshSchedule.id, journalId)
+            posted = true
+        }
+        if (!posted) return null
 
-            if (asset.reserveEnvelopeId != null && envelopeRepository != null) {
+        var reserveWarning: String? = null
+        if (asset.reserveEnvelopeId != null && envelopeRepository != null) {
+            try {
                 envelopeRepository.allocateFunds(
                     envelopeId = asset.reserveEnvelopeId,
                     amount = schedule.depreciationAmount,
                     notes = "Depreciation Sinking Fund: ${asset.assetName}"
                 )
+            } catch (e: Exception) {
+                reserveWarning =
+                    "Sinking-fund reserve transfer skipped (${e.message ?: "insufficient unallocated cash"})."
             }
         }
-        return asset.assetName
+        return asset.assetName to reserveWarning
     }
 
     fun observeAssetMaintenanceHistory(assetId: Long): Flow<List<JournalWithLegs>> =

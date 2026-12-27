@@ -316,7 +316,7 @@ fun TemplateDrawerBottomSheet(
                                             if (envelope != null) {
                                                 Text(
                                                     text = "Env: ${envelope.name}",
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     color = MaterialTheme.colorScheme.primary,
                                                     fontWeight = FontWeight.Medium
                                                 )
@@ -324,14 +324,14 @@ fun TemplateDrawerBottomSheet(
                                             if (template.inheritTaxFromProfile) {
                                                 Text(
                                                     text = "Tax: Profile Default",
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     color = badgeColor,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             } else if (template.hasTax) {
                                                 Text(
                                                     text = "Tax: ${template.taxRate}%",
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     color = badgeColor,
                                                     fontWeight = FontWeight.Bold
                                                 )

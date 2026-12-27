@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.dao.AccountPeriodFlowTuple
 import com.fidluc.moneymanager.data.database.dao.EnvelopePeriodFlowTuple
@@ -8,8 +9,9 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.feature.tax.TaxpayerType
-import com.fidluc.moneymanager.feature.tax.engine.CapitalGainsTaxEngine
 import com.fidluc.sheetstream.PredefinedStyle
 import com.fidluc.sheetstream.SheetStream
 import kotlinx.coroutines.Dispatchers
@@ -21,15 +23,14 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToLong
 
 /**
  * Memory-safe, GC-friendly streaming `.xlsx` workbook generator powered by [SheetStream].
  *
  * Produces:
- * 1. `Summary_Accounts` — Opening Balance, Inflows, Outflows, Net Change, Closing Balance per Asset/Liability account.
- * 2. `Profit_and_Loss` — Income & Expense categories for the period with Excel `SUM` and Net Surplus formulas.
- * 3. `Balance_Sheet` — Closing Asset & Liability balances as of `endTime` with Net Worth formula.
+ * 1. `Summary_Accounts` - Opening Balance, Inflows, Outflows, Net Change, Closing Balance per Asset/Liability account.
+ * 2. `Profit_and_Loss` - Income & Expense categories for the period with Excel `SUM` and Net Surplus formulas.
+ * 3. `Balance_Sheet` - Closing Asset & Liability balances as of `endTime` with Net Worth formula.
  * 4. Non-empty monthly transaction sheets (`MMM_yyyy`), streamed in 250-row pages from SQLite.
  */
 object ExcelWorkbookGenerator {
@@ -66,7 +67,10 @@ object ExcelWorkbookGenerator {
         val taxpayerType: TaxpayerType,
         val profileName: String = "",
         val estimatedIncomeTax: Double = 0.0,
-        val allowableDeductions: Double = 0.0
+        val allowableDeductions: Double = 0.0,
+        val taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig(),
+        val cessOrSurtaxPct: Double = 0.0,
+        val applyCessToCapitalGains: Boolean = true
     )
 
     suspend fun generateFiscalYearWorkbook(
@@ -210,7 +214,11 @@ object ExcelWorkbookGenerator {
             database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaidTax =
             database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(periodTrades)
+        val effectiveTaxPolicyConfig = taxContext?.taxPolicyConfig ?: TaxPolicyConfig()
+        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(
+            trades = periodTrades,
+            config = effectiveTaxPolicyConfig
+        )
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
 
@@ -481,9 +489,16 @@ object ExcelWorkbookGenerator {
                         )
                     }
                     row {
+                        val cessPct = (taxContext?.cessOrSurtaxPct ?: 0.0).coerceAtLeast(0.0)
+                        val cgTaxWithCess =
+                            if (taxContext?.applyCessToCapitalGains != false && cessPct > 0.0) {
+                                round2(cgSummary.totalCapitalGainsTax * (1.0 + cessPct / 100.0))
+                            } else {
+                                round2(cgSummary.totalCapitalGainsTax)
+                            }
                         cell("Total Capital Gains Tax")
                         cell("CAPITAL_GAINS")
-                        cell(round2(cgSummary.totalCapitalGainsTax), PredefinedStyle.EXPENSE)
+                        cell(cgTaxWithCess, PredefinedStyle.EXPENSE)
                     }
                     row {
                         cell("TDS / Withholding Tax Paid")
@@ -557,13 +572,14 @@ object ExcelWorkbookGenerator {
                             debitBuilder.setLength(0)
                             creditBuilder.setLength(0)
                             var totalDebitAmount = 0.0
-                            var firstNotes = ""
+                            val distinctNotes = LinkedHashSet<String>()
 
                             for (leg in tx.legs) {
                                 val accName =
                                     accountById[leg.accountId]?.name ?: "#${leg.accountId}"
-                                if (firstNotes.isEmpty() && leg.notes.isNotBlank()) {
-                                    firstNotes = leg.notes
+                                val trimmedNote = leg.notes.trim()
+                                if (trimmedNote.isNotEmpty()) {
+                                    distinctNotes.add(trimmedNote)
                                 }
                                 if (leg.entryType == EntryType.DEBIT) {
                                     if (debitBuilder.isNotEmpty()) debitBuilder.append(", ")
@@ -581,7 +597,7 @@ object ExcelWorkbookGenerator {
                             cell(debitBuilder.toString())
                             cell(creditBuilder.toString())
                             cell(round2(totalDebitAmount), PredefinedStyle.CURRENCY)
-                            cell(firstNotes)
+                            cell(distinctNotes.joinToString(" "))
                         }
                     }
                 }
@@ -618,5 +634,5 @@ object ExcelWorkbookGenerator {
         return result
     }
 
-    private fun round2(value: Double): Double = (value * 100.0).roundToLong() / 100.0
+    private fun round2(value: Double): Double = FinancialMathUtils.roundFiat(value)
 }

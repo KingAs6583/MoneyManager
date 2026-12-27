@@ -10,7 +10,7 @@ val Icons.Outlined.ChevronLeft: ImageVector
         if (_chevronLeft != null) {
             return _chevronLeft!!
         }
-        _chevronLeft = materialIcon(name = "Outlined.ChevronLeft") {
+        _chevronLeft = materialIcon(name = "Outlined.ChevronLeft", autoMirror = true) {
             materialPath {
                 moveTo(15.41f, 7.41f)
                 lineTo(14.0f, 6.0f)

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
@@ -50,8 +51,9 @@ internal fun SandboxTupleRowCard(
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
-    val dateLabel = remember(row.timestamp) {
-        DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US)
+    val dateFormatPattern = LocalDateFormat.current
+    val dateLabel = remember(row.timestamp, dateFormatPattern) {
+        DateUtils.formatDate(row.timestamp, dateFormatPattern, Locale.US)
     }
     val previewTitle = remember(
         row.customTitle,
@@ -117,7 +119,7 @@ internal fun SandboxTupleRowCard(
                     ) {
                         Text(
                             text = row.accountName,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1,
@@ -135,13 +137,13 @@ internal fun SandboxTupleRowCard(
                     if (row.duplicateStatus != StagedDuplicateStatus.NONE) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = finColors.gold.copy(alpha = 0.22f)
+                            color = finColors.goldContainer
                         ) {
                             Text(
                                 text = if (row.duplicateStatus == StagedDuplicateStatus.EXACT_DUPLICATE) "EXACT DUP" else "SAME DATE+AMT",
-                                fontSize = 9.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = finColors.gold,
+                                color = finColors.onGoldContainer,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -174,14 +176,14 @@ internal fun SandboxTupleRowCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (row.suggestedCategoryId == null) finColors.gold.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
+                        color = if (row.suggestedCategoryId == null) finColors.goldContainer else MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.clickable { onOpenClassifier() }
                     ) {
                         Text(
                             text = "${row.suggestedCategoryName.ifBlank { "Uncategorized" }} ▾",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (row.suggestedCategoryId == null) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (row.suggestedCategoryId == null) finColors.onGoldContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -190,7 +192,7 @@ internal fun SandboxTupleRowCard(
                     if (!row.includeRawInNotes) {
                         Text(
                             text = "Clean Notes",
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -201,7 +203,7 @@ internal fun SandboxTupleRowCard(
                         ) {
                             Text(
                                 text = "Service: ${row.linkedAssetName}",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
@@ -288,7 +290,7 @@ internal fun SandboxDescriptionGroupCard(
                             ) {
                                 Text(
                                     text = "${group.dupCount} DUP(S)",
-                                    fontSize = 9.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = finColors.rose,
                                     maxLines = 1,
@@ -331,9 +333,10 @@ internal fun SandboxDescriptionGroupCard(
             }
 
             if (expanded) {
+                val dateFormatPattern = LocalDateFormat.current
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                 group.rows.forEach { row ->
-                    val dateText = DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US)
+                    val dateText = DateUtils.formatDate(row.timestamp, dateFormatPattern, Locale.US)
                     val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     Row(
                         modifier = Modifier
@@ -385,7 +388,7 @@ internal fun SandboxDescriptionGroupCard(
                                     ) {
                                         Text(
                                             text = if (row.duplicateStatus == StagedDuplicateStatus.EXACT_DUPLICATE) "EXACT DUP" else "SAME DATE+AMT",
-                                            fontSize = 9.sp,
+                                            fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = dupFg,
                                             maxLines = 1,
@@ -414,8 +417,10 @@ internal fun SandboxDescriptionGroupCard(
                     }
                 }
             } else {
+                val dateFormatPattern = LocalDateFormat.current
                 group.rows.take(2).forEach { sample ->
-                    val dateText = DateUtils.formatDate(sample.timestamp, "dd MMM yyyy", Locale.US)
+                    val dateText =
+                        DateUtils.formatDate(sample.timestamp, dateFormatPattern, Locale.US)
                     Text(
                         text = "$dateText · ${sample.description}",
                         style = MaterialTheme.typography.labelSmall,

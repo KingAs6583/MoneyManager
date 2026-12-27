@@ -122,12 +122,22 @@ fun MonthlyDigestCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val scoreContainerColor = when {
+                    healthScore >= 80 -> finColors.incomeContainer
+                    healthScore >= 60 -> finColors.goldContainer
+                    else -> finColors.expenseContainer
+                }
+                val scoreOnContainerColor = when {
+                    healthScore >= 80 -> finColors.onIncomeContainer
+                    healthScore >= 60 -> finColors.onGoldContainer
+                    else -> finColors.onExpenseContainer
+                }
                 // Circular Score Ring
                 Box(
                     modifier = Modifier
                         .size(54.dp)
                         .clip(CircleShape)
-                        .background(scoreColor.copy(alpha = 0.12f)),
+                        .background(scoreContainerColor),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -138,15 +148,15 @@ fun MonthlyDigestCard(
                             text = "$healthScore",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Black,
-                            color = scoreColor,
+                            color = scoreOnContainerColor,
                             lineHeight = 22.sp
                         )
                         Text(
                             text = "/100",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = scoreColor.copy(alpha = 0.75f),
-                            fontSize = 9.sp,
+                            color = scoreOnContainerColor.copy(alpha = 0.85f),
+                            fontSize = 11.sp,
                             lineHeight = 9.sp
                         )
                     }
@@ -178,14 +188,14 @@ fun MonthlyDigestCard(
                         )
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = scoreColor.copy(alpha = 0.15f)
+                            color = scoreContainerColor
                         ) {
                             Text(
                                 text = "Grade $healthGrade",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = scoreColor,
-                                fontSize = 10.sp,
+                                color = scoreOnContainerColor,
+                                fontSize = 11.sp,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -303,7 +313,7 @@ private fun ScorePill(label: String, pts: Int, maxPts: Int, modifier: Modifier =
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                fontSize = 9.sp,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )

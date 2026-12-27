@@ -191,7 +191,7 @@ class InvestmentRepositoryTest : BaseDatabaseTest() {
     }
 
     @Test
-    fun observeAggregatedHoldings_includesCryptoPositionsByDefault() = runTest {
+    fun observeAggregatedHoldings_excludesCryptoPositionsByDefault() = runTest {
         val cryptoWalletId = accountDao.insertAccount(
             AccountEntity(
                 name = "Cold Storage",
@@ -214,10 +214,7 @@ class InvestmentRepositoryTest : BaseDatabaseTest() {
         )
 
         val holdings = investmentRepository.observeAggregatedHoldings().first()
-        assertEquals(1, holdings.size)
-        assertEquals("BTC", holdings[0].symbol)
-        assertEquals("CRYPTO", holdings[0].assetType)
-        assertEquals(0.5, holdings[0].totalQuantity, 0.001)
+        assertEquals(0, holdings.size)
     }
 
     @Test

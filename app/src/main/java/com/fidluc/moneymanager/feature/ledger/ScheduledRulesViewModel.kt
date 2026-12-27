@@ -36,6 +36,8 @@ class ScheduledRulesViewModel(
 
     private val _isLoading = MutableStateFlow(false)
     private val _dueCutoffMillis = MutableStateFlow(System.currentTimeMillis())
+    private val inFlightRuleIds: MutableSet<Long> =
+        java.util.Collections.synchronizedSet(mutableSetOf())
 
     fun refreshDueReminders() {
         _dueCutoffMillis.value = System.currentTimeMillis()
@@ -67,15 +69,25 @@ class ScheduledRulesViewModel(
 
     fun confirmDueReminder(rule: RecurringTransactionEntity) {
         val engine = startupCatchUpEngine ?: return
+        if (!inFlightRuleIds.add(rule.id)) return
         viewModelScope.launch {
-            engine.confirmAndPostRule(rule)
+            try {
+                engine.confirmAndPostRule(rule)
+            } finally {
+                inFlightRuleIds.remove(rule.id)
+            }
         }
     }
 
     fun skipDueReminder(rule: RecurringTransactionEntity) {
         val engine = startupCatchUpEngine ?: return
+        if (!inFlightRuleIds.add(rule.id)) return
         viewModelScope.launch {
-            engine.skipRuleCycle(rule)
+            try {
+                engine.skipRuleCycle(rule)
+            } finally {
+                inFlightRuleIds.remove(rule.id)
+            }
         }
     }
 

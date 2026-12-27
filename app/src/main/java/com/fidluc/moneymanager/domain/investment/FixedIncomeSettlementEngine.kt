@@ -4,7 +4,7 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -36,7 +36,9 @@ class FixedIncomeSettlementEngine(
         positionId: Long,
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
-        settlementDate: Long = System.currentTimeMillis()
+        settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0
     ): Long = withContext(ioDispatcher) {
         val ledger = ledgerDao ?: throw IllegalStateException("LedgerDao required for liquidation")
         val accDao =
@@ -46,24 +48,31 @@ class FixedIncomeSettlementEngine(
 
         val principalCost = FinancialMathUtils.roundTo(pos.quantity * pos.averageBuyPrice, 2)
         val settlementProceeds = FinancialMathUtils.roundTo(finalSettlementAmount, 2)
-        val realizedInterest =
-            FinancialMathUtils.roundTo((settlementProceeds - principalCost).coerceAtLeast(0.0), 2)
-        val penaltyLoss =
-            FinancialMathUtils.roundTo((principalCost - settlementProceeds).coerceAtLeast(0.0), 2)
+        val explicitPenalty = if (isEarlyBreak) {
+            FinancialMathUtils.roundTo(penaltyAmount.coerceAtLeast(0.0), 2)
+        } else {
+            0.0
+        }
+        val grossProceedsBeforePenalty =
+            FinancialMathUtils.roundTo(settlementProceeds + explicitPenalty, 2)
+        val realizedInterest = FinancialMathUtils.roundTo(
+            (grossProceedsBeforePenalty - principalCost).coerceAtLeast(0.0), 2
+        )
+        val capitalLoss = FinancialMathUtils.roundTo(
+            (principalCost - grossProceedsBeforePenalty).coerceAtLeast(0.0), 2
+        )
+        val penaltyLoss = FinancialMathUtils.roundTo(explicitPenalty + capitalLoss, 2)
 
         // 1. Resolve or create Investment Position's Asset Holding Account (Portfolio: SYMBOL)
         val holdingAccName = "Portfolio: ${pos.symbol}"
-        val holdingAccId = accDao.getAccountByName(holdingAccName)?.id
-            ?: accDao.insertAccount(
-                AccountEntity(
-                    name = holdingAccName,
-                    type = AccountType.ASSET,
-                    subType = AccountSubType.SECURITY_HOLDING,
-                    currency = pos.currency,
-                    createdAt = settlementDate,
-                    updatedAt = settlementDate
-                )
-            )
+        val holdingAccId = SystemAccountResolver.getOrCreateAccount(
+            accountDao = accDao,
+            name = holdingAccName,
+            type = AccountType.ASSET,
+            subType = AccountSubType.SECURITY_HOLDING,
+            currency = pos.currency,
+            timestamp = settlementDate
+        )
 
         // 2. Resolve Interest Income or Early Penalty Expense accounts
         val entries = mutableListOf<LedgerEntryEntity>()
@@ -92,17 +101,14 @@ class FixedIncomeSettlementEngine(
 
         // Leg 3A: Interest Earned (Credit Income)
         if (realizedInterest > 0.0001) {
-            val interestIncomeAccId = accDao.getAccountByName("Interest Income")?.id
-                ?: accDao.insertAccount(
-                    AccountEntity(
-                        name = "Interest Income",
-                        type = AccountType.INCOME,
-                        subType = AccountSubType.INCOME_CATEGORY,
-                        currency = pos.currency,
-                        createdAt = settlementDate,
-                        updatedAt = settlementDate
-                    )
-                )
+            val interestIncomeAccId = SystemAccountResolver.getOrCreateAccount(
+                accountDao = accDao,
+                name = "Interest Income",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY,
+                currency = pos.currency,
+                timestamp = settlementDate
+            )
             entries.add(
                 LedgerEntryEntity(
                     journalId = 0,
@@ -116,18 +122,14 @@ class FixedIncomeSettlementEngine(
 
         // Leg 3B: Premature Withdrawal Penalty / Loss (Debit Expense)
         if (penaltyLoss > 0.0001) {
-            val penaltyAccId =
-                accDao.getAccountByName("Early Withdrawal Penalty & Investment Loss")?.id
-                    ?: accDao.insertAccount(
-                        AccountEntity(
-                            name = "Early Withdrawal Penalty & Investment Loss",
-                            type = AccountType.EXPENSE,
-                            subType = AccountSubType.EXPENSE_CATEGORY,
-                            currency = pos.currency,
-                            createdAt = settlementDate,
-                            updatedAt = settlementDate
-                        )
-                    )
+            val penaltyAccId = SystemAccountResolver.getOrCreateAccount(
+                accountDao = accDao,
+                name = "Early Withdrawal Penalty & Investment Loss",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                currency = pos.currency,
+                timestamp = settlementDate
+            )
             entries.add(
                 LedgerEntryEntity(
                     journalId = 0,
@@ -140,9 +142,14 @@ class FixedIncomeSettlementEngine(
         }
 
         // 3. Post Balanced Transaction
+        val description = if (isEarlyBreak) {
+            "Early Break Settlement: ${pos.name} (${pos.symbol})"
+        } else {
+            "Maturity Settlement: ${pos.name} (${pos.symbol})"
+        }
         val journal = JournalEntryEntity(
             timestamp = settlementDate,
-            description = "Maturity Settlement: ${pos.name} (${pos.symbol})",
+            description = description,
             referenceNo = "FD-SETTLE-${pos.id}",
             sourceType = SourceType.MANUAL,
             isVoided = false

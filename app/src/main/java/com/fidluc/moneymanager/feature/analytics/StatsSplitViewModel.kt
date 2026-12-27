@@ -67,13 +67,23 @@ class StatsSplitViewModel(
     val selectedCategoryState: StateFlow<CategoryBreakdownItem?> = _selectedCategory.asStateFlow()
     val breakdownDomainState: StateFlow<BreakdownDomain> = _breakdownDomain.asStateFlow()
 
+    private data class SplitPeriodKey(
+        val periodState: SplitPeriodState,
+        val fyCalMonth: Int
+    )
+
+    private data class FyMonthKey(
+        val fyCalMonth: Int,
+        val monthKey: Int
+    )
+
     private val periodBoundaryFlow: Flow<PeriodBoundary> = combine(
         _splitPeriodState,
         fyStartMonthDistinct,
         _currentMonthKey
     ) { sp, fyStart, _ ->
-        Triple(sp, fyStart.calendarMonth, 0)
-    }.map { (sp, fyCalMonth, _) ->
+        SplitPeriodKey(sp, fyStart.calendarMonth)
+    }.map { (sp, fyCalMonth) ->
         StatsDateHelper.computePeriodBoundary(
             preset = sp.preset,
             offset = sp.offset,
@@ -86,35 +96,29 @@ class StatsSplitViewModel(
         )
     }.flowOn(Dispatchers.Default)
 
-    private val fyAndMonthKeyFlow: Flow<Pair<Int, Int>> = combine(
+    private val fyAndMonthKeyFlow: Flow<FyMonthKey> = combine(
         fyStartMonthDistinct,
         _currentMonthKey
     ) { fyStart, monthKey ->
-        fyStart.calendarMonth to monthKey
+        FyMonthKey(fyStart.calendarMonth, monthKey)
     }.distinctUntilChanged()
 
     private data class BreakdownTrigger(
         val boundary: PeriodBoundary,
         val domain: BreakdownDomain,
         val periodState: SplitPeriodState,
-        val selectedCategory: CategoryBreakdownItem?,
         val fyCalMonth: Int
     )
 
-    val breakdownUiState: StateFlow<StatsBreakdownUiState> = combine(
-        combine(
-            periodBoundaryFlow,
-            _breakdownDomain,
-            _splitPeriodState,
-            _selectedCategory
-        ) { boundary, domain, sp, selectedCat ->
-            QuadrupleSplit(boundary, domain, sp, selectedCat)
-        },
+    private val baseBreakdownFlow: Flow<StatsBreakdownUiState> = combine(
+        periodBoundaryFlow,
+        _breakdownDomain,
+        _splitPeriodState,
         fyAndMonthKeyFlow
-    ) { (boundary, domain, sp, selectedCat), (fyCalMonth, _) ->
-        BreakdownTrigger(boundary, domain, sp, selectedCat, fyCalMonth)
+    ) { boundary, domain, sp, (fyCalMonth, _) ->
+        BreakdownTrigger(boundary, domain, sp, fyCalMonth)
     }
-        .flatMapLatest { (boundary, domain, sp, selectedCat, fyCalMonth) ->
+        .flatMapLatest { (boundary, domain, sp, fyCalMonth) ->
             val sparklineSchedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = TrendsTimeframe.SIX_M,
                 fyStartMonth = fyCalMonth
@@ -178,6 +182,17 @@ class StatsSplitViewModel(
                 flowOf(0.0)
             }
 
+            val activeTotalFlow = if (isExpense) {
+                transactionRepository.observeTotalExpenseBetween(
+                    boundary.startTime,
+                    boundary.endTime
+                )
+            } else {
+                transactionRepository.observeTotalIncomeBetween(
+                    boundary.startTime,
+                    boundary.endTime
+                )
+            }
             val baseStreamsFlow = combine(
                 activeCurrentFlow,
                 activePrevFlow,
@@ -190,12 +205,13 @@ class StatsSplitViewModel(
             combine(
                 baseStreamsFlow,
                 dispositionFlow,
-                sameDayPrevTotalFlow
-            ) { (currentList, prevList, inactiveTotal, sparklineRows), disposition, sameDayPrevTotal ->
+                sameDayPrevTotalFlow,
+                activeTotalFlow
+            ) { (currentList, prevList, inactiveTotal, sparklineRows), disposition, sameDayPrevTotal, periodNetActiveTotal ->
                 val activeTotal = currentList.sumOf { it.totalAmount }
                 val prevTotal = prevList.sumOf { it.totalAmount }
-                val monthlyExpenses = if (isExpense) activeTotal else inactiveTotal
-                val monthlyIncome = if (isExpense) inactiveTotal else activeTotal
+                val monthlyExpenses = if (isExpense) periodNetActiveTotal else inactiveTotal
+                val monthlyIncome = if (isExpense) inactiveTotal else periodNetActiveTotal
 
                 val totalDeltaPct = if (prevTotal > 0.0) {
                     ((activeTotal - prevTotal) / prevTotal) * 100.0
@@ -234,11 +250,12 @@ class StatsSplitViewModel(
                     domain = domain,
                     items = items.toImmutableList(),
                     totalAmount = activeTotal,
-                    selectedCategory = selectedCat,
+                    selectedCategory = null,
                     monthlyIncome = monthlyIncome,
                     monthlyExpenses = monthlyExpenses,
                     netBalance = monthlyIncome - monthlyExpenses,
                     avgDailySpend = monthlyExpenses / boundary.elapsedDays.coerceAtLeast(1),
+                    elapsedDays = boundary.elapsedDays,
                     daysInMonth = boundary.daysCount,
                     isLoading = false,
                     preset = boundary.preset,
@@ -255,11 +272,18 @@ class StatsSplitViewModel(
                     isOngoing = boundary.isOngoing
                 )
             }
-        }.flowOn(Dispatchers.Default).stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = StatsBreakdownUiState(isLoading = true)
-        )
+        }.flowOn(Dispatchers.Default)
+
+    val breakdownUiState: StateFlow<StatsBreakdownUiState> = combine(
+        baseBreakdownFlow,
+        _selectedCategory
+    ) { base, selectedCat ->
+        base.copy(selectedCategory = selectedCat)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = StatsBreakdownUiState(isLoading = true)
+    )
 
     val selectedCategoryTrendBars: StateFlow<List<CategoryTrendBar>> = combine(
         _selectedCategory,
@@ -367,6 +391,7 @@ class StatsSplitViewModel(
                 _splitPeriodState.value.customCompRange
             }
         )
+        _selectedCategory.value = null
     }
 
     fun setBreakdownDomain(domain: BreakdownDomain) {

@@ -27,13 +27,15 @@ interface InvestmentTradeDao {
         UPDATE investment_trades
         SET symbol = :newSymbol, company_name = :newName, asset_type = :newAssetType
         WHERE UPPER(TRIM(symbol)) = UPPER(TRIM(:oldSymbol))
+          AND (:originalAssetType IS NULL OR TRIM(:originalAssetType) = '' OR UPPER(TRIM(asset_type)) = UPPER(TRIM(:originalAssetType)))
         """
     )
     suspend fun updateTradeMetadataForSymbol(
         oldSymbol: String,
         newSymbol: String,
         newName: String,
-        newAssetType: String
+        newAssetType: String,
+        originalAssetType: String? = null
     )
 
     @Delete

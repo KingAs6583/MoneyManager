@@ -283,6 +283,8 @@ class StatementSandboxRepository(
                 targetAccountId = targetAccountId,
                 timestamp = row.timestamp,
                 description = row.description,
+                rawDescription = row.rawDescription,
+                extractedReference = row.extractedReference,
                 debitAmount = row.debitAmount,
                 creditAmount = row.creditAmount,
                 balance = row.balance,
@@ -712,7 +714,8 @@ class StatementSandboxRepository(
         primaryBankAccount: AccountEntity? = null,
         primaryCashAccount: AccountEntity? = null,
         allTransferAccounts: List<AccountEntity> = emptyList(),
-        overrideWithLearnedRules: Boolean = false
+        overrideWithLearnedRules: Boolean = false,
+        accountIdFilter: Long? = null
     ): Int = ruleAndDedupDelegate.rerunAutoMatch(
         batchId = batchId,
         expenseCategories = expenseCategories,
@@ -722,7 +725,8 @@ class StatementSandboxRepository(
         primaryBankAccount = primaryBankAccount,
         primaryCashAccount = primaryCashAccount,
         allTransferAccounts = allTransferAccounts,
-        overrideWithLearnedRules = overrideWithLearnedRules
+        overrideWithLearnedRules = overrideWithLearnedRules,
+        accountIdFilter = accountIdFilter
     )
 
     private suspend fun upsertMerchantRuleInternal(
@@ -731,11 +735,23 @@ class StatementSandboxRepository(
         isExpense: Boolean
     ) = ruleAndDedupDelegate.upsertMerchantRuleInternal(pattern, categoryId, isExpense)
 
-    suspend fun deleteDuplicatesInStagedBatch(batchId: Long?): Int = withContext(ioDispatcher) {
-        if (batchId != null) {
-            database.stagedImportDao().deleteDuplicatesInBatch(batchId)
-        } else {
-            database.stagedImportDao().deleteAllPendingDuplicates()
+    suspend fun deleteDuplicatesInStagedBatch(
+        batchId: Long?,
+        accountIdFilter: Long? = null
+    ): Int = withContext(ioDispatcher) {
+        when {
+            batchId != null && accountIdFilter != null ->
+                database.stagedImportDao()
+                    .deleteDuplicatesInBatchForAccount(batchId, accountIdFilter)
+
+            batchId != null ->
+                database.stagedImportDao().deleteDuplicatesInBatch(batchId)
+
+            accountIdFilter != null ->
+                database.stagedImportDao().deleteAllPendingDuplicatesForAccount(accountIdFilter)
+
+            else ->
+                database.stagedImportDao().deleteAllPendingDuplicates()
         }
     }
 

@@ -66,11 +66,11 @@ import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.core.ui.icons.Timeline
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.feature.settings.components.FyOperationProgressSheet
 import com.fidluc.moneymanager.feature.settings.components.ResetTransactionsKeepAccountsSheet
 import com.fidluc.moneymanager.feature.settings.components.SettingsHeaderSummaryCard
@@ -102,6 +102,7 @@ fun SettingsScreen(
     val securityPrefs by viewModel.securityPrefsState.collectAsStateWithLifecycle()
     val systemPrefs by viewModel.systemPrefsState.collectAsStateWithLifecycle()
     val isOptimizingDatabase by viewModel.isOptimizingDatabase.collectAsStateWithLifecycle()
+    val isDbMaintenanceBusy by viewModel.isDbMaintenanceBusy.collectAsStateWithLifecycle()
     val fyCloseProgress by viewModel.fyCloseProgress.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -174,12 +175,15 @@ fun SettingsScreen(
                         onClick = { activeSheet = SettingsSheetType.NUMBER_SCALE }
                     )
 
-                    SettingsNavigationItem(
-                        title = "Date Format",
-                        subtitle = DateUtils.formatDate(
+                    val formattedToday = remember(displayPrefs.dateFormat) {
+                        DateUtils.formatDate(
                             System.currentTimeMillis(),
                             displayPrefs.dateFormat
-                        ),
+                        )
+                    }
+                    SettingsNavigationItem(
+                        title = "Date Format",
+                        subtitle = formattedToday,
                         icon = Icons.Outlined.CalendarMonth,
                         onClick = { activeSheet = SettingsSheetType.DATE_FORMAT }
                     )
@@ -320,7 +324,7 @@ fun SettingsScreen(
 
                     SettingsNavigationItem(
                         title = "Import Bank Statement",
-                        subtitle = "Ingest CSV/OFX statement with column mapping & duplicate protection",
+                        subtitle = "Ingest CSV, Excel, or PDF statement with column mapping & duplicate protection",
                         icon = Icons.Filled.FileUpload,
                         onClick = onNavigateToStatementImport
                     )
@@ -374,14 +378,16 @@ fun SettingsScreen(
                         title = "Optimize & Compact Database",
                         subtitle = if (isOptimizingDatabase) {
                             "Compacting SQLite pages and checkpointing WAL log..."
+                        } else if (isDbMaintenanceBusy) {
+                            "Another database operation is in progress..."
                         } else {
                             "Reclaim disk space, defragment tables & rebuild indexes"
                         },
                         icon = Icons.Default.Storage,
-                        showArrow = !isOptimizingDatabase,
+                        showArrow = !isDbMaintenanceBusy,
                         trailingText = if (isOptimizingDatabase) "Running..." else "VACUUM",
                         onClick = {
-                            if (!isOptimizingDatabase) {
+                            if (!isDbMaintenanceBusy) {
                                 viewModel.optimizeDatabase()
                             }
                         }
@@ -389,16 +395,34 @@ fun SettingsScreen(
 
                     SettingsNavigationItem(
                         title = "Reset Transactions (Keep Accounts)",
-                        subtitle = "Clear ledger to 0 while preserving accounts, categories & envelopes (auto-backup)",
+                        subtitle = if (isDbMaintenanceBusy) {
+                            "Another database operation is in progress..."
+                        } else {
+                            "Clear ledger to 0 while preserving accounts, categories & envelopes (auto-backup)"
+                        },
                         icon = Icons.Default.Delete,
-                        onClick = { showResetKeepAccountsSheet = true }
+                        showArrow = !isDbMaintenanceBusy,
+                        onClick = {
+                            if (!isDbMaintenanceBusy) {
+                                showResetKeepAccountsSheet = true
+                            }
+                        }
                     )
 
                     SettingsNavigationItem(
                         title = "Reset All Data",
-                        subtitle = "Clear all transactions and reset to clean defaults",
+                        subtitle = if (isDbMaintenanceBusy) {
+                            "Another database operation is in progress..."
+                        } else {
+                            "Clear all transactions and reset to clean defaults"
+                        },
                         icon = Icons.Default.Delete,
-                        onClick = { showResetConfirmDialog = true }
+                        showArrow = !isDbMaintenanceBusy,
+                        onClick = {
+                            if (!isDbMaintenanceBusy) {
+                                showResetConfirmDialog = true
+                            }
+                        }
                     )
                 }
             }
@@ -449,7 +473,7 @@ fun SettingsScreen(
                         subtitle = "v${BuildConfig.VERSION_NAME} • Offline Double-Entry Engine",
                         showArrow = false,
                         icon = Icons.Default.Info,
-                        onClick = {}
+                        onClick = null
                     )
                 }
             }
@@ -460,7 +484,7 @@ fun SettingsScreen(
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = finColors.gold.copy(alpha = 0.10f)
+                            containerColor = finColors.goldContainer.copy(alpha = 0.45f)
                         ),
                         border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
@@ -475,7 +499,7 @@ fun SettingsScreen(
                                 Icon(
                                     imageVector = Icons.Default.PlayArrow,
                                     contentDescription = "Developer Lab",
-                                    tint = finColors.gold,
+                                    tint = finColors.onGoldContainer,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -484,7 +508,7 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp,
-                                    color = finColors.gold
+                                    color = finColors.onGoldContainer
                                 )
                             }
                             Text(

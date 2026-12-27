@@ -37,9 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.domain.tax.TaxAssessmentResult
+import com.fidluc.moneymanager.domain.tax.TaxRegime
 import com.fidluc.moneymanager.feature.tax.RegimeComparisonUiState
-import com.fidluc.moneymanager.feature.tax.engine.TaxAssessmentResult
-import com.fidluc.moneymanager.feature.tax.engine.TaxRegime
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @Composable
@@ -318,7 +318,7 @@ private fun RegimeSubCard(
                     )
                     Text(
                         text = subtitle,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -353,13 +353,13 @@ private fun RegimeSubCard(
             ) {
                 Text(
                     text = "Taxable: ${formatter.format(result.netTaxableNormalIncome)}",
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Text(
                 text = "Std Ded: ${formatter.format(result.standardDeduction)}",
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

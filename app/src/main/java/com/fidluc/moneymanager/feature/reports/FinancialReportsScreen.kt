@@ -1,12 +1,13 @@
 package com.fidluc.moneymanager.feature.reports
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,14 +81,21 @@ fun FinancialReportsScreen(
     val dateFormatPattern = LocalDateFormat.current
 
     var showDateRangePicker by remember { mutableStateOf(false) }
+    val initialPickerStartUtc = remember(uiState.customStartDate) {
+        FinancialReportsViewModel.localMillisToUtcMidnight(uiState.customStartDate)
+    }
+    val initialPickerEndUtc = remember(uiState.customEndDate) {
+        FinancialReportsViewModel.localMillisToUtcMidnight(uiState.customEndDate)
+    }
     val dateRangePickerState = rememberDateRangePickerState(
-        initialSelectedStartDateMillis = uiState.customStartDate,
-        initialSelectedEndDateMillis = uiState.customEndDate
+        initialSelectedStartDateMillis = initialPickerStartUtc,
+        initialSelectedEndDateMillis = initialPickerEndUtc
     )
 
     val createReportCsvLauncher = rememberLauncherForActivityResult(
         contract = CreateDocumentWithInitialUriContract("text/csv")
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         if (uri != null) {
             viewModel.exportReportToUri(uri)
         }
@@ -98,6 +106,7 @@ fun FinancialReportsScreen(
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         if (uri != null) {
             viewModel.exportReportToUri(uri)
         }
@@ -196,16 +205,20 @@ fun FinancialReportsScreen(
                             fileName = defaultFileName,
                             initialUri = reportsInitialUri
                         )
-                        if (isXlsx) {
-                            createReportXlsxLauncher.launch(request)
-                        } else {
-                            createReportCsvLauncher.launch(request)
+                        try {
+                            if (isXlsx) {
+                                createReportXlsxLauncher.launch(request)
+                            } else {
+                                createReportCsvLauncher.launch(request)
+                            }
+                        } catch (_: ActivityNotFoundException) {
+                            context.securityManager.clearAutoLockSuppression()
                         }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .height(52.dp),
+                        .heightIn(min = 52.dp),
                     enabled = !isExporting && !uiState.isLoadingPreview,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(12.dp)

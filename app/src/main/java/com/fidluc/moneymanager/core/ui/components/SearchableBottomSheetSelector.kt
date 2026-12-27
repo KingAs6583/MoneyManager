@@ -130,6 +130,7 @@ fun <T> SearchableBottomSheetSelector(
     isSectionHeader: (T) -> Boolean = { false },
     onClearSelection: (() -> Unit)? = null,
     onAddNewClick: (() -> Unit)? = null,
+    onAddNewWithQuery: ((String) -> Unit)? = null,
     addNewLabel: String = "+ Add New"
 ) {
     var showSheet by remember { mutableStateOf(false) }
@@ -164,6 +165,12 @@ fun <T> SearchableBottomSheetSelector(
                 {
                     showSheet = false
                     onClick()
+                }
+            },
+            onAddNewWithQuery = onAddNewWithQuery?.let { onClick ->
+                { query ->
+                    showSheet = false
+                    onClick(query)
                 }
             },
             addNewLabel = addNewLabel

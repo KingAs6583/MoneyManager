@@ -14,6 +14,7 @@
     public *** d(...);
     public *** i(...);
     public *** w(...);
+    public *** e(...);
 }
 
 # Room SQLite Database, DAOs & Entities
@@ -34,9 +35,9 @@
 -keepclasseswithmembers class * {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep class com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel { *; }
--keep class com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel { *; }
--keep class com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestoneModel { *; }
+-keep class com.fidluc.moneymanager.domain.tax.TaxProfileModel { *; }
+-keep class com.fidluc.moneymanager.domain.tax.TaxBracketModel { *; }
+-keep class com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestoneModel { *; }
 
 # Jetpack Compose & Material 3
 -keepclassmembers class * extends androidx.compose.ui.node.ModifierNodeElement {

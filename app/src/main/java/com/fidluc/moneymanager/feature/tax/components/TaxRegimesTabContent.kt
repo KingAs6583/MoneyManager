@@ -15,9 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.utils.PermissionManager
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.feature.tax.TaxRegimesViewModel
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 
 /**
  * Tab 0 of Tax & P&L: Tax Profile Summary, Universal / Regime Comparison,
@@ -81,7 +81,15 @@ fun TaxRegimesTabContent(
         item(key = "capital_gains", contentType = "capital_gains_card") {
             val capitalGainsState by viewModel.capitalGainsUiState.collectAsStateWithLifecycle()
             if (capitalGainsState.totalClosedTradesCount > 0 || capitalGainsState.summary.totalCapitalGainsTax != 0.0) {
-                CapitalGainsCard(state = capitalGainsState)
+                CapitalGainsCard(
+                    state = capitalGainsState,
+                    isIndiaProfile = isIndiaProfile,
+                    stcgRatePct = activeTaxProfile.stcgRate * 100.0,
+                    ltcgRatePct = activeTaxProfile.ltcgRate * 100.0,
+                    equityHoldingMonths = (activeTaxProfile.equityHoldingPeriodDays / 30).coerceAtLeast(
+                        1
+                    )
+                )
             }
         }
 
@@ -92,7 +100,11 @@ fun TaxRegimesTabContent(
                 taxHarvestingState.summary.totalHarvestableGains > 0.0 ||
                 taxHarvestingState.summary.totalUnrealizedLosses > 0.0
             ) {
-                TaxHarvestingCard(state = taxHarvestingState)
+                TaxHarvestingCard(
+                    state = taxHarvestingState,
+                    isIndiaProfile = isIndiaProfile,
+                    equityHoldingDays = activeTaxProfile.equityHoldingPeriodDays
+                )
             }
         }
 

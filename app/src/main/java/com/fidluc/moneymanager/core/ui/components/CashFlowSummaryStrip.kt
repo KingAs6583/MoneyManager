@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlin.math.abs
 
 /**
  * Standardized KPI Cash Flow strip used on Ledger, Analytics, and Dashboard.
@@ -52,8 +53,8 @@ fun CashFlowSummaryStrip(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(vertical = 12.dp, horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Column 1: Inflow
@@ -67,15 +68,17 @@ fun CashFlowSummaryStrip(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.6.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val inflowPrefix = if (inflow < 0.0) "-" else "+"
                     Text(
-                        text = "+${formatter.formatOverview(inflow)}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFeatureSettings = "tnum"
+                        text = "$inflowPrefix${formatter.formatOverview(abs(inflow))}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFeatureSettings = "tnum",
+                            fontSize = 15.sp
                         ),
                         fontWeight = FontWeight.Bold,
                         color = finColors.income,
@@ -96,15 +99,17 @@ fun CashFlowSummaryStrip(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.6.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val outflowPrefix = if (outflow < 0.0) "+" else "-"
                     Text(
-                        text = "-${formatter.formatOverview(outflow)}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFeatureSettings = "tnum"
+                        text = "$outflowPrefix${formatter.formatOverview(abs(outflow))}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFeatureSettings = "tnum",
+                            fontSize = 15.sp
                         ),
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense,
@@ -125,21 +130,26 @@ fun CashFlowSummaryStrip(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.6.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    val netPrefix = if (net > 0) "+" else ""
+                    val netPrefix = when {
+                        net > 0 -> "+"
+                        net < 0 -> "-"
+                        else -> ""
+                    }
                     val netColor = when {
                         net > 0 -> finColors.income
                         net < 0 -> finColors.expense
                         else -> MaterialTheme.colorScheme.onSurface
                     }
                     Text(
-                        text = "$netPrefix${formatter.formatOverview(net)}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFeatureSettings = "tnum"
+                        text = "$netPrefix${formatter.formatOverview(abs(net))}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFeatureSettings = "tnum",
+                            fontSize = 15.sp
                         ),
                         fontWeight = FontWeight.Bold,
                         color = netColor,

@@ -69,12 +69,12 @@ import com.fidluc.moneymanager.core.ui.icons.ChevronLeft
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.core.ui.util.openExportedFile
 import com.fidluc.moneymanager.core.ui.util.shareExportedFile
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
 import com.fidluc.moneymanager.feature.tax.components.DeductionEditorDialog
 import com.fidluc.moneymanager.feature.tax.components.RecordAdvanceTaxBottomSheet
 import com.fidluc.moneymanager.feature.tax.components.TaxPnlFlowsTabContent
 import com.fidluc.moneymanager.feature.tax.components.TaxPolicyConfigDialog
 import com.fidluc.moneymanager.feature.tax.components.TaxRegimesTabContent
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import kotlinx.coroutines.launch
 
 private enum class ProfilePickerMode {
@@ -102,12 +102,15 @@ fun TaxAndPnlScreen(
     val fiscalYearLabel by regimesViewModel.fiscalYearLabel.collectAsStateWithLifecycle()
     val profileSummaryState by regimesViewModel.taxProfileSummaryUiState.collectAsStateWithLifecycle()
     val lastExportedFile by regimesViewModel.lastExportedFile.collectAsStateWithLifecycle()
+    val isExporting by regimesViewModel.isExportingFlow.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showDeductionsDialog by remember { mutableStateOf(false) }
     var showTaxPolicyDialog by remember { mutableStateOf(false) }
     var showExportOptionsSheet by remember { mutableStateOf(false) }
-    var pendingExportTaxpayerType by remember { mutableStateOf(profileSummaryState.taxpayerType) }
+    var pendingExportTaxpayerType by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(profileSummaryState.taxpayerType)
+    }
     var profilePickerMode by remember { mutableStateOf<ProfilePickerMode?>(null) }
     var recordingAdvanceTaxMilestone by remember { mutableStateOf<AdvanceTaxMilestone?>(null) }
 
@@ -141,6 +144,7 @@ fun TaxAndPnlScreen(
                 showPrivacyToggle = true,
                 actions = {
                     IconButton(
+                        enabled = !isExporting,
                         onClick = {
                             pendingExportTaxpayerType = profileSummaryState.taxpayerType
                             showExportOptionsSheet = true
@@ -441,12 +445,14 @@ fun TaxAndPnlScreen(
             bankAccounts = bankAccounts,
             onDismiss = { recordingAdvanceTaxMilestone = null },
             onConfirm = { amount, bankAccountId, challanRef ->
-                regimesViewModel.recordAdvanceTaxPayment(
-                    amount = amount,
-                    bankAccountId = bankAccountId,
-                    challanRef = challanRef
-                )
-                recordingAdvanceTaxMilestone = null
+                if (regimesViewModel.recordAdvanceTaxPayment(
+                        amount = amount,
+                        bankAccountId = bankAccountId,
+                        challanRef = challanRef
+                    )
+                ) {
+                    recordingAdvanceTaxMilestone = null
+                }
             }
         )
     }
@@ -613,7 +619,7 @@ fun TaxAndPnlScreen(
                                             ) {
                                                 Text(
                                                     text = "Benchmark",
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
                                                     softWrap = false,

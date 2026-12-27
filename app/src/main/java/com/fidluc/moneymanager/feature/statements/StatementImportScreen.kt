@@ -1,6 +1,6 @@
 package com.fidluc.moneymanager.feature.statements
 
-import android.net.Uri
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -96,7 +95,6 @@ fun StatementImportScreen(
     val statementsInitialUri by viewModel.statementsFolderInitialUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
     var inlineAccountPrefill by remember {
         mutableStateOf<InlineAccountPromptState?>(null)
     }
@@ -117,8 +115,8 @@ fun StatementImportScreen(
             )
         )
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         if (uri != null) {
-            selectedFileUri = uri
             viewModel.onStatementFileSelected(uri)
         }
     }
@@ -197,7 +195,9 @@ fun StatementImportScreen(
                     }
                 )
             } else {
-                viewModel.closeSubScreen()
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    viewModel.closeSubScreen()
+                }
             }
         }
 
@@ -288,6 +288,8 @@ fun StatementImportScreen(
                         }
                         val scopedTotalCount =
                             remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
+                        val scopedSelectedForMoveCount =
+                            remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
 
                         StatementPreviewCommitStep(
                             accountSummaries = previewState.sandboxAccountSummaries,
@@ -362,9 +364,9 @@ fun StatementImportScreen(
                         )
                         if (showCommitUncatDialog) {
                             ConfirmationDialog(
-                                title = "Move Remaining as Uncategorized",
-                                message = "Move $scopedTotalCount selected transactions into the ledger? Any remaining unrecognized items (including P2P) will be marked Uncategorized.",
-                                confirmButtonText = "Move All ($scopedTotalCount)",
+                                title = "Move Queued Rows to Ledger",
+                                message = "Move $scopedSelectedForMoveCount row(s) queued for import into the ledger? Any remaining unrecognized items (including P2P) will be marked Uncategorized.",
+                                confirmButtonText = "Move Queued ($scopedSelectedForMoveCount)",
                                 onConfirm = {
                                     showCommitUncatDialog = false
                                     viewModel.commitAllSelected()
@@ -401,7 +403,11 @@ fun StatementImportScreen(
                                     onAccountSelected = { viewModel.setSelectedTargetAccount(it) },
                                     onSelectFileClick = {
                                         context.securityManager.suppressNextAutoLock()
-                                        filePickerLauncher.launch(statementsInitialUri)
+                                        try {
+                                            filePickerLauncher.launch(statementsInitialUri)
+                                        } catch (_: ActivityNotFoundException) {
+                                            context.securityManager.clearAutoLockSuppression()
+                                        }
                                     },
                                     onOpenSandbox = { viewModel.openPersistentSandbox() }
                                 )
@@ -417,7 +423,7 @@ fun StatementImportScreen(
                                     onToggleFlipSigns = { viewModel.onToggleFlipSigns(it) },
                                     onBackClick = { viewModel.setImportStep(1) },
                                     onDryRunClick = {
-                                        selectedFileUri?.let { uri ->
+                                        wizardState.selectedFileUri?.let { uri ->
                                             viewModel.generateImportPreview(uri)
                                         }
                                     }
@@ -510,7 +516,11 @@ fun StatementImportScreen(
                             onConfirm = {
                                 viewModel.dismissEncryptedFilePrompt()
                                 context.securityManager.suppressNextAutoLock()
-                                filePickerLauncher.launch(statementsInitialUri)
+                                try {
+                                    filePickerLauncher.launch(statementsInitialUri)
+                                } catch (_: ActivityNotFoundException) {
+                                    context.securityManager.clearAutoLockSuppression()
+                                }
                             },
                             onDismiss = { viewModel.dismissEncryptedFilePrompt() }
                         )
@@ -699,13 +709,13 @@ private fun StepProgressHeader(currentStep: Int) {
                         Icon(
                             Icons.Default.Check,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = finColors.onIncome,
                             modifier = Modifier.size(16.dp)
                         )
                     } else {
                         Text(
                             text = "$stepNumber",
-                            color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isCurrent) finColors.onWalletBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )

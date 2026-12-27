@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -27,10 +28,12 @@ import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import com.fidluc.moneymanager.domain.envelope.IncomeAllocationResult
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.feature.ledger.components.CategoryDisplayItem
 import com.fidluc.moneymanager.feature.ledger.components.PersonalDebtContactOption
+import com.fidluc.moneymanager.feature.ledger.components.SplitMode
+import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -39,7 +42,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -57,6 +59,13 @@ data class IncomeAllocationPostSaveSummary(
 )
 
 @Immutable
+data class IncomeAllocationPreview(
+    val result: IncomeAllocationResult,
+    val isInheritedFromParent: Boolean,
+    val parentCategoryName: String? = null
+)
+
+@Immutable
 data class TransactionEditPrefill(
     val tabIndex: Int, // 0 = Income, 1 = Expense, 2 = Transfer
     val baseAmount: Double,
@@ -69,7 +78,10 @@ data class TransactionEditPrefill(
     val taxAccountId: Long? = null,
     val frictionalCost: Double,
     val linkedAssetId: Long?,
-    val timestamp: Long
+    val timestamp: Long,
+    val isSplitEnabled: Boolean = false,
+    val splitMode: SplitMode = SplitMode.EXACT,
+    val splitParticipants: List<SplitParticipantUi> = emptyList()
 )
 
 class AddTransactionViewModel(
@@ -82,6 +94,12 @@ class AddTransactionViewModel(
     taxTemplateRepository: TaxTemplateRepository? = null,
     private val debtLoanRepository: DebtLoanRepository? = null
 ) : ViewModel() {
+
+    private val prefillLoader = TransactionEditPrefillLoader(
+        transactionRepository = transactionRepository,
+        accountRepository = accountRepository,
+        envelopeRepository = envelopeRepository
+    )
 
     val personalDebtContacts: StateFlow<List<PersonalDebtContactOption>> =
         (debtLoanRepository?.observeDebtLoanSummaries() ?: flowOf(emptyList()))
@@ -302,7 +320,9 @@ class AddTransactionViewModel(
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        grossTaxAmount: Double? = null,
+        grossFrictionalCost: Double? = null
     ) {
         viewModelScope.launch(Dispatchers.Default) {
             try {
@@ -313,13 +333,19 @@ class AddTransactionViewModel(
                     append("Split: ")
                     append(cleanDesc)
                     if (notes.isNotBlank()) {
-                        append(" — ")
+                        append(" - ")
                         append(notes.trim())
                     }
                 }
                 debtRepo.runInTransaction {
-                    transactionRepository.recordExpense(
-                        amount = myShare,
+                    val p2pDebitLegs = debtRepo.resolveSplitExpenseDebitLegs(
+                        friendShares = friendShares,
+                        notes = splitNote,
+                        timestamp = timestamp
+                    )
+                    transactionRepository.recordSplitExpense(
+                        myShare = myShare,
+                        additionalDebitLegs = p2pDebitLegs,
                         fromAccountId = fromAccountId,
                         categoryAccountId = categoryAccountId,
                         envelopeId = envelopeId,
@@ -329,20 +355,13 @@ class AddTransactionViewModel(
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
                         taxAccountId = taxAccountId,
-                        timestamp = timestamp
+                        timestamp = timestamp,
+                        grossTaxAmount = grossTaxAmount,
+                        grossFrictionalCost = grossFrictionalCost
                     )
-                    for ((friendName, shareAmount) in friendShares) {
-                        if (shareAmount > 0.0) {
-                            debtRepo.recordPersonalIouWithNetting(
-                                counterpartyName = friendName,
-                                action = DebtLoanRepository.PersonalIouAction.LEND,
-                                amount = shareAmount,
-                                bankAccountId = fromAccountId,
-                                notes = splitNote,
-                                timestamp = timestamp
-                            )
-                        }
-                    }
+                    debtRepo.syncDebtStatusesForAccounts(
+                        p2pDebitLegs.map { it.accountId }.toSet()
+                    )
                 }
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
@@ -351,6 +370,99 @@ class AddTransactionViewModel(
             }
         }
     }
+
+    fun updateSplitExpense(
+        journalId: Long,
+        myShare: Double,
+        friendShares: List<Pair<String, Double>>,
+        fromAccountId: Long,
+        categoryAccountId: Long,
+        envelopeId: Long?,
+        description: String,
+        notes: String,
+        linkedAssetId: Long? = null,
+        taxAmount: Double = 0.0,
+        frictionalCost: Double = 0.0,
+        taxAccountId: Long? = null,
+        timestamp: Long = System.currentTimeMillis(),
+        grossTaxAmount: Double? = null,
+        grossFrictionalCost: Double? = null
+    ) {
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val debtRepo = debtLoanRepository
+                    ?: throw IllegalStateException("DebtLoanRepository is required to split expenses")
+                val cleanDesc = description.ifBlank { "Split Expense" }
+                val splitNote = buildString {
+                    append("Split: ")
+                    append(cleanDesc)
+                    if (notes.isNotBlank()) {
+                        append(" - ")
+                        append(notes.trim())
+                    }
+                }
+                debtRepo.runInTransaction {
+                    val existing = transactionRepository.observeTransactionById(journalId).first()
+                    val oldDebitLegs = existing?.legs?.filter { it.entryType == EntryType.DEBIT }
+                        ?: emptyList()
+                    val oldAccountIds = oldDebitLegs.map { it.accountId }.toSet()
+
+                    if (existing != null && transactionRepository.isSplitExpenseJournal(existing.journal)) {
+                        debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
+                    }
+
+                    val excludedPayableOffsets = oldDebitLegs
+                        .groupBy { it.accountId }
+                        .mapValues { (_, legsForAcc) ->
+                            FinancialMathUtils.roundFiat(legsForAcc.sumOf { it.amount })
+                        }
+
+                    val p2pDebitLegs = debtRepo.resolveSplitExpenseDebitLegs(
+                        friendShares = friendShares,
+                        notes = splitNote,
+                        timestamp = timestamp,
+                        excludedPayableOffsets = excludedPayableOffsets
+                    )
+                    transactionRepository.updateSplitExpense(
+                        journalId = journalId,
+                        myShare = myShare,
+                        additionalDebitLegs = p2pDebitLegs,
+                        fromAccountId = fromAccountId,
+                        categoryAccountId = categoryAccountId,
+                        envelopeId = envelopeId,
+                        description = cleanDesc,
+                        notes = notes,
+                        linkedAssetId = linkedAssetId,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
+                        taxAccountId = taxAccountId,
+                        timestamp = timestamp,
+                        grossTaxAmount = grossTaxAmount,
+                        grossFrictionalCost = grossFrictionalCost
+                    )
+                    val newAccountIds = p2pDebitLegs.map { it.accountId }.toSet()
+                    debtRepo.syncDebtStatusesForAccounts(oldAccountIds + newAccountIds)
+                }
+                _saveSuccessEvent.emit(Unit)
+                triggerAchievementCheck()
+            } catch (e: Exception) {
+                _errorChannel.trySend(e.message ?: "Failed to update split expense")
+            }
+        }
+    }
+
+    suspend fun computeIncomeAllocationPreview(
+        amount: Double,
+        taxAmount: Double,
+        frictionalCost: Double,
+        categoryAccountId: Long?
+    ): IncomeAllocationPreview? = prefillLoader.computeIncomeAllocationPreview(
+        amount = amount,
+        taxAmount = taxAmount,
+        frictionalCost = frictionalCost,
+        categoryAccountId = categoryAccountId,
+        incomeCategories = incomeCategoriesState.value
+    )
 
     fun saveIncome(
         amount: Double,
@@ -364,12 +476,19 @@ class AddTransactionViewModel(
         timestamp: Long = System.currentTimeMillis()
     ) {
         viewModelScope.launch(Dispatchers.Default) {
+            val startMs = System.currentTimeMillis()
             try {
-                val categoryRules =
+                val selectedCategory =
+                    incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }
+                val directRules =
                     envelopeRepository.getRulesForIncomeCategorySync(categoryAccountId)
-                val categoryName =
-                    incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }?.name
-                        ?: "Income"
+                val categoryRules = directRules.ifEmpty {
+                    selectedCategory?.parentId?.let { parentId ->
+                        envelopeRepository.getRulesForIncomeCategorySync(parentId)
+                    } ?: emptyList()
+                }
+                val rulesMs = System.currentTimeMillis() - startMs
+                val categoryName = selectedCategory?.name ?: "Income"
 
                 val (journalId, allocationResult) = if (categoryRules.isNotEmpty()) {
                     val activeEnvelopes =
@@ -435,6 +554,11 @@ class AddTransactionViewModel(
                         allocationResult = allocationResult
                     )
                 )
+                val totalMs = System.currentTimeMillis() - startMs
+                com.fidluc.moneymanager.core.utils.AppLogger.d(
+                    "SaveTiming",
+                    "saveIncome total=${totalMs}ms rules=${rulesMs}ms journalId=$journalId"
+                )
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
@@ -471,112 +595,8 @@ class AddTransactionViewModel(
         }
     }
 
-    fun loadTransactionForEdit(journalId: Long): Flow<TransactionEditPrefill?> {
-        return combine(
-            transactionRepository.observeTransactionById(journalId),
-            accountRepository.observeAllAccountsIncludingArchived()
-        ) { journalWithLegs, accounts ->
-            if (journalWithLegs == null) return@combine null
-
-            val journal = journalWithLegs.journal
-            val legs = journalWithLegs.legs
-            val accountsById = accounts.associateBy { it.id }
-
-            val debitLegs = legs.filter { it.entryType == EntryType.DEBIT }
-            val creditLegs = legs.filter { it.entryType == EntryType.CREDIT }
-
-            val hasIncomeCategory =
-                creditLegs.any { accountsById[it.accountId]?.type == AccountType.INCOME }
-            val hasExpenseCategory =
-                debitLegs.any { accountsById[it.accountId]?.type == AccountType.EXPENSE }
-
-            val notes = legs.firstOrNull { it.notes.isNotBlank() }?.notes ?: ""
-            val legEnvelopeId = legs.firstOrNull { it.envelopeId != null }?.envelopeId
-
-            when {
-                hasIncomeCategory -> {
-                    val incomeCreditLeg =
-                        creditLegs.firstOrNull { accountsById[it.accountId]?.type == AccountType.INCOME }
-                            ?: creditLegs.firstOrNull()
-                    val depositDebitLeg = debitLegs.firstOrNull {
-                        val acc = accountsById[it.accountId]
-                        acc != null && acc.type == AccountType.ASSET && (acc.subType == AccountSubType.BANK || acc.subType == AccountSubType.CASH || acc.subType == AccountSubType.BROKERAGE)
-                    } ?: debitLegs.firstOrNull()
-
-                    val baseAmount = incomeCreditLeg?.amount ?: debitLegs.sumOf { it.amount }
-
-                    TransactionEditPrefill(
-                        tabIndex = 0,
-                        baseAmount = baseAmount,
-                        primaryAccountId = depositDebitLeg?.accountId,
-                        secondaryAccountId = incomeCreditLeg?.accountId,
-                        envelopeId = legEnvelopeId,
-                        description = journal.description,
-                        notes = notes,
-                        taxAmount = journal.taxAmount,
-                        frictionalCost = journal.frictionalCost,
-                        linkedAssetId = journal.linkedAssetId,
-                        timestamp = journal.timestamp
-                    )
-                }
-
-                hasExpenseCategory -> {
-                    val expenseDebitLeg =
-                        debitLegs.firstOrNull { accountsById[it.accountId]?.type == AccountType.EXPENSE }
-                            ?: debitLegs.firstOrNull()
-                    val paymentCreditLeg = creditLegs.firstOrNull {
-                        val acc = accountsById[it.accountId]
-                        acc != null && (
-                                (acc.type == AccountType.ASSET && (acc.subType == AccountSubType.BANK || acc.subType == AccountSubType.CASH || acc.subType == AccountSubType.BROKERAGE)) ||
-                                        (acc.type == AccountType.LIABILITY && acc.subType == AccountSubType.CREDIT_CARD)
-                                )
-                    } ?: creditLegs.firstOrNull()
-
-                    val grossAmount = expenseDebitLeg?.amount ?: paymentCreditLeg?.amount ?: 0.0
-                    val isLumpedSingleDebit = debitLegs.size <= 1
-                    val baseAmount = if (isLumpedSingleDebit) {
-                        (grossAmount - journal.taxAmount - journal.frictionalCost).coerceAtLeast(0.0)
-                    } else {
-                        grossAmount
-                    }
-
-                    TransactionEditPrefill(
-                        tabIndex = 1,
-                        baseAmount = baseAmount,
-                        primaryAccountId = paymentCreditLeg?.accountId,
-                        secondaryAccountId = expenseDebitLeg?.accountId,
-                        envelopeId = legEnvelopeId,
-                        description = journal.description,
-                        notes = notes,
-                        taxAmount = journal.taxAmount,
-                        frictionalCost = journal.frictionalCost,
-                        linkedAssetId = journal.linkedAssetId,
-                        timestamp = journal.timestamp
-                    )
-                }
-
-                else -> {
-                    val fromLeg = creditLegs.firstOrNull()
-                    val toLeg = debitLegs.firstOrNull()
-                    val baseAmount = fromLeg?.amount ?: toLeg?.amount ?: 0.0
-
-                    TransactionEditPrefill(
-                        tabIndex = 2,
-                        baseAmount = baseAmount,
-                        primaryAccountId = fromLeg?.accountId,
-                        secondaryAccountId = toLeg?.accountId,
-                        envelopeId = legEnvelopeId,
-                        description = journal.description,
-                        notes = notes,
-                        taxAmount = journal.taxAmount,
-                        frictionalCost = journal.frictionalCost,
-                        linkedAssetId = journal.linkedAssetId,
-                        timestamp = journal.timestamp
-                    )
-                }
-            }
-        }.flowOn(Dispatchers.Default)
-    }
+    fun loadTransactionForEdit(journalId: Long): Flow<TransactionEditPrefill?> =
+        prefillLoader.loadTransactionForEdit(journalId)
 
     fun updateExpense(
         journalId: Long,
@@ -592,22 +612,52 @@ class AddTransactionViewModel(
         taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             try {
-                transactionRepository.updateExpense(
-                    journalId = journalId,
-                    amount = amount,
-                    fromAccountId = fromAccountId,
-                    categoryAccountId = categoryAccountId,
-                    envelopeId = envelopeId,
-                    description = description.ifBlank { "Expense" },
-                    notes = notes,
-                    linkedAssetId = linkedAssetId,
-                    taxAmount = taxAmount,
-                    frictionalCost = frictionalCost,
-                    taxAccountId = taxAccountId,
-                    timestamp = timestamp
-                )
+                val debtRepo = debtLoanRepository
+                if (debtRepo != null) {
+                    debtRepo.runInTransaction {
+                        val existing =
+                            transactionRepository.observeTransactionById(journalId).first()
+                        val oldDebitLegs =
+                            existing?.legs?.filter { it.entryType == EntryType.DEBIT }
+                                ?: emptyList()
+                        val oldAccountIds = oldDebitLegs.map { it.accountId }.toSet()
+                        if (existing != null && transactionRepository.isSplitExpenseJournal(existing.journal)) {
+                            debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
+                        }
+                        transactionRepository.updateExpense(
+                            journalId = journalId,
+                            amount = amount,
+                            fromAccountId = fromAccountId,
+                            categoryAccountId = categoryAccountId,
+                            envelopeId = envelopeId,
+                            description = description.ifBlank { "Expense" },
+                            notes = notes,
+                            linkedAssetId = linkedAssetId,
+                            taxAmount = taxAmount,
+                            frictionalCost = frictionalCost,
+                            taxAccountId = taxAccountId,
+                            timestamp = timestamp
+                        )
+                        debtRepo.syncDebtStatusesForAccounts(oldAccountIds)
+                    }
+                } else {
+                    transactionRepository.updateExpense(
+                        journalId = journalId,
+                        amount = amount,
+                        fromAccountId = fromAccountId,
+                        categoryAccountId = categoryAccountId,
+                        envelopeId = envelopeId,
+                        description = description.ifBlank { "Expense" },
+                        notes = notes,
+                        linkedAssetId = linkedAssetId,
+                        taxAmount = taxAmount,
+                        frictionalCost = frictionalCost,
+                        taxAccountId = taxAccountId,
+                        timestamp = timestamp
+                    )
+                }
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
@@ -628,20 +678,70 @@ class AddTransactionViewModel(
         frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             try {
-                transactionRepository.updateIncome(
-                    journalId = journalId,
-                    amount = amount,
-                    toAccountId = toAccountId,
-                    categoryAccountId = categoryAccountId,
-                    description = description.ifBlank { "Income" },
-                    notes = notes,
-                    taxAmount = taxAmount,
-                    taxAccountId = taxAccountId,
-                    frictionalCost = frictionalCost,
-                    timestamp = timestamp
-                )
+                transactionRepository.runInTransaction {
+                    transactionRepository.updateIncome(
+                        journalId = journalId,
+                        amount = amount,
+                        toAccountId = toAccountId,
+                        categoryAccountId = categoryAccountId,
+                        description = description.ifBlank { "Income" },
+                        notes = notes,
+                        taxAmount = taxAmount,
+                        taxAccountId = taxAccountId,
+                        frictionalCost = frictionalCost,
+                        timestamp = timestamp
+                    )
+                    val selectedCategory =
+                        incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }
+                    val directRules =
+                        envelopeRepository.getRulesForIncomeCategorySync(categoryAccountId)
+                    val categoryRules = directRules.ifEmpty {
+                        selectedCategory?.parentId?.let { parentId ->
+                            envelopeRepository.getRulesForIncomeCategorySync(parentId)
+                        } ?: emptyList()
+                    }
+                    val allocationPairs = if (categoryRules.isNotEmpty()) {
+                        val activeEnvelopes =
+                            envelopeRepository.observeActiveEnvelopes().first()
+                                .associateBy { it.id }
+                        val previousAllocations = envelopeRepository
+                            .getEnvelopeTransactionsByJournalId(journalId)
+                            .filter { it.transferToEnvelopeId == null && it.amount > 0.0 }
+                            .groupBy { it.envelopeId }
+                            .mapValues { (_, list) -> list.sumOf { it.amount } }
+                        val balances = envelopeRepository.observeEnvelopeBalances().first()
+                            .associate { tuple ->
+                                val prev = previousAllocations[tuple.envelopeId] ?: 0.0
+                                tuple.envelopeId to (tuple.currentBalance - prev)
+                            }
+                        val netDeposit =
+                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                (amount - taxAmount - frictionalCost).coerceAtLeast(0.0)
+                            )
+                        val result = EnvelopeAllocationEngine.calculateAllocations(
+                            incomeAmount = netDeposit,
+                            activeRules = categoryRules,
+                            envelopeMap = activeEnvelopes,
+                            currentBalances = balances
+                        )
+                        result.allocations.flatMap { alloc ->
+                            val list = mutableListOf(Pair(alloc.envelopeId, alloc.allocatedAmount))
+                            if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
+                                list.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
+                            }
+                            list
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    envelopeRepository.replaceIncomeAllocationsForJournal(
+                        journalId = journalId,
+                        allocations = allocationPairs,
+                        timestamp = timestamp
+                    )
+                }
                 _saveSuccessEvent.emit(Unit)
                 triggerAchievementCheck()
             } catch (e: Exception) {
@@ -687,37 +787,46 @@ class AddTransactionViewModel(
         initialBalance: Double
     ): Long? {
         return try {
-            val stdName = name.toStandardizedName()
-            val newId = accountRepository.createAccount(
-                name = stdName,
-                type = type,
-                subType = subType
-            )
-            if (initialBalance > 0.0) {
-                val allAccounts = accountRepository.observeAllAccountsIncludingArchived().first()
-                val accounts = allAccounts.filter { it.type == AccountType.EQUITY }
-                val equityId = accounts.firstOrNull {
-                    it.isActive && it.name.contains("Opening Balances Equity", ignoreCase = true)
-                }?.id
-                    ?: accounts.firstOrNull {
-                        it.name.contains("Opening Balances Equity", ignoreCase = true)
-                    }?.id
-                    ?: accounts.firstOrNull { it.isActive }?.id
-                    ?: accounts.firstOrNull()?.id
-                    ?: accountRepository.createAccount(
-                        name = "Opening Balances Equity",
-                        type = AccountType.EQUITY,
-                        subType = AccountSubType.CAPITAL
-                    )
-                transactionRepository.recordOpeningBalance(
-                    amount = initialBalance,
-                    accountId = newId,
-                    openingEquityAccountId = equityId,
-                    accountName = stdName,
-                    accountType = type
-                )
+            require(initialBalance.isFinite() && initialBalance >= 0.0) {
+                "Initial balance must be finite and non-negative"
             }
-            newId
+            val stdName = name.toStandardizedName()
+            transactionRepository.runInTransaction {
+                val newId = accountRepository.createAccount(
+                    name = stdName,
+                    type = type,
+                    subType = subType
+                )
+                if (initialBalance > 0.0) {
+                    val allAccounts =
+                        accountRepository.observeAllAccountsIncludingArchived().first()
+                    val accounts = allAccounts.filter { it.type == AccountType.EQUITY }
+                    val equityId = accounts.firstOrNull {
+                        it.isActive && it.name.contains(
+                            "Opening Balances Equity",
+                            ignoreCase = true
+                        )
+                    }?.id
+                        ?: accounts.firstOrNull {
+                            it.name.contains("Opening Balances Equity", ignoreCase = true)
+                        }?.id
+                        ?: accounts.firstOrNull { it.isActive }?.id
+                        ?: accounts.firstOrNull()?.id
+                        ?: accountRepository.createAccount(
+                            name = "Opening Balances Equity",
+                            type = AccountType.EQUITY,
+                            subType = AccountSubType.CAPITAL
+                        )
+                    transactionRepository.recordOpeningBalance(
+                        amount = initialBalance,
+                        accountId = newId,
+                        openingEquityAccountId = equityId,
+                        accountName = stdName,
+                        accountType = type
+                    )
+                }
+                newId
+            }
         } catch (e: Exception) {
             _errorChannel.trySend(e.message ?: "Failed to create account")
             null

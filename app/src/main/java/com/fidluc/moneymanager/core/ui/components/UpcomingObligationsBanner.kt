@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,10 +83,11 @@ fun UpcomingObligationsBanner(
             // Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -103,6 +102,8 @@ fun UpcomingObligationsBanner(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = if (hasOverdue) finColors.rose else finColors.gold
                     )
                 }
@@ -111,13 +112,15 @@ fun UpcomingObligationsBanner(
                     if (overdueCount > 0) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = finColors.rose.copy(alpha = 0.18f)
+                            color = finColors.roseContainer.copy(alpha = 0.65f)
                         ) {
                             Text(
                                 text = "$overdueCount Overdue",
-                                fontSize = 10.sp,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = finColors.rose,
+                                color = finColors.onRoseContainer,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -125,13 +128,15 @@ fun UpcomingObligationsBanner(
                     if (dueSoonCount > 0) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = finColors.gold.copy(alpha = 0.18f)
+                            color = finColors.goldContainer.copy(alpha = 0.65f)
                         ) {
                             Text(
                                 text = "$dueSoonCount Due Soon",
-                                fontSize = 10.sp,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = finColors.gold,
+                                color = finColors.onGoldContainer,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -150,6 +155,7 @@ fun UpcomingObligationsBanner(
             ) {
                 items.forEach { item ->
                     Surface(
+                        onClick = { onItemClick(item.id) },
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
@@ -158,38 +164,43 @@ fun UpcomingObligationsBanner(
                                 alpha = 0.2f
                             )
                         ),
-                        modifier = Modifier
-                            .width(170.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onItemClick(item.id) }
+                        modifier = Modifier.widthIn(min = 170.dp, max = 230.dp)
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = item.subtitle,
-                                    fontSize = 10.sp,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = formatter.subtitleMaxLines,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = if (item.isOverdue) finColors.rose.copy(alpha = 0.15f) else finColors.gold.copy(
-                                        alpha = 0.15f
-                                    )
+                                    color = if (item.isOverdue) {
+                                        finColors.roseContainer.copy(alpha = 0.65f)
+                                    } else {
+                                        finColors.goldContainer.copy(alpha = 0.65f)
+                                    }
                                 ) {
                                     Text(
                                         text = item.badgeText,
-                                        fontSize = 9.sp,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (item.isOverdue) finColors.rose else finColors.gold,
+                                        color = if (item.isOverdue) {
+                                            finColors.onRoseContainer
+                                        } else {
+                                            finColors.onGoldContainer
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(
-                                            horizontal = 4.dp,
+                                            horizontal = 5.dp,
                                             vertical = 2.dp
                                         )
                                     )

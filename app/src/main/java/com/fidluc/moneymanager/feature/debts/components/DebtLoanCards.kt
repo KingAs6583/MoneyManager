@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,9 +93,9 @@ fun BankLoanCard(
 
                         Spacer(modifier = Modifier.height(2.dp))
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
@@ -104,7 +105,7 @@ fun BankLoanCard(
                             ) {
                                 Text(
                                     text = if (isSettled) "Settled" else "Active Loan",
-                                    fontSize = 9.sp,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSettled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -118,7 +119,7 @@ fun BankLoanCard(
                                 ) {
                                     Text(
                                         text = "${loan.interestRate}% p.a.",
-                                        fontSize = 9.sp,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(
@@ -139,15 +140,13 @@ fun BankLoanCard(
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(4.dp),
-                                        color = if (daysUntilDue == 0) finColors.rose.copy(alpha = 0.15f) else finColors.gold.copy(
-                                            alpha = 0.16f
-                                        )
+                                        color = if (daysUntilDue == 0) finColors.roseContainer else finColors.goldContainer
                                     ) {
                                         Text(
                                             text = emiDueLabel,
-                                            fontSize = 9.sp,
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (daysUntilDue == 0) finColors.rose else finColors.gold,
+                                            color = if (daysUntilDue == 0) finColors.onRoseContainer else finColors.onGoldContainer,
                                             modifier = Modifier.padding(
                                                 horizontal = 5.dp,
                                                 vertical = 2.dp
@@ -160,13 +159,13 @@ fun BankLoanCard(
                             if (!loan.assetName.isNullOrBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = finColors.walletBlue.copy(alpha = 0.12f)
+                                    color = finColors.walletBlueContainer
                                 ) {
                                     Text(
                                         text = "Collateral: ${loan.assetName}",
-                                        fontSize = 9.sp,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = finColors.walletBlue,
+                                        color = finColors.onWalletBlueContainer,
                                         maxLines = formatter.subtitleMaxLines,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(
@@ -247,7 +246,7 @@ fun BankLoanCard(
                     TextButton(
                         onClick = onCardClick,
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                        modifier = Modifier.height(30.dp)
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) {
                         Text(
                             text = "Loan Details \u203A",
@@ -260,7 +259,7 @@ fun BankLoanCard(
 
                     IconButton(
                         onClick = onEditClick,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,

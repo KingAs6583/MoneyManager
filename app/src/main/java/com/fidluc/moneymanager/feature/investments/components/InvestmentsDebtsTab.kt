@@ -69,6 +69,7 @@ import com.fidluc.moneymanager.feature.investments.DebtsTabUiState
 import com.fidluc.moneymanager.feature.investments.UrgentObligationType
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @Composable
@@ -589,7 +590,7 @@ private fun PersonalDebtObligationCard(
                             ) {
                                 Text(
                                     text = if (isSettled) "Settled" else if (isLent) "Lent" else "Borrowed",
-                                    fontSize = 9.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSettled) MaterialTheme.colorScheme.onSurfaceVariant else if (isLent) finColors.income else finColors.rose,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -599,7 +600,7 @@ private fun PersonalDebtObligationCard(
                                 val now = System.currentTimeMillis()
                                 val isOverdue = debt.dueDate < now
                                 val overdueDays = if (isOverdue) {
-                                    java.util.concurrent.TimeUnit.MILLISECONDS.toDays(now - debt.dueDate)
+                                    TimeUnit.MILLISECONDS.toDays(now - debt.dueDate)
                                         .coerceAtLeast(1L)
                                 } else 0L
                                 Surface(
@@ -612,7 +613,7 @@ private fun PersonalDebtObligationCard(
                                             debt.dueDate,
                                             dateFormatPattern
                                         ),
-                                        fontSize = 9.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isOverdue) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(

@@ -57,6 +57,7 @@ class LoanDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+    private val isRepaymentInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val summaryFlow: Flow<DebtLoanSummaryTuple?> = debtLoanRepository
         .observeDebtLoanSummaries()
@@ -198,6 +199,7 @@ class LoanDetailViewModel(
         notes: String = ""
     ) {
         val currentSummary = loanCoreState.value.summary ?: return
+        if (!isRepaymentInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.recordLoanEmiRepayment(
@@ -212,6 +214,8 @@ class LoanDetailViewModel(
                 _userMessage.trySend("EMI repayment recorded successfully.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record EMI repayment")
+            } finally {
+                isRepaymentInFlight.set(false)
             }
         }
     }

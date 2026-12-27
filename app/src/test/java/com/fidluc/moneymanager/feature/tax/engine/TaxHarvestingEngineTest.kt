@@ -2,6 +2,8 @@ package com.fidluc.moneymanager.feature.tax.engine
 
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.TaxHarvestingEngine
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.concurrent.TimeUnit

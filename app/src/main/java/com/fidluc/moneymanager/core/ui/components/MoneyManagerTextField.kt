@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -24,7 +25,7 @@ fun MoneyManagerTextField(
     trailingIcon: (@Composable () -> Unit)? = null,
     isError: Boolean = false,
     supportingText: (@Composable () -> Unit)? = null,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = true,
     readOnly: Boolean = false,
@@ -66,10 +67,15 @@ fun MoneyManagerTextField(
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.financialColors.walletBlue,
+            focusedLabelColor = MaterialTheme.financialColors.walletBlue,
+            cursorColor = MaterialTheme.financialColors.walletBlue,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-            errorBorderColor = MaterialTheme.financialColors.coral
+            errorBorderColor = MaterialTheme.financialColors.coral,
+            errorLabelColor = MaterialTheme.financialColors.coral,
+            errorCursorColor = MaterialTheme.financialColors.coral,
+            errorSupportingTextColor = MaterialTheme.financialColors.coral
         )
     )
 }

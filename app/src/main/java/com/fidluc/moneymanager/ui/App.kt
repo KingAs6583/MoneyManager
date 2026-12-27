@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -27,11 +28,11 @@ import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.achievements.components.MilestoneCelebrationDialog
 import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.ui.privacy.SettingsActions
 import com.fidluc.moneymanager.core.ui.privacy.UiPreferences
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.ui.navigation.AppBottomNavBar
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import com.fidluc.moneymanager.ui.navigation.graphs.accountsNavGraph
@@ -72,7 +73,9 @@ fun App(
     onUnlockRequested: () -> Unit = {},
     lockErrorMessage: String? = null,
     canDisableLockToRecover: Boolean = false,
-    onDisableLockAndRecover: () -> Unit = {}
+    onDisableLockAndRecover: () -> Unit = {},
+    canUseDevicePinToRecover: Boolean = false,
+    onUseDevicePinRequested: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as MoneyManagerApplication
@@ -225,7 +228,9 @@ fun App(
                         AppBottomNavBar(navController = navController)
                     }
                 },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isLocked) Modifier.clearAndSetSemantics {} else Modifier)
             ) { innerPadding ->
                 NavHost(
                     navController = navController,
@@ -307,7 +312,9 @@ fun App(
                     onUnlockRequested = onUnlockRequested,
                     errorMessage = lockErrorMessage,
                     canDisableLockToRecover = canDisableLockToRecover,
-                    onDisableLockAndRecover = onDisableLockAndRecover
+                    onDisableLockAndRecover = onDisableLockAndRecover,
+                    canUseDevicePinToRecover = canUseDevicePinToRecover,
+                    onUseDevicePinRequested = onUseDevicePinRequested
                 )
             }
 

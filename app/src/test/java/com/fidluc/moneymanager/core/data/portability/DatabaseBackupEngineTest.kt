@@ -145,4 +145,174 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
 
         assertTrue(plaintext.contentEquals(decryptedOut.toByteArray()))
     }
+
+    @Test
+    fun backupSqliteValidator_rejectsBackupMissingNewV1Columns() {
+        val missingTargets = listOf(
+            "journal_entries" to "split_gross_tax_amount",
+            "journal_entries" to "split_gross_friction_amount",
+            "ledger_entries" to "posting_tag",
+            "recurring_transactions" to "debt_loan_id",
+            "transaction_bookmarks" to "debt_loan_id"
+        )
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val templateFile = File(context.cacheDir, "v1_template.db")
+        val testFile = File(context.cacheDir, "missing_cols_test.db")
+        try {
+            if (templateFile.exists()) templateFile.delete()
+            val roomDb = androidx.room.Room.databaseBuilder(
+                context,
+                com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
+                templateFile.absolutePath
+            ).build()
+            roomDb.openHelper.writableDatabase
+            DatabaseBackupEngine.checkpointWal(roomDb)
+            roomDb.close()
+
+            for ((dropTable, dropCol) in missingTargets) {
+                if (testFile.exists()) testFile.delete()
+                templateFile.copyTo(testFile, overwrite = true)
+                val sdb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                    testFile.absolutePath,
+                    null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                )
+                try {
+                    val cols = mutableListOf<String>()
+                    sdb.rawQuery("PRAGMA table_info(\"$dropTable\");", null).use { c ->
+                        while (c.moveToNext()) {
+                            val colName = c.getString(c.getColumnIndexOrThrow("name"))
+                            if (colName != dropCol) cols.add("\"$colName\"")
+                        }
+                    }
+                    sdb.execSQL("ALTER TABLE \"$dropTable\" RENAME TO \"${dropTable}_old\";")
+                    sdb.execSQL("CREATE TABLE \"$dropTable\" AS SELECT ${cols.joinToString(", ")} FROM \"${dropTable}_old\";")
+                    sdb.execSQL("DROP TABLE \"${dropTable}_old\";")
+                } finally {
+                    sdb.close()
+                }
+                val (isValid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                    testFile,
+                    requireExportMetadata = false
+                )
+                assertFalse(
+                    "Validator must reject backup missing $dropTable.$dropCol (got: $reason)",
+                    isValid
+                )
+                if (dropTable == "ledger_entries" && dropCol == "posting_tag") {
+                    val (isMergeValid, mergeReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                        testFile,
+                        requireExportMetadata = false,
+                        allowLegacyMissingPostingTag = true
+                    )
+                    assertTrue(
+                        "Merge validator must allow legacy backup missing ledger_entries.posting_tag (got: $mergeReason)",
+                        isMergeValid
+                    )
+                }
+            }
+        } finally {
+            templateFile.delete()
+            testFile.delete()
+        }
+    }
+
+    @Test
+    fun createQuickBackup_succeedsWithConsistentSnapshotLock() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveDbFile =
+            context.getDatabasePath(com.fidluc.moneymanager.data.database.MoneyManagerDatabase.DATABASE_NAME)
+        liveDbFile.parentFile?.mkdirs()
+        liveDbFile.writeBytes(ByteArray(120).apply {
+            "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(this)
+        })
+        val walFile = File("${liveDbFile.absolutePath}-wal")
+        if (walFile.exists()) walFile.delete()
+
+        val item = DatabaseBackupEngine.createQuickBackup(
+            context = context,
+            database = db,
+            password = null
+        )
+        try {
+            assertTrue(item.file.exists())
+            assertTrue(item.sizeBytes >= 16L)
+            assertFalse(item.isEncrypted)
+        } finally {
+            item.file.delete()
+        }
+    }
+
+    @Test
+    fun resetToProductionDefaults_clearsAndReseedsCleanlyUnderMaintenanceLock() =
+        kotlinx.coroutines.runBlocking {
+            db.resetToProductionDefaults()
+            val stats = db.getDatabaseStats()
+            assertTrue("Production defaults should seed accounts", stats.accountsCount > 0)
+            assertEquals("Production defaults should have 0 journals", 0, stats.journalEntriesCount)
+        }
+
+    @Test
+    fun optimizeDatabase_completesUnderMaintenanceLock() = kotlinx.coroutines.runBlocking {
+        val result = db.optimizeDatabase()
+        assertTrue("optimizeDatabase should succeed: ${result.exceptionOrNull()}", result.isSuccess)
+    }
+
+    @Test
+    fun updateAllAccountsCurrency_updatesEveryAccount() = kotlinx.coroutines.runBlocking {
+        db.resetToProductionDefaults()
+        db.accountDao().updateAllAccountsCurrency("USD")
+        val accounts = db.accountDao().getAllAccounts()
+        assertTrue("Expected seeded accounts", accounts.isNotEmpty())
+        assertTrue(
+            "Expected every account currency to be USD",
+            accounts.all { it.currency == "USD" }
+        )
+    }
+
+    @Test
+    fun withConsistentSnapshotLock_holdsTransactionBarrierAndReleasesIt() =
+        kotlinx.coroutines.runBlocking {
+            db.resetToProductionDefaults()
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val liveDbFile =
+                context.getDatabasePath(com.fidluc.moneymanager.data.database.MoneyManagerDatabase.DATABASE_NAME)
+            var inTxInsideLock = false
+            val value = DatabaseBackupEngine.withConsistentSnapshotLock(db, liveDbFile) {
+                inTxInsideLock = db.openHelper.writableDatabase.inTransaction()
+                42
+            }
+            assertEquals(42, value)
+            assertTrue("Expected active SQLite transaction barrier inside lock", inTxInsideLock)
+            assertTrue(
+                "Expected transaction barrier to be released after lock",
+                !db.openHelper.writableDatabase.inTransaction()
+            )
+        }
+
+    @Test
+    fun seedDemoData_and_resetToProductionDefaults_preserveForeignKeys() =
+        kotlinx.coroutines.runBlocking {
+            db.seedDemoData()
+            db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { cursor ->
+                assertEquals("Expected zero FK violations after seedDemoData", 0, cursor.count)
+            }
+            assertTrue("Expected demo accounts seeded", db.getDatabaseStats().accountsCount > 0)
+
+            db.resetToProductionDefaults()
+            db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { cursor ->
+                assertEquals(
+                    "Expected zero FK violations after resetToProductionDefaults",
+                    0,
+                    cursor.count
+                )
+            }
+            val stats = db.getDatabaseStats()
+            assertTrue("Expected production default accounts seeded", stats.accountsCount > 0)
+            assertEquals(
+                "Expected zero journals after resetToProductionDefaults",
+                0,
+                stats.journalEntriesCount
+            )
+        }
 }

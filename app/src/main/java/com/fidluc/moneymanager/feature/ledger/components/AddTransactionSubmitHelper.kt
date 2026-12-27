@@ -3,8 +3,8 @@ package com.fidluc.moneymanager.feature.ledger.components
 import androidx.compose.material3.SnackbarHostState
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.feature.ledger.AddTransactionViewModel
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -36,7 +36,7 @@ internal fun submitAddTransaction(
     if (isSubmitting) return
 
     val finalAmount = amountText.toDoubleOrNull()
-    if (finalAmount == null || finalAmount <= 0.0) {
+    if (finalAmount == null || !finalAmount.isFinite() || finalAmount <= 0.0) {
         coroutineScope.launch {
             snackbarHostState.showSnackbar("Please enter a valid amount greater than 0")
         }
@@ -100,23 +100,7 @@ internal fun submitAddTransaction(
                 coroutineScope.launch { snackbarHostState.showSnackbar("Please select an expense category") }
                 return
             }
-            if (prefillJournalId != null) {
-                onSetSubmitting(true)
-                viewModel.updateExpense(
-                    journalId = prefillJournalId,
-                    amount = finalAmount,
-                    fromAccountId = selectedAssetAccountId,
-                    categoryAccountId = selectedExpenseCategoryId,
-                    envelopeId = selectedEnvelopeId,
-                    description = resolvedDescription,
-                    notes = resolvedNotes,
-                    linkedAssetId = selectedLinkedAssetId,
-                    taxAmount = taxAmount,
-                    frictionalCost = frictionalCost,
-                    taxAccountId = selectedTaxAccountId,
-                    timestamp = selectedTimestamp
-                )
-            } else if (isSplitEnabled && splitParticipants.isNotEmpty()) {
+            if (isSplitEnabled && splitParticipants.isNotEmpty()) {
                 val hasExtraCosts = taxAmount > 0.0 || frictionalCost > 0.0
                 val totalBill =
                     FinancialMathUtils.roundFiat(finalAmount + taxAmount + frictionalCost)
@@ -143,28 +127,67 @@ internal fun submitAddTransaction(
                 } else {
                     Triple(splitCalc.myShare, 0.0, 0.0)
                 }
+                val grossTaxToStore = if (hasExtraCosts) taxAmount else null
+                val grossFrictionToStore = if (hasExtraCosts) frictionalCost else null
                 onSetSubmitting(true)
-                viewModel.saveSplitExpense(
-                    myShare = myBaseShare,
-                    friendShares = splitCalc.friendShares,
+                if (prefillJournalId != null) {
+                    viewModel.updateSplitExpense(
+                        journalId = prefillJournalId,
+                        myShare = myBaseShare,
+                        friendShares = splitCalc.friendShares,
+                        fromAccountId = selectedAssetAccountId,
+                        categoryAccountId = selectedExpenseCategoryId,
+                        envelopeId = selectedEnvelopeId,
+                        description = resolvedDescription,
+                        notes = resolvedNotes,
+                        linkedAssetId = selectedLinkedAssetId,
+                        taxAmount = myTaxShare,
+                        frictionalCost = myFeeShare,
+                        taxAccountId = selectedTaxAccountId,
+                        timestamp = selectedTimestamp,
+                        grossTaxAmount = grossTaxToStore,
+                        grossFrictionalCost = grossFrictionToStore
+                    )
+                } else {
+                    viewModel.saveSplitExpense(
+                        myShare = myBaseShare,
+                        friendShares = splitCalc.friendShares,
+                        fromAccountId = selectedAssetAccountId,
+                        categoryAccountId = selectedExpenseCategoryId,
+                        envelopeId = selectedEnvelopeId,
+                        description = resolvedDescription,
+                        notes = resolvedNotes,
+                        linkedAssetId = selectedLinkedAssetId,
+                        taxAmount = myTaxShare,
+                        frictionalCost = myFeeShare,
+                        taxAccountId = selectedTaxAccountId,
+                        timestamp = selectedTimestamp,
+                        grossTaxAmount = grossTaxToStore,
+                        grossFrictionalCost = grossFrictionToStore
+                    )
+                }
+            } else if (isSplitEnabled && splitParticipants.isEmpty()) {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Add at least one friend to split, or turn off Split")
+                }
+                return
+            } else if (prefillJournalId != null) {
+                onSetSubmitting(true)
+                viewModel.updateExpense(
+                    journalId = prefillJournalId,
+                    amount = finalAmount,
                     fromAccountId = selectedAssetAccountId,
                     categoryAccountId = selectedExpenseCategoryId,
                     envelopeId = selectedEnvelopeId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     linkedAssetId = selectedLinkedAssetId,
-                    taxAmount = myTaxShare,
-                    frictionalCost = myFeeShare,
+                    taxAmount = taxAmount,
+                    frictionalCost = frictionalCost,
                     taxAccountId = selectedTaxAccountId,
                     timestamp = selectedTimestamp
                 )
             } else {
-                if (isSplitEnabled && splitParticipants.isEmpty()) {
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("Add at least one friend to split, or turn off Split")
-                    }
-                    return
-                }
                 onSetSubmitting(true)
                 viewModel.saveExpense(
                     amount = finalAmount,
@@ -269,14 +292,17 @@ internal fun resolveAppliedTemplate(
     var updatedTaxAmount = currentTaxAmount
     var updatedShowAdditionalDetails = currentShowAdditionalDetails
     if ((template.hasTax || template.inheritTaxFromProfile) && effectiveRate > 0.0) {
-        val baseAmt = updatedAmountText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: template.amount
-        if (baseAmt > 0.0) {
-            val breakdown = if (effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
-                FinancialMathUtils.extractInclusiveGst(baseAmt, effectiveRate)
+        val baseAmt = updatedAmountText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+            ?: template.amount
+        if (baseAmt.isFinite() && baseAmt > 0.0) {
+            val isIncomeTemplate = template.transactionType.equals("INCOME", ignoreCase = true)
+            updatedTaxAmount = if (isIncomeTemplate) {
+                FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))
+            } else if (effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
+                FinancialMathUtils.extractInclusiveGst(baseAmt, effectiveRate).gstAmount
             } else {
-                FinancialMathUtils.calculateGstAddition(baseAmt, effectiveRate)
+                FinancialMathUtils.calculateGstAddition(baseAmt, effectiveRate).gstAmount
             }
-            updatedTaxAmount = breakdown.gstAmount
             updatedShowAdditionalDetails = true
         }
     }

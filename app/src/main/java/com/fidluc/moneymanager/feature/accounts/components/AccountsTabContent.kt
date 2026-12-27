@@ -43,6 +43,7 @@ fun AccountsTabContent(
     onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToEditAccount: (accountId: Long) -> Unit = {},
     onNavigateToImportStatement: (accountId: Long) -> Unit = {},
+    onNavigateToPayBill: (accountId: Long, amount: Double?) -> Unit = { _, _ -> },
     onArchiveAccount: (accountId: Long) -> Unit = {}
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -139,6 +140,17 @@ fun AccountsTabContent(
                         )
                     }",
                     badgeColor = finColors.expense,
+                    actionText = "Pay Bill",
+                    onActionClick = {
+                        if (uiState.creditCardAccounts.size == 1) {
+                            val card = uiState.creditCardAccounts.first()
+                            onNavigateToPayBill(
+                                card.accountId,
+                                card.directBalance.takeIf { it > 0.0 })
+                        } else {
+                            onNavigateToTransfer()
+                        }
+                    },
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
             }
@@ -157,6 +169,10 @@ fun AccountsTabContent(
                     onEditClick = { onNavigateToEditAccount(node.accountId) },
                     onViewLedgerClick = { onNavigateToAccountDetail(node.accountId) },
                     onImportStatementClick = { onNavigateToImportStatement(node.accountId) },
+                    onPayBillClick = {
+                        val due = node.directBalance.takeIf { it > 0.0 }
+                        onNavigateToPayBill(node.accountId, due)
+                    },
                     onArchiveClick = { pendingArchiveNode = node }
                 )
             }

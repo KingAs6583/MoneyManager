@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.core.ui.privacy
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 
 /**
  * Stable interface exposing action callbacks to update application settings and toggle privacy mode.

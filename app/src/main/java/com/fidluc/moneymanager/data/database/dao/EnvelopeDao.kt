@@ -141,6 +141,9 @@ interface EnvelopeDao {
     @Query("SELECT * FROM envelope_transactions WHERE journal_entry_id = :journalId")
     suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity>
 
+    @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId AND transfer_to_envelope_id IS NULL AND amount > 0.0")
+    suspend fun deleteIncomeAllocationsByJournalId(journalId: Long)
+
     /**
      * Native balance aggregation across all active virtual envelopes.
      * Computes total allocated, total spent, and current balance directly in SQLite.
@@ -318,7 +321,8 @@ interface EnvelopeDao {
     ) {
         require(amount.isFinite() && amount > 0.0) { "Release amount must be positive: $amount" }
         val currentBalance = getEnvelopeBalanceSync(envelopeId)
-        val requestedMinor = (FinancialMathUtils.roundFiat(amount) * 100.0).roundToLong()
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        val requestedMinor = (roundedAmount * 100.0).roundToLong()
         val currentMinor = (FinancialMathUtils.roundFiat(currentBalance) * 100.0).roundToLong()
         if (requestedMinor > currentMinor) {
             throw IllegalStateException(
@@ -328,11 +332,59 @@ interface EnvelopeDao {
         insertEnvelopeTransaction(
             EnvelopeTransactionEntity(
                 envelopeId = envelopeId,
-                amount = -amount,
+                amount = -roundedAmount,
                 timestamp = timestamp,
                 notes = notes
             )
         )
+    }
+
+    @Transaction
+    suspend fun createEnvelopeWithOpeningBalance(
+        envelope: EnvelopeEntity,
+        initialBalance: Double
+    ): Long {
+        val roundedInitial = if (initialBalance > 0.0) {
+            require(initialBalance.isFinite()) { "Opening balance must be finite: $initialBalance" }
+            FinancialMathUtils.roundFiat(initialBalance)
+        } else {
+            0.0
+        }
+        val requestedMinor = (roundedInitial * 100.0).roundToLong()
+        if (requestedMinor > 0L) {
+            val liquidCash = getLiquidCashTotalSync()
+            val allocatedCash = getTotalEnvelopeAllocatedCashSync()
+            val availablePool = liquidCash - allocatedCash
+            val availableMinor = (FinancialMathUtils.roundFiat(availablePool) * 100.0).roundToLong()
+            if (requestedMinor > availableMinor) {
+                throw IllegalStateException(
+                    "Insufficient unallocated cash in pool (available: $availablePool, requested: $roundedInitial)"
+                )
+            }
+        }
+        val envelopeId = insertEnvelope(envelope)
+        if (requestedMinor > 0L) {
+            insertEnvelopeTransaction(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    amount = roundedInitial,
+                    timestamp = System.currentTimeMillis(),
+                    notes = "Opening balance"
+                )
+            )
+        }
+        return envelopeId
+    }
+
+    @Transaction
+    suspend fun replaceIncomeAllocations(
+        journalId: Long,
+        rows: List<EnvelopeTransactionEntity>
+    ) {
+        deleteIncomeAllocationsByJournalId(journalId)
+        for (row in rows) {
+            insertEnvelopeTransaction(row)
+        }
     }
 
     @Query("UPDATE envelopes SET is_archived = 1, updated_at = :now WHERE id = :envelopeId")
@@ -344,14 +396,15 @@ interface EnvelopeDao {
         now: Long = System.currentTimeMillis()
     ) {
         val balance = getEnvelopeBalanceSync(envelopeId)
-        val balanceMinor = (FinancialMathUtils.roundFiat(balance) * 100.0).roundToLong()
-        if (balanceMinor > 0L) {
+        val roundedBalance = FinancialMathUtils.roundFiat(balance)
+        val balanceMinor = (roundedBalance * 100.0).roundToLong()
+        if (balanceMinor != 0L) {
             insertEnvelopeTransaction(
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
-                    amount = -balance,
+                    amount = -roundedBalance,
                     timestamp = now,
-                    notes = "Auto-released on archive"
+                    notes = if (balanceMinor > 0L) "Auto-released on archive" else "Auto-offset deficit on archive"
                 )
             )
         }
@@ -370,7 +423,8 @@ interface EnvelopeDao {
         timestamp: Long = System.currentTimeMillis(),
         notes: String = "Inter-envelope transfer"
     ) {
-        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be strictly positive: $amount" }
+        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        require(amount.isFinite() && roundedAmount > 0.0) { "Transfer amount must be strictly positive: $amount" }
         require(fromEnvelopeId != toEnvelopeId) { "Source and destination envelopes must be distinct." }
 
         val sourceEnvelope = getEnvelopeById(fromEnvelopeId)
@@ -381,7 +435,7 @@ interface EnvelopeDao {
         insertEnvelopeTransaction(
             EnvelopeTransactionEntity(
                 envelopeId = fromEnvelopeId,
-                amount = -amount,
+                amount = -roundedAmount,
                 transferToEnvelopeId = toEnvelopeId,
                 timestamp = timestamp,
                 notes = notes
@@ -391,7 +445,7 @@ interface EnvelopeDao {
         insertEnvelopeTransaction(
             EnvelopeTransactionEntity(
                 envelopeId = toEnvelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 transferToEnvelopeId = fromEnvelopeId,
                 timestamp = timestamp,
                 notes = notes

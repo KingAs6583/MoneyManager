@@ -44,11 +44,17 @@ fun CreditUtilizationCard(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    val totalLimit = remember(cards) { cards.sumOf { it.creditLimit } }
-    val totalBalance = remember(cards) { cards.sumOf { it.currentBalance } }
-    val overallPercentage = remember(totalLimit, totalBalance) {
+    val configuredCards = remember(cards) { cards.filter { it.creditLimit > 0.0 } }
+    val totalLimit = remember(configuredCards) { configuredCards.sumOf { it.creditLimit } }
+    val configuredBalance = remember(configuredCards) {
+        configuredCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
+    }
+    val totalUsedBalance = remember(cards) {
+        cards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
+    }
+    val overallPercentage = remember(totalLimit, configuredBalance) {
         if (totalLimit > 0.0) {
-            ((totalBalance / totalLimit) * 100.0).coerceAtLeast(0.0)
+            ((configuredBalance / totalLimit) * 100.0).coerceAtLeast(0.0)
         } else 0.0
     }
 
@@ -56,6 +62,17 @@ fun CreditUtilizationCard(
         overallPercentage < 30.0 -> finColors.income
         overallPercentage <= 50.0 -> finColors.gold
         else -> finColors.expense
+    }
+
+    val overallContainerColor = when {
+        overallPercentage < 30.0 -> finColors.incomeContainer
+        overallPercentage <= 50.0 -> finColors.goldContainer
+        else -> finColors.expenseContainer
+    }
+    val overallOnContainerColor = when {
+        overallPercentage < 30.0 -> finColors.onIncomeContainer
+        overallPercentage <= 50.0 -> finColors.onGoldContainer
+        else -> finColors.onExpenseContainer
     }
 
     val statusLabel = when {
@@ -94,13 +111,13 @@ fun CreditUtilizationCard(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = overallColor.copy(alpha = 0.15f)
+                    color = overallContainerColor
                 ) {
                     Text(
                         text = "${overallPercentage.toInt()}%",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = overallColor,
+                        color = overallOnContainerColor,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -132,7 +149,7 @@ fun CreditUtilizationCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(totalBalance),
+                        text = formatter.format(totalUsedBalance),
                         style = MaterialTheme.financialTypography.medium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -235,7 +252,7 @@ fun CreditUtilizationCard(
                                 }
                                 Text(
                                     text = "${cardPercent.toInt()}% Utilized${if (onCardClick != null) " ›" else ""}",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = cardColor,
                                     maxLines = 1

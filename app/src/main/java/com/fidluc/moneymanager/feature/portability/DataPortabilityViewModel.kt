@@ -214,8 +214,9 @@ class DataPortabilityViewModel(
         _isEncryptionEnabled.value = enabled
     }
 
+    private var hasLoadedLocalBackups = false
+
     init {
-        loadLocalBackups()
         if (googleDriveBackupManager != null) {
             viewModelScope.launch(Dispatchers.IO) {
                 googleDriveBackupManager.connectedAccountEmail.collect { email ->
@@ -225,6 +226,12 @@ class DataPortabilityViewModel(
                 }
             }
         }
+    }
+
+    fun ensureLocalBackupsLoaded() {
+        if (hasLoadedLocalBackups) return
+        hasLoadedLocalBackups = true
+        loadLocalBackups()
     }
 
     fun loadLocalBackups() {
@@ -602,16 +609,17 @@ class DataPortabilityViewModel(
     fun onUserWorkspaceFolderSelected(treeUri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             UserWorkspaceFolders.persistTreePermission(appContext, treeUri)
+            val isSubfolderOnly = UserWorkspaceFolders.isSubfolderSelection(appContext, treeUri)
             val created = UserWorkspaceFolders.ensureWorkspaceSubfolders(appContext, treeUri)
             val displayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
             appSettingsDataStore.setUserWorkspaceFolder(treeUri.toString(), displayPath)
             _userFolderBackups.value =
                 UserFolderBackupHelper.listDetectedBackups(appContext, treeUri)
             _userMessage.trySend(
-                if (created) {
-                    "Workspace ready at $displayPath (Backups, Reports, Statements)"
-                } else {
-                    "Selected folder is not writable. Please choose another folder."
+                when {
+                    !created -> "Selected folder is not writable. Please choose another folder."
+                    isSubfolderOnly -> "Saved $displayPath for this subfolder only. Select the parent MoneyManager folder to create Backups, Reports, and Statements together."
+                    else -> "Workspace ready at $displayPath (Backups, Reports, Statements)"
                 }
             )
         }

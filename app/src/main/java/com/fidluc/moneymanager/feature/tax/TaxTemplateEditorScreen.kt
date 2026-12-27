@@ -53,12 +53,12 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
+import com.fidluc.moneymanager.domain.tax.TaxBracketModel
+import com.fidluc.moneymanager.domain.tax.TaxProfileParser
 import com.fidluc.moneymanager.feature.tax.components.TaxBracketRowItem
 import com.fidluc.moneymanager.feature.tax.components.TaxJsonEditorTab
 import com.fidluc.moneymanager.feature.tax.components.TaxParametersSection
 import com.fidluc.moneymanager.feature.tax.components.TaxProfileMetadataSection
-import com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel
-import com.fidluc.moneymanager.feature.tax.engine.TaxProfileParser
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,6 +95,9 @@ fun TaxTemplateEditorScreen(
     var ltcgRateText by remember { mutableStateOf("10.0") }
     var ltcgExemptionText by remember { mutableStateOf("0.0") }
     var equityHoldingDaysText by remember { mutableStateOf("365") }
+    var otherAssetHoldingDaysText by remember { mutableStateOf("730") }
+    var advanceTaxThreshold by remember { mutableStateOf(0.0) }
+    var advanceTaxScheduleJson by remember { mutableStateOf("[]") }
 
     // Indirect and Withholding
     var indirectTaxName by remember { mutableStateOf("Tax") }
@@ -107,8 +110,30 @@ fun TaxTemplateEditorScreen(
     var cessRateText by remember { mutableStateOf("0.0") }
     var rebateLimitText by remember { mutableStateOf("0.0") }
 
-    // Multi-Row Brackets state
+    // Country-Adaptive Rules (DB-driven)
+    var rebateMode by remember { mutableStateOf("NONE") }
+    var maxRebateAmountText by remember { mutableStateOf("0.0") }
+    var allowItemizedDeductions by remember { mutableStateOf(true) }
+    var allowStclAgainstLtcg by remember { mutableStateOf(true) }
+    var otherLtcgRateText by remember { mutableStateOf("12.5") }
+    var applyCessToCapitalGains by remember { mutableStateOf(true) }
+
+    // Multi-Row Brackets state (parallel stable IDs keep text fields from resetting on keystrokes)
     val bracketList = remember { mutableStateListOf<TaxBracketModel>() }
+    val bracketRowIds = remember { mutableStateListOf<Long>() }
+    var nextBracketRowId by remember { mutableStateOf(0L) }
+    var bracketSyncVersion by remember { mutableStateOf(0) }
+    var initialFormSnapshot by remember { mutableStateOf<String?>(null) }
+
+    fun resetBracketRows(newRows: List<TaxBracketModel>) {
+        bracketList.clear()
+        bracketRowIds.clear()
+        newRows.forEach { row ->
+            bracketList.add(row)
+            bracketRowIds.add(nextBracketRowId++)
+        }
+        bracketSyncVersion++
+    }
 
     // Raw JSON Editor state
     var rawBracketsJson by remember { mutableStateOf("[]") }
@@ -118,6 +143,36 @@ fun TaxTemplateEditorScreen(
     var isSaving by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
+
+    fun buildFormSnapshot(): String = listOf(
+        displayName,
+        countryCode,
+        currencyCode,
+        fyStartMonthText,
+        standardDeductionText,
+        stcgRateText,
+        ltcgRateText,
+        ltcgExemptionText,
+        equityHoldingDaysText,
+        otherAssetHoldingDaysText,
+        advanceTaxThreshold.toString(),
+        advanceTaxScheduleJson,
+        indirectTaxName,
+        indirectTaxRateText,
+        indirectTaxMode,
+        withholdingTaxName,
+        withholdingTaxRateText,
+        cessRateText,
+        rebateLimitText,
+        rebateMode,
+        maxRebateAmountText,
+        allowItemizedDeductions.toString(),
+        allowStclAgainstLtcg.toString(),
+        otherLtcgRateText,
+        applyCessToCapitalGains.toString(),
+        rawBracketsJson,
+        TaxProfileParser.serializeBrackets(bracketList)
+    ).joinToString("|")
 
     // Load initial template data
     LaunchedEffect(templateId) {
@@ -136,6 +191,9 @@ fun TaxTemplateEditorScreen(
                 ltcgRateText = (template.ltcgRate * 100.0).toString()
                 ltcgExemptionText = template.ltcgAnnualExemption.toString()
                 equityHoldingDaysText = template.equityHoldingPeriodDays.toString()
+                otherAssetHoldingDaysText = template.otherAssetHoldingPeriodDays.toString()
+                advanceTaxThreshold = template.advanceTaxThreshold
+                advanceTaxScheduleJson = template.advanceTaxScheduleJson
 
                 indirectTaxName = template.indirectTaxName
                 indirectTaxRateText = template.defaultIndirectTaxRate.toString()
@@ -146,23 +204,35 @@ fun TaxTemplateEditorScreen(
                 cessRateText = template.cessOrSurtaxPct.toString()
                 rebateLimitText = template.zeroTaxRebateLimit.toString()
 
+                rebateMode = template.rebateMode
+                maxRebateAmountText = template.maxRebateAmount.toString()
+                allowItemizedDeductions = template.allowItemizedDeductions
+                allowStclAgainstLtcg = template.allowStclAgainstLtcg
+                otherLtcgRateText = (template.otherLtcgRate * 100.0).toString()
+                applyCessToCapitalGains = template.applyCessToCapitalGains
+
                 val parsed = TaxProfileParser.parseBrackets(template.incomeTaxBracketsJson)
-                bracketList.clear()
-                if (parsed.isNotEmpty()) {
-                    bracketList.addAll(parsed)
-                } else {
-                    bracketList.add(TaxBracketModel(upTo = 50000.0, rate = 0.0))
-                    bracketList.add(TaxBracketModel(upTo = 1.0E12, rate = 15.0))
-                }
+                resetBracketRows(
+                    parsed.ifEmpty {
+                        listOf(
+                            TaxBracketModel(upTo = 50000.0, rate = 0.0),
+                            TaxBracketModel(upTo = 1.0E12, rate = 15.0)
+                        )
+                    }
+                )
                 rawBracketsJson = template.incomeTaxBracketsJson
             }
         } else {
             displayName = "Custom Tax Profile"
-            bracketList.clear()
-            bracketList.add(TaxBracketModel(upTo = 50000.0, rate = 0.0))
-            bracketList.add(TaxBracketModel(upTo = 1.0E12, rate = 15.0))
+            resetBracketRows(
+                listOf(
+                    TaxBracketModel(upTo = 50000.0, rate = 0.0),
+                    TaxBracketModel(upTo = 1.0E12, rate = 15.0)
+                )
+            )
             rawBracketsJson = TaxProfileParser.serializeBrackets(bracketList)
         }
+        initialFormSnapshot = buildFormSnapshot()
         isLoaded = true
     }
 
@@ -170,104 +240,166 @@ fun TaxTemplateEditorScreen(
     val canDelete = isEditMode && initialTemplate?.isCustom == true
 
     fun onSave() {
+        if (isSaving) return
         val name = displayName.trim()
         if (name.isBlank()) {
             validationError = "Display name cannot be empty."
             return
         }
-        if (selectedTab == 1) {
-            val parsed = TaxProfileParser.parseBrackets(rawBracketsJson)
-            if (parsed.isEmpty()) {
-                validationError =
-                    "Income tax brackets JSON is invalid or empty. Please define at least one valid bracket."
-                return
-            }
+        val activeBrackets = if (selectedTab == 1) {
+            TaxProfileParser.parseBrackets(rawBracketsJson)
         } else {
-            if (bracketList.isEmpty()) {
-                validationError = "Please add at least one tax bracket slab."
-                return
-            }
+            bracketList
         }
+        if (activeBrackets.isEmpty()) {
+            validationError = if (selectedTab == 1) {
+                "Income tax brackets JSON is invalid or empty. Please define at least one valid bracket."
+            } else {
+                "Please add at least one tax bracket slab."
+            }
+            return
+        }
+        if (activeBrackets.any { !it.upTo.isFinite() || it.upTo <= 0.0 || !it.rate.isFinite() || it.rate !in 0.0..100.0 }) {
+            validationError =
+                "All tax brackets must have finite positive upper bounds and rates between 0% and 100%."
+            return
+        }
+        fun parseFiniteNonNeg(raw: String, label: String, max: Double? = null): Double? {
+            if (raw.isBlank()) return 0.0
+            val v = raw.trim().toDoubleOrNull()
+            if (v == null || !v.isFinite() || v < 0.0 || (max != null && v > max)) {
+                validationError = if (max != null) {
+                    "$label must be a valid number between 0 and $max."
+                } else {
+                    "$label must be a valid non-negative number."
+                }
+                return null
+            }
+            return v
+        }
+
+        val fyMonthParsed =
+            if (fyStartMonthText.isBlank()) 1 else fyStartMonthText.trim().toIntOrNull()
+        if (fyMonthParsed == null || fyMonthParsed !in 1..12) {
+            validationError = "Fiscal year start month must be between 1 and 12."
+            return
+        }
+        val stdDed = parseFiniteNonNeg(standardDeductionText, "Standard deduction") ?: return
+        val stcgPct = parseFiniteNonNeg(stcgRateText, "STCG rate (%)", 100.0) ?: return
+        val ltcgPct = parseFiniteNonNeg(ltcgRateText, "LTCG rate (%)", 100.0) ?: return
+        val ltcgExemption = parseFiniteNonNeg(ltcgExemptionText, "LTCG exemption") ?: return
+        val holdingDaysParsed =
+            if (equityHoldingDaysText.isBlank()) 365 else equityHoldingDaysText.trim().toIntOrNull()
+        if (holdingDaysParsed == null || holdingDaysParsed < 1) {
+            validationError = "Equity holding period must be at least 1 day."
+            return
+        }
+        val otherHoldingDaysParsed =
+            if (otherAssetHoldingDaysText.isBlank()) holdingDaysParsed * 2 else otherAssetHoldingDaysText.trim()
+                .toIntOrNull()
+        if (otherHoldingDaysParsed == null || otherHoldingDaysParsed < 1) {
+            validationError = "Other asset holding period must be at least 1 day."
+            return
+        }
+        val withholdingRate =
+            parseFiniteNonNeg(withholdingTaxRateText, "Withholding tax rate (%)", 100.0) ?: return
+        val indirectRate =
+            parseFiniteNonNeg(indirectTaxRateText, "Indirect tax rate (%)", 100.0) ?: return
+        val cessRate = parseFiniteNonNeg(cessRateText, "Cess/surtax rate (%)", 100.0) ?: return
+        val rebateLimit = parseFiniteNonNeg(rebateLimitText, "Rebate limit") ?: return
+        val maxRebate = parseFiniteNonNeg(maxRebateAmountText, "Max rebate amount") ?: return
+        val otherLtcgPct = if (otherLtcgRateText.isBlank()) ltcgPct else {
+            parseFiniteNonNeg(otherLtcgRateText, "Other LTCG rate (%)", 100.0) ?: return
+        }
+
         validationError = null
         isSaving = true
 
         coroutineScope.launch {
-            val cCode = countryCode.trim().ifBlank { "GLOBAL" }
-            val curr = currencyCode.trim().ifBlank { "USD" }
-            val fyMonth = (fyStartMonthText.toIntOrNull() ?: 1).coerceIn(1, 12)
-            val stdDed = (standardDeductionText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            try {
+                val cCode = countryCode.trim().ifBlank { "GLOBAL" }
+                val curr = currencyCode.trim().ifBlank { "USD" }
+                val stcgRate = stcgPct / 100.0
+                val ltcgRate = ltcgPct / 100.0
 
-            val stcgRate = ((stcgRateText.toDoubleOrNull() ?: 15.0) / 100.0).coerceAtLeast(0.0)
-            val ltcgRate = ((ltcgRateText.toDoubleOrNull() ?: 10.0) / 100.0).coerceAtLeast(0.0)
-            val ltcgExemption = (ltcgExemptionText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-            val holdingDays = (equityHoldingDaysText.toIntOrNull() ?: 365).coerceAtLeast(1)
+                val finalBracketsJson = if (selectedTab == 1) {
+                    rawBracketsJson
+                } else {
+                    TaxProfileParser.serializeBrackets(bracketList)
+                }
 
-            val withholdingRate =
-                (withholdingTaxRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-            val indirectRate = (indirectTaxRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-            val cessRate = (cessRateText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
-            val rebateLimit = (rebateLimitText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                val targetId = if (initialTemplate != null) {
+                    initialTemplate!!.id
+                } else {
+                    "${cCode.lowercase()}_custom_${System.currentTimeMillis()}"
+                }
 
-            val finalBracketsJson = if (selectedTab == 1) {
-                rawBracketsJson
-            } else {
-                TaxProfileParser.serializeBrackets(bracketList)
-            }
+                val entity = TaxTemplateEntity(
+                    id = targetId,
+                    displayName = name,
+                    countryCode = cCode,
+                    currencyCode = curr,
+                    isCustom = initialTemplate?.isCustom ?: true,
+                    isDefault = initialTemplate?.isDefault ?: false,
+                    fiscalYearStartMonth = fyMonthParsed,
+                    standardDeduction = stdDed,
+                    incomeTaxBracketsJson = finalBracketsJson,
+                    zeroTaxRebateLimit = rebateLimit,
+                    cessOrSurtaxPct = cessRate,
+                    equityHoldingPeriodDays = holdingDaysParsed,
+                    otherAssetHoldingPeriodDays = otherHoldingDaysParsed,
+                    stcgRate = stcgRate,
+                    ltcgRate = ltcgRate,
+                    ltcgAnnualExemption = ltcgExemption,
+                    advanceTaxThreshold = advanceTaxThreshold,
+                    advanceTaxScheduleJson = advanceTaxScheduleJson,
+                    defaultIndirectTaxRate = indirectRate,
+                    defaultIndirectTaxMode = indirectTaxMode,
+                    indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
+                    defaultWithholdingRate = withholdingRate,
+                    withholdingTaxName = withholdingTaxName.trim().ifBlank { "Withholding" },
+                    rebateMode = rebateMode,
+                    maxRebateAmount = maxRebate,
+                    allowItemizedDeductions = allowItemizedDeductions,
+                    allowStclAgainstLtcg = allowStclAgainstLtcg,
+                    otherLtcgRate = otherLtcgPct / 100.0,
+                    applyCessToCapitalGains = applyCessToCapitalGains,
+                    createdAt = initialTemplate?.createdAt ?: System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
 
-            val targetId = if (initialTemplate != null) {
-                initialTemplate!!.id
-            } else {
-                "${cCode.lowercase()}_custom_${System.currentTimeMillis()}"
-            }
-
-            val entity = TaxTemplateEntity(
-                id = targetId,
-                displayName = name,
-                countryCode = cCode,
-                currencyCode = curr,
-                isCustom = initialTemplate?.isCustom ?: true,
-                isDefault = initialTemplate?.isDefault ?: false,
-                fiscalYearStartMonth = fyMonth,
-                standardDeduction = stdDed,
-                incomeTaxBracketsJson = finalBracketsJson,
-                zeroTaxRebateLimit = rebateLimit,
-                cessOrSurtaxPct = cessRate,
-                equityHoldingPeriodDays = holdingDays,
-                otherAssetHoldingPeriodDays = holdingDays * 2,
-                stcgRate = stcgRate,
-                ltcgRate = ltcgRate,
-                ltcgAnnualExemption = ltcgExemption,
-                advanceTaxThreshold = initialTemplate?.advanceTaxThreshold ?: 0.0,
-                advanceTaxScheduleJson = initialTemplate?.advanceTaxScheduleJson ?: "[]",
-                defaultIndirectTaxRate = indirectRate,
-                defaultIndirectTaxMode = indirectTaxMode,
-                indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
-                defaultWithholdingRate = withholdingRate,
-                withholdingTaxName = withholdingTaxName.trim().ifBlank { "Withholding" },
-                createdAt = initialTemplate?.createdAt ?: System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
-            )
-
-            taxTemplateRepository.insertOrUpdateTemplate(entity)
-            taxTemplateRepository.setActiveTemplateId(entity.id)
-            isSaving = false
-            withContext(Dispatchers.Main) {
-                onNavigateBack()
+                taxTemplateRepository.insertOrUpdateTemplate(entity)
+                taxTemplateRepository.setActiveTemplateId(entity.id)
+                withContext(Dispatchers.Main) {
+                    onNavigateBack()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                validationError = e.message ?: "Failed to save tax profile."
+            } finally {
+                isSaving = false
             }
         }
     }
 
-    // Intercept back navigation
-    BackHandler {
-        showDiscardDialog = true
+    val handleDismissRequest: () -> Unit = {
+        if (isLoaded && initialFormSnapshot != null && buildFormSnapshot() != initialFormSnapshot) {
+            showDiscardDialog = true
+        } else {
+            onNavigateBack()
+        }
     }
+
+    // Intercept back navigation
+    BackHandler(onBack = handleDismissRequest)
 
     AppScreenContainer(
         modifier = modifier.fillMaxSize(),
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Tax Profile" else "Build Tax Profile",
-                onDismiss = { showDiscardDialog = true },
+                onDismiss = handleDismissRequest,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.TAX_PROFILE_RULES,
@@ -395,6 +527,7 @@ fun TaxTemplateEditorScreen(
                                 val nextUpTo =
                                     if (lastUpTo < 1.0E11) lastUpTo + 500000.0 else 1.0E12
                                 bracketList.add(TaxBracketModel(upTo = nextUpTo, rate = 20.0))
+                                bracketRowIds.add(nextBracketRowId++)
                             },
                             shape = RoundedCornerShape(8.dp)
                         ) {
@@ -410,13 +543,18 @@ fun TaxTemplateEditorScreen(
 
                     // Slabs Rows
                     bracketList.forEachIndexed { index, bracket ->
+                        val rowId = bracketRowIds.getOrElse(index) { index.toLong() }
                         TaxBracketRowItem(
                             bracket = bracket,
+                            rowKey = rowId to bracketSyncVersion,
                             canDelete = bracketList.size > 1,
                             onUpdate = { updated -> bracketList[index] = updated },
                             onDelete = {
                                 if (bracketList.size > 1) {
                                     bracketList.removeAt(index)
+                                    if (index < bracketRowIds.size) {
+                                        bracketRowIds.removeAt(index)
+                                    }
                                 }
                             }
                         )
@@ -445,6 +583,78 @@ fun TaxTemplateEditorScreen(
                         rebateLimitText = rebateLimitText,
                         onRebateLimitChange = { rebateLimitText = it }
                     )
+
+                    // Section 4: Country-Adaptive Tax Rules (DB/JSON-driven)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Adaptive Country Rules",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("NONE", "FULL_REBATE", "MARGINAL_RELIEF").forEach { mode ->
+                            androidx.compose.material3.FilterChip(
+                                selected = rebateMode == mode,
+                                onClick = { rebateMode = mode },
+                                label = {
+                                    Text(
+                                        text = when (mode) {
+                                            "FULL_REBATE" -> "Full Rebate"
+                                            "MARGINAL_RELIEF" -> "Marginal"
+                                            else -> "No Rebate"
+                                        },
+                                        fontSize = 11.sp
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = maxRebateAmountText,
+                            onValueChange = { maxRebateAmountText = it },
+                            label = { Text("Max Rebate (0=Full)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = otherLtcgRateText,
+                            onValueChange = { otherLtcgRateText = it },
+                            label = { Text("Other LTCG %") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        androidx.compose.material3.FilterChip(
+                            selected = allowItemizedDeductions,
+                            onClick = { allowItemizedDeductions = !allowItemizedDeductions },
+                            label = { Text("Itemized", fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.FilterChip(
+                            selected = allowStclAgainstLtcg,
+                            onClick = { allowStclAgainstLtcg = !allowStclAgainstLtcg },
+                            label = { Text("STCL→LTCG", fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.FilterChip(
+                            selected = applyCessToCapitalGains,
+                            onClick = { applyCessToCapitalGains = !applyCessToCapitalGains },
+                            label = { Text("Cess on CG", fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 } else {
                     // JSON Editor Tab
                     TaxJsonEditorTab(
@@ -459,7 +669,108 @@ fun TaxTemplateEditorScreen(
                                     null
                                 }
                         },
-                        jsonError = jsonError
+                        jsonError = jsonError,
+                        onCopyFullProfileJson = {
+                            val currentBrackets = if (selectedTab == 1) {
+                                rawBracketsJson
+                            } else {
+                                TaxProfileParser.serializeBrackets(bracketList)
+                            }
+                            val snapshot = TaxTemplateEntity(
+                                id = initialTemplate?.id ?: "${
+                                    countryCode.trim().lowercase()
+                                }_custom",
+                                displayName = displayName.trim().ifBlank { "Custom Tax Profile" },
+                                countryCode = countryCode.trim().ifBlank { "GLOBAL" },
+                                currencyCode = currencyCode.trim().ifBlank { "USD" },
+                                isCustom = true,
+                                isDefault = false,
+                                fiscalYearStartMonth = (fyStartMonthText.toIntOrNull()
+                                    ?: 1).coerceIn(1, 12),
+                                standardDeduction = (standardDeductionText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                incomeTaxBracketsJson = currentBrackets,
+                                zeroTaxRebateLimit = (rebateLimitText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                cessOrSurtaxPct = (cessRateText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                equityHoldingPeriodDays = (equityHoldingDaysText.toIntOrNull()
+                                    ?: 365).coerceAtLeast(1),
+                                otherAssetHoldingPeriodDays = (otherAssetHoldingDaysText.toIntOrNull()
+                                    ?: (((equityHoldingDaysText.toIntOrNull()
+                                        ?: 365).coerceAtLeast(1)) * 2)).coerceAtLeast(1),
+                                stcgRate = ((stcgRateText.toDoubleOrNull()
+                                    ?: 15.0) / 100.0).coerceAtLeast(0.0),
+                                ltcgRate = ((ltcgRateText.toDoubleOrNull()
+                                    ?: 10.0) / 100.0).coerceAtLeast(0.0),
+                                ltcgAnnualExemption = (ltcgExemptionText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                advanceTaxThreshold = advanceTaxThreshold,
+                                advanceTaxScheduleJson = advanceTaxScheduleJson,
+                                defaultIndirectTaxRate = (indirectTaxRateText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                defaultIndirectTaxMode = indirectTaxMode,
+                                indirectTaxName = indirectTaxName.trim().ifBlank { "Tax" },
+                                defaultWithholdingRate = (withholdingTaxRateText.toDoubleOrNull()
+                                    ?: 0.0).coerceAtLeast(0.0),
+                                withholdingTaxName = withholdingTaxName.trim()
+                                    .ifBlank { "Withholding" },
+                                rebateMode = rebateMode,
+                                maxRebateAmount = (maxRebateAmountText.toDoubleOrNull()
+                                    ?: 0.0).let { if (it.isFinite()) it.coerceAtLeast(0.0) else 0.0 },
+                                allowItemizedDeductions = allowItemizedDeductions,
+                                allowStclAgainstLtcg = allowStclAgainstLtcg,
+                                otherLtcgRate = ((otherLtcgRateText.toDoubleOrNull()
+                                    ?: (ltcgRateText.toDoubleOrNull()
+                                        ?: 10.0)) / 100.0).let {
+                                    val fallback = ((ltcgRateText.toDoubleOrNull()
+                                        ?: 10.0) / 100.0).coerceAtLeast(0.0)
+                                    if (it.isFinite()) it.coerceAtLeast(0.0) else fallback
+                                },
+                                applyCessToCapitalGains = applyCessToCapitalGains
+                            )
+                            TaxProfileParser.serializeFullProfileJson(snapshot)
+                        },
+                        onImportFullProfileJson = { pasted ->
+                            val result = TaxProfileParser.parseFullProfileJson(pasted)
+                            result.onSuccess { imported ->
+                                displayName = imported.displayName
+                                countryCode = imported.countryCode
+                                currencyCode = imported.currencyCode
+                                fyStartMonthText = imported.fiscalYearStartMonth.toString()
+                                standardDeductionText = imported.standardDeduction.toString()
+                                stcgRateText = (imported.stcgRate * 100.0).toString()
+                                ltcgRateText = (imported.ltcgRate * 100.0).toString()
+                                otherLtcgRateText = (imported.otherLtcgRate * 100.0).toString()
+                                ltcgExemptionText = imported.ltcgAnnualExemption.toString()
+                                equityHoldingDaysText = imported.equityHoldingPeriodDays.toString()
+                                otherAssetHoldingDaysText =
+                                    imported.otherAssetHoldingPeriodDays.toString()
+                                advanceTaxThreshold = imported.advanceTaxThreshold
+                                advanceTaxScheduleJson = imported.advanceTaxScheduleJson
+                                indirectTaxName = imported.indirectTaxName
+                                indirectTaxRateText = imported.defaultIndirectTaxRate.toString()
+                                indirectTaxMode = imported.defaultIndirectTaxMode
+                                withholdingTaxName = imported.withholdingTaxName
+                                withholdingTaxRateText = imported.defaultWithholdingRate.toString()
+                                cessRateText = imported.cessOrSurtaxPct.toString()
+                                rebateLimitText = imported.zeroTaxRebateLimit.toString()
+                                rebateMode = imported.rebateMode
+                                maxRebateAmountText = imported.maxRebateAmount.toString()
+                                allowItemizedDeductions = imported.allowItemizedDeductions
+                                allowStclAgainstLtcg = imported.allowStclAgainstLtcg
+                                applyCessToCapitalGains = imported.applyCessToCapitalGains
+                                rawBracketsJson = imported.incomeTaxBracketsJson
+                                val parsed =
+                                    TaxProfileParser.parseBrackets(imported.incomeTaxBracketsJson)
+                                resetBracketRows(parsed)
+                                jsonError = null
+                                validationError = null
+                            }.onFailure { err ->
+                                jsonError = err.message ?: "Invalid full profile JSON"
+                            }
+                            result.exceptionOrNull()?.message
+                        }
                     )
                 }
 
@@ -513,11 +824,25 @@ fun TaxTemplateEditorScreen(
             confirmButtonText = "Delete",
             isDestructive = true,
             onConfirm = {
-                coroutineScope.launch {
-                    taxTemplateRepository.deleteCustomTemplate(initialTemplate!!.id)
+                if (isSaving) {
                     showDeleteDialog = false
-                    withContext(Dispatchers.Main) {
-                        onNavigateBack()
+                    validationError = "Another operation is in progress. Please try again."
+                    return@ConfirmationDialog
+                }
+                isSaving = true
+                showDeleteDialog = false
+                coroutineScope.launch {
+                    try {
+                        taxTemplateRepository.deleteCustomTemplate(initialTemplate!!.id)
+                        withContext(Dispatchers.Main) {
+                            onNavigateBack()
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        validationError = e.message ?: "Failed to delete tax profile."
+                    } finally {
+                        isSaving = false
                     }
                 }
             },

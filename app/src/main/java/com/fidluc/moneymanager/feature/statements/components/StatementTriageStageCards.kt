@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -80,7 +79,8 @@ internal fun IncomeTriageCard(
         }
     }
     var salaryEmployerLabel by remember { mutableStateOf("") }
-    var customSalaryCategory by remember { mutableStateOf<AccountEntity?>(null) }
+    var customSalaryCategoryId by remember { mutableStateOf<Long?>(null) }
+    var customSalaryCategoryName by remember { mutableStateOf<String?>(null) }
     var saveRule by remember { mutableStateOf(true) }
     val totalAmount by remember(allRows) {
         derivedStateOf {
@@ -138,10 +138,10 @@ internal fun IncomeTriageCard(
                     ) {
                         Text(
                             text = when (group.kind) {
-                                IncomeTriageKind.SALARY -> "Salary -> ${customSalaryCategory?.name ?: salaryEmployerLabel.ifBlank { "Salary & Wages" }}"
-                                IncomeTriageKind.DIVIDEND -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} -> Dividend Income"
-                                IncomeTriageKind.INTEREST -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} -> Interest Income"
-                                IncomeTriageKind.CASHBACK -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} -> Rewards & Cashback"
+                                IncomeTriageKind.SALARY -> "Salary → ${customSalaryCategoryName ?: salaryEmployerLabel.ifBlank { "Salary & Wages" }}"
+                                IncomeTriageKind.DIVIDEND -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Dividend Income"
+                                IncomeTriageKind.INTEREST -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Interest Income"
+                                IncomeTriageKind.CASHBACK -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Rewards & Cashback"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
@@ -152,7 +152,8 @@ internal fun IncomeTriageCard(
                                 value = salaryEmployerLabel,
                                 onValueChange = {
                                     salaryEmployerLabel = it
-                                    customSalaryCategory = null
+                                    customSalaryCategoryId = null
+                                    customSalaryCategoryName = null
                                 },
                                 label = { Text("Employer Sub-category (Optional, under Salary & Wages)") },
                                 placeholder = { Text("Leave blank to use Salary & Wages") },
@@ -162,8 +163,8 @@ internal fun IncomeTriageCard(
                             TextButton(
                                 onClick = {
                                     onCreateCategoryClick(SystemCategoryProvisioner.PARENT_SALARY_WAGES) { id, name ->
-                                        customSalaryCategory =
-                                            incomeCategories.firstOrNull { it.id == id }
+                                        customSalaryCategoryId = id
+                                        customSalaryCategoryName = name
                                         salaryEmployerLabel = name
                                     }
                                 }
@@ -208,7 +209,7 @@ internal fun IncomeTriageCard(
                             val chosen = group.rows.filter { checkedMap[it.stagedId] != false }
                             if (chosen.isEmpty()) return@mapNotNull null
                             val subName = when (group.kind) {
-                                IncomeTriageKind.SALARY -> customSalaryCategory?.name
+                                IncomeTriageKind.SALARY -> customSalaryCategoryName
                                     ?: salaryEmployerLabel.trim()
                                         .ifBlank { SystemCategoryProvisioner.PARENT_SALARY_WAGES }
 
@@ -216,7 +217,7 @@ internal fun IncomeTriageCard(
                             }
                             val catId =
                                 if (group.kind == IncomeTriageKind.SALARY && salaryEmployerLabel.isNotBlank()) {
-                                    customSalaryCategory?.id
+                                    customSalaryCategoryId
                                 } else {
                                     group.existingCategoryId
                                 }
@@ -327,31 +328,37 @@ internal fun UtilitiesTriageCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${SystemCategoryProvisioner.PARENT_HOUSING_UTILITIES} -> $chosenSub (${group.rows.size})",
+                                text = "${SystemCategoryProvisioner.PARENT_HOUSING_UTILITIES} → $chosenSub (${group.rows.size})",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f)
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "All",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.clickable {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                androidx.compose.material3.TextButton(
+                                    onClick = {
                                         group.rows.forEach { checkedMap[it.stagedId] = true }
                                     }
-                                )
-                                Text(
-                                    text = "None",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.clickable {
+                                ) {
+                                    Text(
+                                        text = "All",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                androidx.compose.material3.TextButton(
+                                    onClick = {
                                         group.rows.forEach { checkedMap[it.stagedId] = false }
                                     }
-                                )
+                                ) {
+                                    Text(
+                                        text = "None",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         Row(
@@ -447,17 +454,11 @@ internal fun TriageRowChecklist(
 ) {
     val finColors = MaterialTheme.financialColors
     val privacy = LocalFinancialPrivacyFormatter.current
-    androidx.compose.foundation.lazy.LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 320.dp),
+    Column(
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        items(
-            count = rows.size,
-            key = { index -> rows[index].stagedId }
-        ) { index ->
-            val row = rows[index]
+        rows.forEach { row ->
             val checked = checkedMap[row.stagedId] != false
             Row(
                 modifier = Modifier

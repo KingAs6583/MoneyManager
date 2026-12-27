@@ -38,7 +38,7 @@ internal class PersonalDebtLedgerDelegate(
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
-            require(amount > 0.0) { "Write-off amount must be greater than zero" }
+            require(amount.isFinite() && amount > 0.0) { "Write-off amount must be greater than zero" }
             val debt = debtLoanDao.getDebtLoanById(debtId)
                 ?: throw IllegalArgumentException("Debt record not found: $debtId")
             require(debt.debtType == DebtType.LENT_TO_OTHER) {
@@ -68,7 +68,8 @@ internal class PersonalDebtLedgerDelegate(
                     accountId = badDebtExpenseId,
                     amount = roundedAmount,
                     entryType = EntryType.DEBIT,
-                    notes = cleanNotes
+                    notes = cleanNotes,
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.BAD_DEBT_WRITE_OFF
                 ),
                 LedgerEntryEntity(
                     journalId = 0,
@@ -80,7 +81,12 @@ internal class PersonalDebtLedgerDelegate(
             )
 
             val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
-            debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
+            val liveBalance = FinancialMathUtils.roundFiat(
+                debtLoanDao.getOutstandingBalance(debt.accountId)
+            )
+            if (kotlin.math.abs(liveBalance) <= 0.005) {
+                debtLoanDao.updateDebtStatus(debtId, DebtStatus.SETTLED)
+            }
             journalId
         }
     }
@@ -91,44 +97,78 @@ internal class PersonalDebtLedgerDelegate(
         depositAccountId: Long,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Recovery amount must be greater than zero" }
-        val debt = debtLoanDao.getDebtLoanById(debtId)
-            ?: throw IllegalArgumentException("Debt record not found: $debtId")
+        runInTransaction {
+            require(amount.isFinite() && amount > 0.0) { "Recovery amount must be greater than zero" }
+            val debt = debtLoanDao.getDebtLoanById(debtId)
+                ?: throw IllegalArgumentException("Debt record not found: $debtId")
+            require(debt.debtType == DebtType.LENT_TO_OTHER) {
+                "Only lent receivables can record bad debt recovery."
+            }
 
-        val roundedAmount = FinancialMathUtils.roundFiat(amount)
-        val recoveryIncomeId = SystemCategoryProvisioner.ensureSystemCategory(
-            accountDao = accountDao,
-            parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_INCOME,
-            childName = "Bad Debt Recovery",
-            type = AccountType.INCOME,
-            subType = AccountSubType.INCOME_CATEGORY
-        )
-
-        val now = System.currentTimeMillis()
-        val cleanNotes = notes.trim().ifBlank { "Bad debt recovered from ${debt.counterpartyName}" }
-        val journal = JournalEntryEntity(
-            timestamp = now,
-            description = "Bad Debt Recovery: ${debt.counterpartyName}",
-            sourceType = SourceType.MANUAL
-        )
-        val legs = listOf(
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = depositAccountId,
-                amount = roundedAmount,
-                entryType = EntryType.DEBIT,
-                notes = cleanNotes
-            ),
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = recoveryIncomeId,
-                amount = roundedAmount,
-                entryType = EntryType.CREDIT,
-                notes = cleanNotes
+            val roundedAmount = FinancialMathUtils.roundFiat(amount)
+            require(roundedAmount > 0.0) { "Recovery amount must be at least 0.01" }
+            val unrecoveredWriteOff = FinancialMathUtils.roundFiat(
+                debtLoanDao.getUnrecoveredBadDebtWriteOffSync(debt.accountId).coerceAtLeast(0.0)
             )
-        )
+            require(unrecoveredWriteOff > 0.005) {
+                "No prior bad debt write-off exists for this contact."
+            }
+            require(roundedAmount <= unrecoveredWriteOff + 0.005) {
+                "Recovery amount ($roundedAmount) exceeds unrecovered write-off ($unrecoveredWriteOff)."
+            }
+            val recoveryIncomeId = SystemCategoryProvisioner.ensureSystemCategory(
+                accountDao = accountDao,
+                parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_INCOME,
+                childName = "Bad Debt Recovery",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
 
-        ledgerDao.insertBalancedTransaction(journal, legs)
+            val now = System.currentTimeMillis()
+            val cleanNotes =
+                notes.trim().ifBlank { "Bad debt recovered from ${debt.counterpartyName}" }
+            val journal = JournalEntryEntity(
+                timestamp = now,
+                description = "Bad Debt Recovery: ${debt.counterpartyName}",
+                sourceType = SourceType.MANUAL
+            )
+            val legs = listOf(
+                // 1. Reinstate counterparty receivable against Bad Debt Recovery income
+                // so the recovery appears in the person's P2P history and statement.
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = debt.accountId,
+                    amount = roundedAmount,
+                    entryType = EntryType.DEBIT,
+                    notes = cleanNotes
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = recoveryIncomeId,
+                    amount = roundedAmount,
+                    entryType = EntryType.CREDIT,
+                    notes = cleanNotes,
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.BAD_DEBT_RECOVERY
+                ),
+                // 2. Receive cash/bank deposit and immediately settle the reinstated receivable.
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = depositAccountId,
+                    amount = roundedAmount,
+                    entryType = EntryType.DEBIT,
+                    notes = cleanNotes
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = debt.accountId,
+                    amount = roundedAmount,
+                    entryType = EntryType.CREDIT,
+                    notes = cleanNotes
+                )
+            )
+
+            ledgerDao.insertBalancedTransaction(journal, legs)
+        }
     }
 
     suspend fun recordAdditionalPersonalPrincipal(
@@ -137,7 +177,8 @@ internal class PersonalDebtLedgerDelegate(
         bankAccountId: Long,
         notes: String = "",
         timestamp: Long = System.currentTimeMillis(),
-        dueDate: Long? = null
+        dueDate: Long? = null,
+        linkedParentJournalId: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
@@ -152,7 +193,8 @@ internal class PersonalDebtLedgerDelegate(
             val journal = JournalEntryEntity(
                 timestamp = timestamp,
                 description = if (isLent) "Lent to ${debt.counterpartyName}" else "Borrowed from ${debt.counterpartyName}",
-                sourceType = SourceType.MANUAL
+                sourceType = SourceType.MANUAL,
+                linkedParentJournalId = linkedParentJournalId
             )
             val legs = if (isLent) {
                 listOf(
@@ -210,6 +252,7 @@ internal class PersonalDebtLedgerDelegate(
         notes: String = "",
         timestamp: Long = System.currentTimeMillis(),
         dueDate: Long? = null,
+        linkedParentJournalId: Long? = null,
         onRecordRepayment: suspend (
             debtId: Long,
             accountId: Long,
@@ -289,7 +332,13 @@ internal class PersonalDebtLedgerDelegate(
                     if (remaining > 0.005) {
                         lastJournalId = if (lentRecord != null) {
                             recordAdditionalPersonalPrincipal(
-                                lentRecord.id, remaining, bankAccountId, notes, timestamp, dueDate
+                                lentRecord.id,
+                                remaining,
+                                bankAccountId,
+                                notes,
+                                timestamp,
+                                dueDate,
+                                linkedParentJournalId = linkedParentJournalId
                             )
                         } else {
                             onCreateNewPersonalDebt(
@@ -333,7 +382,8 @@ internal class PersonalDebtLedgerDelegate(
                                 bankAccountId,
                                 notes,
                                 timestamp,
-                                dueDate
+                                dueDate,
+                                linkedParentJournalId = linkedParentJournalId
                             )
                         } else {
                             onCreateNewPersonalDebt(

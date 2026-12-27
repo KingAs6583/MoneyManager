@@ -4,7 +4,6 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
-import com.fidluc.moneymanager.data.repository.GoalRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.CompletableDeferred
@@ -28,7 +27,6 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
     private lateinit var accountRepository: AccountRepository
     private lateinit var transactionRepository: TransactionRepository
     private lateinit var envelopeRepository: EnvelopeRepository
-    private lateinit var goalRepository: GoalRepository
     private lateinit var viewModel: AccountCategoryHubViewModel
     private val testDispatcher = UnconfinedTestDispatcher()
 
@@ -46,13 +44,11 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
                 ioDispatcher = testDispatcher
             )
         envelopeRepository = EnvelopeRepository(envelopeDao)
-        goalRepository = GoalRepository(goalDao)
 
         viewModel = AccountCategoryHubViewModel(
             accountRepository = accountRepository,
             transactionRepository = transactionRepository,
-            envelopeRepository = envelopeRepository,
-            goalRepository = goalRepository
+            envelopeRepository = envelopeRepository
         )
     }
 

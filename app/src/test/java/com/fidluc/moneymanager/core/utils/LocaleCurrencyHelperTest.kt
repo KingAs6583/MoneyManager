@@ -1,6 +1,6 @@
 package com.fidluc.moneymanager.core.utils
 
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

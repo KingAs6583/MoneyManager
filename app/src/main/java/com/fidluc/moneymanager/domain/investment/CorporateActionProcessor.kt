@@ -5,7 +5,6 @@ import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -82,14 +81,12 @@ class CorporateActionProcessor(
         }
 
         // 3. Credit Dividend Income Category
-        val dividendIncomeAccId = accDao.getAccountByName("Dividend Income")?.id
-            ?: accDao.insertAccount(
-                AccountEntity(
-                    name = "Dividend Income",
-                    type = AccountType.INCOME,
-                    subType = AccountSubType.INCOME_CATEGORY
-                )
-            )
+        val dividendIncomeAccId = SystemAccountResolver.getOrCreateAccount(
+            accountDao = accDao,
+            name = "Dividend Income",
+            type = AccountType.INCOME,
+            subType = AccountSubType.INCOME_CATEGORY
+        )
         legs.add(
             LedgerEntryEntity(
                 journalId = 0,

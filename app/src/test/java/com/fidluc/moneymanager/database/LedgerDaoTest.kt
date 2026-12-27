@@ -645,4 +645,80 @@ class LedgerDaoTest : BaseDatabaseTest() {
             assertEquals(999999L, ledgerDao.getJournalEntryById(j2)?.updatedAt)
             assertEquals(3000L, ledgerDao.getJournalEntryById(jVoided)?.updatedAt)
         }
+
+    @Test
+    fun updateBalancedTransaction_rejectsMissingVoidedAndReversalJournals() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(name = "Cash", type = AccountType.ASSET, subType = AccountSubType.CASH)
+        )
+        val food = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val legs = listOf(
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = food,
+                amount = 50.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 0,
+                accountId = bank,
+                amount = 50.0,
+                entryType = EntryType.CREDIT
+            )
+        )
+
+        // Missing journal
+        var missingThrown = false
+        try {
+            ledgerDao.updateBalancedTransaction(
+                999_999L,
+                JournalEntryEntity(id = 999_999L, timestamp = 1000L, description = "Ghost"),
+                legs
+            )
+        } catch (_: IllegalArgumentException) {
+            missingThrown = true
+        }
+        assertTrue(missingThrown)
+
+        // Voided + reversal journals
+        val origId = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1000L, description = "Lunch"),
+            legs
+        )
+        val reversalId = ledgerDao.voidTransaction(origId, "Wrong entry")
+
+        var voidedThrown = false
+        try {
+            ledgerDao.updateBalancedTransaction(
+                origId,
+                JournalEntryEntity(id = origId, timestamp = 2000L, description = "Edited Voided"),
+                legs.map { it.copy(journalId = origId) }
+            )
+        } catch (_: IllegalArgumentException) {
+            voidedThrown = true
+        }
+        assertTrue(voidedThrown)
+
+        var reversalThrown = false
+        try {
+            ledgerDao.updateBalancedTransaction(
+                reversalId,
+                JournalEntryEntity(
+                    id = reversalId,
+                    timestamp = 2000L,
+                    description = "Edited Reversal"
+                ),
+                legs.map { it.copy(journalId = reversalId) }
+            )
+        } catch (_: IllegalArgumentException) {
+            reversalThrown = true
+        }
+        assertTrue(reversalThrown)
+    }
 }

@@ -15,32 +15,76 @@ object SystemAccountResolver {
         name: String,
         type: AccountType,
         subType: AccountSubType,
-        includeInNetWorth: Boolean = true
+        includeInNetWorth: Boolean = true,
+        currency: String = "INR",
+        timestamp: Long = System.currentTimeMillis()
     ): Long {
-        return accountDao.getAccountByName(name)?.id
-            ?: accountDao.insertAccount(
-                AccountEntity(
-                    name = name,
-                    type = type,
-                    subType = subType,
-                    includeInNetWorth = includeInNetWorth
+        val existing = accountDao.getAccountByNameAndTypeIncludingArchived(name, type)
+        if (existing != null) {
+            if (!existing.isActive) {
+                accountDao.updateAccount(
+                    existing.copy(
+                        isActive = true,
+                        updatedAt = System.currentTimeMillis()
+                    )
                 )
+            }
+            return existing.id
+        }
+        return accountDao.insertAccount(
+            AccountEntity(
+                name = name,
+                type = type,
+                subType = subType,
+                includeInNetWorth = includeInNetWorth,
+                currency = currency,
+                createdAt = timestamp,
+                updatedAt = timestamp
             )
+        )
     }
 
     suspend fun getOrCreateTdsReceivableAccountId(accountDao: AccountDao): Long {
-        return accountDao.getAccountById(9L)?.id
-            ?: accountDao.getAccountByName("Tax Withholding / Receivable")?.id
-            ?: accountDao.getAccountByName("TDS Receivable")?.id
-            ?: accountDao.getAccountByName("Tax Deducted at Source (TDS)")?.id
-            ?: accountDao.insertAccount(
-                AccountEntity(
-                    name = "Tax Withholding / Receivable",
-                    type = AccountType.ASSET,
-                    subType = AccountSubType.RECEIVABLE,
-                    includeInNetWorth = true
+        val isTaxReceivable: (AccountEntity) -> Boolean = {
+            it.type == AccountType.ASSET && it.subType == AccountSubType.RECEIVABLE
+        }
+        val existing =
+            accountDao.getAccountById(9L)?.takeIf(isTaxReceivable)
+                ?: accountDao.getAccountByNameAndTypeIncludingArchived(
+                    "Tax Withholding / Receivable",
+                    AccountType.ASSET
                 )
+                ?: accountDao.getAccountByNameAndTypeIncludingArchived(
+                    "Tax Withholding",
+                    AccountType.ASSET
+                )
+                ?: accountDao.getAccountByNameAndTypeIncludingArchived(
+                    "TDS Receivable",
+                    AccountType.ASSET
+                )
+                ?: accountDao.getAccountByNameAndTypeIncludingArchived(
+                    "Tax Deducted at Source (TDS)",
+                    AccountType.ASSET
+                )
+        if (existing != null) {
+            if (!existing.isActive) {
+                accountDao.updateAccount(
+                    existing.copy(
+                        isActive = true,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            return existing.id
+        }
+        return accountDao.insertAccount(
+            AccountEntity(
+                name = "Tax Withholding / Receivable",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE,
+                includeInNetWorth = true
             )
+        )
     }
 
     suspend fun getOrCreateBankingChargesAccountId(accountDao: AccountDao): Long {

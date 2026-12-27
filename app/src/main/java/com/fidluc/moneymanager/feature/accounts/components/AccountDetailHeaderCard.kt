@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -221,11 +222,18 @@ internal fun AccountDetailHeaderCard(
                 }
 
                 else -> {
+                    val effectivePct = headerState.account?.displayPercentage ?: 100.0
+                    val displayedBalance =
+                        if (formatter.isStealthModeEnabled && effectivePct < 100.0) {
+                            headerState.balance * (effectivePct / 100.0)
+                        } else {
+                            headerState.balance
+                        }
                     CompactHeaderTitleRow(
                         label = "CURRENT BALANCE",
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        amountText = formatter.formatExact(headerState.balance),
-                        amountColor = if (headerState.balance >= 0.0) finColors.income else finColors.expense,
+                        amountText = formatter.formatExact(displayedBalance),
+                        amountColor = if (displayedBalance >= 0.0) finColors.income else finColors.expense,
                         isExpanded = isHeaderExpanded,
                         onToggleExpand = { isHeaderExpanded = !isHeaderExpanded }
                     )
@@ -239,7 +247,7 @@ internal fun AccountDetailHeaderCard(
                             ) {
                                 TextButton(
                                     onClick = onOpenEnvelopeTransfer,
-                                    modifier = Modifier.height(32.dp)
+                                    modifier = Modifier.heightIn(min = 40.dp)
                                 ) {
                                     Text(
                                         text = "To Envelope",
@@ -251,7 +259,7 @@ internal fun AccountDetailHeaderCard(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 TextButton(
                                     onClick = onOpenAccountTransfer,
-                                    modifier = Modifier.height(32.dp)
+                                    modifier = Modifier.heightIn(min = 40.dp)
                                 ) {
                                     Text(
                                         text = "Transfer",
@@ -280,7 +288,7 @@ private fun CompactHeaderTitleRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -288,16 +296,20 @@ private fun CompactHeaderTitleRow(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = labelColor,
-            letterSpacing = 1.sp
+            letterSpacing = 1.sp,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = amountText,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = amountColor
+                color = amountColor,
+                maxLines = 1
             )
-            IconButton(onClick = onToggleExpand, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = onToggleExpand, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = if (isExpanded) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
                     contentDescription = if (isExpanded) "Collapse Header" else "Expand Header",

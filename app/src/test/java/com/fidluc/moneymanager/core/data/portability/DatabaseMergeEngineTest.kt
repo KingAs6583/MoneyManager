@@ -844,4 +844,359 @@ class DatabaseMergeEngineTest {
         assertFalse(walFile.exists())
         assertFalse(shmFile.exists())
     }
+
+    @Test
+    fun commitPreparedMerge_sameDevice_preservesPostingTagParentIdAndDefaults() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveDbFile = tempFolder.newFile("live_meta.db")
+        val backupFile = tempFolder.newFile("backup_meta.db")
+        val liveDb = buildFileDb(liveDbFile)
+        val backupDb = buildFileDb(backupFile)
+        try {
+            liveDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 1L,
+                    exportedAt = 1000L
+                )
+            )
+            backupDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 2L,
+                    exportedAt = 5000L
+                )
+            )
+            val envId = liveDb.envelopeDao().insertEnvelope(
+                EnvelopeEntity(
+                    name = "Bills",
+                    colorHex = "#10B981",
+                    iconName = "receipt"
+                )
+            )
+            backupDb.envelopeDao().insertEnvelope(
+                EnvelopeEntity(
+                    id = envId,
+                    name = "Bills",
+                    colorHex = "#10B981",
+                    iconName = "receipt"
+                )
+            )
+            val parentId = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Utilities",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    updatedAt = 1000L
+                )
+            )
+            val liveChildId = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Electricity",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    parentId = null,
+                    defaultEnvelopeId = null,
+                    updatedAt = 1000L
+                )
+            )
+            val liveBankId = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK,
+                    updatedAt = 1000L
+                )
+            )
+            // Mirror IDs on backup with newer updatedAt, parentId, defaultEnvelopeId, and a posting_tag leg
+            backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = parentId,
+                    name = "Utilities",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    updatedAt = 1000L
+                )
+            )
+            backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = liveChildId,
+                    name = "Electricity",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    parentId = parentId,
+                    defaultEnvelopeId = envId,
+                    updatedAt = 5000L
+                )
+            )
+            backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = liveBankId,
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK,
+                    updatedAt = 1000L
+                )
+            )
+            backupDb.ledgerDao().insertBalancedTransaction(
+                JournalEntryEntity(timestamp = 4000L, description = "Tagged Top-Up"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = liveBankId,
+                        amount = 500.0,
+                        entryType = EntryType.DEBIT,
+                        postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = liveChildId,
+                        amount = 500.0,
+                        entryType = EntryType.CREDIT,
+                        postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                    )
+                )
+            )
+            DatabaseBackupEngine.checkpointWal(backupDb)
+            backupDb.close()
+
+            val preview = FileInputStream(backupFile).use { stream ->
+                DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+            }
+            val result = DatabaseMergeEngine.commitPreparedMerge(liveDb, preview)
+            assertTrue(result.isSuccess)
+
+            val updatedChild = liveDb.accountDao().getAccountById(liveChildId)!!
+            assertEquals(parentId, updatedChild.parentId)
+            assertEquals(envId, updatedChild.defaultEnvelopeId)
+
+            val imported = liveDb.ledgerDao().getTransactionsForDateRangeSync(0L, 10000L)
+                .first { it.journal.description == "Tagged Top-Up" }
+            assertTrue(
+                imported.legs.all {
+                    it.postingTag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                }
+            )
+        } finally {
+            liveDb.close()
+        }
+    }
+
+    @Test
+    fun commitPreparedMerge_sameDevice_renameCollisionThrows() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveDbFile = tempFolder.newFile("live_collision.db")
+        val backupFile = tempFolder.newFile("backup_collision.db")
+        val liveDb = buildFileDb(liveDbFile)
+        val backupDb = buildFileDb(backupFile)
+        try {
+            liveDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 1L,
+                    exportedAt = 1000L
+                )
+            )
+            backupDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-A",
+                    exportVersion = 2L,
+                    exportedAt = 5000L
+                )
+            )
+            val acc1 = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Savings",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK,
+                    updatedAt = 1000L
+                )
+            )
+            liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Primary",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK,
+                    updatedAt = 1000L
+                )
+            )
+            // Backup renames acc1 to "Primary", colliding with live acc2
+            backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = acc1,
+                    name = "Primary",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK,
+                    updatedAt = 5000L
+                )
+            )
+            DatabaseBackupEngine.checkpointWal(backupDb)
+            backupDb.close()
+
+            val preview = FileInputStream(backupFile).use { stream ->
+                DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+            }
+            var thrown: IllegalStateException? = null
+            try {
+                DatabaseMergeEngine.commitPreparedMerge(liveDb, preview)
+            } catch (e: IllegalStateException) {
+                thrown = e
+            }
+            assertTrue(
+                "Expected IllegalStateException for rename collision, got: ${thrown?.message}",
+                thrown?.message?.contains("rename collision", ignoreCase = true) == true
+            )
+        } finally {
+            liveDb.close()
+        }
+    }
+
+    @Test
+    fun prepareMergePreview_and_commit_walMode_preservesRoomModificationLog() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveDbFile = tempFolder.newFile("live_wal.db")
+        val backupFile = tempFolder.newFile("backup_wal.db")
+        val liveDb = Room.databaseBuilder(
+            context,
+            MoneyManagerDatabase::class.java,
+            liveDbFile.absolutePath
+        )
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .allowMainThreadQueries()
+            .build()
+        val backupDb = buildFileDb(backupFile)
+        try {
+            liveDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-W",
+                    exportVersion = 1L,
+                    exportedAt = 1000L
+                )
+            )
+            val liveBank = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Cash",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.CASH,
+                    updatedAt = 1000L
+                )
+            )
+            val liveExp = liveDb.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Snacks",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    updatedAt = 1000L
+                )
+            )
+
+            backupDb.exportMetadataDao().upsertMetadata(
+                ExportMetadataEntity(
+                    id = 1,
+                    deviceId = "device-W",
+                    exportVersion = 2L,
+                    exportedAt = 2000L
+                )
+            )
+            val bBank = backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = liveBank,
+                    name = "Cash",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.CASH,
+                    updatedAt = 1000L
+                )
+            )
+            val bExp = backupDb.accountDao().insertAccount(
+                AccountEntity(
+                    id = liveExp,
+                    name = "Snacks",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY,
+                    updatedAt = 1000L
+                )
+            )
+            val jId = backupDb.ledgerDao().insertJournalEntry(
+                JournalEntryEntity(
+                    timestamp = 5000L,
+                    description = "Tea",
+                    createdAt = 2000L,
+                    updatedAt = 2000L
+                )
+            )
+            backupDb.ledgerDao().insertLedgerEntries(
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = jId,
+                        accountId = bExp,
+                        amount = 30.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = jId,
+                        accountId = bBank,
+                        amount = 30.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            DatabaseBackupEngine.checkpointWal(backupDb)
+            backupDb.close()
+
+            // Trigger Room InvalidationTracker setup on the live connection.
+            liveDb.invalidationTracker.refreshVersionsAsync()
+            val modLogExistsBefore = liveDb.openHelper.writableDatabase
+                .query("SELECT 1 FROM sqlite_temp_master WHERE type='table' AND name='room_table_modification_log';")
+                .use { it.moveToFirst() }
+            if (modLogExistsBefore) {
+                val modLogBefore = liveDb.openHelper.writableDatabase
+                    .query("SELECT COUNT(*) FROM room_table_modification_log;")
+                    .use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertTrue("Expected room_table_modification_log before merge", modLogBefore >= 0)
+            }
+
+            val preview = FileInputStream(backupFile).use { stream ->
+                DatabaseMergeEngine.prepareMergePreview(context, liveDb, stream)
+            }
+            assertEquals(1, preview.newTransactionsCount)
+
+            // Verify temp invalidation table is still readable after preview
+            if (modLogExistsBefore) {
+                val modLogAfterPreview = liveDb.openHelper.writableDatabase
+                    .query("SELECT COUNT(*) FROM room_table_modification_log;")
+                    .use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertTrue(
+                    "Expected room_table_modification_log after preview",
+                    modLogAfterPreview >= 0
+                )
+            }
+
+            val result = DatabaseMergeEngine.commitPreparedMerge(liveDb, preview)
+            assertTrue(result.isSuccess)
+            assertEquals(1, result.importedTransactionsCount)
+
+            // Verify temp invalidation table is still readable after commit
+            if (modLogExistsBefore) {
+                val modLogAfterCommit = liveDb.openHelper.writableDatabase
+                    .query("SELECT COUNT(*) FROM room_table_modification_log;")
+                    .use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertTrue(
+                    "Expected room_table_modification_log after commit",
+                    modLogAfterCommit >= 0
+                )
+            }
+
+            // Verify Room queries still succeed after WAL-mode merge
+            val mergedDescriptions =
+                liveDb.ledgerDao().getAllJournalEntries().map { it.description }
+            assertTrue("Expected merged transaction 'Tea' in live DB", "Tea" in mergedDescriptions)
+        } finally {
+            liveDb.close()
+        }
+    }
 }

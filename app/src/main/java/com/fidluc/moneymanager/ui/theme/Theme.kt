@@ -21,11 +21,11 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
 import com.fidluc.moneymanager.core.ui.privacy.LocalUiPreferences
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.ui.privacy.SettingsActions
 import com.fidluc.moneymanager.core.ui.privacy.UiPreferences
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 
 private object NoOpSettingsActions : SettingsActions {
     override fun togglePrivacyMode() {}
@@ -35,14 +35,16 @@ private object NoOpSettingsActions : SettingsActions {
     override fun setDarkTheme(enabled: Boolean) {}
 }
 
+private val DefaultFinancialTypography = FinancialTypography()
+
 private val DarkColorScheme = darkColorScheme(
     primary = Petrol500,
     onPrimary = Color(0xFF001F24),
     primaryContainer = PetrolDarkContainer,
     onPrimaryContainer = PetrolOnContainerDark,
 
-    secondary = WalletBlue500,
-    onSecondary = Color.White,
+    secondary = WalletBlue400,
+    onSecondary = WalletBlueOnDark,
     secondaryContainer = WalletBlueDarkContainer,
     onSecondaryContainer = WalletBlueOnContainerDark,
 
@@ -52,7 +54,7 @@ private val DarkColorScheme = darkColorScheme(
     onTertiaryContainer = AmberOnContainerDark,
 
     error = Rose500,
-    onError = Color.White,
+    onError = RoseOnDark,
     errorContainer = RoseDarkContainer,
     onErrorContainer = RoseOnContainerDark,
 
@@ -62,7 +64,11 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = PetrolDarkOnSurface,
     surfaceVariant = PetrolDarkSurfaceVariant,
     onSurfaceVariant = PetrolDarkOnSurfaceVariant,
+    surfaceContainerLowest = PetrolDarkSurfaceContainerLowest,
+    surfaceContainerLow = PetrolDarkSurface,
     surfaceContainer = PetrolDarkSurfaceContainer,
+    surfaceContainerHigh = PetrolDarkSurfaceVariant,
+    surfaceContainerHighest = PetrolDarkSurfaceContainerHighest,
     outline = PetrolDarkOutline
 )
 
@@ -77,12 +83,12 @@ private val LightColorScheme = lightColorScheme(
     secondaryContainer = WalletBlueLightContainer,
     onSecondaryContainer = WalletBlueOnContainerLight,
 
-    tertiary = Amber600,
+    tertiary = Amber700,
     onTertiary = Color.White,
     tertiaryContainer = AmberLightContainer,
     onTertiaryContainer = AmberOnContainerLight,
 
-    error = Rose600,
+    error = Rose700,
     onError = Color.White,
     errorContainer = RoseLightContainer,
     onErrorContainer = RoseOnContainerLight,
@@ -93,7 +99,11 @@ private val LightColorScheme = lightColorScheme(
     onSurface = PetrolLightOnSurface,
     surfaceVariant = PetrolLightSurfaceVariant,
     onSurfaceVariant = PetrolLightOnSurfaceVariant,
+    surfaceContainerLowest = PetrolLightBackground,
+    surfaceContainerLow = PetrolLightSurface,
     surfaceContainer = PetrolLightSurfaceContainer,
+    surfaceContainerHigh = PetrolLightSurfaceContainerHigh,
+    surfaceContainerHighest = PetrolLightSurfaceContainerHighest,
     outline = PetrolLightOutline
 )
 
@@ -143,7 +153,7 @@ fun MoneyManagerTheme(
 
     CompositionLocalProvider(
         LocalFinancialColors provides financialColors,
-        LocalFinancialTypography provides FinancialTypography(),
+        LocalFinancialTypography provides DefaultFinancialTypography,
         LocalFinancialPrivacyFormatter provides privacyFormatter,
         LocalDateFormat provides dateFormat,
         LocalCurrencySymbol provides currencySymbol,

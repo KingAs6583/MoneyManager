@@ -179,14 +179,26 @@ object SystemCategoryProvisioner {
                     ignoreCase = true
                 )
             }
-            val id = existing?.id ?: accountDao.insertAccount(
-                AccountEntity(
-                    name = PARENT_SALARY_WAGES,
-                    type = AccountType.INCOME,
-                    subType = AccountSubType.INCOME_CATEGORY,
-                    parentId = null
+            val id = if (existing != null) {
+                if (!existing.isActive) {
+                    accountDao.updateAccount(
+                        existing.copy(
+                            isActive = true,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                existing.id
+            } else {
+                accountDao.insertAccount(
+                    AccountEntity(
+                        name = PARENT_SALARY_WAGES,
+                        type = AccountType.INCOME,
+                        subType = AccountSubType.INCOME_CATEGORY,
+                        parentId = null
+                    )
                 )
-            )
+            }
             return id to (existing?.name ?: PARENT_SALARY_WAGES)
         }
         val id = ensureSystemCategory(
@@ -211,19 +223,30 @@ object SystemCategoryProvisioner {
         childName: String,
         type: AccountType,
         subType: AccountSubType,
-        existingAccounts: List<AccountEntity>? = null
+        existingAccounts: List<AccountEntity>? = null,
+        reactivateIfArchived: Boolean = true
     ): Long {
         val accounts = existingAccounts ?: accountDao.getAllAccounts()
-        val parentId = resolveOrCreateParent(accountDao, accounts, parentName, type, subType)
+        val parentId = resolveOrCreateParent(
+            accountDao = accountDao,
+            accounts = accounts,
+            parentName = parentName,
+            type = type,
+            subType = subType,
+            reactivateIfArchived = reactivateIfArchived
+        )
 
         val existingChild = accounts.firstOrNull {
             it.type == type && it.name.equals(childName, ignoreCase = true)
         }
         return if (existingChild != null) {
-            if (existingChild.parentId == null && existingChild.id != parentId) {
+            val needsReparent = existingChild.parentId == null && existingChild.id != parentId
+            val needsReactivate = reactivateIfArchived && !existingChild.isActive
+            if (needsReparent || needsReactivate) {
                 accountDao.updateAccount(
                     existingChild.copy(
-                        parentId = parentId,
+                        parentId = if (needsReparent) parentId else existingChild.parentId,
+                        isActive = if (needsReactivate) true else existingChild.isActive,
                         updatedAt = System.currentTimeMillis()
                     )
                 )
@@ -262,7 +285,8 @@ object SystemCategoryProvisioner {
                 parentName = spec.parentName,
                 childName = spec.childName,
                 type = spec.type,
-                subType = spec.subType
+                subType = spec.subType,
+                reactivateIfArchived = false
             )
         }
     }
@@ -272,12 +296,23 @@ object SystemCategoryProvisioner {
         accounts: List<AccountEntity>,
         parentName: String,
         type: AccountType,
-        subType: AccountSubType
+        subType: AccountSubType,
+        reactivateIfArchived: Boolean = true
     ): Long {
         val existingParent = accounts.firstOrNull {
             it.type == type && it.name.equals(parentName, ignoreCase = true)
         }
-        if (existingParent != null) return existingParent.id
+        if (existingParent != null) {
+            if (reactivateIfArchived && !existingParent.isActive) {
+                accountDao.updateAccount(
+                    existingParent.copy(
+                        isActive = true,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            return existingParent.id
+        }
         return accountDao.insertAccount(
             AccountEntity(
                 name = parentName,

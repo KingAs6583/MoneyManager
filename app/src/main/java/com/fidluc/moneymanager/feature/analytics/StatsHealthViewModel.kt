@@ -180,14 +180,25 @@ class StatsHealthViewModel(
         }
     }
 
+    private data class TrajectoryQueryKey(
+        val timeframe: TrendsTimeframe,
+        val fyCalMonth: Int,
+        val monthKey: Int
+    )
+
+    private data class TrajectoryResult(
+        val timeframe: TrendsTimeframe,
+        val trajectory: NetWorthTrajectory
+    )
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val netWorthTrajectoryFlow: Flow<Pair<TrendsTimeframe, NetWorthTrajectory>> =
+    private val netWorthTrajectoryFlow: Flow<TrajectoryResult> =
         combine(
             _trajectoryTimeframe,
             fyStartMonthDistinct,
             _currentMonthKey
         ) { timeframe, fyStart, monthKey ->
-            Triple(timeframe, fyStart.calendarMonth, monthKey)
+            TrajectoryQueryKey(timeframe, fyStart.calendarMonth, monthKey)
         }.distinctUntilChanged().flatMapLatest { (timeframe, fyCalMonth, _) ->
             val schedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = timeframe,
@@ -204,11 +215,14 @@ class StatsHealthViewModel(
                     schedule.endTime
                 )
             ) { currentNetWorth, incomeTuples, spendingTuples ->
-                timeframe to StatsHealthCalculator.computeNetWorthTrajectory(
-                    currentNetWorth = currentNetWorth,
-                    schedule = schedule,
-                    incomeTuples = incomeTuples,
-                    spendingTuples = spendingTuples
+                TrajectoryResult(
+                    timeframe = timeframe,
+                    trajectory = StatsHealthCalculator.computeNetWorthTrajectory(
+                        currentNetWorth = currentNetWorth,
+                        schedule = schedule,
+                        incomeTuples = incomeTuples,
+                        spendingTuples = spendingTuples
+                    )
                 )
             }
         }.flowOn(Dispatchers.Default)
@@ -240,8 +254,9 @@ class StatsHealthViewModel(
             monthlyExpenses = normalizedMonthlyExpenses
         )
 
-        val totalCreditBalance = creditCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
-        val totalCreditLimit = creditCards.sumOf { it.creditLimit }
+        val configuredCards = creditCards.filter { it.creditLimit > 0.0 }
+        val totalCreditBalance = configuredCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
+        val totalCreditLimit = configuredCards.sumOf { it.creditLimit }
         val creditUtilizationPct = if (totalCreditLimit > 0.0) {
             (totalCreditBalance / totalCreditLimit) * 100.0
         } else {
@@ -262,7 +277,8 @@ class StatsHealthViewModel(
             totalLiabilities = nwSnapshot.totalLiabilities,
             creditUtilizationPct = creditUtilizationPct,
             hasCreditCards = creditCards.isNotEmpty(),
-            hasFinancialActivity = hasActivity
+            hasFinancialActivity = hasActivity,
+            hasConfiguredCreditLimit = configuredCards.isNotEmpty() && configuredCards.size == creditCards.size
         )
 
         StatsOverviewUiState(

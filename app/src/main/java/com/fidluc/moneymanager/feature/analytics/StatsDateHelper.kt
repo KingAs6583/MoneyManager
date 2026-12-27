@@ -100,6 +100,13 @@ internal object StatsDateHelper {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     }
 
+    private fun ThreadLocal<SimpleDateFormat>.synced(): SimpleDateFormat {
+        val fmt = get()!!
+        val tz = java.util.TimeZone.getDefault()
+        if (fmt.timeZone != tz) fmt.timeZone = tz
+        return fmt
+    }
+
     private fun computeSinglePeriodRange(
         preset: SplitPeriodPreset,
         offset: Int,
@@ -114,7 +121,7 @@ internal object StatsDateHelper {
                 set(Calendar.DAY_OF_MONTH, 1)
             }
             val s = cal.timeInMillis
-            val lbl = monthFormat.get()!!.format(cal.time)
+            val lbl = monthFormat.synced().format(cal.time)
             cal.add(Calendar.MONTH, 1)
             val e = cal.timeInMillis - 1
             Triple(s, e, lbl)
@@ -182,7 +189,7 @@ internal object StatsDateHelper {
         fyStartMonth: Int = Calendar.APRIL,
         nowMillis: Long = System.currentTimeMillis()
     ): PeriodBoundary {
-        val subFmt = dateSubtitleFormat.get()!!
+        val subFmt = dateSubtitleFormat.synced()
         val (start, end, label) = computeSinglePeriodRange(
             preset = preset,
             offset = offset,
@@ -192,7 +199,7 @@ internal object StatsDateHelper {
             nowMillis = nowMillis
         )
 
-        val daysCount = (((end - start) / TimeUnit.DAYS.toMillis(1)) + 1L).toInt().coerceAtLeast(1)
+        val daysCount = localDaysBetweenInclusive(start, end)
         val dateSub = "${subFmt.format(start)} - ${subFmt.format(end)}"
 
         val (prevStart, prevEnd, prevLabel) = when (comparisonBaseline) {
@@ -209,15 +216,18 @@ internal object StatsDateHelper {
             }
 
             ComparisonBaseline.CUSTOM -> {
-                val rawCS = customCompStart ?: (start - TimeUnit.DAYS.toMillis(daysCount.toLong()))
+                val rawCS = customCompStart ?: Calendar.getInstance().apply {
+                    timeInMillis = start
+                    add(Calendar.DAY_OF_MONTH, -daysCount)
+                }.timeInMillis
                 val rawCE = customCompEnd ?: (start - 1L)
                 val pStart = startOfDayCalendar(minOf(rawCS, rawCE)).timeInMillis
                 val pEnd = endOfDayCalendar(maxOf(rawCS, rawCE)).timeInMillis
                 Triple(
                     pStart,
                     pEnd,
-                    "vs ${shortDayFormat.get()!!.format(pStart)}-${
-                        shortDayFormat.get()!!.format(pEnd)
+                    "vs ${shortDayFormat.synced().format(pStart)}-${
+                        shortDayFormat.synced().format(pEnd)
                     }"
                 )
             }
@@ -244,8 +254,9 @@ internal object StatsDateHelper {
 
                     SplitPeriodPreset.CUSTOM -> {
                         val pEnd = start - 1L
-                        val pStart =
-                            startOfDayCalendar(pEnd - TimeUnit.DAYS.toMillis((daysCount - 1).toLong())).timeInMillis
+                        val pStart = startOfDayCalendar(pEnd).apply {
+                            add(Calendar.DAY_OF_MONTH, -(daysCount - 1))
+                        }.timeInMillis
                         Triple(pStart, pEnd, "vs prev ${daysCount}d")
                     }
                 }
@@ -254,12 +265,16 @@ internal object StatsDateHelper {
 
         val isOngoing = nowMillis in start..end
         val elapsedDays = if (isOngoing) {
-            (((nowMillis - start) / TimeUnit.DAYS.toMillis(1)) + 1L).toInt().coerceIn(1, daysCount)
+            localDaysBetweenInclusive(start, nowMillis).coerceIn(1, daysCount)
         } else {
             daysCount
         }
         val sameDayPrevEndTime = if (isOngoing) {
-            (prevStart + TimeUnit.DAYS.toMillis(elapsedDays.toLong()) - 1L).coerceAtMost(prevEnd)
+            endOfDayCalendar(
+                startOfDayCalendar(prevStart).apply {
+                    add(Calendar.DAY_OF_MONTH, elapsedDays - 1)
+                }.timeInMillis
+            ).timeInMillis.coerceAtMost(prevEnd)
         } else {
             prevEnd
         }
@@ -296,16 +311,16 @@ internal object StatsDateHelper {
         fyStartMonth: Int = Calendar.APRIL,
         nowMillis: Long = System.currentTimeMillis()
     ): SixMonthSchedule {
-        val keyFmt = keyFormat.get()!!
-        val shortFmt = shortMonthFormat.get()!!
-        val dKeyFmt = dayKeyFormat.get()!!
-        val sDayFmt = shortDayFormat.get()!!
+        val keyFmt = keyFormat.synced()
+        val shortFmt = shortMonthFormat.synced()
+        val dKeyFmt = dayKeyFormat.synced()
+        val sDayFmt = shortDayFormat.synced()
 
         if (timeframe == TrendsTimeframe.CUSTOM && customStart != null && customEnd != null) {
             val s = startOfDayCalendar(minOf(customStart, customEnd)).timeInMillis
             val e = endOfDayCalendar(maxOf(customStart, customEnd)).timeInMillis
-            val days = (((e - s) / TimeUnit.DAYS.toMillis(1)) + 1L).toInt().coerceAtLeast(1)
-            val subFmt = dateSubtitleFormat.get()!!
+            val days = localDaysBetweenInclusive(s, e)
+            val subFmt = dateSubtitleFormat.synced()
             val rangeLabel = "${subFmt.format(s)} - ${subFmt.format(e)}"
 
             if (days <= 45) {
@@ -313,8 +328,11 @@ internal object StatsDateHelper {
                 var cursor = s
                 var weekIdx = 1
                 while (cursor <= e) {
+                    val weekEndCal = startOfDayCalendar(cursor).apply {
+                        add(Calendar.DAY_OF_MONTH, 6)
+                    }
                     val wEnd = minOf(
-                        endOfDayCalendar(cursor + TimeUnit.DAYS.toMillis(6)).timeInMillis,
+                        endOfDayCalendar(weekEndCal.timeInMillis).timeInMillis,
                         e
                     )
                     windows.add(
@@ -476,11 +494,11 @@ internal object StatsDateHelper {
         }
 
         val start = calendar.timeInMillis
-        val label = monthFormat.get()!!.format(calendar.time)
+        val label = monthFormat.synced().format(calendar.time)
 
         calendar.add(Calendar.MONTH, 1)
         val end = calendar.timeInMillis - 1
-        val subFmt = dateSubtitleFormat.get()!!
+        val subFmt = dateSubtitleFormat.synced()
         val dateSub = "${subFmt.format(start)} - ${subFmt.format(end)}"
 
         val prevCal = (calendar.clone() as Calendar).apply {
@@ -515,8 +533,8 @@ internal object StatsDateHelper {
         }
         val start = startCal.timeInMillis
 
-        val keyFmt = keyFormat.get()!!
-        val shortFmt = shortMonthFormat.get()!!
+        val keyFmt = keyFormat.synced()
+        val shortFmt = shortMonthFormat.synced()
         val windows = ArrayList<MonthWindow>(6)
         val iterCal = startCal.clone() as Calendar
         repeat(6) {
@@ -543,5 +561,20 @@ internal object StatsDateHelper {
             endTime = endCal.timeInMillis,
             windows = windows
         )
+    }
+
+    private fun localDaysBetweenInclusive(startMillis: Long, endMillis: Long): Int {
+        val sCal = Calendar.getInstance().apply { timeInMillis = startMillis }
+        val eCal = Calendar.getInstance().apply { timeInMillis = endMillis }
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val sUtc = Calendar.getInstance(utc).apply {
+            clear()
+            set(sCal.get(Calendar.YEAR), sCal.get(Calendar.MONTH), sCal.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+        val eUtc = Calendar.getInstance(utc).apply {
+            clear()
+            set(eCal.get(Calendar.YEAR), eCal.get(Calendar.MONTH), eCal.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+        return (((eUtc - sUtc) / TimeUnit.DAYS.toMillis(1)) + 1L).toInt().coerceAtLeast(1)
     }
 }

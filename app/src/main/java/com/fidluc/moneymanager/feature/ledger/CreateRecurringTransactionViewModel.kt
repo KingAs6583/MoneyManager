@@ -8,32 +8,41 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.data.repository.AccountRepository
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @Immutable
 data class CreateRecurringUiState(
     val assetAccounts: List<AccountEntity> = emptyList(),
+    val creditCardAccounts: List<AccountEntity> = emptyList(),
     val expenseAccounts: List<AccountEntity> = emptyList(),
     val incomeAccounts: List<AccountEntity> = emptyList(),
     val categoryAccounts: List<AccountEntity> = emptyList(),
     val envelopes: List<EnvelopeEntity> = emptyList(),
+    val formalLoans: List<DebtLoanEntity> = emptyList(),
+    val existingLinkedLoan: DebtLoanEntity? = null,
+    val existingRule: RecurringTransactionEntity? = null,
     val isSaving: Boolean = false,
     val isSaved: Boolean = false
 )
@@ -41,42 +50,75 @@ data class CreateRecurringUiState(
 class CreateRecurringTransactionViewModel(
     private val recurringRepo: RecurringTransactionRepository,
     private val accountRepo: AccountRepository,
-    private val envelopeRepo: EnvelopeRepository
+    private val envelopeRepo: EnvelopeRepository,
+    val initialRuleId: Long? = null,
+    private val debtLoanRepo: DebtLoanRepository? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CreateRecurringUiState())
-    val uiState: StateFlow<CreateRecurringUiState> = _uiState.asStateFlow()
+    private val _existingRule = MutableStateFlow<RecurringTransactionEntity?>(null)
+    private val _existingLinkedLoan = MutableStateFlow<DebtLoanEntity?>(null)
+    private val _isSaving = MutableStateFlow(false)
+    private val _isSaved = MutableStateFlow(false)
+
+    private data class RecurringEditFlags(
+        val rule: RecurringTransactionEntity?,
+        val isSaving: Boolean,
+        val isSaved: Boolean
+    )
+
+    val uiState: StateFlow<CreateRecurringUiState> = combine(
+        accountRepo.observeAllActiveAccounts(),
+        envelopeRepo.observeActiveEnvelopes(),
+        debtLoanRepo?.observeDebtsByType(DebtType.FORMAL_LOAN) ?: flowOf(emptyList()),
+        _existingLinkedLoan,
+        combine(_existingRule, _isSaving, _isSaved) { rule, saving, saved ->
+            RecurringEditFlags(rule, saving, saved)
+        }
+    ) { accounts, envelopes, formalLoans, existingLinkedLoan, (existingRule, isSaving, isSaved) ->
+        val assetAccounts =
+            accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
+        val creditCardAccounts = accounts.filter {
+            it.type == AccountType.LIABILITY && it.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD
+        }
+        val expenseAccounts = accounts.filter { it.type == AccountType.EXPENSE }
+        val incomeAccounts = accounts.filter { it.type == AccountType.INCOME }
+        val categoryAccounts = accounts.filter {
+            it.type == AccountType.EXPENSE || it.type == AccountType.INCOME
+        }
+        CreateRecurringUiState(
+            assetAccounts = assetAccounts,
+            creditCardAccounts = creditCardAccounts,
+            expenseAccounts = expenseAccounts,
+            incomeAccounts = incomeAccounts,
+            categoryAccounts = categoryAccounts,
+            envelopes = envelopes,
+            formalLoans = formalLoans,
+            existingLinkedLoan = existingLinkedLoan,
+            existingRule = existingRule,
+            isSaving = isSaving,
+            isSaved = isSaved
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CreateRecurringUiState()
+    )
 
     private val _errorChannel = Channel<String>(Channel.BUFFERED)
     val errorMessage: Flow<String> = _errorChannel.receiveAsFlow()
 
     init {
-        loadData()
-    }
-
-    private fun loadData() {
-        viewModelScope.launch(Dispatchers.Default) {
-            combine(
-                accountRepo.observeAllActiveAccounts(),
-                envelopeRepo.observeActiveEnvelopes()
-            ) { accounts, envelopes ->
-                val assetAccounts =
-                    accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
-                val expenseAccounts = accounts.filter { it.type == AccountType.EXPENSE }
-                val incomeAccounts = accounts.filter { it.type == AccountType.INCOME }
-                val categoryAccounts = accounts.filter {
-                    it.type == AccountType.EXPENSE || it.type == AccountType.INCOME
+        if (initialRuleId != null && initialRuleId > 0L) {
+            viewModelScope.launch {
+                val existing = recurringRepo.getRecurringById(initialRuleId)
+                if (existing != null) {
+                    val linkedLoanId = existing.debtLoanId
+                    if (linkedLoanId != null && debtLoanRepo != null) {
+                        _existingLinkedLoan.value = debtLoanRepo.getDebtLoanById(linkedLoanId)
+                    }
+                    _existingRule.value = existing
                 }
-                _uiState.update {
-                    it.copy(
-                        assetAccounts = assetAccounts,
-                        expenseAccounts = expenseAccounts,
-                        incomeAccounts = incomeAccounts,
-                        categoryAccounts = categoryAccounts,
-                        envelopes = envelopes
-                    )
-                }
-            }.collect {}
+            }
         }
     }
 
@@ -88,13 +130,15 @@ class CreateRecurringTransactionViewModel(
         envelopeId: Long?,
         frequency: RecurrenceFrequency,
         autoPost: Boolean,
-        nextDueDate: Long = System.currentTimeMillis()
+        nextDueDate: Long = System.currentTimeMillis(),
+        debtLoanId: Long? = null
     ) {
         if (title.isBlank()) {
             _errorChannel.trySend("Title cannot be blank")
             return
         }
-        if (amount <= 0.0) {
+        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        if (!amount.isFinite() || !roundedAmount.isFinite() || roundedAmount <= 0.0) {
             _errorChannel.trySend("Amount must be greater than zero")
             return
         }
@@ -102,27 +146,61 @@ class CreateRecurringTransactionViewModel(
             _errorChannel.trySend("Please select both source and destination accounts")
             return
         }
+        if (fromAccountId == toAccountId) {
+            _errorChannel.trySend("Source and destination accounts must be different")
+            return
+        }
+        if (debtLoanId != null && frequency != RecurrenceFrequency.MONTHLY) {
+            _errorChannel.trySend("Loan-linked recurring rules require Monthly frequency for accurate amortization.")
+            return
+        }
 
+        if (!_isSaving.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
-                recurringRepo.createRecurring(
-                    RecurringTransactionEntity(
-                        title = title.toStandardizedName(),
-                        amount = amount,
-                        fromAccountId = fromAccountId,
-                        toAccountId = toAccountId,
-                        envelopeId = envelopeId,
-                        frequency = frequency,
-                        autoPost = autoPost,
-                        nextDueDate = nextDueDate,
-                        isActive = true
+                if (debtLoanId != null && debtLoanRepo != null) {
+                    val linkedLoan = debtLoanRepo.getDebtLoanById(debtLoanId)
+                    if (linkedLoan == null || linkedLoan.accountId != toAccountId) {
+                        _errorChannel.trySend("Destination account must match the linked loan account.")
+                        return@launch
+                    }
+                }
+                val existing = _existingRule.value
+                if (existing != null) {
+                    recurringRepo.updateRecurring(
+                        existing.copy(
+                            title = title.toStandardizedName(),
+                            amount = roundedAmount,
+                            fromAccountId = fromAccountId,
+                            toAccountId = toAccountId,
+                            envelopeId = envelopeId,
+                            debtLoanId = debtLoanId,
+                            frequency = frequency,
+                            autoPost = autoPost,
+                            nextDueDate = nextDueDate
+                        )
                     )
-                )
-                _uiState.update { it.copy(isSaving = false, isSaved = true) }
+                } else {
+                    recurringRepo.createRecurring(
+                        RecurringTransactionEntity(
+                            title = title.toStandardizedName(),
+                            amount = roundedAmount,
+                            fromAccountId = fromAccountId,
+                            toAccountId = toAccountId,
+                            envelopeId = envelopeId,
+                            debtLoanId = debtLoanId,
+                            frequency = frequency,
+                            autoPost = autoPost,
+                            nextDueDate = nextDueDate,
+                            isActive = true
+                        )
+                    )
+                }
+                _isSaved.value = true
             } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false) }
                 _errorChannel.trySend(e.message ?: "Failed to save recurring rule")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -131,13 +209,17 @@ class CreateRecurringTransactionViewModel(
         fun Factory(
             recurringRepo: RecurringTransactionRepository,
             accountRepo: AccountRepository,
-            envelopeRepo: EnvelopeRepository
+            envelopeRepo: EnvelopeRepository,
+            initialRuleId: Long? = null,
+            debtLoanRepo: DebtLoanRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 CreateRecurringTransactionViewModel(
                     recurringRepo = recurringRepo,
                     accountRepo = accountRepo,
-                    envelopeRepo = envelopeRepo
+                    envelopeRepo = envelopeRepo,
+                    initialRuleId = initialRuleId,
+                    debtLoanRepo = debtLoanRepo
                 )
             }
         }

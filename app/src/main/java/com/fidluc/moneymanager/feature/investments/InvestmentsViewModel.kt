@@ -17,6 +17,7 @@ import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
@@ -24,7 +25,8 @@ import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
+import com.fidluc.moneymanager.feature.investments.trading.PortfolioTradingDelegate
+import com.fidluc.moneymanager.feature.investments.trading.components.TradeEntryMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -187,6 +189,9 @@ class InvestmentsViewModel(
         onSuccess
     )
 
+    val isImportingHoldings: StateFlow<Boolean>
+        get() = tradeDelegate.isImportingHoldings
+
     fun importPortfolioHoldings(
         brokerageAccountId: Long,
         rows: List<ParsedHoldingRow>,
@@ -203,9 +208,17 @@ class InvestmentsViewModel(
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
         settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0,
         onSuccess: () -> Unit = {}
     ) = tradeDelegate.liquidateFixedIncomePosition(
-        positionId, destinationBankAccountId, finalSettlementAmount, settlementDate, onSuccess
+        positionId,
+        destinationBankAccountId,
+        finalSettlementAmount,
+        settlementDate,
+        isEarlyBreak,
+        penaltyAmount,
+        onSuccess
     )
 
     fun updateSecurityPriceForSymbol(symbol: String, newPrice: Double) =
@@ -229,6 +242,11 @@ class InvestmentsViewModel(
         financedAmount: Double = 0.0,
         loanAccountId: Long? = null,
         loanCounterpartyName: String = "",
+        loanInterestRate: Double = 0.0,
+        loanInterestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        loanTenureMonths: Int? = null,
+        loanPaymentDueDay: Int? = null,
+        loanEmiAmount: Double? = null,
         depreciationMethod: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE,
         expectedReturnRate: Double = 0.0,
         opportunityCostRate: Double = 0.0,
@@ -239,8 +257,9 @@ class InvestmentsViewModel(
         name, category, baseCost, frictionalCost, usefulLifeMonths, salvageValue,
         quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, isOpeningBalance,
         downPaymentAmount, downPaymentAccountId, financedAmount, loanAccountId,
-        loanCounterpartyName, depreciationMethod, expectedReturnRate, opportunityCostRate,
-        notes, purchaseDate, onSuccess
+        loanCounterpartyName, loanInterestRate, loanInterestType, loanTenureMonths,
+        loanPaymentDueDay, loanEmiAmount, depreciationMethod, expectedReturnRate,
+        opportunityCostRate, notes, purchaseDate, onSuccess
     )
 
     suspend fun getAssetById(assetId: Long) = assetDelegate.getAssetById(assetId)
@@ -279,9 +298,10 @@ class InvestmentsViewModel(
         grossSalePrice: Double = 0.0,
         sellingFees: Double = 0.0,
         destinationAccountId: Long? = null,
-        notes: String = ""
+        notes: String = "",
+        onSuccess: () -> Unit = {}
     ) = assetDelegate.disposeAsset(
-        assetId, disposalType, grossSalePrice, sellingFees, destinationAccountId, notes
+        assetId, disposalType, grossSalePrice, sellingFees, destinationAccountId, notes, onSuccess
     )
 
     fun approveDepreciation(schedule: DepreciationScheduleEntity) =
@@ -304,10 +324,12 @@ class InvestmentsViewModel(
         exitQuantity: Double? = null,
         exitExchangeCharges: Double = 0.0,
         exitGst: Double = 0.0,
-        exitDpCharges: Double = 0.0
+        exitDpCharges: Double = 0.0,
+        onSuccess: () -> Unit = {}
     ) = portfolioTradingDelegate.closeSwingTrade(
         tradeId, exitPrice, exitBrokerage, exitStt, exitOtherCharges, exitTimestamp,
-        destinationAccountId, exitQuantity, exitExchangeCharges, exitGst, exitDpCharges
+        destinationAccountId, exitQuantity, exitExchangeCharges, exitGst, exitDpCharges,
+        onSuccess = onSuccess
     )
 
     fun recordTradeFromMode(

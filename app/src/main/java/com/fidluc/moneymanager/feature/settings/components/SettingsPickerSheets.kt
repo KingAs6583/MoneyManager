@@ -2,15 +2,16 @@ package com.fidluc.moneymanager.feature.settings.components
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.ui.components.OptionSelectionSheet
 import com.fidluc.moneymanager.core.ui.components.SelectionOption
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.feature.settings.DisplayPreferencesUiState
 import com.fidluc.moneymanager.feature.settings.SecurityPreferencesUiState
 import com.fidluc.moneymanager.feature.settings.SettingsViewModel
@@ -108,7 +109,7 @@ internal fun SettingsPickerSheetDispatcher(
         }
 
         SettingsSheetType.DATE_FORMAT -> {
-            val now = System.currentTimeMillis()
+            val now = remember(activeSheet) { System.currentTimeMillis() }
             OptionSelectionSheet(
                 title = "Select Date Format",
                 options = SUPPORTED_DATE_FORMATS.map { format ->

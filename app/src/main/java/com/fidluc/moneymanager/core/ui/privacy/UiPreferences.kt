@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.core.ui.privacy
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 
 /**
  * Immutable data class encapsulating presentation-level display preferences.

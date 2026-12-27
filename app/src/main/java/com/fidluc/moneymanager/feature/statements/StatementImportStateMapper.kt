@@ -174,6 +174,7 @@ internal fun buildWizardUiState(
         encryptedFileMessage = wizard.encryptedFileMessage,
         activeBatchId = wizard.activeBatchId,
         selectedFileName = wizard.selectedFileName,
+        selectedFileUri = wizard.selectedFileUri,
         detectedFileFormat = wizard.detectedFileFormat,
         showUncategorizedOnly = wizard.showUncategorizedOnly,
         searchQuery = wizard.searchQuery,
@@ -280,23 +281,23 @@ internal fun buildSandboxDescriptionGroups(
     rows: List<StagedSandboxRowTuple>
 ): List<SandboxDescriptionGroup> {
     if (rows.isEmpty()) return emptyList()
-    val grouped = LinkedHashMap<String, MutableList<StagedSandboxRowTuple>>()
+    val grouped = LinkedHashMap<Pair<String, Boolean>, MutableList<StagedSandboxRowTuple>>()
     for (row in rows) {
         val pattern = com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
             .extractMerchantPattern(row.description)
             .ifBlank { row.description.trim().lowercase(java.util.Locale.ROOT).take(32) }
-        grouped.getOrPut(pattern) { ArrayList(4) }.add(row)
+        val isExpense = row.debitAmount > 0.0 || row.creditAmount == 0.0
+        grouped.getOrPut(pattern to isExpense) { ArrayList(4) }.add(row)
     }
-    return grouped.entries.map { (pattern, list) ->
+    return grouped.entries.map { (keyPair, list) ->
+        val (pattern, isExpense) = keyPair
         var debitSum = 0.0
         var creditSum = 0.0
-        var expCount = 0
         var dupCount = 0
         val ids = ArrayList<Long>(list.size)
         for (r in list) {
             debitSum += r.debitAmount
             creditSum += r.creditAmount
-            if (r.debitAmount > 0.0 || r.creditAmount == 0.0) expCount++
             if (r.duplicateStatus != StagedDuplicateStatus.NONE) dupCount++
             ids.add(r.id)
         }
@@ -315,7 +316,7 @@ internal fun buildSandboxDescriptionGroups(
             dupCount = dupCount,
             totalDebit = debitSum,
             totalCredit = creditSum,
-            isMajorityExpense = expCount * 2 >= list.size,
+            isMajorityExpense = isExpense,
             stagedIds = ids.toImmutableList(),
             rows = list.toImmutableList()
         )

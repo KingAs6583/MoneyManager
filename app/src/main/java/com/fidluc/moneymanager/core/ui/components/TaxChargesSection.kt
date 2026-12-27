@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
-import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlin.math.round
 
@@ -59,7 +59,7 @@ import kotlin.math.round
  */
 private val TAX_RATE_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
 private val INCOME_TAX_SLABS = listOf(0.0, 5.0, 10.0, 20.0, 30.0)
-private val EXPENSE_GST_SLABS = listOf(0.0, 3.0, 5.0, 12.0, 18.0, 28.0)
+private val EXPENSE_GST_SLABS = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
 
 @Composable
 fun TaxChargesSection(
@@ -72,10 +72,12 @@ fun TaxChargesSection(
     initialTaxAmount: Double = 0.0,
     initialFrictionalCost: Double = 0.0
 ) {
+    val formatter = LocalFinancialPrivacyFormatter.current
     var isExpanded by remember { mutableStateOf(initiallyExpanded || initialTaxAmount > 0.0 || initialFrictionalCost > 0.0) }
     var selectedGstSlab by remember { mutableStateOf<Double?>(null) }
     var customTaxInput by remember { mutableStateOf("") }
     var makingChargesInput by remember { mutableStateOf("") }
+    var fallbackFixedTaxAmount by remember { mutableDoubleStateOf(0.0) }
 
     val slabs = if (isIncomeMode) INCOME_TAX_SLABS else EXPENSE_GST_SLABS
 
@@ -98,9 +100,11 @@ fun TaxChargesSection(
                     customTaxInput = if (derivedRate % 1.0 == 0.0) derivedRate.toLong()
                         .toString() else derivedRate.toString()
                 }
+                fallbackFixedTaxAmount = 0.0
             } else {
-                customTaxInput = if (initialTaxAmount % 1.0 == 0.0) initialTaxAmount.toLong()
-                    .toString() else initialTaxAmount.toString()
+                // Keep exact currency fallback until baseAmount > 0.0 arrives instead of
+                // stuffing a currency amount into the percentage input field.
+                fallbackFixedTaxAmount = round(initialTaxAmount * 100.0) / 100.0
             }
         }
         if (initialTaxAmount > 0.0 || initialFrictionalCost > 0.0) {
@@ -108,14 +112,15 @@ fun TaxChargesSection(
         }
     }
 
-    val activeTaxAmount = remember(baseAmount, selectedGstSlab, customTaxInput) {
-        val taxRate = selectedGstSlab ?: customTaxInput.toDoubleOrNull() ?: 0.0
-        if (baseAmount > 0.0 && taxRate > 0.0) {
-            round(baseAmount * (taxRate / 100.0) * 100.0) / 100.0
-        } else {
-            0.0
+    val activeTaxAmount =
+        remember(baseAmount, selectedGstSlab, customTaxInput, fallbackFixedTaxAmount) {
+            val taxRate = selectedGstSlab ?: customTaxInput.toDoubleOrNull() ?: 0.0
+            when {
+                baseAmount > 0.0 && taxRate > 0.0 -> round(baseAmount * (taxRate / 100.0) * 100.0) / 100.0
+                selectedGstSlab == null && customTaxInput.isBlank() && fallbackFixedTaxAmount > 0.0 -> fallbackFixedTaxAmount
+                else -> 0.0
+            }
         }
-    }
 
     val activeFrictionalCost = remember(makingChargesInput) {
         makingChargesInput.toDoubleOrNull()?.let { round(it * 100.0) / 100.0 } ?: 0.0
@@ -181,17 +186,9 @@ fun TaxChargesSection(
                     Text(
                         text = if (activeTaxAmount > 0 || activeFrictionalCost > 0) {
                             if (isIncomeMode) {
-                                "- $currencySymbol${
-                                    FinancialMathUtils.formatCurrency(
-                                        activeTaxAmount + activeFrictionalCost
-                                    )
-                                } deducted"
+                                "- ${formatter.format(activeTaxAmount + activeFrictionalCost)} deducted"
                             } else {
-                                "+ $currencySymbol${
-                                    FinancialMathUtils.formatCurrency(
-                                        activeTaxAmount + activeFrictionalCost
-                                    )
-                                } extra"
+                                "+ ${formatter.format(activeTaxAmount + activeFrictionalCost)} extra"
                             }
                         } else {
                             if (isIncomeMode) "Optional TDS" else "Optional tax & fees"
@@ -212,6 +209,7 @@ fun TaxChargesSection(
                                 selectedGstSlab = null
                                 customTaxInput = ""
                                 makingChargesInput = ""
+                                fallbackFixedTaxAmount = 0.0
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
@@ -271,6 +269,7 @@ fun TaxChargesSection(
                             FilterChip(
                                 selected = isSelected,
                                 onClick = {
+                                    fallbackFixedTaxAmount = 0.0
                                     if (isSelected) {
                                         selectedGstSlab = null
                                     } else {
@@ -279,9 +278,7 @@ fun TaxChargesSection(
                                     }
                                 },
                                 label = {
-                                    Text(
-                                        text = "${slab.toInt()}%" + if (!isIncomeMode && slab == 3.0) " (Gold)" else ""
-                                    )
+                                    Text(text = "${slab.toInt()}%")
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = activeColor.copy(alpha = 0.2f),
@@ -298,6 +295,7 @@ fun TaxChargesSection(
                         value = customTaxInput,
                         onValueChange = { input ->
                             if (input.isEmpty() || input.matches(TAX_RATE_INPUT_REGEX)) {
+                                fallbackFixedTaxAmount = 0.0
                                 customTaxInput = input
                                 if (input.isNotBlank()) {
                                     selectedGstSlab = null
@@ -324,31 +322,46 @@ fun TaxChargesSection(
                         shape = RoundedCornerShape(12.dp)
                     )
 
-                    // Frictional / making charges field (Expense mode only; PF is tracked as an Asset)
-                    if (!isIncomeMode) {
-                        OutlinedTextField(
-                            value = makingChargesInput,
-                            onValueChange = { makingChargesInput = it },
-                            trailingIcon = {
-                                if (makingChargesInput.isNotBlank()) {
-                                    IconButton(onClick = { makingChargesInput = "" }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Clear,
-                                            contentDescription = "Clear Amount",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                    // Independent Fee / Making Charges Input (also shown in income mode as editable PF / Retirals / Deductions)
+                    OutlinedTextField(
+                        value = makingChargesInput,
+                        onValueChange = { input ->
+                            if (input.isEmpty() || input.matches(TAX_RATE_INPUT_REGEX)) {
+                                makingChargesInput = input
+                            }
+                        },
+                        trailingIcon = {
+                            if (makingChargesInput.isNotBlank()) {
+                                IconButton(onClick = { makingChargesInput = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = if (isIncomeMode) "Clear Deduction" else "Clear Fee",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Making Charges / Fees") },
-                            placeholder = { Text("e.g. 1500") },
-                            prefix = { Text("$currencySymbol ") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = {
+                            Text(
+                                if (isIncomeMode) "PF / Retirals / Deductions" else "Fee / Making Charges (Optional)"
+                            )
+                        },
+                        placeholder = { Text(if (isIncomeMode) "e.g. 1800" else "e.g. 250") },
+                        prefix = { Text(currencySymbol) },
+                        supportingText = {
+                            Text(
+                                if (isIncomeMode) {
+                                    "Optional fixed deductions withheld from this paycheck."
+                                } else {
+                                    "Tracked separately; tax rate does not apply to this fee."
+                                }
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(12.dp)
+                    )
 
                     // Live Cost Breakdown Summary
                     Surface(
@@ -370,36 +383,33 @@ fun TaxChargesSection(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "$currencySymbol${
-                                        FinancialMathUtils.formatCurrency(
-                                            baseAmount
-                                        )
-                                    }",
+                                    text = formatter.format(baseAmount),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
 
                             if (activeTaxAmount > 0.0) {
+                                val taxLabelRate = when {
+                                    selectedGstSlab != null -> "${selectedGstSlab!!.toInt()}%"
+                                    customTaxInput.isNotBlank() -> "$customTaxInput%"
+                                    else -> "Fixed"
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = if (isIncomeMode) "TDS (${selectedGstSlab?.let { "${it.toInt()}%" } ?: customTaxInput}):" else "Tax (${selectedGstSlab?.let { "${it.toInt()}%" } ?: customTaxInput}):",
+                                        text = if (isIncomeMode) "TDS ($taxLabelRate):" else "Tax ($taxLabelRate):",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = if (isIncomeMode) "- $currencySymbol${
-                                            FinancialMathUtils.formatCurrency(
-                                                activeTaxAmount
-                                            )
-                                        }" else "+ $currencySymbol${
-                                            FinancialMathUtils.formatCurrency(
-                                                activeTaxAmount
-                                            )
-                                        }",
+                                        text = if (isIncomeMode) {
+                                            "- ${formatter.format(activeTaxAmount)}"
+                                        } else {
+                                            "+ ${formatter.format(activeTaxAmount)}"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error,
                                         fontWeight = FontWeight.Medium
@@ -418,15 +428,11 @@ fun TaxChargesSection(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = if (isIncomeMode) "- $currencySymbol${
-                                            FinancialMathUtils.formatCurrency(
-                                                activeFrictionalCost
-                                            )
-                                        }" else "+ $currencySymbol${
-                                            FinancialMathUtils.formatCurrency(
-                                                activeFrictionalCost
-                                            )
-                                        }",
+                                        text = if (isIncomeMode) {
+                                            "- ${formatter.format(activeFrictionalCost)}"
+                                        } else {
+                                            "+ ${formatter.format(activeFrictionalCost)}"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error,
                                         fontWeight = FontWeight.Medium
@@ -451,11 +457,7 @@ fun TaxChargesSection(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "$currencySymbol${
-                                        FinancialMathUtils.formatCurrency(
-                                            grossTotal
-                                        )
-                                    }",
+                                    text = formatter.format(grossTotal),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = activeColor

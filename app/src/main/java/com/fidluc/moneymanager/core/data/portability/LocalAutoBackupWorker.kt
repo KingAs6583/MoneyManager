@@ -10,7 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Periodic offline WorkManager worker that saves a rolling SQLite snapshot
@@ -42,13 +41,11 @@ class LocalAutoBackupWorker(
         val tempSnapshotFile =
             File.createTempFile("local_auto_backup_", ".db", applicationContext.cacheDir)
         return@withContext try {
-            FileOutputStream(tempSnapshotFile).use { out ->
-                app.dataPortabilityRepository.exportDatabaseToStream(
-                    context = applicationContext,
-                    outputStream = out,
-                    password = null
-                )
-            }
+            DatabaseBackupEngine.snapshotDatabaseToFile(
+                context = applicationContext,
+                database = app.database,
+                destFile = tempSnapshotFile
+            )
             val fileName = UserFolderBackupHelper.buildAutoBackupFileName(isEncrypted = false)
             val writeResult = UserFolderBackupHelper.writeBackupToUserFolder(
                 context = applicationContext,
@@ -61,15 +58,28 @@ class LocalAutoBackupWorker(
                 AppLogger.i(TAG, "Local folder auto-backup saved: $fileName")
                 Result.success()
             } else {
+                val err = writeResult.exceptionOrNull()
                 AppLogger.w(
                     TAG,
-                    "Local folder auto-backup failed: ${writeResult.exceptionOrNull()?.message}"
+                    "Local folder auto-backup failed: ${err?.message}"
                 )
-                Result.retry()
+                if (err is SecurityException || err is NonRetryableBackupException) {
+                    Result.failure()
+                } else if (runAttemptCount < 3) {
+                    Result.retry()
+                } else {
+                    Result.failure()
+                }
             }
+        } catch (e: SecurityException) {
+            AppLogger.e(TAG, "LocalAutoBackupWorker permanent permission error: ${e.message}", e)
+            Result.failure()
+        } catch (e: NonRetryableBackupException) {
+            AppLogger.e(TAG, "LocalAutoBackupWorker permanent config error: ${e.message}", e)
+            Result.failure()
         } catch (e: Exception) {
             AppLogger.e(TAG, "LocalAutoBackupWorker error: ${e.message}", e)
-            Result.retry()
+            if (runAttemptCount < 3) Result.retry() else Result.failure()
         } finally {
             DatabaseBackupEngine.secureWipeAndDelete(tempSnapshotFile)
         }

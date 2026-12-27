@@ -113,7 +113,7 @@ internal fun MilestoneDetailBottomSheet(
                     Text(
                         text = tier.displayName.uppercase(),
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isUnlocked) tier.borderGradientColors[0] else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -144,7 +144,7 @@ internal fun MilestoneDetailBottomSheet(
                         Text(
                             text = if (isUnlocked) "UNLOCKED" else "LOCKED",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isUnlocked) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                 alpha = 0.6f
@@ -207,7 +207,7 @@ internal fun MilestoneDetailBottomSheet(
                             Text(
                                 text = "WHAT WAS ACCOMPLISHED",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = tier.borderGradientColors[0],
                                 letterSpacing = 0.8.sp
@@ -249,7 +249,7 @@ internal fun MilestoneDetailBottomSheet(
                             Text(
                                 text = "HOW TO UNLOCK",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
                                 letterSpacing = 0.8.sp

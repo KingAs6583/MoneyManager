@@ -47,6 +47,9 @@ class DebtLoanViewModel(
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
+    private val _isSaving = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving
+
     val counterpartyOptions: StateFlow<List<CounterpartyOption>> = combine(
         debtLoanRepository.observeDebtLoanSummaries(),
         accountRepository.observeAllActiveAccounts()
@@ -70,7 +73,10 @@ class DebtLoanViewModel(
             if (a.id !in seenAccountIds) {
                 when (a.subType) {
                     AccountSubType.RECEIVABLE -> {
-                        val cleanName = a.name.removePrefix("Receivable: ").trim()
+                        val cleanName = a.name
+                            .removePrefix("Lent: ")
+                            .removePrefix("Receivable: ")
+                            .trim()
                         options.add(
                             CounterpartyOption(
                                 accountId = a.id,
@@ -82,7 +88,10 @@ class DebtLoanViewModel(
                     }
 
                     AccountSubType.PAYABLE -> {
-                        val cleanName = a.name.removePrefix("Payable: ").trim()
+                        val cleanName = a.name
+                            .removePrefix("Owe: ")
+                            .removePrefix("Payable: ")
+                            .trim()
                         options.add(
                             CounterpartyOption(
                                 accountId = a.id,
@@ -158,8 +167,11 @@ class DebtLoanViewModel(
         isOpeningBalance: Boolean = false,
         openingRemainingAmount: Double? = null,
         interestType: InterestCalculationType = InterestCalculationType.REDUCING,
+        isDirectToSeller: Boolean = false,
+        directAssetAccountId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.createLoanWithLedgerEntry(
@@ -178,7 +190,9 @@ class DebtLoanViewModel(
                     assetId = assetId,
                     isOpeningBalance = isOpeningBalance,
                     openingRemainingAmount = openingRemainingAmount,
-                    interestType = interestType
+                    interestType = interestType,
+                    isDirectToSeller = isDirectToSeller,
+                    directAssetAccountId = directAssetAccountId
                 )
                 _userMessage.trySend(
                     when (debtType) {
@@ -190,6 +204,8 @@ class DebtLoanViewModel(
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record loan")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -210,8 +226,10 @@ class DebtLoanViewModel(
         emiAmount: Double? = null,
         assetId: Long? = null,
         interestType: InterestCalculationType? = null,
+        clearAssetLink: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.updateDebtLoanDetails(
@@ -224,12 +242,15 @@ class DebtLoanViewModel(
                     paymentDueDay = paymentDueDay,
                     emiAmount = emiAmount,
                     assetId = assetId,
-                    interestType = interestType
+                    interestType = interestType,
+                    clearAssetLink = clearAssetLink
                 )
                 _userMessage.trySend("Loan for $counterpartyName updated successfully.")
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update loan")
+            } finally {
+                _isSaving.value = false
             }
         }
     }

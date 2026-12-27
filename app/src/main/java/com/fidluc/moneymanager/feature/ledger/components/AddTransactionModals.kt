@@ -11,7 +11,6 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.InlineAccountCreationSheet
 import com.fidluc.moneymanager.feature.accounts.components.InlineCategoryCreationSheet
-import com.fidluc.moneymanager.feature.ledger.IncomeAllocationPostSaveSummary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -25,6 +24,7 @@ internal fun AddTransactionModals(
     onConfirmProtectedEnvelope: (Long) -> Unit,
     onDismissProtectedEnvelope: () -> Unit,
     showInlineAccountSheet: Boolean,
+    inlinePrefillName: String = "",
     onDismissInlineAccount: () -> Unit,
     onCreateInlineAccount: (name: String, type: AccountType, subType: AccountSubType, initialBalance: Double) -> Unit,
     showInlineCategorySheet: Boolean,
@@ -32,9 +32,7 @@ internal fun AddTransactionModals(
     incomeCategories: List<AccountEntity>,
     expenseCategories: List<AccountEntity>,
     onDismissInlineCategory: () -> Unit,
-    onCreateInlineCategory: (name: String, type: AccountType, parentId: Long?) -> Unit,
-    postAllocationSummary: IncomeAllocationPostSaveSummary?,
-    onDismissPostAllocation: () -> Unit
+    onCreateInlineCategory: (name: String, type: AccountType, parentId: Long?) -> Unit
 ) {
     if (showDatePickerDialog) {
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedTimestamp)
@@ -61,6 +59,8 @@ internal fun AddTransactionModals(
 
     if (showInlineAccountSheet) {
         InlineAccountCreationSheet(
+            initialName = inlinePrefillName,
+            allowSpecializedTypes = false,
             onDismiss = onDismissInlineAccount,
             onAccountCreated = onCreateInlineAccount
         )
@@ -68,23 +68,11 @@ internal fun AddTransactionModals(
 
     if (showInlineCategorySheet) {
         InlineCategoryCreationSheet(
+            initialName = inlinePrefillName,
             categoryType = inlineCategoryType,
             availableParentCategories = if (inlineCategoryType == AccountType.INCOME) incomeCategories else expenseCategories,
             onDismiss = onDismissInlineCategory,
             onCategoryCreated = onCreateInlineCategory
         )
-    }
-
-    postAllocationSummary?.let { summary ->
-        val allocResult = summary.allocationResult
-        if (allocResult != null && allocResult.allocations.isNotEmpty()) {
-            PostIncomeAllocationPrompt(
-                categoryName = summary.categoryName,
-                totalIncome = summary.totalAmount,
-                allocationResult = allocResult,
-                onDismiss = onDismissPostAllocation,
-                onAdjustAllocations = onDismissPostAllocation
-            )
-        }
     }
 }

@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.statements.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.ui.icons.AccountBalance
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.dao.SandboxAccountSummaryTuple
@@ -120,6 +120,7 @@ fun StatementPreviewCommitStep(
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
+    val dateFormatPattern = LocalDateFormat.current
 
     val scopedSummaries = remember(accountSummaries, selectedAccountFilterId) {
         if (selectedAccountFilterId != null) {
@@ -130,6 +131,8 @@ fun StatementPreviewCommitStep(
     }
     val allTotalCount = remember(accountSummaries) { accountSummaries.sumOf { it.totalCount } }
     val scopedTotalCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
+    val scopedSelectedForMoveCount =
+        remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
     val scopedReadyCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.readyCount } }
     val scopedUncatCount =
         remember(scopedSummaries) { scopedSummaries.sumOf { it.uncategorizedCount } }
@@ -377,27 +380,27 @@ fun StatementPreviewCommitStep(
                                     Icon(
                                         Icons.Default.Info,
                                         contentDescription = null,
-                                        tint = finColors.gold,
+                                        tint = finColors.onGoldContainer,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "$scopedDupCount calendar-date/exact duplicates flagged.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = finColors.gold,
+                                        color = finColors.onGoldContainer,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
                                 Surface(
+                                    onClick = { onRemoveDuplicates() },
                                     shape = RoundedCornerShape(6.dp),
-                                    color = finColors.gold.copy(alpha = 0.25f),
-                                    modifier = Modifier.clickable { onRemoveDuplicates() }
+                                    color = finColors.goldContainer
                                 ) {
                                     Text(
                                         text = "Remove Dups",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = finColors.gold,
+                                        color = finColors.onGoldContainer,
                                         maxLines = 1,
                                         softWrap = false,
                                         modifier = Modifier.padding(
@@ -517,6 +520,7 @@ fun StatementPreviewCommitStep(
                     if (advancedOptionsEnabled && selectedAccountFilterId != null) {
                         val enteredClosing = remember(statementClosingBalanceInput) {
                             statementClosingBalanceInput.trim().toDoubleOrNull()
+                                ?.takeIf { it.isFinite() }
                         }
                         val projectedBalance =
                             targetAccountBalance + scopedReadyInflow - scopedReadyOutflow
@@ -602,7 +606,10 @@ fun StatementPreviewCommitStep(
                     }
                 }
             } else {
-                items(uncategorizedGroups, key = { "grp_${it.patternKey}" }) { group ->
+                items(
+                    uncategorizedGroups,
+                    key = { "grp_${it.patternKey}_${if (it.isMajorityExpense) "dr" else "cr"}" }
+                ) { group ->
                     SandboxDescriptionGroupCard(
                         group = group,
                         onClassifyGroup = {
@@ -627,7 +634,7 @@ fun StatementPreviewCommitStep(
                             val amt = if (isExp) "-${privacyFormatter.formatExact(row.debitAmount)}"
                             else "+${privacyFormatter.formatExact(row.creditAmount)}"
                             val dateText =
-                                DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US)
+                                DateUtils.formatDate(row.timestamp, dateFormatPattern, Locale.US)
                             onOpenClassifier(
                                 SandboxClassificationTarget(
                                     title = row.description,
@@ -672,7 +679,11 @@ fun StatementPreviewCommitStep(
                 }
             }
         } else {
-            items(pagedRows, key = { it.id }) { row ->
+            items(
+                items = pagedRows,
+                key = { it.id },
+                contentType = { "sandbox_row" }
+            ) { row ->
                 SandboxTupleRowCard(
                     row = row,
                     isReadyPreviewTab = activeTab == SandboxTab.READY_PREVIEW,
@@ -685,7 +696,8 @@ fun StatementPreviewCommitStep(
                         val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
                         val amt = if (isExp) "-${privacyFormatter.formatExact(row.debitAmount)}"
                         else "+${privacyFormatter.formatExact(row.creditAmount)}"
-                        val dateText = DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US)
+                        val dateText =
+                            DateUtils.formatDate(row.timestamp, dateFormatPattern, Locale.US)
                         onOpenClassifier(
                             SandboxClassificationTarget(
                                 title = row.description,
@@ -724,13 +736,13 @@ fun StatementPreviewCommitStep(
 
         item(key = "sandbox_footer") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (activeTab == SandboxTab.UNCATEGORIZED && scopedTotalCount > 0) {
+                if (activeTab == SandboxTab.UNCATEGORIZED && scopedSelectedForMoveCount > 0) {
                     OutlinedButton(
                         onClick = onCommitRemainingUncatClick,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Move Uncategorized ($scopedTotalCount)",
+                            text = "Move Queued for Import ($scopedSelectedForMoveCount)",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

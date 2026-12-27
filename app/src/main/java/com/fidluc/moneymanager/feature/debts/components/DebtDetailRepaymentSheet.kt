@@ -101,6 +101,15 @@ internal fun DebtDetailRepaymentModalSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            val parsedAmount = amountText.toDoubleOrNull()
+            val isAmountValid =
+                parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0
+            val effectiveBankId =
+                bankAccounts.firstOrNull { it.id == selectedBankId }?.id
+                    ?: bankAccounts.firstOrNull()?.id
+                    ?: 0L
+            val isFormValid = isAmountValid && effectiveBankId > 0L
+
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
@@ -110,6 +119,10 @@ internal fun DebtDetailRepaymentModalSheet(
                         else "Repayment Amount (${formatter.currencySymbol})"
                     )
                 },
+                isError = amountText.isNotBlank() && !isAmountValid,
+                supportingText = if (amountText.isNotBlank() && !isAmountValid) {
+                    { Text("Enter a valid amount greater than 0") }
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -124,14 +137,16 @@ internal fun DebtDetailRepaymentModalSheet(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(
-                        0.25 to "25%",
-                        0.50 to "50%",
-                        0.75 to "75%",
-                        1.0 to "Full Payoff"
-                    ).forEach { (pct, label) ->
-                        val targetAmount = (summary.currentBalance * pct)
-                        val isSelected = (amountText.toDoubleOrNull() ?: 0.0) == targetAmount
+                    QUICK_REPAYMENT_PCTS.forEach { (pct, label) ->
+                        val targetAmount =
+                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                summary.currentBalance * pct
+                            )
+                        val isSelected =
+                            parsedAmount != null &&
+                                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                        parsedAmount
+                                    ) == targetAmount
 
                         FilterChip(
                             selected = isSelected,
@@ -180,25 +195,36 @@ internal fun DebtDetailRepaymentModalSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             var showPayoffConfirm by remember { mutableStateOf(false) }
+            var pendingPayoffAmount by remember { mutableStateOf(0.0) }
+            var pendingPayoffBankId by remember { mutableLongStateOf(0L) }
+            var pendingPayoffNotes by remember { mutableStateOf("") }
+            if (bankAccounts.isEmpty()) {
+                Text(
+                    text = "Add a bank or cash account before recording this repayment.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
             Button(
                 onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
-                    if (amount > 0.0) {
-                        val effectiveBankId =
-                            bankAccounts.firstOrNull { it.id == selectedBankId }?.id
-                                ?: bankAccounts.firstOrNull()?.id
-                                ?: selectedBankId
+                    val amount = parsedAmount ?: 0.0
+                    if (isFormValid) {
                         if (!isAdditionalPrincipal && summary.currentBalance > 0.001 && amount >= summary.currentBalance - 0.01) {
+                            pendingPayoffAmount = amount
+                            pendingPayoffBankId = effectiveBankId
+                            pendingPayoffNotes = notes
                             showPayoffConfirm = true
                         } else {
                             onConfirm(amount, effectiveBankId, notes)
                         }
                     }
                 },
+                enabled = isFormValid,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
             ) {
                 Text("Confirm Repayment Transaction", fontWeight = FontWeight.Bold)
             }
@@ -210,9 +236,8 @@ internal fun DebtDetailRepaymentModalSheet(
                     confirmButtonText = "Settle Balance",
                     onConfirm = {
                         showPayoffConfirm = false
-                        val amount = amountText.toDoubleOrNull() ?: 0.0
-                        if (amount > 0.0) {
-                            onConfirm(amount, selectedBankId, notes)
+                        if (pendingPayoffAmount > 0.0 && pendingPayoffBankId > 0L) {
+                            onConfirm(pendingPayoffAmount, pendingPayoffBankId, pendingPayoffNotes)
                         }
                     },
                     onDismiss = { showPayoffConfirm = false }
@@ -223,3 +248,10 @@ internal fun DebtDetailRepaymentModalSheet(
         }
     }
 }
+
+private val QUICK_REPAYMENT_PCTS = listOf(
+    0.25 to "25%",
+    0.50 to "50%",
+    0.75 to "75%",
+    1.0 to "Full Payoff"
+)

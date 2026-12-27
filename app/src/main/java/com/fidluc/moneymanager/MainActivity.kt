@@ -26,6 +26,7 @@ class MainActivity : FragmentActivity() {
 
     private var lockErrorMessage by mutableStateOf<String?>(null)
     private var canDisableLockToRecover by mutableStateOf(false)
+    private var canUseDevicePinToRecover by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,6 +36,7 @@ class MainActivity : FragmentActivity() {
             onSuccess = {
                 lockErrorMessage = null
                 canDisableLockToRecover = false
+                canUseDevicePinToRecover = false
                 securityManager.unlock()
                 securityManager.updateWindowSecurity(this, isForeground = true)
                 triggerMilestoneEvaluationSafe()
@@ -50,7 +52,9 @@ class MainActivity : FragmentActivity() {
                 onUnlockRequested = { promptUnlock() },
                 lockErrorMessage = lockErrorMessage,
                 canDisableLockToRecover = canDisableLockToRecover,
-                onDisableLockAndRecover = { disableLockAndRecover() }
+                onDisableLockAndRecover = { disableLockAndRecover() },
+                canUseDevicePinToRecover = canUseDevicePinToRecover,
+                onUseDevicePinRequested = { promptLegacyDevicePinUnlock() }
             )
         }
     }
@@ -82,15 +86,44 @@ class MainActivity : FragmentActivity() {
             app.appSettingsDataStore.setBiometricLockEnabled(false)
             lockErrorMessage = null
             canDisableLockToRecover = false
+            canUseDevicePinToRecover = false
             securityManager.unlock()
             securityManager.updateWindowSecurity(this@MainActivity, isForeground = true)
             triggerMilestoneEvaluationSafe()
         }
     }
 
+    private fun promptLegacyDevicePinUnlock() {
+        lockErrorMessage = null
+        canUseDevicePinToRecover = false
+        authManager.authenticateWithLegacyDeviceCredential(
+            activity = this,
+            title = "Unlock Money Manager",
+            subtitle = "Enter your device PIN, pattern, or password",
+            onSuccess = {
+                lockErrorMessage = null
+                canDisableLockToRecover = false
+                canUseDevicePinToRecover = false
+                securityManager.unlock()
+                securityManager.updateWindowSecurity(this, isForeground = true)
+                triggerMilestoneEvaluationSafe()
+            },
+            onError = { errorCode, errString ->
+                lockErrorMessage = errString.toString()
+                    .ifBlank { "Unable to verify your device credential. Please try again." }
+                canDisableLockToRecover =
+                    errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL
+            },
+            onCancel = {
+                canUseDevicePinToRecover = authManager.canFallbackToLegacyDeviceCredential()
+            }
+        )
+    }
+
     private fun promptUnlock() {
         lockErrorMessage = null
         canDisableLockToRecover = false
+        canUseDevicePinToRecover = false
         authManager.authenticate(
             activity = this,
             title = "Unlock Money Manager",
@@ -98,6 +131,7 @@ class MainActivity : FragmentActivity() {
             onSuccess = {
                 lockErrorMessage = null
                 canDisableLockToRecover = false
+                canUseDevicePinToRecover = false
                 securityManager.unlock()
                 securityManager.updateWindowSecurity(this, isForeground = true)
                 triggerMilestoneEvaluationSafe()
@@ -107,6 +141,10 @@ class MainActivity : FragmentActivity() {
                     .ifBlank { "Unable to verify your identity. Please try again." }
                 canDisableLockToRecover =
                     errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL
+                canUseDevicePinToRecover =
+                    (errorCode == BiometricPrompt.ERROR_LOCKOUT ||
+                            errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT) &&
+                            authManager.canFallbackToLegacyDeviceCredential()
             },
             onCancel = {
                 // Remain on lock screen overlay

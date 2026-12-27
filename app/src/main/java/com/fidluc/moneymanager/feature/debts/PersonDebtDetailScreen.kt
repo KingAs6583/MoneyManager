@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
@@ -50,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -202,7 +202,7 @@ fun PersonDebtDetailScreen(
                                                 showWriteOffSheet = true
                                             }
                                         )
-                                    } else if (summary.status == DebtStatus.SETTLED) {
+                                    } else if (summary.status == DebtStatus.SETTLED && uiState.unrecoveredWriteOffAmount > 0.005) {
                                         TopBarOverflowMenuItem(
                                             text = "Recover Bad Debt",
                                             icon = Icons.Filled.Restore,
@@ -371,7 +371,7 @@ fun PersonDebtDetailScreen(
                                     text = if (isLent) "Receive Payment" else "Make Payment",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = if (isLent) finColors.onIncome else finColors.onExpense
                                 )
                             }
                             val isOverdue = summary?.dueDate != null && summary.dueDate < nowMillis
@@ -512,6 +512,18 @@ fun PersonDebtDetailScreen(
                                 onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                             )
                         }
+                        if (uiState.hasMore) {
+                            item(key = "load_more_debt_tx") {
+                                OutlinedButton(
+                                    onClick = { viewModel.loadMoreTransactions() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Text("Load More Transactions")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -568,6 +580,7 @@ fun PersonDebtDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -620,6 +633,7 @@ fun PersonDebtDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -668,7 +682,7 @@ fun PersonDebtDetailScreen(
                     ) {
                         Text(
                             "Write Off",
-                            color = Color.White,
+                            color = finColors.onRose,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false
@@ -692,6 +706,7 @@ fun PersonDebtDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -701,8 +716,18 @@ fun PersonDebtDetailScreen(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
+                val maxRecoverable = uiState.unrecoveredWriteOffAmount
+                val parsedAmt = recoverAmountText.toDoubleOrNull()
+                val isRecoveryInputError = recoverAmountText.isNotBlank() && (
+                        parsedAmt == null || !parsedAmt.isFinite() || parsedAmt <= 0.0 ||
+                                parsedAmt > maxRecoverable + 0.005
+                        )
                 Text(
-                    text = "Record money recovered from ${summary.counterpartyName} as Bad Debt Recovery income.",
+                    text = "Record money recovered from ${summary.counterpartyName} as Bad Debt Recovery income (max ${
+                        formatter.formatExact(
+                            maxRecoverable
+                        )
+                    }).",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -711,6 +736,18 @@ fun PersonDebtDetailScreen(
                     onValueChange = { recoverAmountText = it },
                     label = "Recovered Amount",
                     placeholder = "0.00",
+                    isError = isRecoveryInputError,
+                    supportingText = if (isRecoveryInputError) {
+                        {
+                            Text(
+                                "Enter an amount between 0.01 and ${
+                                    formatter.formatExact(
+                                        maxRecoverable
+                                    )
+                                }"
+                            )
+                        }
+                    } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -757,14 +794,18 @@ fun PersonDebtDetailScreen(
                     ) {
                         Text("Cancel", maxLines = 1, softWrap = false)
                     }
-                    val parsedAmt = recoverAmountText.toDoubleOrNull() ?: 0.0
+                    val recoveryAmt = parsedAmt ?: 0.0
+                    val isRecoveryValid = recoveryAmt.isFinite() &&
+                            recoveryAmt > 0.0 &&
+                            recoveryAmt <= maxRecoverable + 0.005
                     Button(
                         onClick = {
                             val bankId = selectedBankId ?: return@Button
-                            viewModel.recoverBadDebt(parsedAmt, bankId, recoverNote)
+                            if (!isRecoveryValid) return@Button
+                            viewModel.recoverBadDebt(recoveryAmt, bankId, recoverNote)
                             showRecoverSheet = false
                         },
-                        enabled = parsedAmt > 0.0 && selectedBankId != null,
+                        enabled = isRecoveryValid && selectedBankId != null,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.financialColors.income),
                         modifier = Modifier
@@ -773,7 +814,7 @@ fun PersonDebtDetailScreen(
                     ) {
                         Text(
                             "Record Recovery",
-                            color = Color.White,
+                            color = finColors.onIncome,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false

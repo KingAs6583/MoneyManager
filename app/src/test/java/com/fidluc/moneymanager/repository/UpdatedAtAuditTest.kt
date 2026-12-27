@@ -3,7 +3,6 @@ package com.fidluc.moneymanager.repository
 import com.fidluc.moneymanager.data.database.DefaultDataSeeder
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
-import com.fidluc.moneymanager.data.database.entity.GoalEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
@@ -54,19 +53,7 @@ class UpdatedAtAuditTest : BaseDatabaseTest() {
         envRepo.updateEnvelope(envBefore.copy(targetMonthlyBudget = 5000.0))
         assertTrue(envelopeDao.getEnvelopeById(envId)!!.updatedAt > staleTs)
 
-        // 3. GoalDao SQL UPDATEs
-        val goalId = goalDao.insertGoal(
-            GoalEntity(
-                name = "Audit Goal",
-                targetAmount = 10000.0,
-                createdAt = staleTs,
-                updatedAt = staleTs
-            )
-        )
-        goalDao.updateSavedAmount(goalId, 2500.0)
-        assertTrue(goalDao.getGoalById(goalId)!!.updatedAt > staleTs)
-
-        // 4. LedgerDao.updateBalancedTransaction & markJournalVoided
+        // 3. LedgerDao.updateBalancedTransaction & markJournalVoided
         val cashId = 7L
         val foodId = 4L
         val jId = ledgerDao.insertBalancedTransaction(

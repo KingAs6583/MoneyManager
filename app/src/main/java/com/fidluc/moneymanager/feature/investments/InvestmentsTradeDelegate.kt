@@ -10,7 +10,8 @@ import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
-import com.fidluc.moneymanager.feature.investments.components.TradeEntryMode
+import com.fidluc.moneymanager.feature.investments.trading.PortfolioTradingDelegate
+import com.fidluc.moneymanager.feature.investments.trading.components.TradeEntryMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -28,6 +29,12 @@ internal class InvestmentsTradeDelegate(
     private val onTradeRecorded: (String) -> Unit
 ) {
     private val isAddSecurityInFlight = AtomicBoolean(false)
+    private val isLiquidateInFlight = AtomicBoolean(false)
+    private val isSellInFlight = AtomicBoolean(false)
+    private val isEditTradeInFlight = AtomicBoolean(false)
+    private val isVoidTradeInFlight = AtomicBoolean(false)
+    private val _isImportingHoldings = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isImportingHoldings: kotlinx.coroutines.flow.StateFlow<Boolean> = _isImportingHoldings
 
     fun createDefaultBrokerageAccount(name: String = "Demat Brokerage Vault") {
         coroutineScope.launch {
@@ -117,6 +124,7 @@ internal class InvestmentsTradeDelegate(
         isOpeningBalance: Boolean = true,
         onComplete: () -> Unit = {}
     ) {
+        if (!_isImportingHoldings.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 val result = investmentRepository.importPortfolioHoldings(
@@ -132,6 +140,8 @@ internal class InvestmentsTradeDelegate(
                 onComplete()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to import holdings")
+            } finally {
+                _isImportingHoldings.value = false
             }
         }
     }
@@ -141,20 +151,27 @@ internal class InvestmentsTradeDelegate(
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
         settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0,
         onSuccess: () -> Unit = {}
     ) {
+        if (!isLiquidateInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.liquidateFixedIncomePosition(
                     positionId = positionId,
                     destinationBankAccountId = destinationBankAccountId,
                     finalSettlementAmount = finalSettlementAmount,
-                    settlementDate = settlementDate
+                    settlementDate = settlementDate,
+                    isEarlyBreak = isEarlyBreak,
+                    penaltyAmount = penaltyAmount
                 )
                 onMessage("Fixed income position settled and funds credited to bank.")
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to settle fixed income position")
+            } finally {
+                isLiquidateInFlight.set(false)
             }
         }
     }
@@ -167,6 +184,7 @@ internal class InvestmentsTradeDelegate(
         taxes: Double = 0.0,
         destinationAccountId: Long
     ) {
+        if (!isSellInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.sellSecurityToBrokerageWallet(
@@ -180,6 +198,8 @@ internal class InvestmentsTradeDelegate(
                 onMessage("Sale recorded successfully.")
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to sell security")
+            } finally {
+                isSellInFlight.set(false)
             }
         }
     }
@@ -223,8 +243,14 @@ internal class InvestmentsTradeDelegate(
         dpCharges: Double = 0.0,
         notes: String = "",
         sinkingFundAssetId: Long? = null,
-        onSuccess: () -> Unit = {}
+        onSuccess: () -> Unit = {},
+        entryTimestamp: Long? = null,
+        exitTimestamp: Long? = null
     ) {
+        val wrappedSuccess: () -> Unit = {
+            onTradeRecorded(assetType)
+            onSuccess()
+        }
         when (mode) {
             TradeEntryMode.BUY_HOLDING, TradeEntryMode.SELL_HOLDING -> {
                 val tradeType =
@@ -244,10 +270,10 @@ internal class InvestmentsTradeDelegate(
                     exchangeCharges = exchangeCharges,
                     gst = gst,
                     dpCharges = dpCharges,
-                    tradeDate = System.currentTimeMillis(),
+                    tradeDate = entryTimestamp ?: System.currentTimeMillis(),
                     notes = notes,
                     sinkingFundAssetId = sinkingFundAssetId,
-                    onSuccess = onSuccess
+                    onSuccess = wrappedSuccess
                 )
             }
 
@@ -262,9 +288,9 @@ internal class InvestmentsTradeDelegate(
                 stampDuty = stampDuty,
                 exchangeCharges = exchangeCharges,
                 gst = gst,
-                entryTimestamp = System.currentTimeMillis(),
+                entryTimestamp = entryTimestamp ?: System.currentTimeMillis(),
                 notes = notes,
-                onSuccess = onSuccess
+                onSuccess = wrappedSuccess
             )
 
             TradeEntryMode.COMPLETED_SWING -> {
@@ -272,6 +298,8 @@ internal class InvestmentsTradeDelegate(
                     brokerage + stt + stampDuty + exchangeCharges + gst + dpCharges,
                     2
                 )
+                val resolvedExitTs = exitTimestamp ?: System.currentTimeMillis()
+                val resolvedEntryTs = entryTimestamp ?: (resolvedExitTs - 86_400_000L)
                 portfolioTradingDelegate.recordCompletedSwingTrade(
                     brokerAccountId = brokerId,
                     symbol = symbol,
@@ -279,15 +307,14 @@ internal class InvestmentsTradeDelegate(
                     quantity = quantity,
                     entryPrice = price,
                     exitPrice = exitPrice,
-                    entryTimestamp = System.currentTimeMillis() - 86_400_000L,
-                    exitTimestamp = System.currentTimeMillis(),
+                    entryTimestamp = resolvedEntryTs,
+                    exitTimestamp = resolvedExitTs,
                     totalCharges = totalCharges,
                     notes = notes,
-                    onSuccess = onSuccess
+                    onSuccess = wrappedSuccess
                 )
             }
         }
-        onTradeRecorded(assetType)
     }
 
     suspend fun getTradeById(tradeId: Long): InvestmentTradeEntity? =
@@ -310,10 +337,14 @@ internal class InvestmentsTradeDelegate(
         dpCharges: Double = 0.0,
         notes: String = "",
         sinkingFundAssetId: Long? = null,
-        onSuccess: () -> Unit = {}
+        onSuccess: () -> Unit = {},
+        entryTimestamp: Long? = null,
+        exitTimestamp: Long? = null
     ) {
+        if (!isEditTradeInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
+                val existing = investmentRepository.getTradeById(editTradeId)
                 val (intentTag, tradeType) = when (mode) {
                     TradeEntryMode.BUY_HOLDING -> IntentTag.LONG_TERM to TradeType.BUY
                     TradeEntryMode.SELL_HOLDING -> IntentTag.LONG_TERM to TradeType.SELL
@@ -337,6 +368,8 @@ internal class InvestmentsTradeDelegate(
                     exchangeCharges = exchangeCharges,
                     gst = gst,
                     dpCharges = dpCharges,
+                    tradeDate = entryTimestamp ?: existing?.tradeTimestamp
+                    ?: System.currentTimeMillis(),
                     notes = notes,
                     sinkingFundAssetId = sinkingFundAssetId
                 )
@@ -344,11 +377,14 @@ internal class InvestmentsTradeDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update trade")
+            } finally {
+                isEditTradeInFlight.set(false)
             }
         }
     }
 
     fun voidTrade(tradeId: Long, onSuccess: () -> Unit = {}) {
+        if (!isVoidTradeInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 investmentRepository.voidSecurityTrade(tradeId, "Voided from Trade Editor")
@@ -356,6 +392,8 @@ internal class InvestmentsTradeDelegate(
                 onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to void trade")
+            } finally {
+                isVoidTradeInFlight.set(false)
             }
         }
     }

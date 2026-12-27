@@ -172,12 +172,128 @@ interface DebtLoanDao {
           AND LOWER(le.notes) NOT LIKE '%(foreclosure charges)'
           AND LOWER(le.notes) NOT LIKE 'loan foreclosure%'
           AND (
-              LOWER(a.name) LIKE '%interest%'
-              OR LOWER(le.notes) LIKE '%interest%'
+              le.posting_tag = 'LOAN_INTEREST'
+              OR (
+                  le.posting_tag IS NULL
+                  AND (
+                      LOWER(a.name) LIKE '%interest%'
+                      OR LOWER(le.notes) LIKE '%interest%'
+                  )
+              )
           )
         """
     )
     fun observeTotalInterestPaidForLoan(loanAccountId: Long): Flow<Double>
+
+    /**
+     * Computes remaining unrecovered bad-debt write-off for a personal receivable account.
+     * Supports both machine-readable posting tags and legacy untagged system category names,
+     * capping each journal's write-off contribution at the minimum of the receivable credit leg(s)
+     * and the bad-debt expense debit leg(s) so multi-leg partial repayments cannot inflate recovery.
+     */
+    @Query(
+        """
+        SELECT
+            COALESCE((
+                SELECT SUM(MIN(acct_credit, wo_debit))
+                FROM (
+                    SELECT
+                        j.id AS journal_id,
+                        SUM(CASE WHEN le.account_id = :accountId AND le.entry_type = 'CREDIT' THEN le.amount ELSE 0.0 END) AS acct_credit,
+                        SUM(CASE
+                            WHEN le.entry_type = 'DEBIT'
+                             AND (
+                                 le.posting_tag = 'BAD_DEBT_WRITE_OFF'
+                                 OR (le.posting_tag IS NULL
+                                     AND a.type = 'EXPENSE'
+                                     AND (LOWER(a.name) = 'bad debt / write-off'
+                                          OR LOWER(j.description) LIKE 'bad debt write-off:%'))
+                             )
+                            THEN le.amount ELSE 0.0
+                        END) AS wo_debit
+                    FROM ledger_entries le
+                    INNER JOIN journal_entries j ON le.journal_id = j.id
+                    INNER JOIN accounts a ON le.account_id = a.id
+                    WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+                    GROUP BY j.id
+                    HAVING acct_credit > 0.0 AND wo_debit > 0.0
+                )
+            ), 0.0)
+            -
+            COALESCE((
+                SELECT SUM(rec_leg.amount)
+                FROM ledger_entries rec_leg
+                INNER JOIN journal_entries j ON rec_leg.journal_id = j.id
+                INNER JOIN accounts rec_acc ON rec_leg.account_id = rec_acc.id
+                WHERE rec_leg.entry_type = 'CREDIT'
+                  AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+                  AND EXISTS (
+                      SELECT 1 FROM ledger_entries p_leg
+                      WHERE p_leg.journal_id = j.id AND p_leg.account_id = :accountId
+                  )
+                  AND (
+                      rec_leg.posting_tag = 'BAD_DEBT_RECOVERY'
+                      OR (rec_leg.posting_tag IS NULL
+                          AND rec_acc.type = 'INCOME'
+                          AND (LOWER(rec_acc.name) = 'bad debt recovery'
+                               OR LOWER(j.description) LIKE 'bad debt recovery:%'))
+                  )
+            ), 0.0)
+        """
+    )
+    fun observeUnrecoveredBadDebtWriteOff(accountId: Long): Flow<Double>
+
+    @Query(
+        """
+        SELECT
+            COALESCE((
+                SELECT SUM(MIN(acct_credit, wo_debit))
+                FROM (
+                    SELECT
+                        j.id AS journal_id,
+                        SUM(CASE WHEN le.account_id = :accountId AND le.entry_type = 'CREDIT' THEN le.amount ELSE 0.0 END) AS acct_credit,
+                        SUM(CASE
+                            WHEN le.entry_type = 'DEBIT'
+                             AND (
+                                 le.posting_tag = 'BAD_DEBT_WRITE_OFF'
+                                 OR (le.posting_tag IS NULL
+                                     AND a.type = 'EXPENSE'
+                                     AND (LOWER(a.name) = 'bad debt / write-off'
+                                          OR LOWER(j.description) LIKE 'bad debt write-off:%'))
+                             )
+                            THEN le.amount ELSE 0.0
+                        END) AS wo_debit
+                    FROM ledger_entries le
+                    INNER JOIN journal_entries j ON le.journal_id = j.id
+                    INNER JOIN accounts a ON le.account_id = a.id
+                    WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+                    GROUP BY j.id
+                    HAVING acct_credit > 0.0 AND wo_debit > 0.0
+                )
+            ), 0.0)
+            -
+            COALESCE((
+                SELECT SUM(rec_leg.amount)
+                FROM ledger_entries rec_leg
+                INNER JOIN journal_entries j ON rec_leg.journal_id = j.id
+                INNER JOIN accounts rec_acc ON rec_leg.account_id = rec_acc.id
+                WHERE rec_leg.entry_type = 'CREDIT'
+                  AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+                  AND EXISTS (
+                      SELECT 1 FROM ledger_entries p_leg
+                      WHERE p_leg.journal_id = j.id AND p_leg.account_id = :accountId
+                  )
+                  AND (
+                      rec_leg.posting_tag = 'BAD_DEBT_RECOVERY'
+                      OR (rec_leg.posting_tag IS NULL
+                          AND rec_acc.type = 'INCOME'
+                          AND (LOWER(rec_acc.name) = 'bad debt recovery'
+                               OR LOWER(j.description) LIKE 'bad debt recovery:%'))
+                  )
+            ), 0.0)
+        """
+    )
+    suspend fun getUnrecoveredBadDebtWriteOffSync(accountId: Long): Double
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDebtLoans(debts: List<DebtLoanEntity>): List<Long>

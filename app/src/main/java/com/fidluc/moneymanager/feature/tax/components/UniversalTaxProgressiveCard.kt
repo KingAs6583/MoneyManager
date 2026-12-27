@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxAssessment
+import com.fidluc.moneymanager.domain.tax.UniversalTaxAssessment
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @Composable

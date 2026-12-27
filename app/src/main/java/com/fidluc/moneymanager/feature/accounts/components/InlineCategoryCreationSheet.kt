@@ -44,7 +44,7 @@ fun InlineCategoryCreationSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     val finColors = MaterialTheme.financialColors
-    var name by remember { mutableStateOf(initialName) }
+    var name by remember(initialName) { mutableStateOf(initialName) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var selectedParentId by remember { mutableStateOf<Long?>(null) }
 

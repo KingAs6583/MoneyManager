@@ -11,9 +11,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.ui.theme.PetrolLightOnSurface
 import kotlin.math.absoluteValue
 
 /**
@@ -34,6 +36,9 @@ fun AccountAvatar(
             Color.hsv(hue, 0.55f, 0.75f)
         }
     }
+    val initialColor = remember(backgroundColor) {
+        if (backgroundColor.luminance() > 0.179f) PetrolLightOnSurface else Color.White
+    }
 
     Box(
         modifier = modifier
@@ -45,7 +50,7 @@ fun AccountAvatar(
             text = firstChar.toString(),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = initialColor
         )
     }
 }

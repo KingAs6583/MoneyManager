@@ -8,15 +8,18 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -45,7 +48,9 @@ class EnvelopeRulesViewModel(
         accountRepository.observeAccountsByType(AccountType.INCOME),
         envelopeRepository.observeAllRules()
     ) { categories, rules ->
-        val activeCategories = categories.filter { it.isActive }
+        val activeCategories = categories.filter {
+            it.isActive && it.subType == AccountSubType.INCOME_CATEGORY
+        }
         val rulesByCatId = rules.groupBy { it.incomeCategoryId }
 
         activeCategories.map { cat ->
@@ -53,9 +58,11 @@ class EnvelopeRulesViewModel(
             val totalPct = catRules
                 .filter { it.ruleType == RuleType.PERCENTAGE && it.isActive }
                 .sumOf { it.allocationValue }
-            val totalFixed = catRules
-                .filter { it.ruleType == RuleType.FIXED_AMOUNT && it.isActive }
-                .sumOf { it.allocationValue }
+            val totalFixed = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                catRules
+                    .filter { it.ruleType == RuleType.FIXED_AMOUNT && it.isActive }
+                    .sumOf { it.allocationValue }
+            )
 
             IncomeCategoryRulesItem(
                 category = cat,
@@ -64,7 +71,7 @@ class EnvelopeRulesViewModel(
                 totalFixed = totalFixed
             )
         }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -72,26 +79,41 @@ class EnvelopeRulesViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+    private val inFlightRuleIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
 
-    fun deleteRule(rule: EnvelopeRuleEntity) {
+    fun deleteRule(rule: EnvelopeRuleEntity): Boolean {
+        if (!inFlightRuleIds.add(rule.id)) {
+            _userMessage.trySend("This rule is currently being updated. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.deleteRule(rule)
                 _userMessage.trySend("Rule deleted")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete rule")
+            } finally {
+                inFlightRuleIds.remove(rule.id)
             }
         }
+        return true
     }
 
-    fun toggleRuleActive(rule: EnvelopeRuleEntity) {
+    fun toggleRuleActive(rule: EnvelopeRuleEntity): Boolean {
+        if (!inFlightRuleIds.add(rule.id)) {
+            _userMessage.trySend("This rule is currently being updated. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.updateRule(rule.copy(isActive = !rule.isActive))
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update rule")
+            } finally {
+                inFlightRuleIds.remove(rule.id)
             }
         }
+        return true
     }
 
     companion object {

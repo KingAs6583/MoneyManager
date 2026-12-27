@@ -1,12 +1,15 @@
 package com.fidluc.moneymanager.feature.statements.components
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollTo
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.ui.theme.MoneyManagerTheme
 import org.junit.Assert.assertEquals
@@ -38,13 +41,14 @@ class TriageRowChecklistComposeTest {
         val checkedRows = mutableStateMapOf(1L to false)
         composeTestRule.setContent {
             MoneyManagerTheme {
-                TriageRowChecklist(rows = rows, checkedMap = checkedRows, isDebit = true)
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    TriageRowChecklist(rows = rows, checkedMap = checkedRows, isDebit = true)
+                }
             }
         }
 
-        composeTestRule.onNode(hasScrollToIndexAction()).performScrollToIndex(rows.lastIndex)
         val lastRow = composeTestRule.onNodeWithText(rows.last().description)
-        lastRow.assertIsDisplayed().performClick()
+        lastRow.performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.runOnIdle {
             assertEquals(mapOf(1L to false, 20L to false), checkedRows.toMap())
         }

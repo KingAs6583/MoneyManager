@@ -102,13 +102,18 @@ class EnvelopeDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+    private val isMutationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun transferBetweenEnvelopes(
         fromEnvelopeId: Long,
         toEnvelopeId: Long,
         amount: Double,
         notes: String
-    ) {
+    ): Boolean {
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.transferBetweenEnvelopes(
@@ -120,20 +125,27 @@ class EnvelopeDetailViewModel(
                 _userMessage.trySend("Transferred successfully")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Transfer failed")
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
-    fun fundEnvelope(amount: Double, notes: String) {
+    fun fundEnvelope(amount: Double, notes: String): Boolean {
         if (!amount.isFinite() || amount <= 0.0) {
             _userMessage.trySend("Amount must be greater than zero")
-            return
+            return false
         }
         if (com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount) >
             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(unallocatedCash.value)
         ) {
             _userMessage.trySend("Amount exceeds available unallocated cash")
-            return
+            return false
+        }
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
         }
         viewModelScope.launch {
             try {
@@ -145,18 +157,25 @@ class EnvelopeDetailViewModel(
                 _userMessage.trySend("Funded envelope successfully")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Funding failed")
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
-    fun releaseToPool(amount: Double, notes: String) {
+    fun releaseToPool(amount: Double, notes: String): Boolean {
         val currentBal = envelopeBalance.value?.currentBalance ?: 0.0
         if (!amount.isFinite() || amount <= 0.0 ||
             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount) >
             com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(currentBal)
         ) {
             _userMessage.trySend("Amount exceeds envelope balance")
-            return
+            return false
+        }
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
         }
         viewModelScope.launch {
             try {
@@ -168,11 +187,18 @@ class EnvelopeDetailViewModel(
                 _userMessage.trySend("Released funds to unallocated pool")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Release failed")
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
-    fun archiveEnvelope(onSuccess: () -> Unit) {
+    fun archiveEnvelope(onSuccess: () -> Unit): Boolean {
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 val entity = envelopeRepository.getEnvelopeById(envelopeId)
@@ -183,8 +209,11 @@ class EnvelopeDetailViewModel(
                 }
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to archive envelope")
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
+        return true
     }
 
     companion object {

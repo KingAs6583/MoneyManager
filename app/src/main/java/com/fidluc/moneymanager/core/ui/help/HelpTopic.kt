@@ -166,7 +166,7 @@ enum class HelpTopic(
         title = "Account Statement & Reconciliation",
         summary = "Compare your app's balance with your real bank, cash, or card statement to catch missed entries.",
         bullets = listOf(
-            "Bank & Cash: Compare the running balance against your bank app—small differences usually mean a missed bank fee, SMS charge, or interest credit.",
+            "Bank & Cash: Compare the running balance against your bank app. Small differences usually mean a missed bank fee, SMS charge, or interest credit.",
             "Credit Card: Check current balance against your credit limit (utilization %) and unpaid statement balance.",
             "Tap any entry to verify or edit its double-entry legs."
         ),
@@ -593,7 +593,7 @@ enum class HelpTopic(
     ADVANCE_TAX(
         category = HelpCategory.TAX_REPORTS,
         title = "Prepaid Credits & Advance / Estimated Tax",
-        summary = "Track tax withheld at source and quarterly estimated tax payments as prepaid assets—not personal spending.",
+        summary = "Track tax withheld at source and quarterly estimated tax payments as prepaid assets, not personal spending.",
         bullets = listOf(
             "Paying estimated or advance tax is recorded as an Asset transfer to your Prepaid Tax account, keeping your P&L Expenses accurate.",
             "Milestones adapt automatically to your active Tax Profile's threshold, Fiscal Year, and quarterly schedule.",
@@ -647,7 +647,7 @@ enum class HelpTopic(
         bullets = listOf(
             "End-to-End Encrypted: Neither cloud storage nor anyone else can read your backup without your passphrase.",
             "Export locally to your phone storage or optionally sync to your own cloud drive.",
-            "Never lose your passphrase — encrypted backups cannot be recovered without it."
+            "Never lose your passphrase: encrypted backups cannot be recovered without it."
         ),
         exampleBuilder = { _ ->
             "Even if someone accesses your backup file, they only see scrambled ciphertext unless they enter your exact passphrase."
@@ -716,7 +716,7 @@ enum class HelpTopic(
             "Your Payment Account is reduced by the full bill you actually paid.",
             "Only Your Share counts toward your Expense Category and Budget Envelope.",
             "Friends' shares post to Personal Debts (if you already owe a friend, their share automatically nets off against what you owe first).",
-            "When friends pay you back later, use 'Receive Money' in Personal Debts—it won't double-count as Income."
+            "When friends pay you back later, use 'Receive Money' in Personal Debts; it won't double-count as Income."
         ),
         exampleBuilder = { f ->
             "You pay ${f.formatExact(3000.0)} for dinner split equally with 2 friends -> ${
@@ -752,7 +752,7 @@ enum class HelpTopic(
         bullets = listOf(
             "Keep ON for your own Bank, Cash, Cards, Investments, and Loans.",
             "Turn OFF for pass-through accounts, corporate reimbursement accounts, or someone else's account you manage.",
-            "Turning it OFF does NOT stop transaction tracking—its full ledger still works normally."
+            "Turning it OFF does NOT stop transaction tracking; its full ledger still works normally."
         ),
         exampleBuilder = { f ->
             "A ${f.formatExact(50000.0)} office petty-cash account with Net Worth OFF stays tracked in Ledger without inflating your personal Net Worth."
@@ -816,7 +816,7 @@ enum class HelpTopic(
         bullets = listOf(
             "Depreciation lowers the asset's Net Worth value over its useful life, but doesn't lock away bank cash.",
             "Turning ON Replacement Sinking Fund links a virtual Asset Reserve envelope to earmark monthly cash toward buying a replacement.",
-            "Your real bank balance stays untouched—only your virtual envelope allocation shifts."
+            "Your real bank balance stays untouched; only your virtual envelope allocation shifts."
         ),
         exampleBuilder = { f ->
             "A ${f.formatExact(60000.0)} laptop over 36 months reserves ~${f.formatExact(1667.0)}/month into your Replacement envelope."

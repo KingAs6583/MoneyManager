@@ -26,6 +26,9 @@ interface InvestmentDao {
     @Update
     suspend fun updatePosition(position: InvestmentPositionEntity)
 
+    @Update
+    suspend fun updatePositions(positions: List<InvestmentPositionEntity>)
+
     @Delete
     suspend fun deletePosition(position: InvestmentPositionEntity)
 

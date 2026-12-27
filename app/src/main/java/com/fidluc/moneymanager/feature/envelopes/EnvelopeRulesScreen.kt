@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -76,7 +77,8 @@ fun EnvelopeRulesScreen(
     viewModel: EnvelopeRulesViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCreateRule: (categoryId: Long?, ruleId: Long?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialExpandedCategoryId: Long? = null
 ) {
     val categoryRulesItems by viewModel.categoryRulesItems.collectAsStateWithLifecycle()
     val envelopes by viewModel.envelopes.collectAsStateWithLifecycle()
@@ -84,6 +86,9 @@ fun EnvelopeRulesScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
     val expandedStates = remember { mutableStateMapOf<Long, Boolean>() }
+    val listState = rememberLazyListState()
+    var hasInitializedExpanded by remember(initialExpandedCategoryId) { mutableStateOf(false) }
+    var hasAutoScrolled by remember(initialExpandedCategoryId) { mutableStateOf(false) }
     var rulePendingDelete by remember { mutableStateOf<EnvelopeRuleEntity?>(null) }
     var showRulesInfoSheet by remember { mutableStateOf(false) }
 
@@ -92,6 +97,28 @@ fun EnvelopeRulesScreen(
             topic = HelpTopic.ENVELOPE_ALLOCATION_RULES,
             onDismissRequest = { showRulesInfoSheet = false }
         )
+    }
+
+    LaunchedEffect(initialExpandedCategoryId) {
+        if (initialExpandedCategoryId != null && initialExpandedCategoryId > 0L && !hasInitializedExpanded) {
+            expandedStates[initialExpandedCategoryId] = true
+            hasInitializedExpanded = true
+        }
+    }
+
+    LaunchedEffect(initialExpandedCategoryId, categoryRulesItems) {
+        if (initialExpandedCategoryId != null && initialExpandedCategoryId > 0L &&
+            !hasAutoScrolled && categoryRulesItems.isNotEmpty()
+        ) {
+            val targetIndex = categoryRulesItems.indexOfFirst {
+                it.category.id == initialExpandedCategoryId
+            }
+            if (targetIndex >= 0) {
+                // +1 accounts for the informational overview banner item above the category cards.
+                listState.animateScrollToItem(targetIndex + 1)
+                hasAutoScrolled = true
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -107,8 +134,9 @@ fun EnvelopeRulesScreen(
             confirmButtonText = "Delete",
             isDestructive = true,
             onConfirm = {
-                viewModel.deleteRule(rule)
-                rulePendingDelete = null
+                if (viewModel.deleteRule(rule)) {
+                    rulePendingDelete = null
+                }
             },
             onDismiss = { rulePendingDelete = null }
         )
@@ -145,6 +173,7 @@ fun EnvelopeRulesScreen(
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -258,7 +287,7 @@ private fun IncomeCategoryRulesCard(
                         ) {
                             Text(
                                 text = "${categoryItem.rules.size} rules",
-                                fontSize = 9.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (categoryItem.rules.isNotEmpty()) finColors.walletBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -270,8 +299,12 @@ private fun IncomeCategoryRulesCard(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (categoryItem.totalPercentage > 0.0) {
+                            val displayPct =
+                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                    categoryItem.totalPercentage
+                                )
                             Text(
-                                text = "Total Split: ${categoryItem.totalPercentage}%",
+                                text = "Total Split: $displayPct%",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (categoryItem.totalPercentage <= 100.0) finColors.income else finColors.expense
@@ -310,8 +343,12 @@ private fun IncomeCategoryRulesCard(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                         ) {
+                            val displayPct =
+                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                    categoryItem.totalPercentage
+                                )
                             Text(
-                                text = "Warning: Total active percentage rules sum to ${categoryItem.totalPercentage}%. Allocations will be capped at remaining cash.",
+                                text = "Warning: Total active percentage rules sum to $displayPct%. Allocations will be capped at remaining cash.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = finColors.coral,
                                 fontSize = 11.sp,
@@ -441,8 +478,8 @@ private fun RuleItemCard(
 
                     if (spilloverEnvelope != null) {
                         Text(
-                            text = "-> ${spilloverEnvelope.name}",
-                            fontSize = 10.sp,
+                            text = "→ ${spilloverEnvelope.name}",
+                            fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

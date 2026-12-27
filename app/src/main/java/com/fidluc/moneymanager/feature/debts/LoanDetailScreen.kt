@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,7 +65,6 @@ import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.feature.debts.components.LoanDetailsAndCollateralTab
 import com.fidluc.moneymanager.feature.debts.components.LoanRepaymentsTab
-import com.fidluc.moneymanager.feature.debts.components.SmartEmiRepaymentSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
@@ -81,7 +81,8 @@ fun LoanDetailScreen(
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditLoan: (debtId: Long) -> Unit,
     modifier: Modifier = Modifier,
-    onNavigateToAssetDetail: (assetId: Long) -> Unit = {}
+    onNavigateToAssetDetail: (assetId: Long) -> Unit = {},
+    onNavigateToRecordEmi: (debtId: Long) -> Unit = {}
 ) {
     val coreState by viewModel.loanCoreState.collectAsStateWithLifecycle()
     val repaymentState by viewModel.repaymentState.collectAsStateWithLifecycle()
@@ -89,7 +90,6 @@ fun LoanDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    var showRepaymentSheet by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -201,7 +201,7 @@ fun LoanDetailScreen(
                     coreState = coreState,
                     totalInterestPaid = repaymentState.totalInterestPaid,
                     isSettled = isSettled,
-                    onPayEmiClick = { showRepaymentSheet = true }
+                    onPayEmiClick = { onNavigateToRecordEmi(summary.id) }
                 )
 
                 SecondaryTabRow(
@@ -253,27 +253,6 @@ fun LoanDetailScreen(
                 }
             }
         }
-    }
-
-    if (showRepaymentSheet && summary != null) {
-        val bankAccounts by viewModel.eligibleBanks.collectAsStateWithLifecycle()
-        val expenseCategories by viewModel.expenseCategories.collectAsStateWithLifecycle()
-        SmartEmiRepaymentSheet(
-            debt = summary,
-            bankAccounts = bankAccounts,
-            expenseCategories = expenseCategories,
-            onDismiss = { showRepaymentSheet = false },
-            onConfirm = { principal, interest, interestExpenseAccountId, bankAccountId, notes ->
-                viewModel.recordLoanEmiRepayment(
-                    principalAmount = principal,
-                    interestAmount = interest,
-                    interestExpenseAccountId = interestExpenseAccountId,
-                    bankAccountId = bankAccountId,
-                    notes = notes
-                )
-                showRepaymentSheet = false
-            }
-        )
     }
 }
 
@@ -435,7 +414,7 @@ private fun LoanHeroCard(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(38.dp)
+                        .heightIn(min = 42.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,

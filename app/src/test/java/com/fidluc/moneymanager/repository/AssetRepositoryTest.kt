@@ -7,6 +7,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
@@ -259,4 +260,104 @@ class AssetRepositoryTest : BaseDatabaseTest() {
         assertTrue(schedules.first().depreciationAmount > schedules[1].depreciationAmount)
         assertEquals(0.0, schedules.last().bookValue, 0.05)
     }
+
+    @Test
+    fun capitalizeAssetWithFinancing_sameLenderMultipleAssets_createsIndependentLoans() =
+        runTest {
+            val bankAccountId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Split Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+
+            val carAssetId = assetRepository.capitalizeAssetWithFinancing(
+                assetName = "City Sedan",
+                category = AssetCategory.VEHICLE,
+                purchaseCost = 500000.0,
+                usefulLifeMonths = 60,
+                downPaymentAmount = 100000.0,
+                downPaymentAccountId = bankAccountId,
+                financedAmount = 400000.0,
+                loanCounterpartyName = "HDFC Bank",
+                loanInterestRate = 9.5,
+                loanInterestType = InterestCalculationType.REDUCING,
+                loanTenureMonths = 60,
+                loanPaymentDueDay = 5,
+                loanEmiAmount = 8400.0
+            )
+            val laptopAssetId = assetRepository.capitalizeAssetWithFinancing(
+                assetName = "MacBook Pro",
+                category = AssetCategory.ELECTRONICS,
+                purchaseCost = 180000.0,
+                usefulLifeMonths = 36,
+                downPaymentAmount = 30000.0,
+                downPaymentAccountId = bankAccountId,
+                financedAmount = 150000.0,
+                loanCounterpartyName = "HDFC Bank"
+            )
+
+            assertTrue(carAssetId > 0L)
+            assertTrue(laptopAssetId > 0L)
+            val loanAccounts = accountDao.getAllAccounts().filter {
+                it.name.startsWith("Loan: HDFC Bank - ", ignoreCase = true)
+            }
+            assertEquals(2, loanAccounts.size)
+            val carLoanAcc =
+                loanAccounts.firstOrNull { it.name.contains("City Sedan", ignoreCase = true) }
+            val laptopLoanAcc =
+                loanAccounts.firstOrNull { it.name.contains("MacBook Pro", ignoreCase = true) }
+            assertNotNull(carLoanAcc)
+            assertNotNull(laptopLoanAcc)
+            assertTrue(carLoanAcc!!.id != laptopLoanAcc!!.id)
+
+            val carDebt = debtLoanDao.getDebtLoanByAccountId(carLoanAcc.id)!!
+            val laptopDebt = debtLoanDao.getDebtLoanByAccountId(laptopLoanAcc.id)!!
+            assertEquals(400000.0, carDebt.principalAmount, 0.001)
+            assertEquals(9.5, carDebt.interestRate, 0.001)
+            assertEquals(InterestCalculationType.REDUCING, carDebt.interestType)
+            assertEquals(60, carDebt.tenureMonths)
+            assertEquals(5, carDebt.paymentDueDay)
+            assertEquals(8400.0, carDebt.emiAmount!!, 0.001)
+            assertEquals(150000.0, laptopDebt.principalAmount, 0.001)
+        }
+
+    @Test
+    fun capitalizeAsset_avoidsArchivedCollision_andUpdatePreservesSuffixWhenNameUnchanged() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Collision Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = "Honda City",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.PHYSICAL_ASSET,
+                    isActive = false
+                )
+            )
+
+            val assetId = assetRepository.capitalizeAssetWithFinancing(
+                assetName = "Honda City",
+                category = AssetCategory.VEHICLE,
+                purchaseCost = 200_000.0,
+                usefulLifeMonths = 60,
+                downPaymentAmount = 200_000.0,
+                downPaymentAccountId = bankId,
+                financedAmount = 0.0
+            )
+            val asset = assetRepository.getAssetById(assetId)!!
+            val assetAcc = accountDao.getAccountById(asset.accountId)!!
+            assertEquals("Honda City (2)", assetAcc.name)
+
+            // Updating unrelated notes (assetName unchanged) must preserve the suffixed account name
+            assetRepository.updateAsset(asset.copy(notes = "Updated insurance policy"))
+            val afterUpdateAcc = accountDao.getAccountById(asset.accountId)!!
+            assertEquals("Honda City (2)", afterUpdateAcc.name)
+        }
 }

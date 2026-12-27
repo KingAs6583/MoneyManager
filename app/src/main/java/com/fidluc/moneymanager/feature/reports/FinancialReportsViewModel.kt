@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.data.portability.DatePreset
+import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
@@ -13,6 +14,7 @@ import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.ui.util.LastExportedFile
 import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
+import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -42,7 +45,7 @@ import java.util.TimeZone
 class FinancialReportsViewModel(
     application: Application,
     private val dataPortabilityRepository: DataPortabilityRepository,
-    appSettingsDataStore: AppSettingsDataStore
+    private val appSettingsDataStore: AppSettingsDataStore
 ) : AndroidViewModel(application) {
 
     private val appContext: Context get() = getApplication<Application>().applicationContext
@@ -57,7 +60,8 @@ class FinancialReportsViewModel(
     private data class PreviewQueryKey(
         val reportType: ReportType,
         val startTime: Long,
-        val endTime: Long
+        val endTime: Long,
+        val taxPolicyConfig: com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
     )
 
     private data class PreviewLoadState(
@@ -118,14 +122,17 @@ class FinancialReportsViewModel(
         )
     }.flowOn(Dispatchers.Default)
 
-    private val previewFlow = resolvedRangeFlow
-        .map { resolved ->
-            PreviewQueryKey(
-                resolved.config.selectedReportType,
-                resolved.startTime,
-                resolved.endTime
-            )
-        }
+    private val previewFlow = combine(
+        resolvedRangeFlow,
+        appSettingsDataStore.taxPolicyConfigFlow
+    ) { resolved, taxPolicy ->
+        PreviewQueryKey(
+            resolved.config.selectedReportType,
+            resolved.startTime,
+            resolved.endTime,
+            taxPolicy
+        )
+    }
         .distinctUntilChanged()
         .flatMapLatest { key ->
             flow {
@@ -133,7 +140,8 @@ class FinancialReportsViewModel(
                 val summary = dataPortabilityRepository.computeReportPreview(
                     reportType = key.reportType,
                     startTime = key.startTime,
-                    endTime = key.endTime
+                    endTime = key.endTime,
+                    taxPolicyConfig = key.taxPolicyConfig
                 )
                 emit(PreviewLoadState(summary = summary, isLoading = false))
             }
@@ -193,19 +201,42 @@ class FinancialReportsViewModel(
         if (!_isExporting.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val state = uiState.value
-                val startTime = state.computedStartDate
-                val endTime = state.computedEndDate
-                val currency = state.currencySymbol
+                val config = _reportsConfig.value
+                val currentUi = uiState.value
+                val (startTime, endTime) = if (currentUi.computedStartDate > 0L &&
+                    currentUi.computedEndDate >= currentUi.computedStartDate &&
+                    currentUi.selectedDatePreset == config.selectedDatePreset &&
+                    currentUi.customStartDate == config.customStartDate &&
+                    currentUi.customEndDate == config.customEndDate
+                ) {
+                    currentUi.computedStartDate to currentUi.computedEndDate
+                } else {
+                    val fyStartMonthStr = appSettingsDataStore.fiscalYearStartMonthFlow.first()
+                    calculateDateRange(
+                        preset = config.selectedDatePreset,
+                        customStart = config.customStartDate,
+                        customEnd = config.customEndDate,
+                        fiscalYearStartMonth = fyStartMonthStr
+                    )
+                }
+                val currency = uiState.value.currencySymbol
 
-                if (state.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
+                if (config.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
                     var exportedCount = 0
+                    val taxPolicyConfig = appSettingsDataStore.taxPolicyConfigFlow.first()
+                    val savedTaxpayerType = appSettingsDataStore.taxpayerTypeFlow.first()
+                        ?.let { name -> runCatching { TaxpayerType.valueOf(name) }.getOrNull() }
+                        ?: TaxpayerType.SALARIED
                     (appContext.contentResolver.openOutputStream(uri, "wt")
                         ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
                         exportedCount = dataPortabilityRepository.exportFiscalYearWorkbookXlsx(
                             startTime = startTime,
                             endTime = endTime,
-                            outputStream = out
+                            outputStream = out,
+                            taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
+                                taxpayerType = savedTaxpayerType,
+                                taxPolicyConfig = taxPolicyConfig
+                            )
                         )
                     } ?: throw IllegalStateException("Unable to open destination file.")
                     val fileName = resolveExportDisplayName(
@@ -223,7 +254,7 @@ class FinancialReportsViewModel(
                         "Fiscal-Year Workbook (.xlsx) exported ($exportedCount transactions)."
                     )
                 } else {
-                    val csvContent = when (state.selectedReportType) {
+                    val csvContent = when (config.selectedReportType) {
                         ReportType.PNL -> dataPortabilityRepository.generatePnlReport(
                             startTime,
                             endTime,
@@ -244,7 +275,8 @@ class FinancialReportsViewModel(
                         ReportType.TAX_CAPITAL_GAINS -> dataPortabilityRepository.generateTaxCapitalGainsReport(
                             startTime,
                             endTime,
-                            currency
+                            currency,
+                            config = appSettingsDataStore.taxPolicyConfigFlow.first()
                         )
 
                         ReportType.CATEGORY_SPEND -> dataPortabilityRepository.generateCategorySpendReport(
@@ -263,7 +295,7 @@ class FinancialReportsViewModel(
                     val fileName = resolveExportDisplayName(
                         context = appContext,
                         uri = uri,
-                        fallback = "${state.selectedReportType.name.lowercase()}.csv"
+                        fallback = "${config.selectedReportType.name.lowercase()}.csv"
                     )
                     _lastExportedFile.value = LastExportedFile(
                         fileName = fileName,
@@ -272,9 +304,11 @@ class FinancialReportsViewModel(
                         canOpenDirectly = true
                     )
                     _userMessage.trySend(
-                        "${state.selectedReportType.displayName} exported successfully."
+                        "${config.selectedReportType.displayName} exported successfully."
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend("Export failed: ${e.localizedMessage ?: "Unknown error"}")
             } finally {
@@ -284,6 +318,22 @@ class FinancialReportsViewModel(
     }
 
     companion object {
+        fun localMillisToUtcMidnight(localMillis: Long): Long {
+            val localCal = Calendar.getInstance().apply { timeInMillis = localMillis }
+            return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                clear()
+                set(
+                    localCal.get(Calendar.YEAR),
+                    localCal.get(Calendar.MONTH),
+                    localCal.get(Calendar.DAY_OF_MONTH),
+                    0,
+                    0,
+                    0
+                )
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
         private fun normalizeStartOfDay(utcMillis: Long): Long {
             val utcCal =
                 Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }

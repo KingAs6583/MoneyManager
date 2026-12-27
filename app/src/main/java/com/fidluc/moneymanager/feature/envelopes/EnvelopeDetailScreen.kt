@@ -150,7 +150,7 @@ fun EnvelopeDetailScreen(
                                     }
                                 )
                                 TopBarOverflowMenuItem(
-                                    text = "Transfer to Another Envelope",
+                                    text = "Transfer",
                                     icon = Icons.Filled.SwapHoriz,
                                     onClick = {
                                         showOverflowMenu = false
@@ -296,7 +296,14 @@ fun EnvelopeDetailScreen(
                     ) { rule ->
                         val catName = incomeCategoriesMap[rule.incomeCategoryId] ?: "Income Stream"
                         val valueLabel = if (rule.ruleType == RuleType.PERCENTAGE) {
-                            "${rule.allocationValue.toInt()}%"
+                            val pct =
+                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(rule.allocationValue)
+                            if (pct % 1.0 == 0.0) "${pct.toInt()}%" else "${
+                                com.fidluc.moneymanager.core.utils.formatFixed(
+                                    pct,
+                                    2
+                                ).trimEnd('0').trimEnd('.')
+                            }%"
                         } else {
                             formatter.formatExact(rule.allocationValue)
                         }
@@ -375,11 +382,12 @@ fun EnvelopeDetailScreen(
                 transferInitialAmount = null
             },
             onConfirm = { fromId, toId, amount, notes ->
-                viewModel.transferBetweenEnvelopes(fromId, toId, amount, notes)
-                showTransferDialog = false
-                transferInitialFromId = null
-                transferInitialToId = null
-                transferInitialAmount = null
+                if (viewModel.transferBetweenEnvelopes(fromId, toId, amount, notes)) {
+                    showTransferDialog = false
+                    transferInitialFromId = null
+                    transferInitialToId = null
+                    transferInitialAmount = null
+                }
             }
         )
     }
@@ -397,10 +405,11 @@ fun EnvelopeDetailScreen(
                 fundInitialNotes = null
             },
             onConfirm = { amount, notes ->
-                viewModel.fundEnvelope(amount, notes)
-                showFundDialog = false
-                fundInitialAmount = null
-                fundInitialNotes = null
+                if (viewModel.fundEnvelope(amount, notes)) {
+                    showFundDialog = false
+                    fundInitialAmount = null
+                    fundInitialNotes = null
+                }
             }
         )
     }
@@ -413,8 +422,9 @@ fun EnvelopeDetailScreen(
             isReleaseMode = true,
             onDismiss = { showReleaseSheet = false },
             onConfirm = { amount, notes ->
-                viewModel.releaseToPool(amount, notes)
-                showReleaseSheet = false
+                if (viewModel.releaseToPool(amount, notes)) {
+                    showReleaseSheet = false
+                }
             }
         )
     }
@@ -426,7 +436,11 @@ fun EnvelopeDetailScreen(
             message = "Archiving will hide this envelope from the active list. Historical transactions remain preserved.",
             confirmButtonText = "Archive",
             isDestructive = true,
-            onConfirm = { viewModel.archiveEnvelope(onSuccess = onNavigateBack) },
+            onConfirm = {
+                if (viewModel.archiveEnvelope(onSuccess = onNavigateBack)) {
+                    showArchiveConfirmDialog = false
+                }
+            },
             onDismiss = { showArchiveConfirmDialog = false }
         )
     }

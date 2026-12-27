@@ -68,7 +68,7 @@ internal fun StockHeroCard(
                     Text(
                         text = "CURRENT VALUE",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 0.5.sp
                     )
@@ -93,7 +93,7 @@ internal fun StockHeroCard(
                     Text(
                         text = "TOTAL P&L",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 0.5.sp
                     )
@@ -181,8 +181,7 @@ internal fun BrokerBadgeCard(
     val lotPnl = lotMarketVal - lotCost
     val lotReturnPct = if (lotCost > 0.0) (lotPnl / lotCost) * 100.0 else 0.0
     val lotPnlPositive = lotPnl >= 0.0
-    val bQtyStr = if (badge.quantity % 1.0 == 0.0) badge.quantity.toLong().toString()
-    else String.format(Locale.US, "%.2f", badge.quantity)
+    val bQtyStr = formatter.formatQuantity(badge.quantity)
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -271,7 +270,7 @@ internal fun CorporateActionCard(
                         Text(
                             text = action.actionType.name.replace("_", " "),
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = badgeColor,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -331,8 +330,7 @@ internal fun StockTradeHistoryCard(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val isBuy = trade.tradeType == TradeType.BUY
-    val orderQtyStr = if (trade.quantity % 1.0 == 0.0) trade.quantity.toLong().toString()
-    else String.format(Locale.US, "%.2f", trade.quantity)
+    val orderQtyStr = formatter.formatQuantity(trade.quantity)
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -360,7 +358,7 @@ internal fun StockTradeHistoryCard(
                         Text(
                             text = trade.tradeType.name,
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isBuy) MaterialTheme.colorScheme.primary else finColors.expense,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -405,7 +403,7 @@ internal fun StockTradeHistoryCard(
                     Text(
                         text = "Fees: -${formatter.format(trade.totalCharges)}",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )

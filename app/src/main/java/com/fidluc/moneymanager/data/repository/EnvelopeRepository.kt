@@ -42,6 +42,11 @@ class EnvelopeRepository(
     fun observeEnvelopeTransactionsForJournal(journalId: Long): Flow<List<EnvelopeTransactionEntity>> =
         envelopeDao.observeEnvelopeTransactionsByJournalId(journalId).distinctUntilChanged()
 
+    suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity> =
+        withContext(ioDispatcher) {
+            envelopeDao.getEnvelopeTransactionsByJournalId(journalId)
+        }
+
     fun observeActiveRules(): Flow<List<EnvelopeRuleEntity>> =
         envelopeDao.observeAllActiveRules().distinctUntilChanged()
 
@@ -65,9 +70,12 @@ class EnvelopeRepository(
         initialBalance: Double = 0.0,
         orderIndex: Int = 0
     ): Long = withContext(ioDispatcher) {
+        require(initialBalance.isFinite() && initialBalance >= 0.0) {
+            "Initial balance must be finite and non-negative: $initialBalance"
+        }
         try {
-            val envelopeId = envelopeDao.insertEnvelope(
-                EnvelopeEntity(
+            envelopeDao.createEnvelopeWithOpeningBalance(
+                envelope = EnvelopeEntity(
                     name = name.toStandardizedName(),
                     colorHex = colorHex,
                     iconName = iconName,
@@ -77,21 +85,9 @@ class EnvelopeRepository(
                     envelopeType = envelopeType,
                     isProtected = isProtected,
                     orderIndex = orderIndex
-                )
+                ),
+                initialBalance = initialBalance
             )
-
-            if (initialBalance > 0.0) {
-                envelopeDao.insertEnvelopeTransaction(
-                    EnvelopeTransactionEntity(
-                        envelopeId = envelopeId,
-                        amount = initialBalance,
-                        timestamp = System.currentTimeMillis(),
-                        notes = "Opening balance"
-                    )
-                )
-            }
-
-            envelopeId
         } catch (_: SQLiteConstraintException) {
             throw IllegalArgumentException("An envelope with this name already exists.")
         }
@@ -137,11 +133,13 @@ class EnvelopeRepository(
         timestamp: Long = System.currentTimeMillis(),
         enforcePoolLimit: Boolean = true
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Allocation amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Allocation amount must be positive: $amount" }
+        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        require(roundedAmount > 0.0) { "Allocation amount must be at least 0.01: $amount" }
         if (enforcePoolLimit) {
             envelopeDao.allocateFundsIfAvailable(
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 notes = notes,
                 timestamp = timestamp
             )
@@ -150,12 +148,38 @@ class EnvelopeRepository(
             envelopeDao.insertEnvelopeTransaction(
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
-                    amount = amount,
+                    amount = roundedAmount,
                     timestamp = timestamp,
                     notes = notes
                 )
             )
         }
+    }
+
+    suspend fun replaceIncomeAllocationsForJournal(
+        journalId: Long,
+        allocations: List<Pair<Long, Double>>,
+        timestamp: Long,
+        notes: String = "Auto-allocated from edited income"
+    ) = withContext(ioDispatcher) {
+        val rows = allocations.mapNotNull { (envelopeId, amount) ->
+            require(amount.isFinite() && amount >= 0.0) {
+                "Allocation amount must be finite and non-negative: $amount"
+            }
+            val rounded = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+            if (rounded > 0.0) {
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    journalEntryId = journalId,
+                    amount = rounded,
+                    timestamp = timestamp,
+                    notes = notes
+                )
+            } else {
+                null
+            }
+        }
+        envelopeDao.replaceIncomeAllocations(journalId, rows)
     }
 
     /**
@@ -167,10 +191,12 @@ class EnvelopeRepository(
         notes: String = "Released to unallocated pool",
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
-        require(amount > 0.0) { "Release amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Release amount must be positive: $amount" }
+        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        require(roundedAmount > 0.0) { "Release amount must be at least 0.01: $amount" }
         envelopeDao.releaseToPoolIfAvailable(
             envelopeId = envelopeId,
-            amount = amount,
+            amount = roundedAmount,
             notes = notes,
             timestamp = timestamp
         )
@@ -210,6 +236,25 @@ class EnvelopeRepository(
     }
 
     suspend fun saveRule(rule: EnvelopeRuleEntity): Long = withContext(ioDispatcher) {
+        if (rule.id == 0L && rule.isActive) {
+            val existing = envelopeDao.getAllEnvelopeRules().firstOrNull {
+                it.isActive &&
+                        it.incomeCategoryId == rule.incomeCategoryId &&
+                        it.envelopeId == rule.envelopeId
+            }
+            if (existing != null) {
+                envelopeDao.updateEnvelopeRule(
+                    existing.copy(
+                        ruleType = rule.ruleType,
+                        allocationValue = rule.allocationValue,
+                        priority = rule.priority,
+                        spilloverEnvelopeId = rule.spilloverEnvelopeId,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                return@withContext existing.id
+            }
+        }
         envelopeDao.insertEnvelopeRule(rule)
     }
 

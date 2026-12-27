@@ -93,7 +93,7 @@ class StatsHealthCalculatorTest {
             hasFinancialActivity = false
         )
         assertEquals(0, result.score)
-        assertEquals("—", result.grade)
+        assertEquals("-", result.grade)
         assertEquals("No Data Yet", result.statusLabel)
         assertFalse(result.breakdown.hasFinancialActivity)
     }
@@ -195,5 +195,66 @@ class StatsHealthCalculatorTest {
         )
         assertEquals(45_000.0, projected, 0.001)
         assertEquals(50.0, deltaPct!!, 0.001)
+    }
+
+    @Test
+    fun buildTrendsUiState_refundOnlyPeriod_setsHasDataAndCountsActiveMonth() {
+        val nov15 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.NOVEMBER, 15, 12, 0, 0)
+        }.timeInMillis
+        val schedule = StatsDateHelper.computeTrendsSchedule(
+            timeframe = TrendsTimeframe.SIX_M,
+            nowMillis = nov15
+        )
+        val prevMonthKey = schedule.windows[schedule.windows.size - 2].key
+        val refundMonthKey = schedule.windows.last().key
+
+        val expenseRefundState = StatsHealthCalculator.buildTrendsUiState(
+            schedule = schedule,
+            spendingTuples = listOf(
+                com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple(
+                    monthKey = refundMonthKey,
+                    total = -250.0
+                )
+            ),
+            incomeTuples = emptyList(),
+            timeframe = TrendsTimeframe.SIX_M
+        )
+        assertTrue(expenseRefundState.hasData)
+        assertEquals(-250.0, expenseRefundState.avgMonthlySpend, 0.001)
+
+        // Two active months: +300 spend and -100 refund => net 200 / 2 = 100 avg (not 200 / 1)
+        val mixedRefundState = StatsHealthCalculator.buildTrendsUiState(
+            schedule = schedule,
+            spendingTuples = listOf(
+                com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple(
+                    monthKey = prevMonthKey,
+                    total = 300.0
+                ),
+                com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple(
+                    monthKey = refundMonthKey,
+                    total = -100.0
+                )
+            ),
+            incomeTuples = emptyList(),
+            timeframe = TrendsTimeframe.SIX_M
+        )
+        assertTrue(mixedRefundState.hasData)
+        assertEquals(100.0, mixedRefundState.avgMonthlySpend, 0.001)
+
+        val incomeChargebackState = StatsHealthCalculator.buildTrendsUiState(
+            schedule = schedule,
+            spendingTuples = emptyList(),
+            incomeTuples = listOf(
+                com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple(
+                    monthKey = refundMonthKey,
+                    total = -120.0
+                )
+            ),
+            timeframe = TrendsTimeframe.SIX_M
+        )
+        assertTrue(incomeChargebackState.hasData)
+        assertEquals(-120.0, incomeChargebackState.netSixMonthSurplus, 0.001)
     }
 }

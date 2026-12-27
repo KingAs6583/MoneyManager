@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.core.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -21,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -32,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -43,11 +47,11 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
 
 /**
  * Docked financial calculator keypad for fast 1-tap arithmetic expense/income entry.
- * Evaluates expressions like `100+50*2` live, supports GST shortcut slabs (0%, 3%, 5%, 12%, 18%, 28%),
+ * Evaluates expressions like `100+50*2` live using standard arithmetic operators (`+`, `-`, `×`, `÷`, `%`),
  * and provides clear tactile feedback without triggering keyboard popups.
  */
 private val LocalKeypadButtonHeight = compositionLocalOf { 50.dp }
-private val SEP_REGEX = Regex("[+×÷\\-%()]")
+private val SEP_REGEX = Regex("[+×*÷/\\-%()]")
 private val OPEN_OP_REGEX = Regex("[+×÷\\-(]")
 private val CLOSE_VALID_REGEX = Regex("[0-9%)]")
 private val PERCENT_VALID_REGEX = Regex("[0-9)]")
@@ -115,7 +119,10 @@ fun FinancialCalculatorKeypad(
                             Text(
                                 text = expression.ifBlank { "0" },
                                 style = MaterialTheme.financialTypography.medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
                             )
                             if (unclosedBrackets > 0) {
                                 Text(
@@ -474,6 +481,18 @@ fun FinancialCalculatorKeypad(
                 )
 
                 val canConfirmOrClose = isEvaluatedValid || unclosedBrackets > 0
+                val mappedActionContentColor = contentColorFor(actionButtonColor)
+                val confirmContentColor = if (canConfirmOrClose) {
+                    if (mappedActionContentColor != Color.Unspecified) {
+                        mappedActionContentColor
+                    } else if (actionButtonColor.luminance() > 0.179f) {
+                        Color(0xFF07161A)
+                    } else {
+                        Color.White
+                    }
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                }
 
                 Surface(
                     onClick = {
@@ -505,7 +524,7 @@ fun FinancialCalculatorKeypad(
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Confirm",
-                            tint = Color.White,
+                            tint = confirmContentColor,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -523,7 +542,7 @@ fun FinancialCalculatorKeypad(
                         Text(
                             text = actionButtonText ?: defaultText,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = confirmContentColor,
                             fontSize = 15.sp
                         )
                     }

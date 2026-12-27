@@ -5,7 +5,6 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Transaction
 import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
@@ -30,6 +29,9 @@ interface AccountDao {
     @Update
     suspend fun updateAccount(account: AccountEntity)
 
+    @Query("UPDATE accounts SET currency = :currencyCode")
+    suspend fun updateAllAccountsCurrency(currencyCode: String)
+
     @Delete
     suspend fun deleteAccount(account: AccountEntity)
 
@@ -51,6 +53,12 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE name = :name AND is_active = 1 LIMIT 1")
     suspend fun getAccountByName(name: String): AccountEntity?
 
+    @Query("SELECT * FROM accounts WHERE name = :name AND type = :type LIMIT 1")
+    suspend fun getAccountByNameAndTypeIncludingArchived(
+        name: String,
+        type: AccountType
+    ): AccountEntity?
+
     @Query("SELECT * FROM accounts WHERE type = :type AND is_active = 1 ORDER BY name ASC")
     fun observeAccountsByType(type: AccountType): Flow<List<AccountEntity>>
 
@@ -63,7 +71,6 @@ interface AccountDao {
      * - Assets & Expenses increase with DEBIT, decrease with CREDIT
      * - Liabilities, Equity & Income increase with CREDIT, decrease with DEBIT
      */
-    @Transaction
     @Query(
         """
         SELECT 
@@ -102,7 +109,6 @@ interface AccountDao {
     /**
      * Native balance calculation for a single specific account.
      */
-    @Transaction
     @Query(
         """
         SELECT 
@@ -140,7 +146,6 @@ interface AccountDao {
     /**
      * Offline net worth calculation: Total Assets minus Total Liabilities.
      */
-    @Transaction
     @Query(
         """
         SELECT 
@@ -171,7 +176,6 @@ interface AccountDao {
      * High-performance SQLite C++ aggregation for Total Liquid Cash (CASH, BANK).
      * Excludes brokerage, securities, physical assets, loans, and categories.
      */
-    @Transaction
     @Query(
         """
         SELECT 
@@ -212,7 +216,6 @@ interface AccountDao {
     /**
      * Credit card utilization query: calculates current borrowed balance against credit limit.
      */
-    @Transaction
     @Query(
         """
         SELECT 
@@ -240,7 +243,6 @@ interface AccountDao {
     )
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
 
-    @Transaction
     @Query(
         """
         SELECT COALESCE(
@@ -266,7 +268,6 @@ interface AccountDao {
         endTime: Long
     ): Flow<Double>
 
-    @Transaction
     @Query(
         """
         SELECT COALESCE(
@@ -287,7 +288,6 @@ interface AccountDao {
      * Native C++ SQLite aggregation for period-scoped subcategory balances.
      * Computes individual subcategory spent amounts without loading transaction graphs.
      */
-    @Transaction
     @Query(
         """
         SELECT 
@@ -313,8 +313,9 @@ interface AccountDao {
             AND j.is_voided = 0 
             AND j.reversal_of_id IS NULL
             AND j.timestamp BETWEEN :startTime AND :endTime
-        WHERE a.parent_id = :parentId AND a.is_active = 1
+        WHERE a.parent_id = :parentId
         GROUP BY a.id, a.name
+        HAVING MAX(a.is_active) = 1 OR ABS(period_spent) > 0.0001
         ORDER BY period_spent DESC, a.name ASC
     """
     )

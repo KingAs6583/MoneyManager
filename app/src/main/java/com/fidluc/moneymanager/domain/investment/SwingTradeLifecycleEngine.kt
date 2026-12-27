@@ -544,12 +544,21 @@ class SwingTradeLifecycleEngine(
     }
 
     suspend fun convertHoldingToSwingTrade(
-        symbol: String
+        symbol: String,
+        assetType: String? = null
     ): Int = withContext(ioDispatcher) {
         val sym = symbol.trim().uppercase()
         require(sym.isNotEmpty()) { "Symbol cannot be blank" }
+        val normalizedType = assetType?.trim()?.takeIf { it.isNotEmpty() }
         val positions = investmentDao.getPositionsBySymbol(sym)
-            .filter { it.intentTag == IntentTag.LONG_TERM && it.quantity > 0.0001 }
+            .filter {
+                it.intentTag == IntentTag.LONG_TERM &&
+                        it.quantity > 0.0001 &&
+                        (normalizedType == null || it.assetType.equals(
+                            normalizedType,
+                            ignoreCase = true
+                        ))
+            }
         if (positions.isEmpty()) {
             throw IllegalArgumentException("No active Long-Term holding found for $sym")
         }

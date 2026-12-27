@@ -6,7 +6,7 @@ import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
-import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.IntentTag
@@ -34,15 +34,12 @@ object SystemTradingAccounts {
         name: String,
         type: AccountType,
         subType: AccountSubType
-    ): Long {
-        return accDao.getAccountByName(name)?.id ?: accDao.insertAccount(
-            AccountEntity(
-                name = name,
-                type = type,
-                subType = subType
-            )
-        )
-    }
+    ): Long = SystemAccountResolver.getOrCreateAccount(
+        accountDao = accDao,
+        name = name,
+        type = type,
+        subType = subType
+    )
 }
 
 /**
@@ -298,8 +295,9 @@ class InvestmentTradingEngine(
     )
 
     suspend fun convertHoldingToSwingTrade(
-        symbol: String
-    ): Int = swingTradeLifecycleEngine.convertHoldingToSwingTrade(symbol)
+        symbol: String,
+        assetType: String? = null
+    ): Int = swingTradeLifecycleEngine.convertHoldingToSwingTrade(symbol, assetType)
 
     suspend fun voidTrade(
         tradeId: Long,

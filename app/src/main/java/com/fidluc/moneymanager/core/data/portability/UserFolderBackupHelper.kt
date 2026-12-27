@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.documentfile.provider.DocumentFile
+import com.fidluc.moneymanager.core.utils.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -20,6 +21,11 @@ data class UserFolderBackupItem(
     val lastModified: Long,
     val isEncrypted: Boolean
 )
+
+class NonRetryableBackupException(
+    message: String,
+    cause: Throwable? = null
+) : IllegalStateException(message, cause)
 
 /**
  * Handles scanning, streaming writes, and 5-file rolling retention for user-space SAF backups.
@@ -104,10 +110,14 @@ object UserFolderBackupHelper {
                 treeUri = treeUri,
                 subfolder = WorkspaceSubfolder.BACKUPS
             )
-                ?: return@withContext Result.failure(IllegalStateException("Selected folder is not writable"))
+                ?: return@withContext Result.failure(
+                    NonRetryableBackupException("Selected folder is not writable")
+                )
 
             if (!backupDir.canWrite()) {
-                return@withContext Result.failure(IllegalStateException("Folder write permission lost"))
+                return@withContext Result.failure(
+                    NonRetryableBackupException("Folder write permission lost")
+                )
             }
 
             // Use octet-stream to avoid older DocumentsProviders rewriting .db to .db.bin
@@ -134,7 +144,13 @@ object UserFolderBackupHelper {
                 }
             }
 
-            pruneRollingBackups(backupDir)
+            runCatching { pruneRollingBackups(backupDir) }
+                .onFailure {
+                    AppLogger.w(
+                        "UserFolderBackupHelper",
+                        "Failed to prune older rolling backups: ${it.message}"
+                    )
+                }
             Result.success(targetDoc.uri)
         } catch (e: Exception) {
             runCatching { targetDoc?.delete() }

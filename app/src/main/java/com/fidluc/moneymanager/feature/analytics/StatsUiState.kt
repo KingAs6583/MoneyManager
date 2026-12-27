@@ -94,7 +94,7 @@ data class StatsOverviewUiState(
 
     // Health Scorecard (Composite 0-100)
     val healthScore: Int = 0,
-    val healthGrade: String = "—",
+    val healthGrade: String = "-",
     val healthStatusLabel: String = "No Data Yet",
     val scoreBreakdown: HealthScoreBreakdown = HealthScoreBreakdown(),
 
@@ -146,6 +146,7 @@ data class StatsBreakdownUiState(
     val monthlyExpenses: Double = 0.0,
     val netBalance: Double = 0.0,
     val avgDailySpend: Double = 0.0,
+    val elapsedDays: Int = 30,
     val daysInMonth: Int = 30,
 
     val preset: SplitPeriodPreset = SplitPeriodPreset.MONTH,

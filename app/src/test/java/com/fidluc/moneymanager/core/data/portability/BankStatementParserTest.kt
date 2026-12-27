@@ -475,4 +475,152 @@ class BankStatementParserTest {
             java.util.TimeZone.setDefault(originalTz)
         }
     }
+
+    @Test
+    fun sanitizeNumber_rejectsNaNAndInfinity() {
+        org.junit.Assert.assertNull(PortfolioHoldingsCsvParser.sanitizeNumber("NaN"))
+        org.junit.Assert.assertNull(PortfolioHoldingsCsvParser.sanitizeNumber("Infinity"))
+        org.junit.Assert.assertNull(PortfolioHoldingsCsvParser.sanitizeNumber("-Infinity"))
+        assertEquals(1234.5, PortfolioHoldingsCsvParser.sanitizeNumber("₹1,234.50")!!, 0.001)
+    }
+
+    @Test
+    fun parseStatementSource_reusesCachedNonFirstFallbackDateFormatAcrossRows() {
+        val csv = """
+            Date,Particulars,Debit,Credit
+            2024-03-10,ROW ONE,100.00,
+            2024-03-11,ROW TWO,200.00,
+            2024-03-12,ROW THREE,300.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(0, preview.invalidDateCount)
+        assertEquals(3, preview.validRows.size)
+        assertEquals("10 Mar 2024", preview.validRows[0].formattedDate)
+        assertEquals("11 Mar 2024", preview.validRows[1].formattedDate)
+        assertEquals("12 Mar 2024", preview.validRows[2].formattedDate)
+    }
+
+    @Test
+    fun parseStatementSource_twoDigitYear_parsesAs2026Not0026() {
+        val csv = """
+            Date,Particulars,Debit,Credit
+            15/03/26,METRO TICKET,50.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        assertEquals("dd/MM/yy", mapping.dateFormat)
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(0, preview.invalidDateCount)
+        assertEquals(1, preview.validRows.size)
+        assertEquals("15 Mar 2026", preview.validRows[0].formattedDate)
+    }
+
+    @Test
+    fun parseStatementSource_hyphenatedTwoDigitYear_parsesAs2024() {
+        val numericCsv = """
+            Date,Particulars,Debit,Credit
+            05-06-24,GROCERIES,100.00,
+        """.trimIndent()
+        val numericBytes = numericCsv.toByteArray(Charsets.UTF_8)
+        val (numericMapping, _) =
+            BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(numericBytes) })
+        assertEquals("dd-MM-yy", numericMapping.dateFormat)
+        val numericPreview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(numericBytes) },
+            mapping = numericMapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(0, numericPreview.invalidDateCount)
+        assertEquals("05 Jun 2024", numericPreview.validRows.single().formattedDate)
+
+        val alphaCsv = """
+            Date,Particulars,Debit,Credit
+            05-Jun-24,PHARMACY,250.00,
+        """.trimIndent()
+        val alphaBytes = alphaCsv.toByteArray(Charsets.UTF_8)
+        val (alphaMapping, _) =
+            BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(alphaBytes) })
+        assertEquals("dd-MMM-yy", alphaMapping.dateFormat)
+        val alphaPreview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(alphaBytes) },
+            mapping = alphaMapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(0, alphaPreview.invalidDateCount)
+        assertEquals("05 Jun 2024", alphaPreview.validRows.single().formattedDate)
+    }
+
+    @Test
+    fun statementFileSource_quoteInsideUnquotedFieldDoesNotMergeRows() {
+        val csv = """
+            Date,Particulars,Debit,Credit
+            2026-03-01,M/S "ABC TRADERS,100.00,
+            2026-03-02,NORMAL ROW,200.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val inspection =
+            StatementFileSource.inspectFile(openStream = { ByteArrayInputStream(bytes) })
+        assertEquals(3, inspection.sheetSamples.first().sampleRows.size)
+        val streamed = mutableListOf<List<String>>()
+        StatementFileSource.forEachRow(
+            openStream = { ByteArrayInputStream(bytes) },
+            delimiterHint = ','
+        ) { streamed.add(it) }
+        assertEquals(3, streamed.size)
+    }
+
+    @Test
+    fun parseStatementSource_blankDateExplicitAmountHeader_isNotAppendedAsContinuation() {
+        val csv = """
+            Txn Date,Narration,Debit,Credit
+            10/11/2026,UPI/SWIGGY/12345,350.00,
+            ,order details confirmed,,
+            ,Narration,Debit,Credit
+            11/11/2026,SALARY CREDIT,,25000.00
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(2, preview.validRows.size)
+        val firstRaw = preview.validRows[0].rawDescription
+        assertTrue(
+            "Expected wrapped continuation containing 'order details' to be appended, got: $firstRaw",
+            firstRaw.contains("order details confirmed", ignoreCase = true)
+        )
+        org.junit.Assert.assertFalse(
+            "Repeated blank-date amount header must not be appended, got: $firstRaw",
+            firstRaw.contains("Narration", ignoreCase = true) ||
+                    firstRaw.contains("Debit", ignoreCase = true) ||
+                    firstRaw.contains("Credit", ignoreCase = true)
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun statementFileSource_inspectCsv_rejectsUnclosedMultilineQuoteAtLimit() {
+        val lines = buildString {
+            appendLine("Date,Particulars,Debit,Credit")
+            append("2026-03-01,\"unclosed")
+            repeat(25) { appendLine("\nline $it") }
+        }.toByteArray(Charsets.UTF_8)
+        StatementFileSource.inspectFile(openStream = { ByteArrayInputStream(lines) })
+    }
 }

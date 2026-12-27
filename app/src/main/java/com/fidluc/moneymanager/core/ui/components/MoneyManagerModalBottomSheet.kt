@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.core.ui.components
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +59,9 @@ fun MoneyManagerModalBottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier.imePadding(),
+        modifier = modifier
+            .navigationBarsPadding()
+            .imePadding(),
         sheetState = sheetState,
         shape = shape,
         containerColor = containerColor,

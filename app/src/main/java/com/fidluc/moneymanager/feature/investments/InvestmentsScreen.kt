@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,9 +21,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,12 +34,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
-import com.fidluc.moneymanager.feature.investments.components.InvestmentsAssetsTab
+import com.fidluc.moneymanager.feature.investments.capitalassets.InvestmentsAssetsTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsDebtsTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsOverviewTab
-import com.fidluc.moneymanager.feature.investments.components.InvestmentsPortfolioTab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsSpeedDialFab
 import com.fidluc.moneymanager.feature.investments.components.InvestmentsTopBar
+import com.fidluc.moneymanager.feature.investments.portfolio.InvestmentsPortfolioTab
 import kotlinx.coroutines.launch
 
 /**
@@ -84,11 +87,19 @@ fun InvestmentsScreen(
     val pagerState = rememberPagerState(initialPage = initialPage) { tabs.size }
     val coroutineScope = rememberCoroutineScope()
 
+    var lastAppliedInitialTab by rememberSaveable { mutableIntStateOf(initialTab) }
     LaunchedEffect(initialTab) {
-        val target = initialTab.coerceIn(0, tabs.lastIndex)
-        if (initialTab != 0 && pagerState.currentPage != target) {
-            pagerState.scrollToPage(target)
+        if (initialTab != lastAppliedInitialTab) {
+            lastAppliedInitialTab = initialTab
+            val target = initialTab.coerceIn(0, tabs.lastIndex)
+            if (pagerState.currentPage != target) {
+                pagerState.scrollToPage(target)
+            }
         }
+    }
+
+    BackHandler(enabled = showSecuritySpeedDial) {
+        showSecuritySpeedDial = false
     }
 
     LaunchedEffect(pagerState.currentPage) {
@@ -223,7 +234,8 @@ fun InvestmentsScreen(
                                 onNavigateToAddMaintenance = onNavigateToAddMaintenance,
                                 onViewMaintenanceHistory = { onNavigateToAssetHistory(it.assetId) },
                                 onLiquidateAsset = { onNavigateToLiquidateAsset(it.assetId) },
-                                onEditAsset = { onNavigateToEditAsset(it.assetId) }
+                                onEditAsset = { onNavigateToEditAsset(it.assetId) },
+                                onViewAssetHistoryById = onNavigateToAssetHistory
                             )
                         }
 

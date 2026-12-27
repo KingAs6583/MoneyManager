@@ -151,4 +151,48 @@ class TransactionBookmarkRepositoryTest : BaseDatabaseTest() {
         assertTrue((tdsLeg?.amount ?: 0.0) > 0.0)
         assertEquals(100000.0, incomeLeg?.amount ?: 0.0, 0.01)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun bookTemplate_loanLinkedWithTaxEnabled_throwsIllegalArgumentException() = runTest {
+        val debtLoanRepo = com.fidluc.moneymanager.data.repository.DebtLoanRepository(
+            debtLoanDao = debtLoanDao,
+            accountDao = accountDao,
+            ledgerDao = ledgerDao
+        )
+        val repoWithLoan = TransactionBookmarkRepository(
+            bookmarkDao = transactionBookmarkDao,
+            ledgerDao = ledgerDao,
+            debtLoanRepository = debtLoanRepo,
+            accountDao = accountDao
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "EMI Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val loanId = debtLoanRepo.createLoanWithLedgerEntry(
+            counterpartyName = "HDFC Home Loan",
+            debtType = com.fidluc.moneymanager.data.database.model.DebtType.FORMAL_LOAN,
+            amount = 500000.0,
+            bankAccountId = bankId
+        )
+        val loanAccountId = debtLoanRepo.getDebtLoanById(loanId)!!.accountId
+
+        val bookmarkId = repoWithLoan.createBookmark(
+            TransactionBookmarkEntity(
+                title = "Loan EMI With Tax",
+                amount = 10000.0,
+                transactionType = "TRANSFER",
+                fromAccountId = bankId,
+                toAccountId = loanAccountId,
+                debtLoanId = loanId,
+                hasTax = true,
+                taxRate = 18.0
+            )
+        )
+
+        repoWithLoan.bookTemplate(bookmarkId)
+    }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.achievements.AchievementItem
 import com.fidluc.moneymanager.core.achievements.BadgeTier
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @Composable
@@ -50,6 +51,7 @@ internal fun StreakLadderHeroCard(
     longestStreakDays: Int
 ) {
     val finColors = MaterialTheme.financialColors
+    val formatter = LocalFinancialPrivacyFormatter.current
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -67,14 +69,18 @@ internal fun StreakLadderHeroCard(
                     Text(
                         text = "FINANCIAL DISCIPLINE MASTERY",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 0.5.sp
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "$unlockedCount of $totalCount Milestones",
+                        text = "${formatter.formatCount(unlockedCount)} of ${
+                            formatter.formatCount(
+                                totalCount
+                            )
+                        } Milestones",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -113,7 +119,7 @@ internal fun StreakLadderHeroCard(
             Text(
                 text = "DAILY STREAK CHECKPOINTS",
                 style = MaterialTheme.typography.labelSmall,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 letterSpacing = 0.5.sp
@@ -206,8 +212,10 @@ private fun LadderCheckpointItem(
                 } else {
                     Text(
                         text = label,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -216,7 +224,7 @@ private fun LadderCheckpointItem(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = tier,
-            fontSize = 9.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (isReached) badgeTier.borderGradientColors[0]
             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -279,7 +287,7 @@ internal fun GamifiedBadgeCard(
                     Text(
                         text = tier.displayName.uppercase(),
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isUnlocked) tier.borderGradientColors[0]
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
@@ -378,7 +386,7 @@ internal fun GamifiedBadgeCard(
                     Text(
                         text = "${item.currentProgress.toInt()} / ${item.targetProgress.toInt()}",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -388,7 +396,7 @@ internal fun GamifiedBadgeCard(
                 Text(
                     text = "UNLOCKED",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = finColors.income,
                     letterSpacing = 0.5.sp
@@ -397,7 +405,7 @@ internal fun GamifiedBadgeCard(
                 Text(
                     text = "LOCKED",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     letterSpacing = 0.5.sp

@@ -87,6 +87,24 @@ data class TaxTemplateEntity(
     @ColumnInfo(name = "withholding_tax_name", defaultValue = "TDS")
     val withholdingTaxName: String = "TDS",
 
+    @ColumnInfo(name = "rebate_mode", defaultValue = "NONE")
+    val rebateMode: String = "NONE",
+
+    @ColumnInfo(name = "max_rebate_amount", defaultValue = "0.0")
+    val maxRebateAmount: Double = 0.0,
+
+    @ColumnInfo(name = "allow_itemized_deductions", defaultValue = "1")
+    val allowItemizedDeductions: Boolean = true,
+
+    @ColumnInfo(name = "allow_stcl_against_ltcg", defaultValue = "1")
+    val allowStclAgainstLtcg: Boolean = true,
+
+    @ColumnInfo(name = "other_ltcg_rate", defaultValue = "0.125")
+    val otherLtcgRate: Double = 0.125,
+
+    @ColumnInfo(name = "apply_cess_to_capital_gains", defaultValue = "1")
+    val applyCessToCapitalGains: Boolean = true,
+
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis(),
 

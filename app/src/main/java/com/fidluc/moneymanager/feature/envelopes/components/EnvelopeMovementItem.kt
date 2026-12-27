@@ -141,7 +141,7 @@ fun EnvelopeMovementItem(
                         ) {
                             Text(
                                 text = typeBadgeText,
-                                fontSize = 8.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = movementColor,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -150,14 +150,14 @@ fun EnvelopeMovementItem(
 
                         Text(
                             text = DateUtils.formatRelativeDate(transaction.timestamp),
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         Text(
                             text = "• ${DateUtils.formatDateTime(transaction.timestamp)}",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

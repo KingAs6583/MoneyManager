@@ -92,12 +92,38 @@ interface LedgerDao {
         assetId: Long
     ): JournalWithLegs?
 
+    @Query(
+        """
+        SELECT COALESCE(SUM(le.amount), 0.0) FROM ledger_entries le
+        INNER JOIN journal_entries j ON j.id = le.journal_id
+        WHERE le.account_id = :loanAccountId
+          AND le.entry_type = 'DEBIT'
+          AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+          AND j.id != :excludeJournalId
+    """
+    )
+    suspend fun getPaidPrincipalForLoanAccount(
+        loanAccountId: Long,
+        excludeJournalId: Long = 0L
+    ): Double
+
     @Query("SELECT * FROM ledger_entries WHERE journal_id = :journalId")
     suspend fun getLedgerEntriesByJournalId(journalId: Long): List<LedgerEntryEntity>
 
     @Transaction
     @Query("SELECT * FROM journal_entries WHERE id = :journalId LIMIT 1")
     fun observeJournalWithLegs(journalId: Long): Flow<JournalWithLegs?>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM journal_entries
+        WHERE linked_parent_journal_id = :parentJournalId AND is_voided = 0
+        ORDER BY id ASC
+        """
+    )
+    fun observeLinkedChildTransactions(parentJournalId: Long): Flow<List<JournalWithLegs>>
 
     @Transaction
     @Query(
@@ -113,9 +139,12 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+        SELECT j.* FROM journal_entries j
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -166,6 +195,21 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
+        SELECT * FROM journal_entries
+        WHERE is_voided = 1
+          AND timestamp >= :startTime
+          AND timestamp <= :endTime
+        ORDER BY timestamp DESC, id DESC
+    """
+    )
+    fun observeVoidedTransactionsForDateRange(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<JournalWithLegs>>
+
+    @Transaction
+    @Query(
+        """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
         WHERE l.account_id = :accountId 
@@ -181,9 +225,12 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id IN (:accountIds) AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+        SELECT j.* FROM journal_entries j
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id IN (:accountIds)
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -197,13 +244,15 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id IN (:accountIds)
-          AND j.timestamp >= :startTime
+        SELECT j.* FROM journal_entries j
+        WHERE j.timestamp >= :startTime
           AND j.timestamp <= :endTime
           AND j.is_voided = 0
           AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id IN (:accountIds)
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -219,13 +268,15 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId 
-          AND j.timestamp >= :startTime 
+        SELECT j.* FROM journal_entries j
+        WHERE j.timestamp >= :startTime 
           AND j.timestamp <= :endTime 
           AND j.is_voided = 0
           AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -281,6 +332,8 @@ interface LedgerDao {
           AND a.type = 'EXPENSE'
           AND le.entry_type = 'DEBIT'
           AND j.source_type != 'DEPRECIATION'
+          AND j.description NOT LIKE 'Acquisition & Capitalization:%'
+          AND a.name != 'Frictional & Acquisition Expenses'
         ORDER BY j.timestamp DESC
     """
     )
@@ -358,6 +411,11 @@ interface LedgerDao {
         legs: List<LedgerEntryEntity>,
         envelopeAllocations: List<EnvelopeTransactionEntity> = emptyList()
     ) {
+        val existing = getJournalEntryById(journalId)
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existing.isVoided && existing.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
         require(legs.isNotEmpty()) { "Transaction must have at least one debit and one credit leg." }
 
         var totalDebits = 0.0
@@ -415,6 +473,9 @@ interface LedgerDao {
      */
     @Transaction
     suspend fun deleteTransaction(journalId: Long) {
+        if (findTradeLinkedJournalIds(listOf(journalId)).isNotEmpty()) {
+            throw IllegalStateException("Cannot delete a trade-linked journal entry")
+        }
         if (findDepreciationLinkedJournalIds(listOf(journalId)).isNotEmpty()) {
             throw IllegalStateException("Cannot delete a depreciation-linked journal entry")
         }
@@ -428,6 +489,25 @@ interface LedgerDao {
      */
     @Transaction
     suspend fun voidTransaction(journalId: Long, reason: String = "Reversal / Void"): Long {
+        if (findTradeLinkedJournalIds(listOf(journalId)).isNotEmpty()) {
+            throw IllegalStateException("Cannot void a trade-linked journal entry")
+        }
+        return voidTransactionInternal(journalId, reason)
+    }
+
+    /**
+     * Dedicated void path exclusively for [com.fidluc.moneymanager.domain.investment.TradeReversalAndEditEngine],
+     * which cancels the linked trade row before reversing the underlying journal entry.
+     */
+    @Transaction
+    suspend fun voidTradeLinkedTransaction(
+        journalId: Long,
+        reason: String = "Reversal / Void"
+    ): Long {
+        return voidTransactionInternal(journalId, reason)
+    }
+
+    private suspend fun voidTransactionInternal(journalId: Long, reason: String): Long {
         val original = getJournalEntryById(journalId)
             ?: throw IllegalArgumentException("Transaction $journalId not found")
         if (original.isVoided) {
@@ -540,6 +620,15 @@ interface LedgerDao {
 
     @Query("SELECT COUNT(*) FROM journal_entries WHERE is_voided = 0 AND reversal_of_id IS NULL")
     suspend fun getTransactionCount(): Int
+
+    @Query("UPDATE journal_entries SET linked_parent_journal_id = :parentJournalId WHERE id = :journalId")
+    suspend fun linkJournalToParent(journalId: Long, parentJournalId: Long)
+
+    @Query("SELECT * FROM journal_entries WHERE linked_parent_journal_id = :parentJournalId AND is_voided = 0 ORDER BY id ASC")
+    fun observeLinkedChildJournals(parentJournalId: Long): Flow<List<JournalEntryEntity>>
+
+    @Query("SELECT * FROM journal_entries WHERE linked_parent_journal_id = :parentJournalId AND is_voided = 0 ORDER BY id ASC")
+    suspend fun getLinkedChildJournals(parentJournalId: Long): List<JournalEntryEntity>
 
     @Query("SELECT journal_id FROM investment_trades WHERE journal_id IN (:journalIds)")
     suspend fun findTradeLinkedJournalIds(journalIds: List<Long>): List<Long>
@@ -720,6 +809,8 @@ interface LedgerDao {
           AND id NOT IN (SELECT to_account_id FROM recurring_transactions)
           AND id NOT IN (SELECT from_account_id FROM transaction_bookmarks)
           AND id NOT IN (SELECT to_account_id FROM transaction_bookmarks)
+          AND id NOT IN (SELECT tax_account_id FROM transaction_bookmarks WHERE tax_account_id IS NOT NULL)
+          AND id NOT IN (SELECT parent_id FROM accounts WHERE parent_id IS NOT NULL)
     """
     )
     suspend fun deleteOrphanedLinkedAccounts()
@@ -730,12 +821,16 @@ interface LedgerDao {
     @Query("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild')")
     suspend fun rebuildFtsIndex()
 
+    @Query("DELETE FROM staged_transactions")
+    suspend fun deleteAllStagedTransactions()
+
     @Transaction
     suspend fun resetTransactionsKeepingAccounts(now: Long, nextDue: Long) {
         deleteAllEnvelopeTransactions()
         deleteAllFts()
         deleteAllLedgerEntries()
         deleteAllJournalEntries()
+        deleteAllStagedTransactions()
         deleteAllImportBatches()
         deleteAllFiscalSnapshots()
         deleteAllDebtLoans()
@@ -797,6 +892,21 @@ interface LedgerDao {
 
     @Query("SELECT executed_journal_id FROM depreciation_schedules WHERE executed_journal_id IS NOT NULL")
     suspend fun getAllDepreciationJournalIds(): List<Long>
+
+    @Query(
+        """
+        SELECT DISTINCT le.journal_id
+        FROM ledger_entries le
+        INNER JOIN journal_entries j ON le.journal_id = j.id
+        INNER JOIN accounts a ON le.account_id = a.id
+        WHERE le.posting_tag IN ('BAD_DEBT_WRITE_OFF', 'BAD_DEBT_RECOVERY')
+           OR (le.posting_tag IS NULL AND a.type = 'EXPENSE'
+               AND (LOWER(a.name) = 'bad debt / write-off' OR LOWER(j.description) LIKE 'bad debt write-off:%'))
+           OR (le.posting_tag IS NULL AND a.type = 'INCOME'
+               AND (LOWER(a.name) = 'bad debt recovery' OR LOWER(j.description) LIKE 'bad debt recovery:%'))
+        """
+    )
+    suspend fun getAllBadDebtJournalIds(): List<Long>
 
     @Query("SELECT id FROM journal_entries WHERE timestamp <= :endTime")
     suspend fun getJournalIdsUpTo(endTime: Long): List<Long>

@@ -70,7 +70,7 @@ class DefaultDataSeederTest : BaseDatabaseTest() {
         // 4b. Verify grouped parent & starter subcategories (Utilities + Passive Income)
         assertEquals("Tax & Statutory", accountDao.getAccountById(55L)?.name)
         assertEquals("Finance & Debt", accountDao.getAccountById(56L)?.name)
-        assertEquals("Investment & Passive Income", accountDao.getAccountById(57L)?.name)
+        assertEquals("Investment Income", accountDao.getAccountById(57L)?.name)
         assertEquals(57L, accountDao.getAccountById(58L)?.parentId)
         assertEquals(57L, accountDao.getAccountById(59L)?.parentId)
         assertEquals(57L, accountDao.getAccountById(60L)?.parentId)

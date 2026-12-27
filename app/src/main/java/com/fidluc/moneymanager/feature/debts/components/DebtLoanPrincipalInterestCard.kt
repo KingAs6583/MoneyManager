@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
@@ -31,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,9 +90,13 @@ fun DebtLoanPrincipalInterestCard(
     activeAssets: List<AssetHoldingEntity>,
     selectedAssetId: Long?,
     onAssetSelect: (Long?) -> Unit,
-    formatter: FinancialPrivacyFormatter
+    formatter: FinancialPrivacyFormatter,
+    isDirectToSeller: Boolean = false,
+    onCreateFinancedAsset: (() -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
+    val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
+    val parsedDueDay = remember(paymentDueDayText) { paymentDueDayText.toIntOrNull() ?: 5 }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -140,7 +146,7 @@ fun DebtLoanPrincipalInterestCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (!isEditMode && isOpeningBalance && (amountText.toDoubleOrNull() ?: 0.0) > 0.0) {
+                if (!isEditMode && isOpeningBalance && parsedAmount > 0.0) {
                     Spacer(modifier = Modifier.height(12.dp))
                     MoneyManagerTextField(
                         value = remainingAmountText,
@@ -331,9 +337,7 @@ fun DebtLoanPrincipalInterestCard(
                         }
                     }
 
-                    if (!isEditMode && isOpeningBalance && (amountText.toDoubleOrNull()
-                            ?: 0.0) > 0.0
-                    ) {
+                    if (!isEditMode && isOpeningBalance && parsedAmount > 0.0) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Enter your current remaining balance and remaining months so EMI and payoff tracking match your bank.",
@@ -402,7 +406,7 @@ fun DebtLoanPrincipalInterestCard(
                                 }
                             } else if (paymentDueDayText.isNotBlank()) {
                                 Text(
-                                    text = "Due on ${paymentDueDayText.toIntOrNull() ?: 5}th each mo",
+                                    text = "Due on ${parsedDueDay}th each mo",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -419,8 +423,8 @@ fun DebtLoanPrincipalInterestCard(
             var isCollateralEnabled by remember { mutableStateOf(selectedAssetId != null) }
             var showAssetPickerSheet by remember { mutableStateOf(false) }
 
-            LaunchedEffect(selectedAssetId) {
-                if (selectedAssetId != null) {
+            LaunchedEffect(selectedAssetId, isDirectToSeller) {
+                if (selectedAssetId != null || isDirectToSeller) {
                     isCollateralEnabled = true
                 }
             }
@@ -526,6 +530,24 @@ fun DebtLoanPrincipalInterestCard(
                                 )
                             }
                         }
+                        if (onCreateFinancedAsset != null) {
+                            TextButton(
+                                onClick = onCreateFinancedAsset,
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = finColors.walletBlue
+                                )
+                                Text(
+                                    text = "Create Financed Asset",
+                                    color = finColors.walletBlue,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -549,7 +571,7 @@ fun DebtLoanPrincipalInterestCard(
                         )
                         if (activeAssets.isEmpty()) {
                             Text(
-                                text = "No capitalized physical assets found yet. Add an asset (such as Home, Vehicle, or Gold) under Wealth / Assets first to link it as collateral.",
+                                text = "No capitalized physical assets found yet. Add an asset (such as Home, Vehicle, or Gold) to link it as collateral or finance it directly.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -613,6 +635,27 @@ fun DebtLoanPrincipalInterestCard(
                             }
                         }
                         HorizontalDivider()
+                        if (onCreateFinancedAsset != null) {
+                            TextButton(
+                                onClick = {
+                                    showAssetPickerSheet = false
+                                    onCreateFinancedAsset()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = finColors.walletBlue
+                                )
+                                Text(
+                                    text = "Create Financed Asset",
+                                    color = finColors.walletBlue,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

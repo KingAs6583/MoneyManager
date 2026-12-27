@@ -45,6 +45,7 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FilterList
 import com.fidluc.moneymanager.core.ui.icons.Handshake
+import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
@@ -81,10 +82,10 @@ fun AccountCategoryHubScreen(
     onNavigateToEditEnvelope: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeRules: () -> Unit = {},
-    onNavigateToCreateGoal: () -> Unit = {},
-    onNavigateToEditGoal: (goalId: Long) -> Unit = {},
     onNavigateToDebtLoans: () -> Unit = {},
     onNavigateToTransfer: () -> Unit = {},
+    onNavigateToPayBill: (accountId: Long, amount: Double?) -> Unit = { _, _ -> },
+    onNavigateToArchivedItems: () -> Unit = {},
     onNavigateToImportStatement: (accountId: Long) -> Unit = {},
     showBackButton: Boolean = false,
     contentPadding: PaddingValues = PaddingValues()
@@ -97,7 +98,7 @@ fun AccountCategoryHubScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
 
-    val tabs = listOf("Accounts", "Categories", "Envelopes")
+    val tabs = remember { listOf("Accounts", "Categories", "Envelopes") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
@@ -175,7 +176,7 @@ fun AccountCategoryHubScreen(
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
                             TopBarOverflowMenuItem(
-                                text = "Budget & Envelope Rules",
+                                text = "Envelope Rules",
                                 icon = Icons.Outlined.FilterList,
                                 onClick = {
                                     showOverflowMenu = false
@@ -191,11 +192,19 @@ fun AccountCategoryHubScreen(
                                 }
                             )
                             TopBarOverflowMenuItem(
-                                text = "Personal Lending & Debts",
+                                text = "Personal Lending",
                                 icon = Icons.Outlined.Handshake,
                                 onClick = {
                                     showOverflowMenu = false
                                     onNavigateToDebtLoans()
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Archived Items",
+                                icon = Icons.Outlined.ReceiptLong,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToArchivedItems()
                                 }
                             )
                         }
@@ -286,6 +295,7 @@ fun AccountCategoryHubScreen(
                                 onNavigateToDebtLoans = onNavigateToDebtLoans,
                                 onNavigateToEditAccount = onNavigateToEditAccount,
                                 onNavigateToImportStatement = onNavigateToImportStatement,
+                                onNavigateToPayBill = onNavigateToPayBill,
                                 onArchiveAccount = { viewModel.archiveAccount(it) }
                             )
                         }
@@ -298,7 +308,8 @@ fun AccountCategoryHubScreen(
                                 onPeriodFilterChange = { viewModel.setCategoryPeriodFilter(it) },
                                 onNavigateToCreateCategory = onNavigateToCreateCategory,
                                 onNavigateToCategoryDetail = onNavigateToCategoryDetail,
-                                onNavigateToEditCategory = onNavigateToEditCategory
+                                onNavigateToEditCategory = onNavigateToEditCategory,
+                                onArchiveCategory = { viewModel.archiveCategory(it) }
                             )
                         }
 

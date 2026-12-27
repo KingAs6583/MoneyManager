@@ -53,7 +53,20 @@ class StatsTrendsViewModel(
     private val _currentMonthKey = MutableStateFlow(currentMonthKey())
     private val _trendsTimeframeState = MutableStateFlow(TrendsTimeframeState())
     private val _trendsComparisonRanges = MutableStateFlow<TrendsComparisonRanges?>(null)
+    private val _pendingCompareRangeA = MutableStateFlow<Pair<Long, Long>?>(null)
+    private val _pendingCompareRangeB = MutableStateFlow<Pair<Long, Long>?>(null)
     private val _expandedTrendWindow = MutableStateFlow<Pair<String, Pair<Long, Long>>?>(null)
+
+    val pendingCompareRangeA: StateFlow<Pair<Long, Long>?> = _pendingCompareRangeA
+    val pendingCompareRangeB: StateFlow<Pair<Long, Long>?> = _pendingCompareRangeB
+
+    fun updatePendingCompareRangeA(startMillis: Long, endMillis: Long) {
+        _pendingCompareRangeA.value = startMillis to endMillis
+    }
+
+    fun updatePendingCompareRangeB(startMillis: Long, endMillis: Long) {
+        _pendingCompareRangeB.value = startMillis to endMillis
+    }
 
     fun refreshCurrentPeriod() {
         _currentMonthKey.value = currentMonthKey()
@@ -108,14 +121,13 @@ class StatsTrendsViewModel(
             }
         }.flowOn(Dispatchers.Default)
 
-    val trendsUiState: StateFlow<StatsTrendsUiState> = combine(
+    private val baseTrendsFlow: Flow<StatsTrendsUiState> = combine(
         _trendsTimeframeState,
-        trendsComparisonFlow,
         combine(fyStartMonthDistinct, _currentMonthKey) { fyStart, monthKey ->
             fyStart.calendarMonth to monthKey
         }.distinctUntilChanged()
-    ) { tfState, customComp, (fyCalMonth, _) -> Triple(tfState, customComp, fyCalMonth) }
-        .flatMapLatest { (tfState, customComp, fyCalMonth) ->
+    ) { tfState, (fyCalMonth, _) -> tfState to fyCalMonth }
+        .flatMapLatest { (tfState, fyCalMonth) ->
             val schedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = tfState.timeframe,
                 customStart = tfState.customRange?.first,
@@ -139,7 +151,7 @@ class StatsTrendsViewModel(
                         dailyFlows = daily,
                         timeframe = tfState.timeframe,
                         customRange = tfState.customRange,
-                        customPeriodComparison = customComp,
+                        customPeriodComparison = null,
                         investedTotal = disposition.investedAmount,
                         debtPaidTotal = disposition.debtPaidAmount
                     )
@@ -162,17 +174,24 @@ class StatsTrendsViewModel(
                         incomeTuples = incomeTuples,
                         timeframe = tfState.timeframe,
                         customRange = tfState.customRange,
-                        customPeriodComparison = customComp,
+                        customPeriodComparison = null,
                         investedTotal = disposition.investedAmount,
                         debtPaidTotal = disposition.debtPaidAmount
                     )
                 }
             }
-        }.flowOn(Dispatchers.Default).stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = StatsTrendsUiState(isLoading = true)
-        )
+        }.flowOn(Dispatchers.Default)
+
+    val trendsUiState: StateFlow<StatsTrendsUiState> = combine(
+        baseTrendsFlow,
+        trendsComparisonFlow
+    ) { base, customComp ->
+        base.copy(customPeriodComparison = customComp)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = StatsTrendsUiState(isLoading = true)
+    )
 
     val expandedTrendDetail: StateFlow<ExpandedTrendDetail> = _expandedTrendWindow
         .flatMapLatest { expanded ->
@@ -239,6 +258,8 @@ class StatsTrendsViewModel(
 
     fun clearTrendsCustomComparison() {
         _trendsComparisonRanges.value = null
+        _pendingCompareRangeA.value = null
+        _pendingCompareRangeB.value = null
     }
 
     companion object {

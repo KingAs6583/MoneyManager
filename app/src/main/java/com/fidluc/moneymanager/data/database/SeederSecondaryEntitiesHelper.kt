@@ -4,7 +4,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Helper object for [DatabaseSeeder] that seeds secondary domain tables (investments, trades,
- * corporate actions, debts, goals, bookmarks, recurring rules, fiscal snapshots, custom tax).
+ * corporate actions, debts, bookmarks, recurring rules, fiscal snapshots, custom tax).
  */
 internal object SeederSecondaryEntitiesHelper {
 
@@ -13,7 +13,6 @@ internal object SeederSecondaryEntitiesHelper {
         seedInvestmentTrades(db, t)
         seedCorporateActions(db, t)
         seedDebtLoans(db, t)
-        seedFinancialGoals(db, t)
         seedTransactionBookmarks(db, t)
         seedRecurringTransactions(db, t)
         seedAccountFiscalSnapshots(db, t)
@@ -132,25 +131,6 @@ internal object SeederSecondaryEntitiesHelper {
         )
     }
 
-    private fun seedFinancialGoals(db: SupportSQLiteDatabase, t: DatabaseSeeder.SeederTimeline) {
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
-                    "VALUES (1, 'Emergency 6-Month Safety Net', 150000.0, 50000.0, ${t.inNinetyDays}, 1, 0, ${t.seventyFiveDaysAgo}, ${t.now})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
-                    "VALUES (2, 'Workstation Laptop Upgrade Fund', 180000.0, 32000.0, ${t.inTwoHundredNinetyDays}, 5, 0, ${t.thirtyThreeDaysAgo}, ${t.now})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
-                    "VALUES (3, 'Vehicle Maintenance & Insurance Vault', 50000.0, 25000.0, ${t.inNinetyDays}, 7, 0, ${t.seventyFiveDaysAgo}, ${t.now})"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO financial_goals (id, name, target_amount, saved_amount, target_date, envelope_id, is_completed, created_at, updated_at) " +
-                    "VALUES (4, 'Japan Spring Cherry Blossom Vacation', 150000.0, 150000.0, ${t.thirtyDaysAgo}, 6, 1, ${t.seventyFiveDaysAgo}, ${t.now})"
-        )
-    }
-
     private fun seedTransactionBookmarks(
         db: SupportSQLiteDatabase,
         t: DatabaseSeeder.SeederTimeline
@@ -226,8 +206,8 @@ internal object SeederSecondaryEntitiesHelper {
                     "VALUES (2, 'Apartment House Rent', 24500.0, 10, 36, 3, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Monthly rent transfer to landlord', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
-            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
-                    "VALUES (3, 'Apex Auto Loan EMI', 13500.0, 10, 24, 7, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Auto loan smart installment', ${t.seventyFiveDaysAgo}, ${t.now})"
+            "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, debt_loan_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
+                    "VALUES (3, 'Apex Auto Loan EMI', 13500.0, 10, 24, 7, 5, 'MONTHLY', 1, ${t.inFiveDays}, 1, 0, 1, 'Auto loan smart installment', ${t.seventyFiveDaysAgo}, ${t.now})"
         )
         db.execSQL(
             "INSERT OR REPLACE INTO recurring_transactions (id, title, amount, from_account_id, to_account_id, envelope_id, frequency, `interval`, next_due_date, is_active, auto_post, is_reminder_enabled, notes, created_at, updated_at) " +
@@ -286,8 +266,8 @@ internal object SeederSecondaryEntitiesHelper {
         val quarterlyMilestones =
             "[{\"quarter\":\"Q1\",\"month\":6,\"day\":15,\"pct\":15.0},{\"quarter\":\"Q2\",\"month\":9,\"day\":15,\"pct\":45.0},{\"quarter\":\"Q3\",\"month\":12,\"day\":15,\"pct\":75.0},{\"quarter\":\"Q4\",\"month\":3,\"day\":15,\"pct\":100.0}]"
         db.execSQL(
-            "INSERT OR REPLACE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, created_at, updated_at) " +
-                    "VALUES ('custom_consulting_30', 'Freelance 30% Flat + 4% Surcharge', 'IN', 'INR', 1, 0, 4, 50000.0, '$consultingSlabs', 500000.0, 4.0, 365, 730, 0.20, 0.125, 125000.0, 10000.0, '$quarterlyMilestones', 18.0, 'EXCLUSIVE', 'GST', 10.0, 'TDS', ${t.now}, ${t.now})"
+            "INSERT OR REPLACE INTO tax_templates (id, display_name, country_code, currency_code, is_custom, is_default, fiscal_year_start_month, standard_deduction, income_tax_brackets_json, zero_tax_rebate_limit, cess_or_surtax_pct, equity_holding_period_days, other_asset_holding_period_days, stcg_rate, ltcg_rate, ltcg_annual_exemption, advance_tax_threshold, advance_tax_schedule_json, default_indirect_tax_rate, default_indirect_tax_mode, indirect_tax_name, default_withholding_rate, withholding_tax_name, rebate_mode, max_rebate_amount, allow_itemized_deductions, allow_stcl_against_ltcg, other_ltcg_rate, apply_cess_to_capital_gains, created_at, updated_at) " +
+                    "VALUES ('custom_consulting_30', 'Freelance 30% Flat + 4% Surcharge', 'IN', 'INR', 1, 0, 4, 50000.0, '$consultingSlabs', 500000.0, 4.0, 365, 730, 0.20, 0.125, 125000.0, 10000.0, '$quarterlyMilestones', 18.0, 'EXCLUSIVE', 'GST', 10.0, 'TDS', 'FULL_REBATE', 0.0, 1, 1, 0.125, 1, ${t.now}, ${t.now})"
         )
     }
 

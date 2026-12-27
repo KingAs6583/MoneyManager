@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.onboarding
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
@@ -53,7 +54,9 @@ import kotlinx.coroutines.launch
 fun OnboardingRestoreCard(
     onNavigateToDriveRestore: () -> Unit,
     onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    restoreErrorMessage: String? = null,
+    onDismissRestoreError: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -70,6 +73,7 @@ fun OnboardingRestoreCard(
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = OpenFolderWithHintContract()
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         if (uri != null) {
             pickedTreeUri = uri
             isScanning = true
@@ -115,7 +119,11 @@ fun OnboardingRestoreCard(
                 Button(
                     onClick = {
                         context.securityManager.suppressNextAutoLock()
-                        folderPickerLauncher.launch(null)
+                        try {
+                            folderPickerLauncher.launch(null)
+                        } catch (_: ActivityNotFoundException) {
+                            context.securityManager.clearAutoLockSuppression()
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -175,6 +183,7 @@ fun OnboardingRestoreCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Button(
                         onClick = {
+                            onDismissRestoreError()
                             if (latest.isEncrypted) {
                                 passwordInput = ""
                                 passwordPromptItem = latest
@@ -186,6 +195,24 @@ fun OnboardingRestoreCard(
                         }
                     ) {
                         Text("Restore")
+                    }
+                }
+            }
+
+            if (!restoreErrorMessage.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = restoreErrorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onDismissRestoreError) {
+                        Text("Dismiss")
                     }
                 }
             }

@@ -9,8 +9,8 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.feature.tax.engine.UniversalCapitalGainsEngine
-import com.fidluc.moneymanager.feature.tax.engine.UniversalTaxEngine
+import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,36 +56,36 @@ class TaxPnlFlowsViewModel(
         transactionRepository.observeDepreciationTotalBetween(boundary.startTime, boundary.endTime)
     }
 
+    private val activeFyTradesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime)
+    }
+
+    private val activeFyPrepaidTaxFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observePrepaidTaxTotalsBetween(boundary.startTime, boundary.endTime)
+    }
+
     private val activeFyTaxProvisionFlow = combine(
-        fyBoundaryFlow,
+        activeFyTradesFlow,
+        activeFyPrepaidTaxFlow,
+        activeFyIncomeCategoriesFlow,
+        activeFySpendingCategoriesFlow,
         taxTemplateRepository.activeProfileFlow
-    ) { boundary, profile -> boundary to profile }
-        .flatMapLatest { (boundary, profile) ->
-            combine(
-                activeFyIncomeCategoriesFlow,
-                activeFySpendingCategoriesFlow,
-                investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime),
-                transactionRepository.observePrepaidTaxTotalsBetween(
-                    boundary.startTime,
-                    boundary.endTime
-                )
-            ) { incomeCats, spendingCats, trades, prepaid ->
-                val grossIncome = incomeCats.sumOf { it.totalAmount }
-                val allowableDeductions = if (profile.allowItemizedDeductions) {
-                    extractAutoTaxDeductions(spendingCats, incomeCats).totalAllowable
-                } else {
-                    0.0
-                }
-                val cg = UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
-                UniversalTaxEngine.calculateTax(
-                    grossIncome = grossIncome,
-                    allowableDeductions = allowableDeductions,
-                    capitalGainsTax = cg.totalCapitalGainsTax,
-                    prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
-                    profile = profile
-                ).totalTaxLiability
-            }
+    ) { trades, prepaid, incomeCats, spendingCats, profile ->
+        val grossIncome = incomeCats.sumOf { it.totalAmount }
+        val allowableDeductions = if (profile.allowItemizedDeductions) {
+            extractAutoTaxDeductions(spendingCats, incomeCats).totalAllowable
+        } else {
+            0.0
         }
+        val cg = UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
+        UniversalTaxEngine.calculateTax(
+            grossIncome = grossIncome,
+            allowableDeductions = allowableDeductions,
+            capitalGainsTax = cg.totalCapitalGainsTax,
+            prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
+            profile = profile
+        ).totalTaxLiability
+    }
 
     val categoryBreakdownUiState: StateFlow<TaxCategoryBreakdownUiState> = combine(
         activeFyIncomeCategoriesFlow,

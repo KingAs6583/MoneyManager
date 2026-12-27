@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.core.utils
 
 import android.os.Build
 import android.os.StrictMode
-import android.util.Log
 
 object StrictModeConfig {
 
@@ -10,7 +9,7 @@ object StrictModeConfig {
 
     fun enableStrictMode(isDebug: Boolean) {
         if (isDebug) {
-            Log.d("StrictModeConfig", "Enabling strict mode policies")
+            AppLogger.d("StrictModeConfig", "Enabling strict mode policies")
 
             val threadPolicyBuilder = StrictMode.ThreadPolicy.Builder()
                 .detectDiskWrites()

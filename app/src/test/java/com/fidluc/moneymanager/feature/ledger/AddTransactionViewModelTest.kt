@@ -326,4 +326,263 @@ class AddTransactionViewModelTest : BaseDatabaseTest() {
         assertNotNull(priyaReceivable)
         assertEquals(1000.0, priyaReceivable!!.currentBalance, 0.001)
     }
+
+    @Test
+    fun splitExpenseWithTaxAndFriction_roundTripsExactPreSplitAmountsOnEditPrefill() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val foodCatId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val taxCatId = accountDao.insertAccount(
+            AccountEntity(
+                name = "GST Paid",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        // 50/50 split of base=100, tax=18, fee=2 -> total=120, user=(50, 9, 1), friend=60
+        viewModel.saveSplitExpense(
+            myShare = 50.0,
+            friendShares = listOf("Rahul" to 60.0),
+            fromAccountId = bankId,
+            categoryAccountId = foodCatId,
+            envelopeId = null,
+            description = "Taxed Split Dinner",
+            notes = "",
+            taxAmount = 9.0,
+            frictionalCost = 1.0,
+            taxAccountId = taxCatId,
+            grossTaxAmount = 18.0,
+            grossFrictionalCost = 2.0
+        )
+        viewModel.saveSuccessEvent.first()
+
+        val savedTx = ledgerDao.observeTransactionsForAccount(bankId).first().single()
+        val journalId = savedTx.journal.id
+        assertEquals(18.0, savedTx.journal.splitGrossTaxAmount!!, 0.001)
+        assertEquals(2.0, savedTx.journal.splitGrossFrictionAmount!!, 0.001)
+
+        val prefill = viewModel.loadTransactionForEdit(journalId).first()
+        assertNotNull(prefill)
+        assertEquals(100.0, prefill!!.baseAmount, 0.001)
+        assertEquals(18.0, prefill.taxAmount, 0.001)
+        assertEquals(2.0, prefill.frictionalCost, 0.001)
+        assertTrue(prefill.isSplitEnabled)
+        assertEquals(SplitMode.EXACT, prefill.splitMode)
+        assertEquals(1, prefill.splitParticipants.size)
+        assertEquals("60", prefill.splitParticipants[0].exactShareText)
+
+        // Re-save unchanged using the same SubmitHelper allocation math
+        val totalBill = 100.0 + 18.0 + 2.0
+        val calc = computeSplitShares(totalBill, prefill.splitMode, prefill.splitParticipants)
+        assertTrue(calc.isValid)
+        val ratio = calc.myShare / totalBill
+        viewModel.updateSplitExpense(
+            journalId = journalId,
+            myShare = calc.myShare - (prefill.taxAmount * ratio) - (prefill.frictionalCost * ratio),
+            friendShares = calc.friendShares,
+            fromAccountId = bankId,
+            categoryAccountId = foodCatId,
+            envelopeId = null,
+            description = prefill.description,
+            notes = prefill.notes,
+            taxAmount = prefill.taxAmount * ratio,
+            frictionalCost = prefill.frictionalCost * ratio,
+            taxAccountId = prefill.taxAccountId,
+            timestamp = prefill.timestamp,
+            grossTaxAmount = prefill.taxAmount,
+            grossFrictionalCost = prefill.frictionalCost
+        )
+        viewModel.saveSuccessEvent.first()
+
+        val reSavedTx = ledgerDao.observeTransactionsForAccount(bankId).first().single()
+        assertEquals(9.0, reSavedTx.journal.taxAmount, 0.001)
+        assertEquals(1.0, reSavedTx.journal.frictionalCost, 0.001)
+        assertEquals(18.0, reSavedTx.journal.splitGrossTaxAmount!!, 0.001)
+        assertEquals(2.0, reSavedTx.journal.splitGrossFrictionAmount!!, 0.001)
+        val bankCredit = reSavedTx.legs.single { it.accountId == bankId }.amount
+        assertEquals(120.0, bankCredit, 0.001)
+    }
+
+    @Test
+    fun splitExpenseEditPrefill_legacyNullGrossMetadata_fallsBackToJournalTaxAndFriction() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val foodCatId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val taxCatId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "GST Paid",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+
+            viewModel.saveSplitExpense(
+                myShare = 50.0,
+                friendShares = listOf("Priya" to 60.0),
+                fromAccountId = bankId,
+                categoryAccountId = foodCatId,
+                envelopeId = null,
+                description = "Legacy Split",
+                notes = "",
+                taxAmount = 9.0,
+                frictionalCost = 1.0,
+                taxAccountId = taxCatId,
+                grossTaxAmount = null,
+                grossFrictionalCost = null
+            )
+            viewModel.saveSuccessEvent.first()
+
+            val savedTx = ledgerDao.observeTransactionsForAccount(bankId).first().single()
+            val prefill = viewModel.loadTransactionForEdit(savedTx.journal.id).first()
+            assertNotNull(prefill)
+            assertEquals(9.0, prefill!!.taxAmount, 0.001)
+            assertEquals(1.0, prefill.frictionalCost, 0.001)
+            assertEquals(110.0, prefill.baseAmount, 0.001)
+        }
+
+    @Test
+    fun splitExpenseEditPrefill_renamedAndLegacyP2pAccounts_stillReconstructsParticipants() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val foodCatId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val renamedAccId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Rahul Roommate",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.RECEIVABLE
+                )
+            )
+            val legacyAccId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Receivable: Priya",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.RECEIVABLE
+                )
+            )
+
+            val journalId = transactionRepository.recordSplitExpense(
+                myShare = 100.0,
+                additionalDebitLegs = listOf(
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = renamedAccId,
+                        amount = 50.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                    ),
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = legacyAccId,
+                        amount = 50.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                    )
+                ),
+                fromAccountId = bankId,
+                categoryAccountId = foodCatId,
+                description = "Renamed P2P Split"
+            )
+
+            val prefill = viewModel.loadTransactionForEdit(journalId).first()
+            assertNotNull(prefill)
+            assertTrue(prefill!!.isSplitEnabled)
+            assertEquals(200.0, prefill.baseAmount, 0.001)
+            assertEquals(
+                listOf("Rahul Roommate", "Priya"),
+                prefill.splitParticipants.map { it.name }
+            )
+        }
+
+    @Test
+    fun editPrefill_nonSplitJournalWithRenamedReceivable_doesNotMisclassifyAsSplit() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "HDFC Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val foodCatId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val customReceivableId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Office Reimbursable",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.RECEIVABLE
+                )
+            )
+
+            val journalId = ledgerDao.insertBalancedTransaction(
+                journal = com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                    timestamp = 1_700_000_000_000L,
+                    description = "Manual non-split entry",
+                    referenceNo = "MANUAL-CUSTOM"
+                ),
+                legs = listOf(
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = foodCatId,
+                        amount = 100.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                    ),
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = customReceivableId,
+                        amount = 50.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                    ),
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
+                        amount = 150.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                    )
+                )
+            )
+
+            val prefill = viewModel.loadTransactionForEdit(journalId).first()
+            assertNotNull(prefill)
+            assertTrue(!prefill!!.isSplitEnabled)
+            assertTrue(prefill.splitParticipants.isEmpty())
+        }
 }

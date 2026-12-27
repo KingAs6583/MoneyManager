@@ -10,7 +10,7 @@ val Icons.Filled.Backspace: ImageVector
         if (_backspace != null) {
             return _backspace!!
         }
-        _backspace = materialIcon(name = "Filled.Backspace") {
+        _backspace = materialIcon(name = "Filled.Backspace", autoMirror = true) {
             materialPath {
                 moveTo(22.0f, 3.0f)
                 horizontalLineTo(7.0f)

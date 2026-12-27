@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
 import com.fidluc.moneymanager.core.ui.components.FinancialListItem
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
@@ -95,8 +95,8 @@ fun CategoryTransactionSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (category.transactionCount > 10) {
-                                "Showing latest 10 of ${category.transactionCount} transactions"
+                            text = if (category.transactionCount > transactions.size) {
+                                "Showing latest ${transactions.size} of ${category.transactionCount} transactions"
                             } else {
                                 "${category.transactionCount} transactions"
                             },
@@ -127,7 +127,7 @@ fun CategoryTransactionSheet(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp
+                            fontSize = 11.sp
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         val maxAmount = remember(trendBars) {
@@ -180,7 +180,7 @@ fun CategoryTransactionSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp)
+                        .weight(1f, fill = false)
                 ) {
                     items(
                         items = transactions,
@@ -191,11 +191,13 @@ fun CategoryTransactionSheet(
                                 ?: item.legs.firstOrNull()
                         val legAmount = primaryLeg?.amount ?: 0.0
 
+                        val dateFormatPattern = LocalDateFormat.current
                         FinancialListItem(
                             title = item.journal.description.ifBlank { category.categoryName },
-                            subtitle = DateUtils.formatDate(
+                            subtitle = DateUtils.formatDateWithTime(
                                 item.journal.timestamp,
-                                "dd MMM, hh:mm a"
+                                dateFormatPattern,
+                                "hh:mm a"
                             ),
                             amountText = formatter.format(legAmount),
                             amountColor = if (isExpense) finColors.expense else finColors.income,

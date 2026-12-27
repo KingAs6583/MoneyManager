@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +56,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,6 +87,8 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
     onNavigateToDriveRestore: () -> Unit = {},
     onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit = { _, _, _ -> },
+    restoreErrorMessage: String? = null,
+    onDismissRestoreError: () -> Unit = {},
     onCompleteSetup: ((
         currencySymbol: String,
         bankAccountName: String,
@@ -93,7 +98,7 @@ fun OnboardingScreen(
     ) -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
-    var currentStage by remember { mutableIntStateOf(0) } // 0 = Showcase Pager, 1 = Quick Setup
+    var currentStage by rememberSaveable { mutableIntStateOf(0) } // 0 = Showcase Pager, 1 = Quick Setup
 
     val steps = listOf(
         OnboardingStep(
@@ -110,7 +115,7 @@ fun OnboardingScreen(
             subtitle = "Smart Budget Buckets",
             description = "Set aside money for Rent, Groceries, or Savings right inside your existing bank balance-no extra bank accounts needed.",
             badge = "Budgeting",
-            takeaway = "Example: Split one bank balance into Essentials, Emergency, and Free Cash.",
+            takeaway = "Tip: Split salary automatically with 50/30/20 rules: 50% Bills, 30% Wants & 20% Emergency Fund.",
             icon = Icons.Filled.Envelope,
             accentColor = finColors.transfer
         ),
@@ -168,6 +173,7 @@ fun OnboardingScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .testTag("onboarding_pager")
                 ) { pageIndex ->
                     OnboardingPageContent(step = steps[pageIndex])
                 }
@@ -249,6 +255,8 @@ fun OnboardingScreen(
                 onSkip = onFinish,
                 onNavigateToDriveRestore = onNavigateToDriveRestore,
                 onRestoreLocalBackup = onRestoreLocalBackup,
+                restoreErrorMessage = restoreErrorMessage,
+                onDismissRestoreError = onDismissRestoreError,
                 onComplete = { symbol, bankName, bankBal, cashBal, biometrics ->
                     if (onCompleteSetup != null) {
                         onCompleteSetup(symbol, bankName, bankBal, cashBal, biometrics)
@@ -267,6 +275,8 @@ private fun QuickSetupContent(
     onSkip: () -> Unit,
     onNavigateToDriveRestore: () -> Unit,
     onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit,
+    restoreErrorMessage: String?,
+    onDismissRestoreError: () -> Unit,
     onComplete: (currencySymbol: String, bankAccountName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit
 ) {
     val detectedSymbol = remember { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
@@ -280,13 +290,13 @@ private fun QuickSetupContent(
         result.toList()
     }
 
-    var selectedCurrency by remember {
+    var selectedCurrency by rememberSaveable {
         mutableStateOf(detectedSymbol.ifBlank { "₹" })
     }
-    var bankNameText by remember { mutableStateOf("") }
-    var bankBalanceText by remember { mutableStateOf("") }
-    var cashBalanceText by remember { mutableStateOf("") }
-    var enableBiometrics by remember { mutableStateOf(false) }
+    var bankNameText by rememberSaveable { mutableStateOf("") }
+    var bankBalanceText by rememberSaveable { mutableStateOf("") }
+    var cashBalanceText by rememberSaveable { mutableStateOf("") }
+    var enableBiometrics by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -344,7 +354,9 @@ private fun QuickSetupContent(
 
             OnboardingRestoreCard(
                 onNavigateToDriveRestore = onNavigateToDriveRestore,
-                onRestoreLocalBackup = onRestoreLocalBackup
+                onRestoreLocalBackup = onRestoreLocalBackup,
+                restoreErrorMessage = restoreErrorMessage,
+                onDismissRestoreError = onDismissRestoreError
             )
 
             // Currency Selector
@@ -393,6 +405,7 @@ private fun QuickSetupContent(
                     label = { Text("Bank Name") },
                     placeholder = { Text("e.g., Salary Account, Savings Bank") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -462,7 +475,8 @@ private fun QuickSetupContent(
                     }
                     Switch(
                         checked = enableBiometrics,
-                        onCheckedChange = { enableBiometrics = it }
+                        onCheckedChange = { enableBiometrics = it },
+                        modifier = Modifier.testTag("onboarding_biometric_switch")
                     )
                 }
             }

@@ -34,11 +34,15 @@ sealed interface AppRoutes {
         val prefilledAssetId: Long? = null,
         val prefilledTimestamp: Long? = null,
         val prefillJournalId: Long? = null,
-        val prefilledAmount: Double? = null
+        val prefilledAmount: Double? = null,
+        val prefilledToAccountId: Long? = null
     ) : AppRoutes
 
     @Serializable
     data class TransactionDetailRoute(val journalId: Long) : AppRoutes
+
+    @Serializable
+    data class MultiLegJournalEntryRoute(val editJournalId: Long? = null) : AppRoutes
 
     @Serializable
     data class CalendarRoute(val initialYearMonthMillis: Long? = null) : AppRoutes
@@ -62,19 +66,17 @@ sealed interface AppRoutes {
     data class EnvelopeDetailRoute(val envelopeId: Long) : AppRoutes
 
     @Serializable
-    data object EnvelopeRulesRoute : AppRoutes
+    data class EnvelopeRulesRoute(val filterCategoryId: Long? = null) : AppRoutes
 
     @Serializable
     data class CreateEnvelopeRuleRoute(
         val categoryId: Long? = null,
-        val ruleId: Long? = null
+        val ruleId: Long? = null,
+        val envelopeId: Long? = null
     ) : AppRoutes
 
     @Serializable
-    data class CreateGoalRoute(val goalId: Long? = null) : AppRoutes
-
-    @Serializable
-    data object CreateRecurringTransactionRoute : AppRoutes
+    data class CreateRecurringTransactionRoute(val ruleId: Long? = null) : AppRoutes
 
     @Serializable
     data object ScheduledRulesRoute : AppRoutes
@@ -108,7 +110,11 @@ sealed interface AppRoutes {
     data class LoanDetailRoute(val debtLoanId: Long) : AppRoutes
 
     @Serializable
-    data class LoanTransactionRoute(val debtLoanId: Long? = null) : AppRoutes
+    data class LoanTransactionRoute(
+        val debtLoanId: Long? = null,
+        val editJournalId: Long? = null,
+        val initialTab: Int = 0
+    ) : AppRoutes
 
     @Serializable
     data class PersonalDebtTransactionRoute(
@@ -159,11 +165,25 @@ sealed interface AppRoutes {
         val initialCost: Double? = null,
         val initialNotes: String = "",
         val initialIncludeInNetWorth: Boolean = true,
-        val assetId: Long? = null
+        val assetId: Long? = null,
+        val initialPaymentOption: String? = null,
+        val initialLoanCounterpartyName: String = "",
+        val initialFinancedAmount: Double? = null,
+        val initialInterestRate: Double? = null,
+        val initialInterestType: String? = null,
+        val initialTenureMonths: Int? = null,
+        val initialPaymentDueDay: Int? = null,
+        val initialEmiAmount: Double? = null,
+        val returnPastCreateDebtLoan: Boolean = false
     ) : AppRoutes
 
     @Serializable
-    data object AddSecurityPositionRoute : AppRoutes
+    data class AddSecurityPositionRoute(
+        val initialAssetType: String = "EQUITY",
+        val initialSymbol: String = "",
+        val initialCompanyName: String = "",
+        val initialPrice: Double? = null
+    ) : AppRoutes
 
     @Serializable
     data object ImportPortfolioRoute : AppRoutes
@@ -200,6 +220,9 @@ sealed interface AppRoutes {
 
     @Serializable
     data class LiquidateFixedIncomeRoute(val holdingId: Long) : AppRoutes
+
+    @Serializable
+    data class FixedIncomeDetailRoute(val holdingId: Long) : AppRoutes
 
     // Full-Screen Detail Routes: Physical Capital Assets
     @Serializable

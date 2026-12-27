@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -104,7 +105,8 @@ fun PersonalDebtTransactionScreen(
         amount: Double,
         bankAccountId: Long,
         notes: String,
-        timestamp: Long
+        timestamp: Long,
+        dueDate: Long?
     ) -> Unit)? = null,
     onCreateNewContactDebt: (debtType: String) -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
@@ -188,6 +190,7 @@ fun PersonalDebtTransactionScreen(
 
             if (debtSummary != null) {
                 selectedPersonKey = debtSummary.counterpartyName.trim().lowercase()
+                dueTimestamp = debtSummary.dueDate
                 selectedTab = when {
                     debtSummary.debtType == DebtType.LENT_TO_OTHER && debtLeg.entryType == EntryType.DEBIT -> 0
                     debtSummary.debtType == DebtType.LENT_TO_OTHER && debtLeg.entryType == EntryType.CREDIT -> 1
@@ -222,6 +225,7 @@ fun PersonalDebtTransactionScreen(
     val isMoneyIn =
         currentAction == PersonalIouAction.RECEIVE || currentAction == PersonalIouAction.BORROW
     val accentColor = if (isMoneyIn) finColors.income else finColors.rose
+    val accentContentColor = if (isMoneyIn) finColors.onIncome else finColors.onRose
 
     AppScreenContainer(
         isStandalone = true,
@@ -267,7 +271,7 @@ fun PersonalDebtTransactionScreen(
                                 return@Button
                             }
                             val amount = amountText.toDoubleOrNull() ?: 0.0
-                            if (amount <= 0.0) {
+                            if (!amount.isFinite() || amount <= 0.0) {
                                 scope.launch { snackbarHostState.showSnackbar("Please enter an amount greater than 0") }
                                 return@Button
                             }
@@ -282,7 +286,12 @@ fun PersonalDebtTransactionScreen(
                                             amount,
                                             bankId,
                                             notesText,
-                                            selectedTimestamp
+                                            selectedTimestamp,
+                                            if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
+                                                dueTimestamp
+                                            } else {
+                                                null
+                                            }
                                         )
                                     } else {
                                         onRecordPersonalIou(
@@ -313,13 +322,13 @@ fun PersonalDebtTransactionScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                     ) {
                         Text(
                             text = if (isSubmitting) "Saving..." else "Save ${tabs[selectedTab]}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = accentContentColor
                         )
                     }
                 }
@@ -373,7 +382,7 @@ fun PersonalDebtTransactionScreen(
                         }
                     onCreateNewContactDebt(targetType)
                 },
-                addNewLabel = "+ Add New Person"
+                addNewLabel = "Add New Person"
             )
 
             if (counterparties.isEmpty()) {
@@ -501,7 +510,7 @@ fun PersonalDebtTransactionScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 IconButton(
                                     onClick = { dueTimestamp = null },
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
@@ -576,11 +585,11 @@ fun PersonalDebtTransactionScreen(
                 )
                 HorizontalDivider()
                 Text(
-                    text = "Receivable — They Owe You\nMoney you lent out. Increases what this person owes you.",
+                    text = "Receivable - They Owe You\nMoney you lent out. Increases what this person owes you.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    text = "Payable — You Owe Them\nMoney you borrowed. Increases what you owe this person.",
+                    text = "Payable - You Owe Them\nMoney you borrowed. Increases what you owe this person.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
@@ -588,7 +597,7 @@ fun PersonalDebtTransactionScreen(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    text = "Good Debt vs. Bad Debt\nGood Debt is active, recoverable money. If someone cannot pay you back, open their detail screen and tap Write Off as Bad Debt — this logs a Bad Debt Expense without changing your bank/cash balance. If they ever pay later, use Recover Bad Debt to log it as Income.",
+                    text = "Good Debt vs. Bad Debt\nGood Debt is active, recoverable money. If someone cannot pay you back, open their detail screen and tap Write Off as Bad Debt. This logs a Bad Debt Expense without changing your bank/cash balance. If they ever pay later, use Recover Bad Debt to log it as Income.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(modifier = Modifier.height(8.dp))

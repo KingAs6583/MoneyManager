@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -45,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,6 +58,9 @@ import com.fidluc.moneymanager.core.utils.DateUtils
 import java.util.Calendar
 
 private val WEEKDAY_LABELS = listOf("S", "M", "T", "W", "T", "F", "S")
+private val FULL_WEEKDAY_NAMES = listOf(
+    "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+)
 private val SHORT_MONTHS = listOf(
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
@@ -107,6 +114,7 @@ fun MoneyManagerDateRangeSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp)
         ) {
@@ -310,7 +318,7 @@ fun MoneyManagerDateRangeSheet(
             } else {
                 // Weekday header
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    WEEKDAY_LABELS.forEach { dayLabel ->
+                    WEEKDAY_LABELS.forEachIndexed { idx, dayLabel ->
                         Text(
                             text = dayLabel,
                             style = MaterialTheme.typography.labelSmall,
@@ -319,6 +327,7 @@ fun MoneyManagerDateRangeSheet(
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .weight(1f)
+                                .semantics { contentDescription = FULL_WEEKDAY_NAMES[idx] }
                                 .padding(vertical = 4.dp)
                         )
                     }
@@ -435,7 +444,7 @@ private fun QuickRangePresetChip(
         colors = FilterChipDefaults.filterChipColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        modifier = Modifier.height(30.dp)
+        modifier = Modifier.heightIn(min = 36.dp)
     )
 }
 
@@ -464,8 +473,7 @@ private fun RangeEndpointPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = value,
@@ -543,7 +551,7 @@ private fun InlineMonthYearSelector(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .heightIn(min = 42.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(

@@ -68,7 +68,7 @@ class CapitalTestLabViewModelTest : BaseDatabaseTest() {
         )
 
         val assets = assetRepository.observeActiveAssets().first()
-        assertTrue(assets.any { it.assetName.startsWith("QA ") })
+        assertTrue(assets.any { it.assetName.startsWith("QA-CAP:") })
 
         viewModel.clearQaCapitalData()
 
@@ -76,7 +76,7 @@ class CapitalTestLabViewModelTest : BaseDatabaseTest() {
         assertTrue(clearStatus?.isNotBlank() == true)
 
         val clearedAssets = assetRepository.observeActiveAssets().first()
-        assertTrue(clearedAssets.none { it.assetName.startsWith("QA ") })
+        assertTrue(clearedAssets.none { it.assetName.startsWith("QA-CAP:") })
     }
 
     @Test

@@ -74,6 +74,16 @@ fun SandboxMerchantRulesScreen(
     var isExpenseRule by remember { mutableStateOf(true) }
     var isTransferTarget by remember { mutableStateOf(false) }
     var selectedTarget by remember { mutableStateOf<AccountEntity?>(null) }
+    var pendingCreatedAccountId by remember { mutableStateOf<Long?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(pendingCreatedAccountId, transferAccounts) {
+        val targetId = pendingCreatedAccountId ?: return@LaunchedEffect
+        val realAccount = transferAccounts.firstOrNull { it.id == targetId }
+        if (realAccount != null) {
+            selectedTarget = realAccount
+            pendingCreatedAccountId = null
+        }
+    }
 
     val allAccountsById = remember(expenseCategories, incomeCategories, transferAccounts) {
         (expenseCategories + incomeCategories + transferAccounts).associateBy { it.id }
@@ -238,7 +248,7 @@ fun SandboxMerchantRulesScreen(
                             onSelect = { selectedTarget = it },
                             itemLabel = { acc ->
                                 val parent = acc.parentId?.let { allAccountsById[it]?.name }
-                                if (parent != null) "$parent -> ${acc.name}" else acc.name
+                                if (parent != null) "$parent → ${acc.name}" else acc.name
                             },
                             itemSecondaryLabel = { acc ->
                                 when (acc.subType) {
@@ -263,13 +273,15 @@ fun SandboxMerchantRulesScreen(
                             TextButton(
                                 onClick = {
                                     if (isTransferTarget) {
-                                        onCreateAccountClick(keywordInput.trim()) { newId, newName ->
-                                            selectedTarget = AccountEntity(
-                                                id = newId,
-                                                name = newName,
-                                                type = AccountType.ASSET,
-                                                subType = AccountSubType.BROKERAGE
-                                            )
+                                        onCreateAccountClick(keywordInput.trim()) { newId, _ ->
+                                            val realAccount =
+                                                transferAccounts.firstOrNull { it.id == newId }
+                                            if (realAccount != null) {
+                                                selectedTarget = realAccount
+                                                pendingCreatedAccountId = null
+                                            } else {
+                                                pendingCreatedAccountId = newId
+                                            }
                                         }
                                     } else {
                                         onCreateCategoryClick(isExpenseRule) { newId, newName ->
@@ -360,7 +372,7 @@ fun SandboxMerchantRulesScreen(
 
                         targetAcc.parentId != null -> {
                             val parent = allAccountsById[targetAcc.parentId]?.name
-                            if (parent != null) "$parent -> ${targetAcc.name}" else targetAcc.name
+                            if (parent != null) "$parent → ${targetAcc.name}" else targetAcc.name
                         }
 
                         else -> targetAcc.name

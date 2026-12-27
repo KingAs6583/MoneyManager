@@ -19,7 +19,7 @@ class StandardTransactionCardHelperTest {
             debitAccountId = rahulId,
             creditAccountId = bankId,
             sourceAcc = "HDFC Bank",
-            destAcc = "Receivable: Rahul",
+            destAcc = "Lent: Rahul",
             viewingSubType = AccountSubType.RECEIVABLE,
             sourceSubType = AccountSubType.BANK,
             destSubType = AccountSubType.RECEIVABLE
@@ -35,7 +35,7 @@ class StandardTransactionCardHelperTest {
             viewingAccountId = rahulId,
             debitAccountId = bankId,
             creditAccountId = rahulId,
-            sourceAcc = "Receivable: Rahul",
+            sourceAcc = "Lent: Rahul",
             destAcc = "HDFC Bank",
             viewingSubType = AccountSubType.RECEIVABLE,
             sourceSubType = AccountSubType.RECEIVABLE,
@@ -58,7 +58,7 @@ class StandardTransactionCardHelperTest {
             viewingAccountId = amitId,
             debitAccountId = bankId,
             creditAccountId = amitId,
-            sourceAcc = "Payable: Amit",
+            sourceAcc = "Owe: Amit",
             destAcc = "HDFC Bank",
             viewingSubType = AccountSubType.PAYABLE,
             sourceSubType = AccountSubType.PAYABLE,
@@ -76,7 +76,7 @@ class StandardTransactionCardHelperTest {
             debitAccountId = amitId,
             creditAccountId = bankId,
             sourceAcc = "HDFC Bank",
-            destAcc = "Payable: Amit",
+            destAcc = "Owe: Amit",
             viewingSubType = AccountSubType.PAYABLE,
             sourceSubType = AccountSubType.BANK,
             destSubType = AccountSubType.PAYABLE
@@ -135,13 +135,13 @@ class StandardTransactionCardHelperTest {
             debitAccountId = rahulId,
             creditAccountId = bankId,
             sourceAcc = "HDFC Bank",
-            destAcc = "Receivable: Rahul",
+            destAcc = "Lent: Rahul",
             viewingSubType = AccountSubType.BANK,
             sourceSubType = AccountSubType.BANK,
             destSubType = AccountSubType.RECEIVABLE
         )
         assertEquals("-", bankToRahul.prefix)
         assertEquals(TransferColorRole.EXPENSE, bankToRahul.colorRole)
-        assertEquals("Lent to Receivable: Rahul", bankToRahul.routingString)
+        assertEquals("Lent to Lent: Rahul", bankToRahul.routingString)
     }
 }

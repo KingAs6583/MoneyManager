@@ -55,8 +55,9 @@ questionnaire with these exact answers:
 1. **Does your app collect or share any of the required user data types?**
     - **Yes** (Only when user opts into Google Drive backup).
 2. **Is all of the user data collected by your app encrypted in transit?**
-    - **Yes** (All network traffic is encrypted via HTTPS/TLS; backup payloads are additionally
-      encrypted via AES-256-GCM).
+    - **Yes** (All network traffic is encrypted via HTTPS/TLS; password-protected manual backup
+      payloads are additionally encrypted at rest via AES-256-GCM before upload, whereas scheduled
+      auto-backups currently upload raw `.db` files over TLS).
 3. **Do you provide a way for users to request that their data be deleted?**
     - **Yes** (Users can delete backups inside the app or directly in Google Drive; local data is
       wiped via Database Reset).
@@ -97,17 +98,36 @@ questionnaire with these exact answers:
 
 ### C. Android OAuth 2.0 Client ID
 
+Because the `debug` build type uses `applicationIdSuffix = ".debug"` so it can be installed
+side-by-side with the signed release app, **debug and production require separate Android OAuth 2.0
+Client IDs** in Google Cloud Console:
+
 1. Navigate to **APIs & Services > Credentials > Create Credentials > OAuth client ID**.
 2. Select **Android**.
-3. Package Name: `com.fidluc.moneymanager`.
-4. SHA-1 Fingerprint:
-    - For Debug: Obtain by running `./gradlew :app:signingReport`.
-    - For Production: Obtain the SHA-1 from your Google Play App Signing key (Play Console > Setup >
-      App Signing).
+3. Create a client for each build variant you test/ship:
+    - **Production / Release**:
+        - Package Name: `com.fidluc.moneymanager`
+        - SHA-1 Fingerprint: Obtain from your Google Play App Signing key (Play Console > Setup >
+          App Signing) or your release keystore.
+    - **Debug** (required to test Google Drive OAuth in `debug` builds):
+        - Package Name: `com.fidluc.moneymanager.debug`
+        - SHA-1 Fingerprint: Obtain by running `./gradlew :app:signingReport` (under
+          `Variant: debug`).
+    - *(Optional)* If testing Drive OAuth in `uitest`, register `com.fidluc.moneymanager.uitest`
+      with its corresponding SHA-1 as well.
 
 ---
 
 ## 4. Code Implementation Architecture & File Checklist
+
+> [!NOTE]
+> This section reflects the original pre-implementation blueprint (`GoogleDriveAuthHelper.kt` and
+> `play-services-auth`). The current implementation uses Google Identity Services
+> `AuthorizationClient`, `GoogleDriveBackupManager.kt`, `GoogleDriveSyncCoordinator.kt`,
+> `GoogleDriveAutoBackupScheduler.kt` (`NetworkType.CONNECTED`, 24h period), and
+> `GoogleDriveAutoBackupWorker.kt` (currently uploads unencrypted `mmbackup_yyyyMMdd_HHmm.db`
+> snapshots with 5-day rolling retention, preserving at least the latest backup). Manual backups
+> support optional AES-256-GCM password encryption (`.enc`).
 
 ```
 app/
@@ -226,9 +246,10 @@ Compose card inside the Backup & Restore tab:
 - [ ] Privacy Policy URL entered and verified accessible online.
 - [ ] `https://www.googleapis.com/auth/drive.file` scope added to consent screen.
 - [ ] Test users added for development verification.
-- [ ] Android OAuth 2.0 Client ID created with package `com.fidluc.moneymanager`.
-- [ ] Debug SHA-1 fingerprint extracted and registered in Cloud Console.
-- [ ] Release SHA-1 fingerprint registered in Cloud Console.
+- [ ] Android OAuth 2.0 Client ID created for production (`com.fidluc.moneymanager`) with release
+  SHA-1 fingerprint.
+- [ ] Separate Android OAuth 2.0 Client ID created for debug (`com.fidluc.moneymanager.debug`) with
+  debug SHA-1 fingerprint (`./gradlew :app:signingReport`).
 
 ### Legal, Policy & Play Store Checklist
 

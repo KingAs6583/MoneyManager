@@ -11,11 +11,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.preferences.ThemeMode
-import com.fidluc.moneymanager.core.ui.privacy.NumberScaleSystem
-import com.fidluc.moneymanager.core.ui.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
-import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -55,6 +55,7 @@ class AppSettingsDataStore(context: Context) {
         private val AUTO_DRIVE_BACKUP_ENABLED_KEY =
             booleanPreferencesKey("auto_drive_backup_enabled")
         private val ACTIVE_TAX_TEMPLATE_ID_KEY = stringPreferencesKey("active_tax_template_id")
+        private val TAXPAYER_TYPE_KEY = stringPreferencesKey("taxpayer_type")
         private val DRIVE_ACCOUNT_EMAIL_KEY = stringPreferencesKey("drive_account_email")
 
         // User-Space Workspace & Local Auto-Backup Keys
@@ -360,6 +361,16 @@ class AppSettingsDataStore(context: Context) {
 
     val activeTaxTemplateIdFlow: Flow<String?> = dataStore.data.map { prefs ->
         prefs[ACTIVE_TAX_TEMPLATE_ID_KEY]
+    }
+
+    val taxpayerTypeFlow: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[TAXPAYER_TYPE_KEY]
+    }
+
+    suspend fun setTaxpayerType(type: String) {
+        dataStore.edit { prefs ->
+            prefs[TAXPAYER_TYPE_KEY] = type
+        }
     }
 
     suspend fun setActiveTaxTemplateId(id: String?) {

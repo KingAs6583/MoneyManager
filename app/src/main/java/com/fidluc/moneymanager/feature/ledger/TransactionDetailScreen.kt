@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,10 +55,13 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlin.math.abs
@@ -77,7 +81,9 @@ fun TransactionDetailScreen(
     onNavigateToEditAccount: (Long) -> Unit = {},
     onNavigateToEditAsset: (Long) -> Unit = {},
     onNavigateToEditLoanByAccount: (Long, Boolean, Long) -> Unit = { _, _, _ -> },
-    onNavigateToEditSecurityTrade: (journalId: Long, brokerId: Long?) -> Unit = { _, _ -> }
+    onNavigateToEditSecurityTrade: (journalId: Long, brokerId: Long?) -> Unit = { _, _ -> },
+    onNavigateToEditMultiLegJournal: (Long) -> Unit = {},
+    onNavigateToTransaction: (Long) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -103,7 +109,7 @@ fun TransactionDetailScreen(
     if (showVoidConfirmDialog) {
         ConfirmationDialog(
             title = "Void Transaction",
-            message = "Are you sure you want to void this transaction? A balanced reversal entry will be posted.",
+            message = "Posts a balanced reversal entry and keeps this transaction in your audit history. Use Delete instead only to permanently remove a mistake.",
             onConfirm = {
                 showVoidConfirmDialog = false
                 viewModel.voidTransaction()
@@ -115,7 +121,7 @@ fun TransactionDetailScreen(
     if (showDeleteConfirmDialog) {
         ConfirmationDialog(
             title = "Delete Transaction",
-            message = "Are you sure you want to delete this transaction? This cannot be undone.",
+            message = "Permanently removes this transaction from your ledger. This cannot be undone; use Void instead to keep an audit trail.",
             onConfirm = {
                 showDeleteConfirmDialog = false
                 viewModel.deleteTransaction()
@@ -156,75 +162,42 @@ fun TransactionDetailScreen(
                                 onDismissRequest = { showTopOverflowMenu = false }
                             ) {
                                 if (!transaction.journal.isVoided) {
-                                    val isOpeningBalance = transaction.legs.any {
-                                        uiState.accountMap[it.accountId]?.type == AccountType.EQUITY
-                                    }
-                                    val assetId = transaction.journal.linkedAssetId
-                                    val isPhysicalAssetTx =
-                                        assetId != null && transaction.legs.any {
-                                            uiState.accountMap[it.accountId]?.subType == AccountSubType.PHYSICAL_ASSET
-                                        }
-                                    val hasExpenseLeg = transaction.legs.any {
-                                        uiState.accountMap[it.accountId]?.type == AccountType.EXPENSE
-                                    }
-                                    val debtOrLoanAccountId = if (!hasExpenseLeg) {
-                                        transaction.legs.firstOrNull {
-                                            val sub = uiState.accountMap[it.accountId]?.subType
-                                            sub == AccountSubType.LOAN ||
-                                                    sub == AccountSubType.RECEIVABLE ||
-                                                    sub == AccountSubType.PAYABLE
-                                        }?.accountId
-                                    } else {
-                                        null
-                                    }
-                                    val openingNonEquityAccountId = if (isOpeningBalance) {
-                                        transaction.legs.firstOrNull {
-                                            uiState.accountMap[it.accountId]?.type != AccountType.EQUITY
-                                        }?.accountId
-                                    } else {
-                                        null
-                                    }
-                                    val cardAccountId = transaction.legs.firstOrNull {
-                                        uiState.accountMap[it.accountId]?.subType == AccountSubType.CREDIT_CARD
-                                    }?.accountId
-                                    val isSecurityTx = transaction.legs.any {
-                                        uiState.accountMap[it.accountId]?.isInternalSecurityAccount() == true
-                                    }
-                                    val brokerAccountId = if (isSecurityTx) {
-                                        transaction.legs.firstOrNull { leg ->
-                                            val acc = uiState.accountMap[leg.accountId]
-                                            acc != null && !acc.isInternalSecurityAccount() && acc.type == AccountType.ASSET
-                                        }?.accountId
-                                    } else {
-                                        null
-                                    }
+                                    val editTarget = resolveTransactionEditTarget(
+                                        transaction = transaction,
+                                        accountMap = uiState.accountMap
+                                    )
                                     TopBarOverflowMenuItem(
                                         text = "Edit Transaction",
                                         icon = Icons.Default.Edit,
                                         onClick = {
                                             showTopOverflowMenu = false
-                                            when {
-                                                isPhysicalAssetTx -> onNavigateToEditAsset(assetId)
-                                                debtOrLoanAccountId != null -> onNavigateToEditLoanByAccount(
-                                                    debtOrLoanAccountId,
-                                                    isOpeningBalance,
+                                            when (editTarget) {
+                                                is TransactionEditTarget.Asset -> onNavigateToEditAsset(
+                                                    editTarget.assetId
+                                                )
+
+                                                is TransactionEditTarget.DebtOrLoan -> onNavigateToEditLoanByAccount(
+                                                    editTarget.accountId,
+                                                    editTarget.isOpeningBalance,
                                                     transaction.journal.id
                                                 )
 
-                                                openingNonEquityAccountId != null -> onNavigateToEditAccount(
-                                                    openingNonEquityAccountId
+                                                is TransactionEditTarget.Account -> onNavigateToEditAccount(
+                                                    editTarget.accountId
                                                 )
 
-                                                cardAccountId != null -> onNavigateToEditAccount(
-                                                    cardAccountId
-                                                )
-
-                                                isSecurityTx -> onNavigateToEditSecurityTrade(
+                                                is TransactionEditTarget.SecurityTrade -> onNavigateToEditSecurityTrade(
                                                     transaction.journal.id,
-                                                    brokerAccountId
+                                                    editTarget.brokerAccountId
                                                 )
 
-                                                else -> onEditClick(transaction.journal.id)
+                                                is TransactionEditTarget.MultiLegJournal -> onNavigateToEditMultiLegJournal(
+                                                    transaction.journal.id
+                                                )
+
+                                                is TransactionEditTarget.StandardTransaction -> onEditClick(
+                                                    transaction.journal.id
+                                                )
                                             }
                                         }
                                     )
@@ -663,6 +636,89 @@ fun TransactionDetailScreen(
                     }
                 }
 
+                if (uiState.linkedSplits.isNotEmpty()) {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Linked P2P Splits",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            uiState.linkedSplits.forEach { split ->
+                                if (split.isNavigable) {
+                                    Surface(
+                                        onClick = { onNavigateToTransaction(split.journalId) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = split.description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = formatter.format(split.amount),
+                                                style = MaterialTheme.financialTypography.small,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = split.description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = formatter.format(split.amount),
+                                                style = MaterialTheme.financialTypography.small,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
                 Spacer(modifier = Modifier.height(4.dp))
 
                 // 5. Actions (Guard-Checked)
@@ -676,7 +732,7 @@ fun TransactionDetailScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(46.dp)
+                                .heightIn(min = 48.dp)
                         ) {
                             Text(
                                 text = "Void / Reverse Transaction",
@@ -691,7 +747,7 @@ fun TransactionDetailScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(46.dp)
+                                .heightIn(min = 48.dp)
                         ) {
                             Text(
                                 text = "Transaction Already Voided",
@@ -706,11 +762,11 @@ fun TransactionDetailScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
+                            .heightIn(min = 48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = "Delete",
+                            contentDescription = null,
                             tint = finColors.rose,
                             modifier = Modifier.size(18.dp)
                         )
@@ -728,4 +784,118 @@ fun TransactionDetailScreen(
         }
     }
 }
+
+internal sealed interface TransactionEditTarget {
+    data class Asset(val assetId: Long) : TransactionEditTarget
+    data class DebtOrLoan(val accountId: Long, val isOpeningBalance: Boolean) :
+        TransactionEditTarget
+
+    data class Account(val accountId: Long) : TransactionEditTarget
+    data class SecurityTrade(val brokerAccountId: Long?) : TransactionEditTarget
+    data object MultiLegJournal : TransactionEditTarget
+    data object StandardTransaction : TransactionEditTarget
+}
+
+private val TDS_ACCOUNT_NAMES = setOf(
+    "tax withholding / receivable",
+    "tds receivable",
+    "tax deducted at source (tds)"
+)
+
+internal fun isTdsWithholdingAccount(account: AccountEntity?): Boolean {
+    if (account == null) return false
+    return account.subType == AccountSubType.RECEIVABLE &&
+            (account.id == 9L || account.name.trim().lowercase() in TDS_ACCOUNT_NAMES)
+}
+
+internal fun isLoanOriginationDescription(description: String): Boolean {
+    val normalized = description.trim()
+    return normalized.startsWith("Loan disbursed from ", ignoreCase = true) ||
+            normalized.startsWith("Loan Disbursal", ignoreCase = true) ||
+            normalized.startsWith("Opening Balance:", ignoreCase = true)
+}
+
+internal fun resolveTransactionEditTarget(
+    transaction: JournalWithLegs,
+    accountMap: Map<Long, AccountEntity>
+): TransactionEditTarget {
+    val hasIncomeLeg = transaction.legs.any { accountMap[it.accountId]?.type == AccountType.INCOME }
+    val hasExpenseLeg =
+        transaction.legs.any { accountMap[it.accountId]?.type == AccountType.EXPENSE }
+    val hasEquityLeg = transaction.legs.any { accountMap[it.accountId]?.type == AccountType.EQUITY }
+
+    // Only treat genuine opening-balance entries as account-edit targets; never misroute
+    // income/expense transactions (such as TDS-bearing income entries).
+    val isOpeningBalance = hasEquityLeg &&
+            !hasIncomeLeg &&
+            !hasExpenseLeg &&
+            (transaction.legs.size == 2 ||
+                    transaction.journal.description.startsWith(
+                        "Opening Balance:",
+                        ignoreCase = true
+                    ))
+
+    val assetId = transaction.journal.linkedAssetId
+    val isPhysicalAssetTx = assetId != null && transaction.legs.any {
+        accountMap[it.accountId]?.subType == AccountSubType.PHYSICAL_ASSET
+    }
+
+    // Formal loans (including EMI + interest expense legs) should always route to the loan screen.
+    // Receivables/payables only route to debt/loan screens when they are not TDS withholding legs
+    // and not part of an income/expense transaction.
+    val formalLoanAccountId = transaction.legs.firstOrNull {
+        accountMap[it.accountId]?.subType == AccountSubType.LOAN
+    }?.accountId
+    val personalDebtAccountId = if (!hasExpenseLeg && !hasIncomeLeg) {
+        transaction.legs.firstOrNull { leg ->
+            val acc = accountMap[leg.accountId]
+            acc != null &&
+                    !isTdsWithholdingAccount(acc) &&
+                    (acc.subType == AccountSubType.RECEIVABLE || acc.subType == AccountSubType.PAYABLE)
+        }?.accountId
+    } else {
+        null
+    }
+    val debtOrLoanAccountId = formalLoanAccountId ?: personalDebtAccountId
+
+    val openingNonEquityAccountId = if (isOpeningBalance) {
+        transaction.legs.firstOrNull {
+            accountMap[it.accountId]?.type != AccountType.EQUITY
+        }?.accountId
+    } else {
+        null
+    }
+    val isSecurityTx = transaction.legs.any {
+        accountMap[it.accountId]?.isInternalSecurityAccount() == true
+    }
+    val brokerAccountId = if (isSecurityTx) {
+        transaction.legs.firstOrNull { leg ->
+            val acc = accountMap[leg.accountId]
+            acc != null && !acc.isInternalSecurityAccount() && acc.type == AccountType.ASSET
+        }?.accountId
+    } else {
+        null
+    }
+
+    val hasTdsLeg = transaction.legs.any { isTdsWithholdingAccount(accountMap[it.accountId]) }
+    val isExplicitMultiLeg =
+        transaction.journal.referenceNo == TransactionRepository.MULTI_LEG_JOURNAL_REF
+    val isBalanceSheetMultiLeg =
+        transaction.legs.size >= 3 && !hasTdsLeg && !hasIncomeLeg && !hasExpenseLeg
+
+    return when {
+        isExplicitMultiLeg -> TransactionEditTarget.MultiLegJournal
+        isPhysicalAssetTx -> TransactionEditTarget.Asset(assetId)
+        debtOrLoanAccountId != null -> TransactionEditTarget.DebtOrLoan(
+            accountId = debtOrLoanAccountId,
+            isOpeningBalance = isOpeningBalance
+        )
+
+        openingNonEquityAccountId != null -> TransactionEditTarget.Account(openingNonEquityAccountId)
+        isSecurityTx -> TransactionEditTarget.SecurityTrade(brokerAccountId)
+        isBalanceSheetMultiLeg -> TransactionEditTarget.MultiLegJournal
+        else -> TransactionEditTarget.StandardTransaction
+    }
+}
+
 

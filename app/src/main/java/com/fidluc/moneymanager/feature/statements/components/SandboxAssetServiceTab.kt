@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -45,11 +46,22 @@ internal fun SandboxAssetServiceTab(
     onCapitalizeAsset: ((stagedId: Long, assetName: String, purchaseDate: Long) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    var selectedServiceCategoryId by remember(target.currentCategoryId, expenseCategories) {
+    var selectedServiceCategoryId by remember(target.stagedIds) {
         mutableStateOf(target.currentCategoryId ?: expenseCategories.firstOrNull()?.id)
     }
-    var selectedServiceAssetId by remember(target.currentLinkedAssetId, capitalAssets) {
+    var selectedServiceAssetId by remember(target.stagedIds) {
         mutableStateOf(target.currentLinkedAssetId ?: capitalAssets.firstOrNull()?.id)
+    }
+    androidx.compose.runtime.LaunchedEffect(expenseCategories) {
+        if (selectedServiceCategoryId == null) {
+            selectedServiceCategoryId =
+                target.currentCategoryId ?: expenseCategories.firstOrNull()?.id
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(capitalAssets) {
+        if (selectedServiceAssetId == null) {
+            selectedServiceAssetId = target.currentLinkedAssetId ?: capitalAssets.firstOrNull()?.id
+        }
     }
     var capitalizeAssetName by remember(target.stagedIds, target.title) {
         mutableStateOf(target.suggestedKeyword.ifBlank { target.title }.take(40))
@@ -60,14 +72,49 @@ internal fun SandboxAssetServiceTab(
     var showCapitalizeDatePicker by remember { mutableStateOf(false) }
 
     if (showCapitalizeDatePicker) {
+        val initialUtcMillis = remember(capitalizePurchaseDate) {
+            val localCal = java.util.Calendar.getInstance().apply {
+                timeInMillis = capitalizePurchaseDate
+            }
+            java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                clear()
+                set(
+                    localCal.get(java.util.Calendar.YEAR),
+                    localCal.get(java.util.Calendar.MONTH),
+                    localCal.get(java.util.Calendar.DAY_OF_MONTH),
+                    0,
+                    0,
+                    0
+                )
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
         val datePickerState =
-            rememberDatePickerState(initialSelectedDateMillis = capitalizePurchaseDate)
+            rememberDatePickerState(initialSelectedDateMillis = initialUtcMillis)
         DatePickerDialog(
             onDismissRequest = { showCapitalizeDatePicker = false },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        datePickerState.selectedDateMillis?.let { capitalizePurchaseDate = it }
+                        datePickerState.selectedDateMillis?.let { utcMillis ->
+                            val utcCal =
+                                java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                                    .apply {
+                                        timeInMillis = utcMillis
+                                    }
+                            capitalizePurchaseDate = java.util.Calendar.getInstance().apply {
+                                clear()
+                                set(
+                                    utcCal.get(java.util.Calendar.YEAR),
+                                    utcCal.get(java.util.Calendar.MONTH),
+                                    utcCal.get(java.util.Calendar.DAY_OF_MONTH),
+                                    0,
+                                    0,
+                                    0
+                                )
+                                set(java.util.Calendar.MILLISECOND, 0)
+                            }.timeInMillis
+                        }
                         showCapitalizeDatePicker = false
                     }
                 ) { Text("OK") }
@@ -190,8 +237,9 @@ internal fun SandboxAssetServiceTab(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
+                val dateFormatPattern = LocalDateFormat.current
                 val formattedDate =
-                    DateUtils.formatDate(capitalizePurchaseDate, "dd MMM yyyy")
+                    DateUtils.formatDate(capitalizePurchaseDate, dateFormatPattern)
                 OutlinedButton(
                     onClick = { showCapitalizeDatePicker = true },
                     modifier = Modifier.weight(1f)

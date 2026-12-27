@@ -70,7 +70,7 @@ internal fun ReportTypeSelectorCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) finColors.income.copy(alpha = 0.12f) else Color.Transparent)
+                        .background(if (isSelected) finColors.incomeContainer.copy(alpha = 0.5f) else Color.Transparent)
                         .border(
                             width = 1.dp,
                             color = if (isSelected) finColors.income else MaterialTheme.colorScheme.outline.copy(
@@ -85,7 +85,7 @@ internal fun ReportTypeSelectorCard(
                     Icon(
                         imageVector = Icons.Outlined.ReceiptLong,
                         contentDescription = null,
-                        tint = if (isSelected) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isSelected) finColors.onIncomeContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -94,7 +94,7 @@ internal fun ReportTypeSelectorCard(
                             text = type.displayName,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (isSelected) finColors.income else MaterialTheme.colorScheme.onSurface,
+                            color = if (isSelected) finColors.onIncomeContainer else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -204,7 +204,7 @@ internal fun DateScopingCard(
                                 computedStartDate,
                                 dateFormatPattern
                             )
-                        } -> ${
+                        } → ${
                             DateUtils.formatDate(
                                 computedEndDate,
                                 dateFormatPattern

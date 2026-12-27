@@ -1,6 +1,10 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
@@ -25,37 +29,49 @@ fun NavGraphBuilder.onboardingNavGraph(
 ) {
     composable<AppRoutes.OnboardingRoute> {
         val scope = rememberCoroutineScope()
+        var restoreErrorMessage by remember { mutableStateOf<String?>(null) }
         OnboardingScreen(
             onNavigateToDriveRestore = {
                 navController.navigate(AppRoutes.DataPortabilityRoute)
             },
+            restoreErrorMessage = restoreErrorMessage,
+            onDismissRestoreError = { restoreErrorMessage = null },
             onRestoreLocalBackup = { treeUri, backupUri, password ->
+                restoreErrorMessage = null
                 scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        UserWorkspaceFolders.ensureWorkspaceSubfolders(app, treeUri)
-                        val displayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
-                        app.appSettingsDataStore.setUserWorkspaceFolder(
-                            treeUri.toString(),
-                            displayPath
-                        )
-                        app.contentResolver.openInputStream(backupUri)?.use { stream ->
-                            app.dataPortabilityRepository.restoreDatabaseFromStream(
-                                app,
-                                stream,
-                                password
+                    val result = try {
+                        withContext(Dispatchers.IO) {
+                            UserWorkspaceFolders.ensureWorkspaceSubfolders(app, treeUri)
+                            val displayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
+                            app.appSettingsDataStore.setUserWorkspaceFolder(
+                                treeUri.toString(),
+                                displayPath
                             )
+                            val stream = app.contentResolver.openInputStream(backupUri)
+                                ?: return@withContext com.fidluc.moneymanager.core.data.portability.DatabaseRestoreResult(
+                                    isSuccess = false,
+                                    message = "Unable to open the selected backup file."
+                                )
+                            stream.use { input ->
+                                app.dataPortabilityRepository.restoreDatabaseFromStream(
+                                    app,
+                                    input,
+                                    password
+                                )
+                            }
                         }
+                    } catch (e: Exception) {
+                        com.fidluc.moneymanager.core.data.portability.DatabaseRestoreResult(
+                            isSuccess = false,
+                            message = e.message
+                                ?: "Backup restore failed. Please check the file and password."
+                        )
                     }
-                    if (result?.isSuccess == true) {
+                    if (result.isSuccess) {
                         app.appConfigDataStore.setOnboardingCompleted(true)
-                        val launchIntent =
-                            app.packageManager.getLaunchIntentForPackage(app.packageName)
-                        if (launchIntent != null) {
-                            val restartIntent =
-                                android.content.Intent.makeRestartActivityTask(launchIntent.component)
-                            restartIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            app.startActivity(restartIntent)
-                            Runtime.getRuntime().exit(0)
+                    } else {
+                        restoreErrorMessage = result.message.ifBlank {
+                            "Backup restore failed. Please check the file and password."
                         }
                     }
                 }
@@ -65,13 +81,12 @@ fun NavGraphBuilder.onboardingNavGraph(
                     val detectedSymbol = LocaleCurrencyHelper.getDefaultCurrencySymbol()
                     val detectedCode = LocaleCurrencyHelper.getDefaultCurrencyCode()
                     app.appSettingsDataStore.setCurrencySymbol(detectedSymbol)
-                    app.database.openHelper.writableDatabase.execSQL(
-                        "UPDATE accounts SET currency = ?",
-                        arrayOf(detectedCode)
-                    )
+                    app.database.accountDao().updateAllAccountsCurrency(detectedCode)
                     app.appConfigDataStore.setOnboardingCompleted(true)
-                    navController.navigate(AppRoutes.LedgerRoute) {
-                        popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                    withContext(Dispatchers.Main) {
+                        navController.navigate(AppRoutes.LedgerRoute) {
+                            popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                        }
                     }
                 }
             },
@@ -89,10 +104,7 @@ fun NavGraphBuilder.onboardingNavGraph(
                     }
 
                     // Synchronize default accounts with user-selected currency
-                    app.database.openHelper.writableDatabase.execSQL(
-                        "UPDATE accounts SET currency = ?",
-                        arrayOf(resolvedCurrencyCode)
-                    )
+                    app.database.accountDao().updateAllAccountsCurrency(resolvedCurrencyCode)
 
                     // Dynamically resolve accounts without hardcoded magic IDs
                     val allAccounts = app.database.accountDao().getAllAccounts()
@@ -164,8 +176,10 @@ fun NavGraphBuilder.onboardingNavGraph(
                     }
 
                     app.appConfigDataStore.setOnboardingCompleted(true)
-                    navController.navigate(AppRoutes.LedgerRoute) {
-                        popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                    withContext(Dispatchers.Main) {
+                        navController.navigate(AppRoutes.LedgerRoute) {
+                            popUpTo<AppRoutes.OnboardingRoute> { inclusive = true }
+                        }
                     }
                 }
             }

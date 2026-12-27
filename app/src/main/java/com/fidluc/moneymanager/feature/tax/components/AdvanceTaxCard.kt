@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
 import com.fidluc.moneymanager.feature.tax.AdvanceTaxUiState
-import com.fidluc.moneymanager.feature.tax.engine.AdvanceTaxMilestone
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @Composable
@@ -200,7 +200,7 @@ fun AdvanceTaxCard(
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "RECENT TAX PAYMENTS",
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 0.8.sp
@@ -307,7 +307,7 @@ private fun MilestoneItem(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "${milestone.quarterName} (${milestone.cumulativePercentage.toInt()}%)",
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -315,7 +315,7 @@ private fun MilestoneItem(
             )
             Text(
                 text = milestone.dueDateLabel,
-                fontSize = 9.sp,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false
@@ -337,7 +337,7 @@ private fun MilestoneItem(
         ) {
             Text(
                 text = statusText,
-                fontSize = 9.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = statusColor,
                 maxLines = 1,

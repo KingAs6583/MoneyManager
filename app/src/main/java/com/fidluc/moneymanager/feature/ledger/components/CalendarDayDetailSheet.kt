@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,7 +92,11 @@ fun CalendarDayDetailSheet(
                             state.recurringItems.size +
                             state.dueEvents.size
                     Text(
-                        text = if (totalCount == 0) "No items on this day" else "$totalCount item(s)",
+                        text = if (totalCount == 0) "No items on this day" else "${
+                            formatter.formatCount(
+                                totalCount
+                            )
+                        } item(s)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -136,7 +139,7 @@ fun CalendarDayDetailSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp),
+                        .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (state.dueEvents.isNotEmpty()) {

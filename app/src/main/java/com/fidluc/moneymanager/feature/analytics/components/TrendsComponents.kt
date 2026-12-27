@@ -63,7 +63,7 @@ internal fun TrendsSummaryCard(
                     Text(
                         text = "${state.formattedExpenseVsPrev} vs prev",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = deltaColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -100,7 +100,7 @@ internal fun TrendsSummaryCard(
                     Text(
                         text = "${state.formattedSavingsVsAvg} vs avg",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = deltaColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -187,7 +187,7 @@ internal fun TrendMonthRowCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = finColors.gold,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -204,7 +204,7 @@ internal fun TrendMonthRowCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = finColors.expense,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

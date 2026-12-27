@@ -6,12 +6,10 @@ import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
-import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
-import com.fidluc.moneymanager.data.database.model.SourceType
 
 /**
  * Helper encapsulating atomic in-place double-entry transaction updates (expense, income, transfer).
@@ -125,23 +123,19 @@ internal class LedgerTransactionUpdateHelper(
         val sanitizedRefNo = referenceNo.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = existingJournal?.copy(
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existingJournal.isVoided && existingJournal.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
+        val journal = existingJournal.copy(
             timestamp = timestamp,
             description = sanitizedDesc,
             referenceNo = sanitizedRefNo,
             linkedAssetId = linkedAssetId,
             taxAmount = roundedTax,
-            frictionalCost = roundedFriction
-        ) ?: JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            referenceNo = sanitizedRefNo,
-            sourceType = SourceType.MANUAL,
-            isVoided = false,
-            linkedAssetId = linkedAssetId,
-            taxAmount = roundedTax,
-            frictionalCost = roundedFriction
+            frictionalCost = roundedFriction,
+            splitGrossTaxAmount = null,
+            splitGrossFrictionAmount = null
         )
 
         val legs = buildExpenseLegs(
@@ -188,7 +182,9 @@ internal class LedgerTransactionUpdateHelper(
         frictionalCost: Double,
         timestamp: Long
     ): Long {
-        require(amount > 0.0) { "Income amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Income amount must be positive: $amount" }
+        require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be finite and non-negative: $taxAmount" }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) { "Frictional cost must be finite and non-negative: $frictionalCost" }
         val roundedGross = FinancialMathUtils.roundFiat(amount)
         val roundedTax = FinancialMathUtils.roundFiat(taxAmount)
         val roundedFriction = FinancialMathUtils.roundFiat(frictionalCost)
@@ -200,19 +196,14 @@ internal class LedgerTransactionUpdateHelper(
         val sanitizedRefNo = referenceNo.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = existingJournal?.copy(
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existingJournal.isVoided && existingJournal.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
+        val journal = existingJournal.copy(
             timestamp = timestamp,
             description = sanitizedDesc,
             referenceNo = sanitizedRefNo,
-            taxAmount = roundedTax,
-            frictionalCost = roundedFriction
-        ) ?: JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            referenceNo = sanitizedRefNo,
-            sourceType = SourceType.MANUAL,
-            isVoided = false,
             taxAmount = roundedTax,
             frictionalCost = roundedFriction
         )
@@ -245,7 +236,7 @@ internal class LedgerTransactionUpdateHelper(
                             break
                         }
                     }
-                    if (matchedWithholdingAccountId == null && existingJournal != null && existingJournal.taxAmount > 0.0) {
+                    if (matchedWithholdingAccountId == null && existingJournal.taxAmount > 0.0) {
                         val nonDepositNonFee = candidateLegs.firstOrNull { leg ->
                             val acc = accDao.getAccountById(leg.accountId)
                             acc != null && acc.type == AccountType.ASSET &&
@@ -308,22 +299,22 @@ internal class LedgerTransactionUpdateHelper(
         notes: String,
         timestamp: Long
     ): Long {
-        require(amount > 0.0) { "Transfer amount must be positive: $amount" }
+        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be positive: $amount" }
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
+        require(roundedAmount > 0.0) { "Transfer amount must be at least 0.01: $amount" }
         require(fromAccountId != toAccountId) { "Source and destination accounts must be distinct." }
 
         val sanitizedDesc = description.toSentenceCase().ifBlank { "Self Transfer" }
         val sanitizedNotes = notes.trim()
 
         val existingJournal = ledgerDao.getJournalEntryById(journalId)
-        val journal = existingJournal?.copy(
+            ?: throw IllegalArgumentException("Transaction $journalId not found")
+        require(!existingJournal.isVoided && existingJournal.reversalOfId == null) {
+            "Voided or reversal transactions cannot be edited."
+        }
+        val journal = existingJournal.copy(
             timestamp = timestamp,
             description = sanitizedDesc
-        ) ?: JournalEntryEntity(
-            id = journalId,
-            timestamp = timestamp,
-            description = sanitizedDesc,
-            sourceType = SourceType.MANUAL,
-            isVoided = false
         )
 
         val legs = listOf(
@@ -331,7 +322,7 @@ internal class LedgerTransactionUpdateHelper(
                 journalId = journalId,
                 accountId = toAccountId,
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 entryType = EntryType.DEBIT,
                 notes = sanitizedNotes
             ),
@@ -339,7 +330,7 @@ internal class LedgerTransactionUpdateHelper(
                 journalId = journalId,
                 accountId = fromAccountId,
                 envelopeId = envelopeId,
-                amount = amount,
+                amount = roundedAmount,
                 entryType = EntryType.CREDIT,
                 notes = sanitizedNotes
             )

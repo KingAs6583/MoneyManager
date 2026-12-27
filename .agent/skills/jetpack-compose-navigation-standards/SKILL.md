@@ -5,13 +5,15 @@ description: Provides mandatory architectural guidelines for Type-Safe Navigatio
 
 # Type-Safe Navigation & Memory-Safe Backstack Standards
 
-This skill defines the navigation architecture, type-safe route declarations, and backstack safety standards for Money Manager.
+This skill defines the navigation architecture, type-safe route declarations, and backstack safety
+standards for Money Manager.
 
 ---
 
 ## 1. Type-Safe Routes with Kotlin Serialization
 
-Avoid string-based paths and untyped bundle lookups. Navigation routes are declared as compile-time safe Kotlin serializable objects or data classes:
+Avoid string-based paths and untyped bundle lookups. Navigation routes are declared as compile-time
+safe Kotlin serializable objects or data classes:
 
 ```kotlin
 sealed interface AppRoutes {
@@ -45,8 +47,11 @@ sealed interface AppRoutes {
 ## 2. Memory-Safe Backstack Management
 
 When switching between top-level bottom navigation destinations:
-- Always use `popUpTo(navController.graph.startDestinationId) { saveState = true }`, `launchSingleTop = true`, and `restoreState = true`.
-- This ensures only one copy of each top-level destination exists on the backstack, preventing memory bloat and preserving screen state across tab switches:
+
+- Always use `popUpTo(navController.graph.startDestinationId) { saveState = true }`,
+  `launchSingleTop = true`, and `restoreState = true`.
+- This ensures only one copy of each top-level destination exists on the backstack, preventing
+  memory bloat and preserving screen state across tab switches:
 
 ```kotlin
 fun NavController.navigateToTopLevelDestination(route: AppRoutes) {
@@ -64,7 +69,8 @@ fun NavController.navigateToTopLevelDestination(route: AppRoutes) {
 
 ## 3. Modular NavGraphBuilder Extensions
 
-To avoid deep nesting and large monolithic `NavHost` declarations, split the navigation graph into feature-scoped extensions on `NavGraphBuilder`:
+To avoid deep nesting and large monolithic `NavHost` declarations, split the navigation graph into
+feature-scoped extensions on `NavGraphBuilder`:
 
 ```kotlin
 fun NavGraphBuilder.addLedgerGraph(navController: NavController) {
@@ -85,7 +91,8 @@ fun NavGraphBuilder.addLedgerGraph(navController: NavController) {
 
 ## 4. Parameter Resolution via `SavedStateHandle`
 
-When a ViewModel requires navigation parameters (e.g., `journalId`), extract it directly from `SavedStateHandle`:
+When a ViewModel requires navigation parameters (e.g., `journalId`), extract it directly from
+`SavedStateHandle`:
 
 ```kotlin
 class TransactionDetailViewModel(

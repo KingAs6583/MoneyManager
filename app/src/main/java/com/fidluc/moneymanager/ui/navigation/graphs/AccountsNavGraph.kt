@@ -1,7 +1,11 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -19,6 +23,7 @@ import com.fidluc.moneymanager.feature.accounts.CategoryDetailViewModel
 import com.fidluc.moneymanager.feature.accounts.CreateAccountScreen
 import com.fidluc.moneymanager.feature.accounts.CreateCategoryScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
+import com.fidluc.moneymanager.ui.navigation.navigateToTopLevel
 import kotlinx.coroutines.launch
 
 /**
@@ -32,12 +37,12 @@ fun NavGraphBuilder.accountsNavGraph(
     // 1. Account & Category Hub
     composable<AppRoutes.AccountCategoryHubRoute> {
         val coroutineScope = rememberCoroutineScope()
+        var isLookupNavigating by remember { mutableStateOf(false) }
         val hubViewModel: AccountCategoryHubViewModel = viewModel(
             factory = AccountCategoryHubViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository,
-                goalRepository = app.goalRepository
+                envelopeRepository = app.envelopeRepository
             )
         )
         AccountCategoryHubScreen(
@@ -50,63 +55,91 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.AccountDetailRoute(accountId))
             },
             onNavigateToAccountDetail = { accountId ->
-                coroutineScope.launch {
-                    val account = app.accountRepository.getAccountById(accountId) ?: return@launch
-                    when (account.subType) {
-                        AccountSubType.PHYSICAL_ASSET -> {
-                            val asset = app.assetRepository.getAssetByAccountId(accountId)
-                            if (asset != null) {
-                                navController.navigate(AppRoutes.AssetHistoryRoute(assetId = asset.id))
-                            } else {
-                                navController.navigate(
-                                    AppRoutes.AddCapitalizedAssetRoute(
-                                        initialName = account.name,
-                                        initialNotes = account.notes,
-                                        initialIncludeInNetWorth = account.includeInNetWorth
-                                    )
-                                )
-                            }
-                        }
-
-                        AccountSubType.BROKERAGE -> {
-                            navController.navigate(AppRoutes.BrokerDetailRoute(brokerId = accountId))
-                        }
-
-                        AccountSubType.RECEIVABLE,
-                        AccountSubType.PAYABLE -> {
-                            val debt = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
-                            navController.navigate(
-                                AppRoutes.DebtDetailRoute(
-                                    debtLoanId = debt?.id,
-                                    accountId = accountId
-                                )
-                            )
-                        }
-
-                        AccountSubType.LOAN -> {
-                            val debt = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
-                            when {
-                                debt != null && debt.debtType == DebtType.FORMAL_LOAN -> {
-                                    navController.navigate(AppRoutes.LoanDetailRoute(debtLoanId = debt.id))
+                if (!isLookupNavigating) {
+                    isLookupNavigating = true
+                    coroutineScope.launch {
+                        try {
+                            val account =
+                                app.accountRepository.getAccountById(accountId) ?: return@launch
+                            when (account.subType) {
+                                AccountSubType.PHYSICAL_ASSET -> {
+                                    val asset = app.assetRepository.getAssetByAccountId(accountId)
+                                    if (asset != null) {
+                                        navController.navigate(AppRoutes.AssetHistoryRoute(assetId = asset.id)) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        navController.navigate(
+                                            AppRoutes.AddCapitalizedAssetRoute(
+                                                initialName = account.name,
+                                                initialNotes = account.notes,
+                                                initialIncludeInNetWorth = account.includeInNetWorth
+                                            )
+                                        ) { launchSingleTop = true }
+                                    }
                                 }
 
-                                debt != null -> {
+                                AccountSubType.BROKERAGE -> {
+                                    navController.navigate(AppRoutes.BrokerDetailRoute(brokerId = accountId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+
+                                AccountSubType.RECEIVABLE,
+                                AccountSubType.PAYABLE -> {
+                                    val debt =
+                                        app.debtLoanRepository.getDebtLoanByAccountId(accountId)
                                     navController.navigate(
                                         AppRoutes.DebtDetailRoute(
-                                            debtLoanId = debt.id,
+                                            debtLoanId = debt?.id,
                                             accountId = accountId
                                         )
-                                    )
+                                    ) { launchSingleTop = true }
+                                }
+
+                                AccountSubType.LOAN -> {
+                                    val debt =
+                                        app.debtLoanRepository.getDebtLoanByAccountId(accountId)
+                                    when {
+                                        debt != null && debt.debtType == DebtType.FORMAL_LOAN -> {
+                                            navController.navigate(
+                                                AppRoutes.LoanDetailRoute(
+                                                    debtLoanId = debt.id
+                                                )
+                                            ) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+
+                                        debt != null -> {
+                                            navController.navigate(
+                                                AppRoutes.DebtDetailRoute(
+                                                    debtLoanId = debt.id,
+                                                    accountId = accountId
+                                                )
+                                            ) { launchSingleTop = true }
+                                        }
+
+                                        else -> {
+                                            navController.navigate(
+                                                AppRoutes.AccountDetailRoute(
+                                                    accountId
+                                                )
+                                            ) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
                                 }
 
                                 else -> {
-                                    navController.navigate(AppRoutes.AccountDetailRoute(accountId))
+                                    navController.navigate(AppRoutes.AccountDetailRoute(accountId)) {
+                                        launchSingleTop = true
+                                    }
                                 }
                             }
-                        }
-
-                        else -> {
-                            navController.navigate(AppRoutes.AccountDetailRoute(accountId))
+                        } finally {
+                            isLookupNavigating = false
                         }
                     }
                 }
@@ -130,50 +163,78 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.CreateEnvelopeRoute())
             },
             onNavigateToEditAccount = { accountId ->
-                coroutineScope.launch {
-                    val account = app.accountRepository.getAccountById(accountId) ?: return@launch
-                    when (account.subType) {
-                        AccountSubType.PHYSICAL_ASSET -> {
-                            val asset = app.assetRepository.getAssetByAccountId(accountId)
-                            if (asset != null) {
-                                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = asset.id))
-                            } else {
-                                navController.navigate(
-                                    AppRoutes.AddCapitalizedAssetRoute(
-                                        initialName = account.name,
-                                        initialNotes = account.notes,
-                                        initialIncludeInNetWorth = account.includeInNetWorth
-                                    )
-                                )
+                if (!isLookupNavigating) {
+                    isLookupNavigating = true
+                    coroutineScope.launch {
+                        try {
+                            val account =
+                                app.accountRepository.getAccountById(accountId) ?: return@launch
+                            when (account.subType) {
+                                AccountSubType.PHYSICAL_ASSET -> {
+                                    val asset = app.assetRepository.getAssetByAccountId(accountId)
+                                    if (asset != null) {
+                                        navController.navigate(
+                                            AppRoutes.AddCapitalizedAssetRoute(
+                                                assetId = asset.id
+                                            )
+                                        ) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        navController.navigate(
+                                            AppRoutes.AddCapitalizedAssetRoute(
+                                                initialName = account.name,
+                                                initialNotes = account.notes,
+                                                initialIncludeInNetWorth = account.includeInNetWorth
+                                            )
+                                        ) { launchSingleTop = true }
+                                    }
+                                }
+
+                                AccountSubType.RECEIVABLE,
+                                AccountSubType.PAYABLE,
+                                AccountSubType.LOAN -> {
+                                    val debt =
+                                        app.debtLoanRepository.getDebtLoanByAccountId(accountId)
+                                    if (debt != null) {
+                                        navController.navigate(
+                                            AppRoutes.CreateDebtLoanRoute(
+                                                debtLoanId = debt.id
+                                            )
+                                        ) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        val isReceivable =
+                                            account.subType == AccountSubType.RECEIVABLE
+                                        val cleanName = account.name
+                                            .removePrefix("Lent: ")
+                                            .removePrefix("Owe: ")
+                                            .removePrefix("Receivable: ")
+                                            .removePrefix("Payable: ")
+                                        navController.navigate(
+                                            AppRoutes.CreateDebtLoanRoute(
+                                                initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",
+                                                prefilledCounterpartyName = cleanName
+                                            )
+                                        ) { launchSingleTop = true }
+                                    }
+                                }
+
+                                AccountSubType.BROKERAGE -> {
+                                    navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+
+                                else -> {
+                                    navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
                             }
-                        }
-
-                        AccountSubType.RECEIVABLE,
-                        AccountSubType.PAYABLE,
-                        AccountSubType.LOAN -> {
-                            val debt = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
-                            if (debt != null) {
-                                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = debt.id))
-                            } else {
-                                val isReceivable = account.subType == AccountSubType.RECEIVABLE
-                                val cleanName = account.name
-                                    .removePrefix("Receivable: ")
-                                    .removePrefix("Payable: ")
-                                navController.navigate(
-                                    AppRoutes.CreateDebtLoanRoute(
-                                        initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",
-                                        prefilledCounterpartyName = cleanName
-                                    )
-                                )
-                            }
-                        }
-
-                        AccountSubType.BROKERAGE -> {
-                            navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
-                        }
-
-                        else -> {
-                            navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
+                        } finally {
+                            isLookupNavigating = false
                         }
                     }
                 }
@@ -188,24 +249,25 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.EnvelopeDetailRoute(envelopeId = envelopeId))
             },
             onNavigateToEnvelopeRules = {
-                navController.navigate(AppRoutes.EnvelopeRulesRoute)
-            },
-            onNavigateToCreateGoal = {
-                navController.navigate(AppRoutes.CreateGoalRoute())
-            },
-            onNavigateToEditGoal = { goalId ->
-                navController.navigate(AppRoutes.CreateGoalRoute(goalId = goalId))
+                navController.navigate(AppRoutes.EnvelopeRulesRoute())
             },
             onNavigateToDebtLoans = {
-                navController.navigate(AppRoutes.InvestmentsRoute(initialTab = 2)) {
-                    popUpTo<AppRoutes.LedgerRoute> {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                }
+                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute(initialTab = 2))
             },
             onNavigateToTransfer = {
                 navController.navigate(AppRoutes.AddTransactionRoute(transactionType = "TRANSFER"))
+            },
+            onNavigateToPayBill = { accountId, amount ->
+                navController.navigate(
+                    AppRoutes.AddTransactionRoute(
+                        transactionType = "TRANSFER",
+                        prefilledToAccountId = accountId,
+                        prefilledAmount = amount
+                    )
+                )
+            },
+            onNavigateToArchivedItems = {
+                navController.navigate(AppRoutes.ArchivedItemsRoute)
             },
             showBackButton = false,
             contentPadding = innerPadding
@@ -270,6 +332,7 @@ fun NavGraphBuilder.accountsNavGraph(
     // 4. Account Detail (Drilldown)
     composable<AppRoutes.AccountDetailRoute> { backStackEntry ->
         val coroutineScope = rememberCoroutineScope()
+        var isLookupNavigating by remember { mutableStateOf(false) }
         val route = backStackEntry.toRoute<AppRoutes.AccountDetailRoute>()
         val accountDetailViewModel: AccountDetailViewModel = viewModel(
             factory = AccountDetailViewModel.Factory(
@@ -286,50 +349,78 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
             },
             onNavigateToEditAccount = { accountId ->
-                coroutineScope.launch {
-                    val account = app.accountRepository.getAccountById(accountId) ?: return@launch
-                    when (account.subType) {
-                        AccountSubType.PHYSICAL_ASSET -> {
-                            val asset = app.assetRepository.getAssetByAccountId(accountId)
-                            if (asset != null) {
-                                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = asset.id))
-                            } else {
-                                navController.navigate(
-                                    AppRoutes.AddCapitalizedAssetRoute(
-                                        initialName = account.name,
-                                        initialNotes = account.notes,
-                                        initialIncludeInNetWorth = account.includeInNetWorth
-                                    )
-                                )
+                if (!isLookupNavigating) {
+                    isLookupNavigating = true
+                    coroutineScope.launch {
+                        try {
+                            val account =
+                                app.accountRepository.getAccountById(accountId) ?: return@launch
+                            when (account.subType) {
+                                AccountSubType.PHYSICAL_ASSET -> {
+                                    val asset = app.assetRepository.getAssetByAccountId(accountId)
+                                    if (asset != null) {
+                                        navController.navigate(
+                                            AppRoutes.AddCapitalizedAssetRoute(
+                                                assetId = asset.id
+                                            )
+                                        ) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        navController.navigate(
+                                            AppRoutes.AddCapitalizedAssetRoute(
+                                                initialName = account.name,
+                                                initialNotes = account.notes,
+                                                initialIncludeInNetWorth = account.includeInNetWorth
+                                            )
+                                        ) { launchSingleTop = true }
+                                    }
+                                }
+
+                                AccountSubType.RECEIVABLE,
+                                AccountSubType.PAYABLE,
+                                AccountSubType.LOAN -> {
+                                    val debt =
+                                        app.debtLoanRepository.getDebtLoanByAccountId(accountId)
+                                    if (debt != null) {
+                                        navController.navigate(
+                                            AppRoutes.CreateDebtLoanRoute(
+                                                debtLoanId = debt.id
+                                            )
+                                        ) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        val isReceivable =
+                                            account.subType == AccountSubType.RECEIVABLE
+                                        val cleanName = account.name
+                                            .removePrefix("Lent: ")
+                                            .removePrefix("Owe: ")
+                                            .removePrefix("Receivable: ")
+                                            .removePrefix("Payable: ")
+                                        navController.navigate(
+                                            AppRoutes.CreateDebtLoanRoute(
+                                                initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",
+                                                prefilledCounterpartyName = cleanName
+                                            )
+                                        ) { launchSingleTop = true }
+                                    }
+                                }
+
+                                AccountSubType.BROKERAGE -> {
+                                    navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+
+                                else -> {
+                                    navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
                             }
-                        }
-
-                        AccountSubType.RECEIVABLE,
-                        AccountSubType.PAYABLE,
-                        AccountSubType.LOAN -> {
-                            val debt = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
-                            if (debt != null) {
-                                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = debt.id))
-                            } else {
-                                val isReceivable = account.subType == AccountSubType.RECEIVABLE
-                                val cleanName = account.name
-                                    .removePrefix("Receivable: ")
-                                    .removePrefix("Payable: ")
-                                navController.navigate(
-                                    AppRoutes.CreateDebtLoanRoute(
-                                        initialType = if (isReceivable) "LENT_TO_OTHER" else "BORROWED_FROM_OTHER",
-                                        prefilledCounterpartyName = cleanName
-                                    )
-                                )
-                            }
-                        }
-
-                        AccountSubType.BROKERAGE -> {
-                            navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
-                        }
-
-                        else -> {
-                            navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
+                        } finally {
+                            isLookupNavigating = false
                         }
                     }
                 }
@@ -388,7 +479,7 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.CreateCategoryRoute(parentId = parentId))
             },
             onNavigateToEnvelopeRules = {
-                navController.navigate(AppRoutes.EnvelopeRulesRoute)
+                navController.navigate(AppRoutes.EnvelopeRulesRoute(filterCategoryId = route.categoryId))
             }
         )
     }

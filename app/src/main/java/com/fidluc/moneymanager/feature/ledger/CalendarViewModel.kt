@@ -9,10 +9,11 @@ import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
+import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -113,6 +114,7 @@ class CalendarViewModel(
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private val activeAccountsFlow = accountRepository.observeAllActiveAccounts()
+    private val allAccountsFlow = accountRepository.observeAllAccountsIncludingArchived()
 
     private val gridCashFlow = combine(
         monthWindowFlow,
@@ -135,7 +137,7 @@ class CalendarViewModel(
     }
 
     private val activeDebtsFlow = _showDueDates.flatMapLatest { show ->
-        if (show) debtLoanRepository.observeActiveDebts() else flowOf(emptyList())
+        if (show) debtLoanRepository.observeDebtLoanSummaries() else flowOf(emptyList())
     }
 
     val headerUiState: StateFlow<CalendarHeaderUiState> = combine(
@@ -282,7 +284,7 @@ class CalendarViewModel(
         _selectedDayMillis,
         _selectedDateKey,
         dayTransactionsFlow,
-        activeAccountsFlow,
+        allAccountsFlow,
         combine(
             projectedRecurringFlow,
             projectedDueEventsFlow,
@@ -475,7 +477,7 @@ class CalendarViewModel(
 
     private fun projectDueEventsToGrid(
         window: CalendarMonthWindow,
-        debts: List<DebtLoanEntity>,
+        debts: List<DebtLoanSummaryTuple>,
         accounts: List<AccountEntity>
     ): Map<String, List<CalendarDueEvent>> {
         val result = HashMap<String, MutableList<CalendarDueEvent>>()
@@ -483,6 +485,8 @@ class CalendarViewModel(
 
         // 1. Active Loans / Personal Debts
         for (debt in debts) {
+            if (debt.status != DebtStatus.ACTIVE) continue
+            val remaining = debt.currentBalance.coerceAtLeast(0.0)
             val dueDay = debt.paymentDueDay
             if (dueDay != null && dueDay in 1..31) {
                 addMonthlyDayOccurrences(window, dueDay) { key ->
@@ -491,7 +495,7 @@ class CalendarViewModel(
                             id = debt.id,
                             title = debt.counterpartyName,
                             subtitle = if (debt.debtType == DebtType.FORMAL_LOAN) "Loan EMI Due" else "Debt Payment Due",
-                            amount = debt.emiAmount ?: debt.principalAmount,
+                            amount = debt.emiAmount ?: remaining,
                             isCreditCard = false,
                             isReceivable = debt.debtType == DebtType.LENT_TO_OTHER,
                             debtLoanId = debt.id,
@@ -509,7 +513,7 @@ class CalendarViewModel(
                         id = debt.id,
                         title = debt.counterpartyName,
                         subtitle = if (debt.debtType == DebtType.LENT_TO_OTHER) "Receivable Due" else "Payable Due",
-                        amount = debt.principalAmount,
+                        amount = remaining,
                         isCreditCard = false,
                         isReceivable = debt.debtType == DebtType.LENT_TO_OTHER,
                         debtLoanId = debt.id,

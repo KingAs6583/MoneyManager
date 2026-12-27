@@ -26,7 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.fidluc.moneymanager.feature.tax.engine.TaxBracketModel
+import com.fidluc.moneymanager.domain.tax.TaxBracketModel
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 /**
@@ -38,15 +38,16 @@ fun TaxBracketRowItem(
     canDelete: Boolean,
     onUpdate: (TaxBracketModel) -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rowKey: Any = 0
 ) {
     val finColors = MaterialTheme.financialColors
-    var upToStr by remember(bracket) {
+    var upToStr by remember(rowKey) {
         mutableStateOf(
             if (bracket.upTo >= 1.0E11) "Max (Infinity)" else bracket.upTo.toLong().toString()
         )
     }
-    var rateStr by remember(bracket) {
+    var rateStr by remember(rowKey) {
         mutableStateOf(bracket.rate.toString())
     }
 

@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -148,21 +147,21 @@ fun ArchivedItemsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                item {
+                item(key = "tab_accounts") {
                     FilterChip(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
                         label = { Text("Accounts (${archivedAccountsOnly.size})") }
                     )
                 }
-                item {
+                item(key = "tab_categories") {
                     FilterChip(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
                         label = { Text("Categories (${archivedCategoriesOnly.size})") }
                     )
                 }
-                item {
+                item(key = "tab_envelopes") {
                     FilterChip(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
@@ -253,10 +252,9 @@ private fun ArchivedEntryCard(
 ) {
     val formatter = com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter.current
     FinanceCard(
+        onClick = onClick,
         contentPadding = 14.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

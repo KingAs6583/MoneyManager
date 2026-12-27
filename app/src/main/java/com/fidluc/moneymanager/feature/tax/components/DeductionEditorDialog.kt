@@ -29,8 +29,8 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.feature.tax.engine.TaxDeductions
-import com.fidluc.moneymanager.feature.tax.engine.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxDeductions
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 
 @Composable
 fun DeductionEditorDialog(
@@ -184,14 +184,17 @@ fun DeductionEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val sanitize: (String) -> Double = { text ->
+                        text.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                    }
                     val updated = TaxDeductions(
-                        section80C = sec80C.toDoubleOrNull() ?: 0.0,
-                        section80D = sec80D.toDoubleOrNull() ?: 0.0,
-                        section80CCD1B = sec80CCD.toDoubleOrNull() ?: 0.0,
-                        section24b = sec24b.toDoubleOrNull() ?: 0.0,
-                        section80TTA = sec80TTA.toDoubleOrNull() ?: 0.0,
-                        priorYearStcl = priorStcl.toDoubleOrNull() ?: 0.0,
-                        priorYearLtcl = priorLtcl.toDoubleOrNull() ?: 0.0
+                        section80C = sanitize(sec80C),
+                        section80D = sanitize(sec80D),
+                        section80CCD1B = sanitize(sec80CCD),
+                        section24b = sanitize(sec24b),
+                        section80TTA = sanitize(sec80TTA),
+                        priorYearStcl = sanitize(priorStcl),
+                        priorYearLtcl = sanitize(priorLtcl)
                     )
                     onConfirm(updated)
                 },

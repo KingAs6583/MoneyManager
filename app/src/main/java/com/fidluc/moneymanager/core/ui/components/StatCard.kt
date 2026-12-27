@@ -67,6 +67,7 @@ fun StatCard(
                 Text(
                     text = value,
                     style = MaterialTheme.typography.titleMedium.copy(
+                        fontFeatureSettings = "tnum",
                         fontWeight = FontWeight.Black,
                         fontSize = 17.sp
                     ),
@@ -80,7 +81,7 @@ fun StatCard(
                         text = unit,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
+                            fontSize = 11.sp
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

@@ -13,6 +13,7 @@ import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.BrokerLotBadge
 import com.fidluc.moneymanager.data.database.model.IntentTag
@@ -158,7 +159,7 @@ class InvestmentRepository(
      */
     fun observeAggregatedHoldings(
         brokerAccountId: Long? = null,
-        assetTypes: List<String> = listOf("EQUITY", "FIXED_DEPOSIT", "BOND", "ETF", "CRYPTO")
+        assetTypes: List<String> = listOf("EQUITY", "FIXED_DEPOSIT", "BOND", "ETF")
     ): Flow<List<AggregatedHolding>> {
         val positionsFlow = if (brokerAccountId == null) {
             investmentDao.observePositionsByAssetTypes(assetTypes, IntentTag.LONG_TERM)
@@ -169,7 +170,7 @@ class InvestmentRepository(
                 IntentTag.LONG_TERM
             )
         }
-        val accountsFlow = accountDao?.observeAllActiveAccounts() ?: flowOf(emptyList())
+        val accountsFlow = accountDao?.observeAllAccountsIncludingArchived() ?: flowOf(emptyList())
 
         return combine(positionsFlow, accountsFlow) { positions, accounts ->
             val accountNameMap = accounts.associate { it.id to it.name }
@@ -205,8 +206,8 @@ class InvestmentRepository(
                     val maturityDate = primaryPos?.maturityDate
                     val now = System.currentTimeMillis()
                     val accrued = if (isFixedIncome && primaryPos != null) {
-                        if (scripAssetType == "BOND" || !primaryPos.isCumulative) {
-                            scripPositions.sumOf { pos ->
+                        scripPositions.sumOf { pos ->
+                            if (scripAssetType == "BOND" || !pos.isCumulative) {
                                 val posPrincipal = if (pos.faceValue > 0.0) {
                                     pos.faceValue * pos.quantity
                                 } else {
@@ -218,17 +219,18 @@ class InvestmentRepository(
                                     startDate = pos.startDate,
                                     currentDate = now
                                 )
+                            } else {
+                                val posPrincipal = pos.quantity * pos.averageBuyPrice
+                                val compoundingPerYear =
+                                    FixedIncomeCalculator.parseCompoundingPerYear(pos.compoundingFrequency)
+                                FixedIncomeCalculator.calculateAccruedInterest(
+                                    principal = posPrincipal,
+                                    annualRatePercent = pos.interestRate,
+                                    startDate = pos.startDate,
+                                    currentDate = now,
+                                    compoundingPerYear = compoundingPerYear
+                                )
                             }
-                        } else {
-                            val compoundingPerYear =
-                                FixedIncomeCalculator.parseCompoundingPerYear(primaryPos.compoundingFrequency)
-                            FixedIncomeCalculator.calculateAccruedInterest(
-                                principal = totalCost,
-                                annualRatePercent = interestRate,
-                                startDate = primaryPos.startDate,
-                                currentDate = now,
-                                compoundingPerYear = compoundingPerYear
-                            )
                         }
                     } else 0.0
 
@@ -258,7 +260,11 @@ class InvestmentRepository(
                         interestRate = interestRate,
                         maturityDate = maturityDate,
                         accruedInterest = FinancialMathUtils.roundTo(accrued, 2),
-                        positionId = primaryPos?.id ?: 0L
+                        positionId = primaryPos?.id ?: 0L,
+                        isCumulative = primaryPos?.isCumulative ?: true,
+                        compoundingFrequency = primaryPos?.compoundingFrequency ?: "",
+                        payoutBankAccountId = primaryPos?.payoutBankAccountId,
+                        startDate = primaryPos?.startDate
                     )
                 }.sortedByDescending { it.currentMarketValue }
         }.distinctUntilChanged()
@@ -273,37 +279,60 @@ class InvestmentRepository(
         withContext(ioDispatcher) { investmentDao.getPositionById(positionId) }
 
     suspend fun updatePrice(positionId: Long, newPrice: Double) = withContext(ioDispatcher) {
-        val pos = investmentDao.getPositionById(positionId) ?: return@withContext
-        val now = System.currentTimeMillis()
-        val siblings = investmentDao.getPositionsBySymbol(pos.symbol)
-            .filter { it.assetType.equals(pos.assetType, ignoreCase = true) }
-        val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
-        toUpdate.forEach { target ->
-            val updatedPnl =
-                FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
-            investmentDao.updatePosition(
-                target.copy(
-                    currentPrice = newPrice,
-                    unrealizedPnl = updatedPnl,
-                    updatedAt = now
-                )
+        require(newPrice.isFinite() && newPrice >= 0.0) {
+            "Price must be a finite non-negative number."
+        }
+        runInTransaction {
+            val pos = investmentDao.getPositionById(positionId) ?: return@runInTransaction
+            val now = System.currentTimeMillis()
+            val siblings = investmentDao.getPositionsBySymbol(pos.symbol)
+                .filter { it.assetType.equals(pos.assetType, ignoreCase = true) }
+            val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
+            investmentDao.updatePositions(
+                toUpdate.map { target ->
+                    val updatedPnl =
+                        FinancialMathUtils.roundFiat((newPrice - target.averageBuyPrice) * target.quantity)
+                    target.copy(
+                        currentPrice = newPrice,
+                        unrealizedPnl = updatedPnl,
+                        updatedAt = now
+                    )
+                }
             )
         }
     }
 
-    suspend fun updatePriceForSymbol(symbol: String, newPrice: Double) = withContext(ioDispatcher) {
-        val positions = investmentDao.getPositionsBySymbol(symbol)
-        val now = System.currentTimeMillis()
-        positions.forEach { pos ->
-            val updatedPnl =
-                FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
-            investmentDao.updatePosition(
-                pos.copy(
-                    currentPrice = newPrice,
-                    unrealizedPnl = updatedPnl,
-                    updatedAt = now
+    suspend fun updatePriceForSymbol(
+        symbol: String,
+        newPrice: Double,
+        assetType: String? = null
+    ) = withContext(ioDispatcher) {
+        require(newPrice.isFinite() && newPrice >= 0.0) {
+            "Price must be a finite non-negative number."
+        }
+        runInTransaction {
+            val positions = investmentDao.getPositionsBySymbol(symbol)
+                .let { list ->
+                    if (!assetType.isNullOrBlank()) {
+                        list.filter { it.assetType.equals(assetType, ignoreCase = true) }
+                    } else {
+                        list
+                    }
+                }
+            val now = System.currentTimeMillis()
+            if (positions.isNotEmpty()) {
+                investmentDao.updatePositions(
+                    positions.map { pos ->
+                        val updatedPnl =
+                            FinancialMathUtils.roundFiat((newPrice - pos.averageBuyPrice) * pos.quantity)
+                        pos.copy(
+                            currentPrice = newPrice,
+                            unrealizedPnl = updatedPnl,
+                            updatedAt = now
+                        )
+                    }
                 )
-            )
+            }
         }
     }
 
@@ -313,35 +342,56 @@ class InvestmentRepository(
         newName: String,
         newAssetType: String,
         newCurrentPrice: Double,
-        newAverageBuyPrice: Double? = null
+        newAverageBuyPrice: Double? = null,
+        originalAssetType: String? = null
     ) = withContext(ioDispatcher) {
         positionMutationMutex.withLock {
             runInTransaction {
                 val cleanOld = oldSymbol.trim().uppercase()
                 val cleanNew = newSymbol.trim().uppercase()
                 require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
+                require(newCurrentPrice.isFinite() && newCurrentPrice >= 0.0) {
+                    "Current price must be finite and non-negative."
+                }
+                if (newAverageBuyPrice != null) {
+                    require(newAverageBuyPrice.isFinite() && newAverageBuyPrice >= 0.0) {
+                        "Average buy price must be finite and non-negative."
+                    }
+                }
                 val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
                 val now = System.currentTimeMillis()
 
                 val positions = investmentDao.getPositionsBySymbol(cleanOld)
-                positions.forEach { pos ->
-                    val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
-                        newAverageBuyPrice
-                    } else {
-                        pos.averageBuyPrice
+                    .let { list ->
+                        if (!originalAssetType.isNullOrBlank()) {
+                            list.filter {
+                                it.assetType.equals(originalAssetType, ignoreCase = true)
+                            }
+                        } else {
+                            list
+                        }
                     }
-                    val curr = if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
-                    val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
-                    investmentDao.updatePosition(
-                        pos.copy(
-                            symbol = cleanNew,
-                            name = stdName,
-                            assetType = newAssetType,
-                            averageBuyPrice = avg,
-                            currentPrice = curr,
-                            unrealizedPnl = pnl,
-                            updatedAt = now
-                        )
+                if (positions.isNotEmpty()) {
+                    investmentDao.updatePositions(
+                        positions.map { pos ->
+                            val avg = if (newAverageBuyPrice != null && newAverageBuyPrice > 0.0) {
+                                newAverageBuyPrice
+                            } else {
+                                pos.averageBuyPrice
+                            }
+                            val curr =
+                                if (newCurrentPrice >= 0.0) newCurrentPrice else pos.currentPrice
+                            val pnl = FinancialMathUtils.roundFiat((curr - avg) * pos.quantity)
+                            pos.copy(
+                                symbol = cleanNew,
+                                name = stdName,
+                                assetType = newAssetType,
+                                averageBuyPrice = avg,
+                                currentPrice = curr,
+                                unrealizedPnl = pnl,
+                                updatedAt = now
+                            )
+                        }
                     )
                 }
 
@@ -349,12 +399,23 @@ class InvestmentRepository(
                     oldSymbol = cleanOld,
                     newSymbol = cleanNew,
                     newName = stdName,
-                    newAssetType = newAssetType
+                    newAssetType = newAssetType,
+                    originalAssetType = originalAssetType
                 )
 
                 if (cleanNew != cleanOld && accountDao != null) {
-                    val oldAcc = accountDao.getAccountByName("Portfolio: $cleanOld")
-                    if (oldAcc != null && accountDao.getAccountByName("Portfolio: $cleanNew") == null) {
+                    val remainingOldPositions = investmentDao.getPositionsBySymbol(cleanOld)
+                    val oldAcc = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanOld",
+                        AccountType.ASSET
+                    )
+                    // Only rename the shared Portfolio account when no holdings remain under cleanOld.
+                    if (remainingOldPositions.isEmpty() && oldAcc != null &&
+                        accountDao.getAccountByNameAndTypeIncludingArchived(
+                            "Portfolio: $cleanNew",
+                            AccountType.ASSET
+                        ) == null
+                    ) {
                         accountDao.updateAccount(
                             oldAcc.copy(
                                 name = "Portfolio: $cleanNew",
@@ -367,20 +428,24 @@ class InvestmentRepository(
         }
     }
 
-    suspend fun convertHoldingToSwingTrade(symbol: String): Int =
-        runInTransaction { tradingEngine.convertHoldingToSwingTrade(symbol) }
+    suspend fun convertHoldingToSwingTrade(symbol: String, assetType: String? = null): Int =
+        runInTransaction { tradingEngine.convertHoldingToSwingTrade(symbol, assetType) }
 
     suspend fun liquidateFixedIncomePosition(
         positionId: Long,
         destinationBankAccountId: Long,
         finalSettlementAmount: Double,
-        settlementDate: Long = System.currentTimeMillis()
+        settlementDate: Long = System.currentTimeMillis(),
+        isEarlyBreak: Boolean = false,
+        penaltyAmount: Double = 0.0
     ): Long = runInTransaction {
         fixedIncomeEngine.liquidateFixedIncomePosition(
             positionId = positionId,
             destinationBankAccountId = destinationBankAccountId,
             finalSettlementAmount = finalSettlementAmount,
-            settlementDate = settlementDate
+            settlementDate = settlementDate,
+            isEarlyBreak = isEarlyBreak,
+            penaltyAmount = penaltyAmount
         )
     }
 

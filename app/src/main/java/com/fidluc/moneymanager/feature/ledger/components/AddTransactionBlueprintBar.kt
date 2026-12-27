@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,7 +91,7 @@ internal fun AddTransactionBlueprintBar(
                 onClick = { showTemplateDrawer = true },
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.height(32.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Bookmark,
@@ -120,7 +121,7 @@ internal fun AddTransactionBlueprintBar(
                 onClick = { showTemplateDrawer = true },
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.height(32.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Bookmark,

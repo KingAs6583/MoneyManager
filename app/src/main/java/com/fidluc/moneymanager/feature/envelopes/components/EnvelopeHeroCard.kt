@@ -2,11 +2,14 @@ package com.fidluc.moneymanager.feature.envelopes.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +47,7 @@ import kotlin.math.abs
 /**
  * Hero card for Envelope Detail screen showing available balance, spending cap/target progress, and actions.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EnvelopeHeroCard(
     modifier: Modifier = Modifier,
@@ -91,9 +95,9 @@ fun EnvelopeHeroCard(
 
                         Spacer(modifier = Modifier.height(2.dp))
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
@@ -105,10 +109,15 @@ fun EnvelopeHeroCard(
                             ) {
                                 Text(
                                     text = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) "SINKING FUND" else "MONTHLY RESET",
-                                    fontSize = 8.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     color = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(
+                                        horizontal = 5.dp,
+                                        vertical = 1.5.dp
+                                    )
                                 )
                             }
 
@@ -119,12 +128,14 @@ fun EnvelopeHeroCard(
                                 ) {
                                     Text(
                                         text = "PROTECTED",
-                                        fontSize = 8.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         color = finColors.gold,
                                         modifier = Modifier.padding(
-                                            horizontal = 4.dp,
-                                            vertical = 1.dp
+                                            horizontal = 5.dp,
+                                            vertical = 1.5.dp
                                         )
                                     )
                                 }
@@ -146,7 +157,7 @@ fun EnvelopeHeroCard(
                     )
                     Text(
                         text = if (isOverspent) "Overspent" else "Available",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isOverspent) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -244,13 +255,13 @@ fun EnvelopeHeroCard(
                         text = "Spent: ${formatter.format(envelope.totalSpent)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp
+                        fontSize = 11.sp
                     )
                     Text(
                         text = "Allocated: ${formatter.format(envelope.totalAllocated)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp
+                        fontSize = 11.sp
                     )
                 }
             }
@@ -271,10 +282,16 @@ fun EnvelopeHeroCard(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            .heightIn(min = 38.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text("Cover Deficit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Cover Deficit",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -284,8 +301,8 @@ fun EnvelopeHeroCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        .heightIn(min = 38.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Icon(
                         Icons.Default.Add,
@@ -301,8 +318,8 @@ fun EnvelopeHeroCard(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        .heightIn(min = 38.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Icon(
                         Icons.Default.Refresh,
