@@ -182,6 +182,17 @@ class StatsSplitViewModel(
                 flowOf(0.0)
             }
 
+            val activeTotalFlow = if (isExpense) {
+                transactionRepository.observeTotalExpenseBetween(
+                    boundary.startTime,
+                    boundary.endTime
+                )
+            } else {
+                transactionRepository.observeTotalIncomeBetween(
+                    boundary.startTime,
+                    boundary.endTime
+                )
+            }
             val baseStreamsFlow = combine(
                 activeCurrentFlow,
                 activePrevFlow,
@@ -194,12 +205,13 @@ class StatsSplitViewModel(
             combine(
                 baseStreamsFlow,
                 dispositionFlow,
-                sameDayPrevTotalFlow
-            ) { (currentList, prevList, inactiveTotal, sparklineRows), disposition, sameDayPrevTotal ->
+                sameDayPrevTotalFlow,
+                activeTotalFlow
+            ) { (currentList, prevList, inactiveTotal, sparklineRows), disposition, sameDayPrevTotal, periodNetActiveTotal ->
                 val activeTotal = currentList.sumOf { it.totalAmount }
                 val prevTotal = prevList.sumOf { it.totalAmount }
-                val monthlyExpenses = if (isExpense) activeTotal else inactiveTotal
-                val monthlyIncome = if (isExpense) inactiveTotal else activeTotal
+                val monthlyExpenses = if (isExpense) periodNetActiveTotal else inactiveTotal
+                val monthlyIncome = if (isExpense) inactiveTotal else periodNetActiveTotal
 
                 val totalDeltaPct = if (prevTotal > 0.0) {
                     ((activeTotal - prevTotal) / prevTotal) * 100.0
@@ -243,6 +255,7 @@ class StatsSplitViewModel(
                     monthlyExpenses = monthlyExpenses,
                     netBalance = monthlyIncome - monthlyExpenses,
                     avgDailySpend = monthlyExpenses / boundary.elapsedDays.coerceAtLeast(1),
+                    elapsedDays = boundary.elapsedDays,
                     daysInMonth = boundary.daysCount,
                     isLoading = false,
                     preset = boundary.preset,

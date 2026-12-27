@@ -131,7 +131,6 @@ internal fun DebtDetailRepaymentModalSheet(
             if (!isAdditionalPrincipal) {
                 Spacer(modifier = Modifier.height(6.dp))
 
-                val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -139,8 +138,15 @@ internal fun DebtDetailRepaymentModalSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     QUICK_REPAYMENT_PCTS.forEach { (pct, label) ->
-                        val targetAmount = (summary.currentBalance * pct)
-                        val isSelected = parsedAmount == targetAmount
+                        val targetAmount =
+                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                summary.currentBalance * pct
+                            )
+                        val isSelected =
+                            parsedAmount != null &&
+                                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                        parsedAmount
+                                    ) == targetAmount
 
                         FilterChip(
                             selected = isSelected,

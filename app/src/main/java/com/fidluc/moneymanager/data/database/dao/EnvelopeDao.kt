@@ -344,19 +344,34 @@ interface EnvelopeDao {
         envelope: EnvelopeEntity,
         initialBalance: Double
     ): Long {
-        val envelopeId = insertEnvelope(envelope)
-        if (initialBalance > 0.0) {
-            val roundedInitial = FinancialMathUtils.roundFiat(initialBalance)
-            if (roundedInitial > 0.0) {
-                insertEnvelopeTransaction(
-                    EnvelopeTransactionEntity(
-                        envelopeId = envelopeId,
-                        amount = roundedInitial,
-                        timestamp = System.currentTimeMillis(),
-                        notes = "Opening balance"
-                    )
+        val roundedInitial = if (initialBalance > 0.0) {
+            require(initialBalance.isFinite()) { "Opening balance must be finite: $initialBalance" }
+            FinancialMathUtils.roundFiat(initialBalance)
+        } else {
+            0.0
+        }
+        val requestedMinor = (roundedInitial * 100.0).roundToLong()
+        if (requestedMinor > 0L) {
+            val liquidCash = getLiquidCashTotalSync()
+            val allocatedCash = getTotalEnvelopeAllocatedCashSync()
+            val availablePool = liquidCash - allocatedCash
+            val availableMinor = (FinancialMathUtils.roundFiat(availablePool) * 100.0).roundToLong()
+            if (requestedMinor > availableMinor) {
+                throw IllegalStateException(
+                    "Insufficient unallocated cash in pool (available: $availablePool, requested: $roundedInitial)"
                 )
             }
+        }
+        val envelopeId = insertEnvelope(envelope)
+        if (requestedMinor > 0L) {
+            insertEnvelopeTransaction(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    amount = roundedInitial,
+                    timestamp = System.currentTimeMillis(),
+                    notes = "Opening balance"
+                )
+            )
         }
         return envelopeId
     }
@@ -381,14 +396,15 @@ interface EnvelopeDao {
         now: Long = System.currentTimeMillis()
     ) {
         val balance = getEnvelopeBalanceSync(envelopeId)
-        val balanceMinor = (FinancialMathUtils.roundFiat(balance) * 100.0).roundToLong()
-        if (balanceMinor > 0L) {
+        val roundedBalance = FinancialMathUtils.roundFiat(balance)
+        val balanceMinor = (roundedBalance * 100.0).roundToLong()
+        if (balanceMinor != 0L) {
             insertEnvelopeTransaction(
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
-                    amount = -balance,
+                    amount = -roundedBalance,
                     timestamp = now,
-                    notes = "Auto-released on archive"
+                    notes = if (balanceMinor > 0L) "Auto-released on archive" else "Auto-offset deficit on archive"
                 )
             )
         }

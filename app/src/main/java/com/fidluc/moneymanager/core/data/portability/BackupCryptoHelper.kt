@@ -257,14 +257,15 @@ internal object BackupCryptoHelper {
             if (file.exists() && file.isFile) {
                 val length = file.length()
                 if (length > 0) {
-                    RandomAccessFile(file, "rws").use { raf ->
-                        val zeroBuffer = ByteArray(4096)
+                    RandomAccessFile(file, "rw").use { raf ->
+                        val zeroBuffer = ByteArray(65536)
                         var written = 0L
                         while (written < length) {
                             val toWrite = minOf(zeroBuffer.size.toLong(), length - written).toInt()
                             raf.write(zeroBuffer, 0, toWrite)
                             written += toWrite
                         }
+                        raf.fd.sync()
                     }
                 }
                 file.delete()

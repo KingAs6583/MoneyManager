@@ -1,6 +1,6 @@
 package com.fidluc.moneymanager.feature.statements
 
-import android.net.Uri
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -95,7 +95,6 @@ fun StatementImportScreen(
     val statementsInitialUri by viewModel.statementsFolderInitialUri.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
     var inlineAccountPrefill by remember {
         mutableStateOf<InlineAccountPromptState?>(null)
     }
@@ -116,8 +115,8 @@ fun StatementImportScreen(
             )
         )
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         if (uri != null) {
-            selectedFileUri = uri
             viewModel.onStatementFileSelected(uri)
         }
     }
@@ -404,7 +403,11 @@ fun StatementImportScreen(
                                     onAccountSelected = { viewModel.setSelectedTargetAccount(it) },
                                     onSelectFileClick = {
                                         context.securityManager.suppressNextAutoLock()
-                                        filePickerLauncher.launch(statementsInitialUri)
+                                        try {
+                                            filePickerLauncher.launch(statementsInitialUri)
+                                        } catch (_: ActivityNotFoundException) {
+                                            context.securityManager.clearAutoLockSuppression()
+                                        }
                                     },
                                     onOpenSandbox = { viewModel.openPersistentSandbox() }
                                 )
@@ -420,7 +423,7 @@ fun StatementImportScreen(
                                     onToggleFlipSigns = { viewModel.onToggleFlipSigns(it) },
                                     onBackClick = { viewModel.setImportStep(1) },
                                     onDryRunClick = {
-                                        selectedFileUri?.let { uri ->
+                                        wizardState.selectedFileUri?.let { uri ->
                                             viewModel.generateImportPreview(uri)
                                         }
                                     }
@@ -513,7 +516,11 @@ fun StatementImportScreen(
                             onConfirm = {
                                 viewModel.dismissEncryptedFilePrompt()
                                 context.securityManager.suppressNextAutoLock()
-                                filePickerLauncher.launch(statementsInitialUri)
+                                try {
+                                    filePickerLauncher.launch(statementsInitialUri)
+                                } catch (_: ActivityNotFoundException) {
+                                    context.securityManager.clearAutoLockSuppression()
+                                }
                             },
                             onDismiss = { viewModel.dismissEncryptedFilePrompt() }
                         )

@@ -473,6 +473,9 @@ interface LedgerDao {
      */
     @Transaction
     suspend fun deleteTransaction(journalId: Long) {
+        if (findTradeLinkedJournalIds(listOf(journalId)).isNotEmpty()) {
+            throw IllegalStateException("Cannot delete a trade-linked journal entry")
+        }
         if (findDepreciationLinkedJournalIds(listOf(journalId)).isNotEmpty()) {
             throw IllegalStateException("Cannot delete a depreciation-linked journal entry")
         }
@@ -486,6 +489,25 @@ interface LedgerDao {
      */
     @Transaction
     suspend fun voidTransaction(journalId: Long, reason: String = "Reversal / Void"): Long {
+        if (findTradeLinkedJournalIds(listOf(journalId)).isNotEmpty()) {
+            throw IllegalStateException("Cannot void a trade-linked journal entry")
+        }
+        return voidTransactionInternal(journalId, reason)
+    }
+
+    /**
+     * Dedicated void path exclusively for [com.fidluc.moneymanager.domain.investment.TradeReversalAndEditEngine],
+     * which cancels the linked trade row before reversing the underlying journal entry.
+     */
+    @Transaction
+    suspend fun voidTradeLinkedTransaction(
+        journalId: Long,
+        reason: String = "Reversal / Void"
+    ): Long {
+        return voidTransactionInternal(journalId, reason)
+    }
+
+    private suspend fun voidTransactionInternal(journalId: Long, reason: String): Long {
         val original = getJournalEntryById(journalId)
             ?: throw IllegalArgumentException("Transaction $journalId not found")
         if (original.isVoided) {
@@ -799,12 +821,16 @@ interface LedgerDao {
     @Query("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild')")
     suspend fun rebuildFtsIndex()
 
+    @Query("DELETE FROM staged_transactions")
+    suspend fun deleteAllStagedTransactions()
+
     @Transaction
     suspend fun resetTransactionsKeepingAccounts(now: Long, nextDue: Long) {
         deleteAllEnvelopeTransactions()
         deleteAllFts()
         deleteAllLedgerEntries()
         deleteAllJournalEntries()
+        deleteAllStagedTransactions()
         deleteAllImportBatches()
         deleteAllFiscalSnapshots()
         deleteAllDebtLoans()

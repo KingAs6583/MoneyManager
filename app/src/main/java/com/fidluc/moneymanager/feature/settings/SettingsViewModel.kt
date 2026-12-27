@@ -90,10 +90,13 @@ class SettingsViewModel(
     private val envelopeRepository: EnvelopeRepository? = null
 ) : ViewModel() {
 
+    private val activeDbOperation = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private val _isOptimizingDatabase = MutableStateFlow(false)
     val isOptimizingDatabase: StateFlow<Boolean> = _isOptimizingDatabase.asStateFlow()
 
-    private val _isResettingData = MutableStateFlow(false)
+    private val _isDbMaintenanceBusy = MutableStateFlow(false)
+    val isDbMaintenanceBusy: StateFlow<Boolean> = _isDbMaintenanceBusy.asStateFlow()
 
     private val _fyCloseProgress = MutableStateFlow(FyCloseProgressUiState())
     val fyCloseProgress: StateFlow<FyCloseProgressUiState> = _fyCloseProgress.asStateFlow()
@@ -315,7 +318,9 @@ class SettingsViewModel(
     }
 
     fun optimizeDatabase() {
-        if (!_isOptimizingDatabase.compareAndSet(expect = false, update = true)) return
+        if (!activeDbOperation.compareAndSet(false, true)) return
+        _isDbMaintenanceBusy.value = true
+        _isOptimizingDatabase.value = true
         viewModelScope.launch {
             try {
                 val result = database.optimizeDatabase()
@@ -328,6 +333,8 @@ class SettingsViewModel(
                 }
             } finally {
                 _isOptimizingDatabase.value = false
+                _isDbMaintenanceBusy.value = false
+                activeDbOperation.set(false)
             }
         }
     }
@@ -359,7 +366,8 @@ class SettingsViewModel(
     }
 
     fun resetAllDataToDefaults() {
-        if (!_isResettingData.compareAndSet(expect = false, update = true)) return
+        if (!activeDbOperation.compareAndSet(false, true)) return
+        _isDbMaintenanceBusy.value = true
         viewModelScope.launch {
             try {
                 database.resetToProductionDefaults()
@@ -369,15 +377,15 @@ class SettingsViewModel(
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to reset data")
             } finally {
-                _isResettingData.value = false
+                _isDbMaintenanceBusy.value = false
+                activeDbOperation.set(false)
             }
         }
     }
 
-    private val fyCloseInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
-
     fun resetTransactionsKeepingAccounts(context: Context) {
-        if (!fyCloseInFlight.compareAndSet(false, true)) return
+        if (!activeDbOperation.compareAndSet(false, true)) return
+        _isDbMaintenanceBusy.value = true
         viewModelScope.launch {
             _fyCloseProgress.value = FyCloseProgressUiState(
                 isRunning = true,
@@ -398,7 +406,8 @@ class SettingsViewModel(
                 _userMessage.trySend(e.message ?: "Reset aborted: failed to create safety backup.")
             } finally {
                 _fyCloseProgress.value = FyCloseProgressUiState()
-                fyCloseInFlight.set(false)
+                _isDbMaintenanceBusy.value = false
+                activeDbOperation.set(false)
             }
         }
     }

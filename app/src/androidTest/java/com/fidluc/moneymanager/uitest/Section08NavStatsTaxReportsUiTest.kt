@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.core.view.ViewCompat
@@ -846,7 +847,9 @@ class Section08NavStatsTaxReportsUiTest {
         assertEquals(auEntity.fiscalYearStartMonth, roundTrippedAu.fiscalYearStartMonth)
         assertEquals(auEntity.applyCessToCapitalGains, roundTrippedAu.applyCessToCapitalGains)
 
-        // Back out cleanly via discard dialog
+        // Make an actual edit so back navigation triggers the unsaved-changes discard dialog
+        scrollToTextInMainList("Custom Tax Profile")
+        composeRule.onNodeWithText("Custom Tax Profile").performTextInput(" Modified")
         safeCloseKeyboard()
         androidx.test.espresso.Espresso.pressBack()
         composeRule.waitForText("Discard Changes?")

@@ -105,7 +105,8 @@ class AccountCategoryHubViewModel(
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     private val _searchQuery = MutableStateFlow("")
     private val _activeTab = MutableStateFlow(0)
-    private val _isLoading = MutableStateFlow(false)
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
     private val _categoryPeriodFilter = MutableStateFlow(CategoryPeriodFilter.THIS_MONTH)
 
     private val debouncedSearchQuery = _searchQuery
@@ -127,7 +128,7 @@ class AccountCategoryHubViewModel(
 
     val searchQuery: StateFlow<String> = _searchQuery
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
-    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+    val isLoading: StateFlow<Boolean> = _isSaving.asStateFlow()
 
     val activePhysicalAssets: StateFlow<List<AssetHoldingEntity>> =
         (assetRepository?.observeActiveUnarchivedAssets() ?: flowOf(emptyList()))
@@ -259,6 +260,7 @@ class AccountCategoryHubViewModel(
         amount: Double,
         notes: String = "Inter-envelope transfer"
     ) {
+        if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 envelopeRepository.transferBetweenEnvelopes(
@@ -270,6 +272,8 @@ class AccountCategoryHubViewModel(
                 _userMessage.trySend("Transferred successfully between envelopes")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Transfer failed")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -279,6 +283,7 @@ class AccountCategoryHubViewModel(
         amount: Double,
         notes: String = "Manual funding"
     ) {
+        if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 val availablePool = envelopesUiState.value.unallocatedCash
@@ -297,6 +302,8 @@ class AccountCategoryHubViewModel(
                 _userMessage.trySend("Funds allocated to envelope")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Funding failed")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -316,6 +323,7 @@ class AccountCategoryHubViewModel(
         defaultEnvelopeId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 if (!initialBalance.isFinite() || initialBalance < 0.0) {
@@ -395,6 +403,8 @@ class AccountCategoryHubViewModel(
                 onSuccess?.invoke()
             } catch (e: IllegalArgumentException) {
                 e.message?.let { _userMessage.trySend(it) }
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -414,6 +424,7 @@ class AccountCategoryHubViewModel(
         defaultEnvelopeId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 if (initialBalance != null && (!initialBalance.isFinite() || initialBalance < 0.0)) {
@@ -476,6 +487,8 @@ class AccountCategoryHubViewModel(
                 }
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update account")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -511,6 +524,7 @@ class AccountCategoryHubViewModel(
         migrateParentTransactions: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
@@ -555,6 +569,8 @@ class AccountCategoryHubViewModel(
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to create category")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -568,6 +584,7 @@ class AccountCategoryHubViewModel(
         defaultAssetId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 if (!displayPercentage.isFinite() || displayPercentage !in 0.0..100.0) {
@@ -615,6 +632,8 @@ class AccountCategoryHubViewModel(
                 }
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update category")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -639,6 +658,7 @@ class AccountCategoryHubViewModel(
         initialBalance: Double = 0.0,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 if (!targetAmount.isFinite() || targetAmount < 0.0) {
@@ -681,6 +701,8 @@ class AccountCategoryHubViewModel(
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to create envelope")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
@@ -695,6 +717,7 @@ class AccountCategoryHubViewModel(
         isProtected: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!_isSaving.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 if (!targetAmount.isFinite() || targetAmount < 0.0) {
@@ -723,6 +746,8 @@ class AccountCategoryHubViewModel(
                 }
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update envelope")
+            } finally {
+                _isSaving.value = false
             }
         }
     }

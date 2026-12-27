@@ -652,9 +652,9 @@ class StatementImportViewModel(
      * header columns and format via streaming readers.
      */
     fun onStatementFileSelected(uri: Uri, password: String? = null) {
+        if (!_isLoading.compareAndSet(expect = false, update = true)) return
         _wizardState.update { it.copy(errorMessage = null) }
         viewModelScope.launch(Dispatchers.IO) {
-            _isLoading.value = true
             val displayName = parsingDelegate.resolveDisplayName(uri)
             try {
                 val auxSnapshot = triageAuxState.value
@@ -669,7 +669,6 @@ class StatementImportViewModel(
                     isStatementKindOverridden = wizard.isStatementKindOverridden,
                     currentKind = wizard.columnMapping.statementKind
                 )
-                _isLoading.value = false
                 when (result) {
                     StatementInspectResult.EmptyTable -> {
                         _wizardState.update {
@@ -697,8 +696,9 @@ class StatementImportViewModel(
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: EncryptedStatementFileException) {
-                _isLoading.value = false
                 if (displayName.endsWith(".pdf", ignoreCase = true)) {
                     _wizardState.update {
                         it.copy(
@@ -712,12 +712,13 @@ class StatementImportViewModel(
                     _wizardState.update { it.copy(encryptedFileMessage = e.message) }
                 }
             } catch (e: Exception) {
-                _isLoading.value = false
                 _wizardState.update {
                     it.copy(
                         errorMessage = "Failed to inspect statement: ${e.localizedMessage ?: "Unknown error"}"
                     )
                 }
+            } finally {
+                _isLoading.value = false
             }
         }
     }
@@ -745,25 +746,27 @@ class StatementImportViewModel(
      */
     fun selectSheet(sheetIndex: Int) {
         val uri = _wizardState.value.selectedFileUri ?: return
+        if (!_isLoading.compareAndSet(expect = false, update = true)) return
         _wizardState.update { it.copy(errorMessage = null) }
         viewModelScope.launch(Dispatchers.IO) {
-            _isLoading.value = true
             try {
                 val (mapping, sampleRows) = parsingDelegate.detectSheet(uri, sheetIndex)
-                _isLoading.value = false
                 _wizardState.update {
                     it.copy(
                         sampleRows = sampleRows,
                         columnMapping = mapping
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _isLoading.value = false
                 _wizardState.update {
                     it.copy(
                         errorMessage = "Failed to switch sheet: ${e.localizedMessage ?: "Unknown error"}"
                     )
                 }
+            } finally {
+                _isLoading.value = false
             }
         }
     }
@@ -772,9 +775,9 @@ class StatementImportViewModel(
      * Performs a streaming dry-run parse on the statement file to compute preview metrics and deduplicate.
      */
     fun generateImportPreview(uri: Uri) {
+        if (!_isLoading.compareAndSet(expect = false, update = true)) return
         _wizardState.update { it.copy(errorMessage = null) }
         viewModelScope.launch(Dispatchers.IO) {
-            _isLoading.value = true
             try {
                 val result = parsingDelegate.parseAndStage(
                     uri = uri,
@@ -783,7 +786,6 @@ class StatementImportViewModel(
                     pdfPassword = _wizardState.value.pdfPassword,
                     rawDescriptionMap = rawDescriptionMap
                 )
-                _isLoading.value = false
                 when (result) {
                     StatementStageResult.EmptyRows -> {
                         _wizardState.update {
@@ -809,8 +811,9 @@ class StatementImportViewModel(
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: EncryptedStatementFileException) {
-                _isLoading.value = false
                 if (_wizardState.value.selectedFileName.endsWith(".pdf", ignoreCase = true)) {
                     _wizardState.update {
                         it.copy(
@@ -822,10 +825,11 @@ class StatementImportViewModel(
                     _wizardState.update { it.copy(encryptedFileMessage = e.message) }
                 }
             } catch (e: Exception) {
-                _isLoading.value = false
                 _wizardState.update {
                     it.copy(errorMessage = "Parsing failed: ${e.localizedMessage ?: "Check format"}")
                 }
+            } finally {
+                _isLoading.value = false
             }
         }
     }

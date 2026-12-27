@@ -21,14 +21,14 @@ interface LedgerAnalyticsDao {
 
     /**
      * Category spending aggregation within a date range (for statistics & reports).
-     * Only sums DEBIT legs on EXPENSE accounts.
+     * Nets CREDIT refunds/reversals against DEBIT expenses.
      */
     @Query(
         """
         SELECT 
             a.id AS category_id,
             a.name AS category_name,
-            COALESCE(SUM(l.amount), 0.0) AS total_amount,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END), 0.0) AS total_amount,
             COUNT(DISTINCT j.id) AS tx_count,
             COALESCE(e.target_monthly_budget, 0.0) AS budget_target_monthly
         FROM journal_entries j
@@ -36,7 +36,6 @@ interface LedgerAnalyticsDao {
         INNER JOIN accounts a ON l.account_id = a.id
         LEFT JOIN envelopes e ON a.default_envelope_id = e.id
         WHERE a.type = 'EXPENSE' 
-          AND l.entry_type = 'DEBIT' 
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY a.id, a.name, e.target_monthly_budget
@@ -51,21 +50,20 @@ interface LedgerAnalyticsDao {
 
     /**
      * Income stream aggregation within a date range (for statistics & reports).
-     * Only sums CREDIT legs on INCOME accounts.
+     * Nets DEBIT chargebacks/reversals against CREDIT income.
      */
     @Query(
         """
         SELECT 
             a.id AS category_id,
             a.name AS category_name,
-            COALESCE(SUM(l.amount), 0.0) AS total_amount,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END), 0.0) AS total_amount,
             COUNT(DISTINCT j.id) AS tx_count,
             0.0 AS budget_target_monthly
         FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
         INNER JOIN accounts a ON l.account_id = a.id
         WHERE a.type = 'INCOME' 
-          AND l.entry_type = 'CREDIT' 
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY a.id, a.name
@@ -79,7 +77,7 @@ interface LedgerAnalyticsDao {
     ): Flow<List<CategorySpendingTuple>>
 
     /**
-     * Monthly spending aggregation for Trends: groups by YYYY-MM.
+     * Monthly spending aggregation for Trends: groups by YYYY-MM, netting refunds.
      */
     @Query(
         """
@@ -87,12 +85,11 @@ interface LedgerAnalyticsDao {
             SELECT
                 (j.timestamp / 900000) AS ts_bucket,
                 strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
-                SUM(l.amount) AS total
+                SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END) AS total
             FROM journal_entries j
             INNER JOIN ledger_entries l ON j.id = l.journal_id
             INNER JOIN accounts a ON l.account_id = a.id
             WHERE a.type = 'EXPENSE'
-              AND l.entry_type = 'DEBIT'
               AND j.is_voided = 0 AND j.reversal_of_id IS NULL
               AND j.timestamp >= :startTime AND j.timestamp <= :endTime
             GROUP BY ts_bucket, monthKey
@@ -102,6 +99,7 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(total), 0.0) AS total
         FROM buckets
         GROUP BY monthKey
+        HAVING ABS(total) > 0.0001
         ORDER BY monthKey ASC
     """
     )
@@ -111,7 +109,7 @@ interface LedgerAnalyticsDao {
     ): Flow<List<MonthlyAggregationTuple>>
 
     /**
-     * Monthly income aggregation for Trends: groups by YYYY-MM.
+     * Monthly income aggregation for Trends: groups by YYYY-MM, netting chargebacks.
      */
     @Query(
         """
@@ -119,12 +117,11 @@ interface LedgerAnalyticsDao {
             SELECT
                 (j.timestamp / 900000) AS ts_bucket,
                 strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
-                SUM(l.amount) AS total
+                SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END) AS total
             FROM journal_entries j
             INNER JOIN ledger_entries l ON j.id = l.journal_id
             INNER JOIN accounts a ON l.account_id = a.id
             WHERE a.type = 'INCOME'
-              AND l.entry_type = 'CREDIT'
               AND j.is_voided = 0 AND j.reversal_of_id IS NULL
               AND j.timestamp >= :startTime AND j.timestamp <= :endTime
             GROUP BY ts_bucket, monthKey
@@ -134,6 +131,7 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(total), 0.0) AS total
         FROM buckets
         GROUP BY monthKey
+        HAVING ABS(total) > 0.0001
         ORDER BY monthKey ASC
     """
     )
@@ -143,16 +141,15 @@ interface LedgerAnalyticsDao {
     ): Flow<List<MonthlyAggregationTuple>>
 
     /**
-     * Scalar total expense in a date range (avoids full category GROUP BY when inactive).
+     * Scalar total net expense in a date range (avoids full category GROUP BY when inactive).
      */
     @Query(
         """
-        SELECT COALESCE(SUM(l.amount), 0.0)
+        SELECT COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END), 0.0)
         FROM accounts a
         INNER JOIN ledger_entries l ON a.id = l.account_id
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'EXPENSE'
-          AND l.entry_type = 'DEBIT'
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
     """
@@ -160,16 +157,15 @@ interface LedgerAnalyticsDao {
     fun observeTotalExpenseBetween(startTime: Long, endTime: Long): Flow<Double>
 
     /**
-     * Scalar total income in a date range (avoids full category GROUP BY when inactive).
+     * Scalar total net income in a date range (avoids full category GROUP BY when inactive).
      */
     @Query(
         """
-        SELECT COALESCE(SUM(l.amount), 0.0)
+        SELECT COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END), 0.0)
         FROM accounts a
         INNER JOIN ledger_entries l ON a.id = l.account_id
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE a.type = 'INCOME'
-          AND l.entry_type = 'CREDIT'
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
     """
@@ -177,7 +173,7 @@ interface LedgerAnalyticsDao {
     fun observeTotalIncomeBetween(startTime: Long, endTime: Long): Flow<Double>
 
     /**
-     * Category-by-month spending aggregation for 6-month mini sparklines in Split.
+     * Category-by-month net spending/income aggregation for 6-month mini sparklines in Split.
      */
     @Query(
         """
@@ -186,12 +182,11 @@ interface LedgerAnalyticsDao {
                 a.id AS category_id,
                 (j.timestamp / 900000) AS ts_bucket,
                 strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
-                SUM(l.amount) AS total
+                SUM(CASE WHEN l.entry_type = :entryType THEN l.amount ELSE -l.amount END) AS total
             FROM accounts a
             INNER JOIN ledger_entries l ON a.id = l.account_id
             INNER JOIN journal_entries j ON l.journal_id = j.id
             WHERE a.type = :accountType
-              AND l.entry_type = :entryType
               AND j.is_voided = 0 AND j.reversal_of_id IS NULL
               AND j.timestamp >= :startTime AND j.timestamp <= :endTime
             GROUP BY a.id, ts_bucket, monthKey
@@ -202,6 +197,7 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(total), 0.0) AS total_amount
         FROM buckets
         GROUP BY category_id, monthKey
+        HAVING ABS(total_amount) > 0.0001
         ORDER BY monthKey ASC
     """
     )
@@ -213,7 +209,7 @@ interface LedgerAnalyticsDao {
     ): Flow<List<CategoryMonthlyTuple>>
 
     /**
-     * Single-category monthly totals over a range (for CategoryTransactionSheet 12M trend).
+     * Single-category monthly net totals over a range (for CategoryTransactionSheet 12M trend).
      */
     @Query(
         """
@@ -222,12 +218,11 @@ interface LedgerAnalyticsDao {
                 a.id AS category_id,
                 (j.timestamp / 900000) AS ts_bucket,
                 strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
-                SUM(l.amount) AS total
+                SUM(CASE WHEN l.entry_type = :entryType THEN l.amount ELSE -l.amount END) AS total
             FROM accounts a
             INNER JOIN ledger_entries l ON a.id = l.account_id
             INNER JOIN journal_entries j ON l.journal_id = j.id
             WHERE a.id = :categoryId
-              AND l.entry_type = :entryType
               AND j.is_voided = 0 AND j.reversal_of_id IS NULL
               AND j.timestamp >= :startTime AND j.timestamp <= :endTime
             GROUP BY ts_bucket, monthKey
@@ -238,6 +233,7 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(total), 0.0) AS total_amount
         FROM buckets
         GROUP BY monthKey
+        HAVING ABS(total_amount) > 0.0001
         ORDER BY monthKey ASC
     """
     )
@@ -308,21 +304,24 @@ interface LedgerAnalyticsDao {
             COALESCE(SUM(CASE
                 WHEN LOWER(a.name) LIKE '%advance tax%'
                   OR LOWER(a.name) LIKE '%estimated tax%'
-                  OR LOWER(l.notes) LIKE '%advance tax%'
-                  OR LOWER(l.notes) LIKE '%estimated tax%'
-                  OR LOWER(l.notes) LIKE '%challan 280%'
+                  OR ((LOWER(a.name) LIKE '%tax%' OR LOWER(a.name) LIKE '%statutory%' OR LOWER(a.name) LIKE '%govt%' OR a.sub_type = 'RECEIVABLE')
+                      AND (LOWER(l.notes) LIKE '%advance tax%'
+                        OR LOWER(l.notes) LIKE '%estimated tax%'
+                        OR LOWER(l.notes) LIKE '%challan 280%'))
                 THEN l.amount ELSE 0.0 END), 0.0) AS advanceTaxPaid,
             COALESCE(SUM(CASE
                 WHEN NOT (LOWER(a.name) LIKE '%advance tax%'
                   OR LOWER(a.name) LIKE '%estimated tax%'
-                  OR LOWER(l.notes) LIKE '%advance tax%'
-                  OR LOWER(l.notes) LIKE '%estimated tax%'
-                  OR LOWER(l.notes) LIKE '%challan 280%')
+                  OR ((LOWER(a.name) LIKE '%tax%' OR LOWER(a.name) LIKE '%statutory%' OR LOWER(a.name) LIKE '%govt%' OR a.sub_type = 'RECEIVABLE')
+                      AND (LOWER(l.notes) LIKE '%advance tax%'
+                        OR LOWER(l.notes) LIKE '%estimated tax%'
+                        OR LOWER(l.notes) LIKE '%challan 280%')))
                  AND (LOWER(a.name) LIKE '%tds%'
                   OR LOWER(a.name) LIKE '%withholding%'
-                  OR LOWER(l.notes) LIKE '%tds%'
-                  OR LOWER(l.notes) LIKE '%tax deducted%'
-                  OR LOWER(l.notes) LIKE '%withholding%')
+                  OR ((LOWER(a.name) LIKE '%tax%' OR LOWER(a.name) LIKE '%statutory%' OR LOWER(a.name) LIKE '%govt%' OR a.sub_type = 'RECEIVABLE')
+                      AND (LOWER(l.notes) LIKE '%tds%'
+                        OR LOWER(l.notes) LIKE '%tax deducted%'
+                        OR LOWER(l.notes) LIKE '%withholding%')))
                 THEN l.amount ELSE 0.0 END), 0.0) AS tdsWithheld
         FROM ledger_entries l
         INNER JOIN journal_entries j ON l.journal_id = j.id
@@ -358,14 +357,15 @@ interface LedgerAnalyticsDao {
           AND (
               LOWER(a.name) LIKE '%advance tax%'
               OR LOWER(a.name) LIKE '%estimated tax%'
-              OR LOWER(l.notes) LIKE '%advance tax%'
-              OR LOWER(l.notes) LIKE '%estimated tax%'
-              OR LOWER(l.notes) LIKE '%challan 280%'
               OR LOWER(a.name) LIKE '%tds%'
               OR LOWER(a.name) LIKE '%withholding%'
-              OR LOWER(l.notes) LIKE '%tds%'
-              OR LOWER(l.notes) LIKE '%tax deducted%'
-              OR LOWER(l.notes) LIKE '%withholding%'
+              OR ((LOWER(a.name) LIKE '%tax%' OR LOWER(a.name) LIKE '%statutory%' OR LOWER(a.name) LIKE '%govt%' OR a.sub_type = 'RECEIVABLE')
+                  AND (LOWER(l.notes) LIKE '%advance tax%'
+                    OR LOWER(l.notes) LIKE '%estimated tax%'
+                    OR LOWER(l.notes) LIKE '%challan 280%'
+                    OR LOWER(l.notes) LIKE '%tds%'
+                    OR LOWER(l.notes) LIKE '%tax deducted%'
+                    OR LOWER(l.notes) LIKE '%withholding%'))
           )
         ORDER BY j.timestamp DESC
         LIMIT :limit
@@ -402,8 +402,8 @@ interface LedgerAnalyticsDao {
             SELECT
                 (j.timestamp / 900000) AS ts_bucket,
                 date(j.timestamp / 1000, 'unixepoch', 'localtime') AS date_key,
-                SUM(CASE WHEN a.type = 'INCOME' AND l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END) AS inc,
-                SUM(CASE WHEN a.type = 'EXPENSE' AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END) AS exp
+                SUM(CASE WHEN a.type = 'INCOME' THEN CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END) AS inc,
+                SUM(CASE WHEN a.type = 'EXPENSE' THEN CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END) AS exp
             FROM journal_entries j
             INNER JOIN ledger_entries l ON j.id = l.journal_id
             INNER JOIN accounts a ON l.account_id = a.id

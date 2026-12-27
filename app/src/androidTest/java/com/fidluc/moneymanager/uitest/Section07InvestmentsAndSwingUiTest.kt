@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.ViewCompat
@@ -470,8 +471,11 @@ class Section07InvestmentsAndSwingUiTest {
         seedTcsHolding()
         seedOpenInfySwing()
 
-        // Navigate via Accounts tab -> Zerodha
+        // Navigate via Accounts tab -> Zerodha (below the fold on Accounts LazyColumn)
         composeRule.onNodeWithText("Accounts").performClick()
+        composeRule.waitForText("CASH & BANKS")
+        composeRule.onAllNodes(verticalScrollable).onFirst()
+            .performScrollToNode(hasText("Zerodha", substring = true))
         composeRule.waitForText("Zerodha")
         composeRule.onAllNodesWithText("Zerodha").onFirst().performClick()
 

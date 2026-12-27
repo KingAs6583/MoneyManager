@@ -43,7 +43,8 @@ internal class DebtLoanAmendmentDelegate(
         amount: Double,
         bankAccountId: Long,
         notes: String = "",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        dueDate: Long? = null
     ): Long = withContext(ioDispatcher) {
         transactionRunner.run {
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
@@ -66,28 +67,102 @@ internal class DebtLoanAmendmentDelegate(
                 it.debtType != DebtType.FORMAL_LOAN &&
                         it.counterpartyName.trim().equals(normalizedName, ignoreCase = true)
             }
+            var insertedNewTargetDebt = false
             val targetDebt = allPersonal.firstOrNull { it.debtType == targetDebtType }
                 ?: run {
                     val isLent = targetDebtType == DebtType.LENT_TO_OTHER
-                    val newAccId = accountDao.insertAccount(
-                        AccountEntity(
-                            name = if (isLent) "Lent: $normalizedName" else "Owe: $normalizedName",
-                            type = if (isLent) AccountType.ASSET else AccountType.LIABILITY,
-                            subType = if (isLent) AccountSubType.RECEIVABLE else AccountSubType.PAYABLE
+                    val accountName =
+                        if (isLent) "Lent: $normalizedName" else "Owe: $normalizedName"
+                    val accountType = if (isLent) AccountType.ASSET else AccountType.LIABILITY
+                    val existingAccount = accountDao.getAllAccounts().firstOrNull {
+                        it.type == accountType && it.name.equals(accountName, ignoreCase = true)
+                    }
+                    val targetAccId = if (existingAccount != null) {
+                        if (!existingAccount.isActive) {
+                            throw IllegalArgumentException(
+                                "An archived account named '$accountName' already exists. Restore it from Settings -> Archived Items first."
+                            )
+                        }
+                        existingAccount.id
+                    } else {
+                        accountDao.insertAccount(
+                            AccountEntity(
+                                name = accountName,
+                                type = accountType,
+                                subType = if (isLent) AccountSubType.RECEIVABLE else AccountSubType.PAYABLE
+                            )
                         )
-                    )
-                    val newDebtId = debtLoanDao.insertDebtLoan(
-                        DebtLoanEntity(
-                            accountId = newAccId,
-                            counterpartyName = normalizedName,
-                            debtType = targetDebtType,
-                            principalAmount = roundedAmount,
-                            startDate = timestamp,
-                            notes = notes.trim()
+                    }
+                    debtLoanDao.getDebtLoanByAccountId(targetAccId) ?: run {
+                        insertedNewTargetDebt = true
+                        val newDebtId = debtLoanDao.insertDebtLoan(
+                            DebtLoanEntity(
+                                accountId = targetAccId,
+                                counterpartyName = normalizedName,
+                                debtType = targetDebtType,
+                                principalAmount = if (action == PersonalIouAction.LEND || action == PersonalIouAction.BORROW) {
+                                    roundedAmount
+                                } else {
+                                    0.0
+                                },
+                                startDate = timestamp,
+                                dueDate = dueDate,
+                                notes = notes.trim()
+                            )
                         )
-                    )
-                    debtLoanDao.getDebtLoanById(newDebtId)!!
+                        debtLoanDao.getDebtLoanById(newDebtId)!!
+                    }
                 }
+
+            val resolvedTargetAccount = accountDao.getAccountById(targetDebt.accountId)
+            if (resolvedTargetAccount != null && !resolvedTargetAccount.isActive) {
+                throw IllegalArgumentException(
+                    "An archived account named '${resolvedTargetAccount.name}' already exists. Restore it from Settings -> Archived Items first."
+                )
+            }
+
+            val priorDebtLeg = existing.legs.firstOrNull {
+                debtLoanDao.getDebtLoanByAccountId(it.accountId) != null
+            }
+            val priorDebt = priorDebtLeg?.let { debtLoanDao.getDebtLoanByAccountId(it.accountId) }
+            val priorWasPrincipalIncrease = priorDebt != null && (
+                    (priorDebt.debtType == DebtType.LENT_TO_OTHER && priorDebtLeg.entryType == EntryType.DEBIT) ||
+                            (priorDebt.debtType == DebtType.BORROWED_FROM_OTHER && priorDebtLeg.entryType == EntryType.CREDIT)
+                    )
+            val newIsPrincipalIncrease =
+                action == PersonalIouAction.LEND || action == PersonalIouAction.BORROW
+            val now = System.currentTimeMillis()
+            if (priorDebt != null && priorWasPrincipalIncrease && priorDebt.id != targetDebt.id) {
+                debtLoanDao.updateDebtLoan(
+                    priorDebt.copy(
+                        principalAmount = FinancialMathUtils.roundFiat(
+                            (priorDebt.principalAmount - priorDebtLeg.amount).coerceAtLeast(0.0)
+                        ),
+                        updatedAt = now
+                    )
+                )
+            }
+            if (!insertedNewTargetDebt) {
+                val removeOld =
+                    if (priorDebt != null && priorDebt.id == targetDebt.id && priorWasPrincipalIncrease) {
+                        priorDebtLeg.amount
+                    } else {
+                        0.0
+                    }
+                val addNew = if (newIsPrincipalIncrease) roundedAmount else 0.0
+                val delta = FinancialMathUtils.roundFiat(addNew - removeOld)
+                if (kotlin.math.abs(delta) > 0.0001 || (newIsPrincipalIncrease && dueDate != targetDebt.dueDate)) {
+                    debtLoanDao.updateDebtLoan(
+                        targetDebt.copy(
+                            principalAmount = FinancialMathUtils.roundFiat(
+                                (targetDebt.principalAmount + delta).coerceAtLeast(0.0)
+                            ),
+                            dueDate = if (newIsPrincipalIncrease) dueDate else targetDebt.dueDate,
+                            updatedAt = now
+                        )
+                    )
+                }
+            }
 
             val description = when (action) {
                 PersonalIouAction.LEND -> "Lent to $normalizedName"
@@ -231,7 +306,8 @@ internal class DebtLoanAmendmentDelegate(
         amount: Double,
         bankAccountId: Long,
         notes: String = "",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        dueDate: Long? = null
     ): Long = withContext(ioDispatcher) {
         transactionRunner.run {
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
@@ -285,7 +361,8 @@ internal class DebtLoanAmendmentDelegate(
         amount: Double,
         bankAccountId: Long,
         notes: String = "",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        dueDate: Long? = null
     ): Long = withContext(ioDispatcher) {
         transactionRunner.run {
             val roundedAmount = FinancialMathUtils.roundFiat(amount)

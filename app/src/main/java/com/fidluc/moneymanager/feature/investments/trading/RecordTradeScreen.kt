@@ -126,13 +126,13 @@ fun RecordTradeScreen(
     val finColors = MaterialTheme.financialColors
 
     var mode by remember { mutableStateOf(TradeEntryMode.BUY_HOLDING) }
-    var isNewScripMode by remember(initialSymbol, existingHoldings) {
+    var isNewScripMode by remember(initialSymbol) {
         mutableStateOf(existingHoldings.isEmpty() || (initialSymbol.isNotBlank() && existingHoldings.none {
             it.symbol.equals(initialSymbol, ignoreCase = true)
         }))
     }
     var showHoldingPickerSheet by remember { mutableStateOf(false) }
-    var selectedHolding by remember(initialSymbol, existingHoldings) {
+    var selectedHolding by remember(initialSymbol) {
         mutableStateOf(existingHoldings.find { it.symbol.equals(initialSymbol, ignoreCase = true) }
             ?: existingHoldings.firstOrNull())
     }
@@ -144,16 +144,16 @@ fun RecordTradeScreen(
         )
     }
 
-    var symbol by remember(initialSymbol, selectedHolding, isNewScripMode) {
+    var symbol by remember(initialSymbol) {
         mutableStateOf(if (!isNewScripMode && selectedHolding != null) selectedHolding!!.symbol else initialSymbol)
     }
-    var companyName by remember(initialCompanyName, selectedHolding, isNewScripMode) {
+    var companyName by remember(initialCompanyName) {
         mutableStateOf(if (!isNewScripMode && selectedHolding != null) selectedHolding!!.name else initialCompanyName)
     }
-    var assetType by remember(initialAssetType, selectedHolding, isNewScripMode) {
+    var assetType by remember(initialAssetType) {
         mutableStateOf(if (!isNewScripMode && selectedHolding != null) selectedHolding!!.assetType else initialAssetType)
     }
-    var priceText by remember(initialPrice, selectedHolding, isNewScripMode) {
+    var priceText by remember(initialPrice) {
         mutableStateOf(
             when {
                 initialPrice != null && initialPrice > 0.0 -> String.format(
@@ -197,29 +197,61 @@ fun RecordTradeScreen(
     var customGstText by remember { mutableStateOf("") }
     var customDpChargesText by remember { mutableStateOf("") }
     var showVoidConfirmSheet by remember { mutableStateOf(false) }
+    var hasInitializedFromHoldings by remember(initialSymbol, editingTrade?.id) {
+        mutableStateOf(editingTrade != null || existingHoldings.isNotEmpty())
+    }
+    LaunchedEffect(existingHoldings, initialSymbol, editingTrade?.id) {
+        if (editingTrade == null && !hasInitializedFromHoldings && existingHoldings.isNotEmpty()) {
+            val matched = if (initialSymbol.isNotBlank()) {
+                existingHoldings.find { it.symbol.equals(initialSymbol, ignoreCase = true) }
+            } else {
+                existingHoldings.firstOrNull()
+            }
+            if (matched != null) {
+                selectedHolding = matched
+                isNewScripMode = false
+                if (initialSymbol.isBlank() || symbol.equals(matched.symbol, ignoreCase = true)) {
+                    symbol = matched.symbol
+                    companyName = matched.name
+                    assetType = matched.assetType
+                    if (priceText.isBlank() && matched.currentPrice > 0.0) {
+                        priceText = String.format(Locale.US, "%.2f", matched.currentPrice)
+                    }
+                }
+            }
+            hasInitializedFromHoldings = true
+        }
+    }
+
     var preserveInitialEditCharges by remember(editingTrade?.id) {
         mutableStateOf(editingTrade != null)
+    }
+    var prefilledEditChargeSignature by remember(editingTrade?.id) {
+        mutableStateOf<String?>(null)
     }
 
     LaunchedEffect(editingTrade?.id) {
         val trade = editingTrade ?: return@LaunchedEffect
-        mode = when {
+        val resolvedMode = when {
             trade.intentTag == IntentTag.TRADING -> TradeEntryMode.OPEN_SWING
             trade.tradeType == TradeType.SELL -> TradeEntryMode.SELL_HOLDING
             else -> TradeEntryMode.BUY_HOLDING
         }
+        val formattedQty = if (trade.quantity % 1.0 == 0.0) {
+            trade.quantity.toLong().toString()
+        } else {
+            trade.quantity.toString()
+        }
+        val formattedPrice = String.format(Locale.US, "%.2f", trade.entryPrice)
+        mode = resolvedMode
         isNewScripMode = true
         selectedBrokerId = trade.accountId
         selectedSinkingFundAssetId = trade.sinkingFundAssetId
         symbol = trade.symbol
         companyName = trade.companyName
         assetType = trade.assetType
-        quantityText = if (trade.quantity % 1.0 == 0.0) {
-            trade.quantity.toLong().toString()
-        } else {
-            trade.quantity.toString()
-        }
-        priceText = String.format(Locale.US, "%.2f", trade.entryPrice)
+        quantityText = formattedQty
+        priceText = formattedPrice
         amountText = String.format(Locale.US, "%.2f", trade.quantity * trade.entryPrice)
         notes = trade.notes
         customBrokerageText = String.format(Locale.US, "%.2f", trade.brokerageFee)
@@ -228,13 +260,18 @@ fun RecordTradeScreen(
         customExchangeText = String.format(Locale.US, "%.2f", trade.exchangeTurnoverFee)
         customGstText = String.format(Locale.US, "%.2f", trade.gst)
         customDpChargesText = String.format(Locale.US, "%.2f", trade.dpCharges)
+        prefilledEditChargeSignature =
+            "${resolvedMode.name}|${formattedQty.toDoubleOrNull() ?: 0.0}|${formattedPrice.toDoubleOrNull() ?: 0.0}|0.0"
     }
 
-    // Live auto calculator for fees
-    LaunchedEffect(mode, qty, entryPrice, exitPrice) {
+    // Live auto calculator for fees (wait until user edits inputs when editing an existing trade)
+    LaunchedEffect(mode, qty, entryPrice, exitPrice, prefilledEditChargeSignature) {
         if (preserveInitialEditCharges) {
+            val currentSig = "${mode.name}|$qty|$entryPrice|$exitPrice"
+            if (prefilledEditChargeSignature == null || currentSig == prefilledEditChargeSignature) {
+                return@LaunchedEffect
+            }
             preserveInitialEditCharges = false
-            return@LaunchedEffect
         }
         val breakdown = when (mode) {
             TradeEntryMode.BUY_HOLDING -> TradingChargesCalculator.calculateLegCharges(
@@ -287,12 +324,15 @@ fun RecordTradeScreen(
         customGstText,
         customDpChargesText
     ) {
-        val brok = customBrokerageText.toDoubleOrNull() ?: 0.0
-        val stt = customSttText.toDoubleOrNull() ?: 0.0
-        val stamp = customStampDutyText.toDoubleOrNull() ?: 0.0
-        val exch = customExchangeText.toDoubleOrNull() ?: 0.0
-        val gst = customGstText.toDoubleOrNull() ?: 0.0
-        val dp = customDpChargesText.toDoubleOrNull() ?: 0.0
+        val parseFee: (String) -> Double = { raw ->
+            if (raw.isBlank()) 0.0 else raw.trim().toDoubleOrNull() ?: Double.NaN
+        }
+        val brok = parseFee(customBrokerageText)
+        val stt = parseFee(customSttText)
+        val stamp = parseFee(customStampDutyText)
+        val exch = parseFee(customExchangeText)
+        val gst = parseFee(customGstText)
+        val dp = parseFee(customDpChargesText)
         ParsedTradeCharges(
             brokerage = brok,
             stt = stt,
@@ -386,15 +426,17 @@ fun RecordTradeScreen(
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     )
-                    FilterChip(
-                        selected = mode == TradeEntryMode.COMPLETED_SWING,
-                        onClick = { mode = TradeEntryMode.COMPLETED_SWING },
-                        label = { Text("Past Swing", fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    if (editingTrade == null) {
+                        FilterChip(
+                            selected = mode == TradeEntryMode.COMPLETED_SWING,
+                            onClick = { mode = TradeEntryMode.COMPLETED_SWING },
+                            label = { Text("Past Swing", fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -675,11 +717,26 @@ fun RecordTradeScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             // 11. Submit Button
+            val chargesValid = finalBrokerage.isFinite() && finalBrokerage >= 0.0 &&
+                    finalStt.isFinite() && finalStt >= 0.0 &&
+                    finalStampDuty.isFinite() && finalStampDuty >= 0.0 &&
+                    finalExchange.isFinite() && finalExchange >= 0.0 &&
+                    finalGst.isFinite() && finalGst >= 0.0 &&
+                    finalDpCharges.isFinite() && finalDpCharges >= 0.0
             val isFormValid = symbol.isNotBlank() &&
                     qty.isFinite() && qty > 0.0 &&
                     entryPrice.isFinite() && entryPrice > 0.0 &&
                     selectedBrokerId > 0L &&
+                    chargesValid &&
                     (mode != TradeEntryMode.COMPLETED_SWING || (exitPrice.isFinite() && exitPrice > 0.0))
+
+            if (!chargesValid) {
+                Text(
+                    text = "Please enter valid non-negative numbers in the charges breakdown.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
 
             Button(
                 onClick = {

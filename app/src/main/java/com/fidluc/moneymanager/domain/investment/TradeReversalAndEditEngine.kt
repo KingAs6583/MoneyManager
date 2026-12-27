@@ -44,7 +44,7 @@ class TradeReversalAndEditEngine(
         if (jId != null && ledgerDao != null) {
             val journal = ledgerDao.getJournalEntryById(jId)
             if (journal != null && !journal.isVoided && journal.reversalOfId == null) {
-                ledgerDao.voidTransaction(jId, reason)
+                ledgerDao.voidTradeLinkedTransaction(jId, reason)
             }
         }
     }

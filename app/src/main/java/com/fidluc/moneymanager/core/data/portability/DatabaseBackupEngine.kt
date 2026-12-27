@@ -147,30 +147,66 @@ object DatabaseBackupEngine {
         liveDbFile: File,
         crossinline block: () -> T
     ): T {
+        return MoneyManagerDatabase.withMaintenanceLockBlocking {
+            withConsistentSnapshotLockHeld(database, liveDbFile, block)
+        }
+    }
+
+    internal inline fun <T> withConsistentSnapshotLockHeld(
+        database: MoneyManagerDatabase,
+        liveDbFile: File,
+        crossinline block: () -> T
+    ): T {
         val walFile = File("${liveDbFile.absolutePath}-wal")
         val maxAttempts = 3
-        return MoneyManagerDatabase.withMaintenanceLockBlocking {
-            val sdb = database.openHelper.writableDatabase
-            for (attempt in 1..maxAttempts) {
-                checkpointWal(database)
-                sdb.beginTransaction()
-                if (walFile.exists() && walFile.length() > 0L) {
-                    sdb.endTransaction()
-                    if (attempt == maxAttempts) {
-                        throw IllegalStateException(
-                            "Database WAL was modified concurrently during backup snapshot after $maxAttempts attempts."
-                        )
-                    }
-                    Thread.sleep(25L * attempt)
-                    continue
+        val sdb = database.openHelper.writableDatabase
+        for (attempt in 1..maxAttempts) {
+            checkpointWal(database)
+            sdb.beginTransaction()
+            if (walFile.exists() && walFile.length() > 0L) {
+                sdb.endTransaction()
+                if (attempt == maxAttempts) {
+                    throw IllegalStateException(
+                        "Database WAL was modified concurrently during backup snapshot after $maxAttempts attempts."
+                    )
                 }
-                return@withMaintenanceLockBlocking try {
-                    block()
-                } finally {
-                    sdb.endTransaction()
+                Thread.sleep(25L * attempt)
+                continue
+            }
+            return try {
+                block()
+            } finally {
+                sdb.endTransaction()
+            }
+        }
+        error("Unreachable snapshot retry state")
+    }
+
+    /**
+     * Snapshots the live database directly into [destFile] under a consistent WAL-checkpointed
+     * transaction barrier so callers like [LocalAutoBackupWorker] avoid creating a second
+     * plaintext temporary copy in cache.
+     */
+    internal fun snapshotDatabaseToFile(
+        context: Context,
+        database: MoneyManagerDatabase,
+        destFile: File
+    ) {
+        bumpExportMetadata(context, database)
+        val liveDbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
+        if (!liveDbFile.exists()) {
+            throw IllegalStateException("Live database file does not exist")
+        }
+        withConsistentSnapshotLock(database, liveDbFile) {
+            FileInputStream(liveDbFile).use { input ->
+                FileOutputStream(destFile).use { output ->
+                    BackupCryptoHelper.copyStream(
+                        sourceStream = input,
+                        destStream = output,
+                        totalBytes = liveDbFile.length()
+                    )
                 }
             }
-            error("Unreachable snapshot retry state")
         }
     }
 
@@ -251,7 +287,7 @@ object DatabaseBackupEngine {
             }
         } finally {
             if (tempSnapshotFile.exists()) {
-                tempSnapshotFile.delete()
+                secureWipeAndDelete(tempSnapshotFile)
             }
         }
 
@@ -337,7 +373,7 @@ object DatabaseBackupEngine {
             }
         } finally {
             if (tempSnapshotFile.exists()) {
-                tempSnapshotFile.delete()
+                secureWipeAndDelete(tempSnapshotFile)
             }
         }
 
@@ -461,8 +497,16 @@ object DatabaseBackupEngine {
                         }
                         val walFile = File("${liveDbFile.absolutePath}-wal")
                         val shmFile = File("${liveDbFile.absolutePath}-shm")
-                        if (walFile.exists()) walFile.delete()
-                        if (shmFile.exists()) shmFile.delete()
+                        if (walFile.exists() && !walFile.delete() && walFile.exists()) {
+                            throw IllegalStateException(
+                                "Failed to delete stale WAL file: ${walFile.absolutePath}"
+                            )
+                        }
+                        if (shmFile.exists() && !shmFile.delete() && shmFile.exists()) {
+                            throw IllegalStateException(
+                                "Failed to delete stale SHM file: ${shmFile.absolutePath}"
+                            )
+                        }
                         if (!stagedLiveFile.renameTo(liveDbFile)) {
                             stagedLiveFile.copyTo(liveDbFile, overwrite = true)
                             if (liveDbFile.length() != workingSqliteFile.length()) {
@@ -474,6 +518,7 @@ object DatabaseBackupEngine {
                     }
 
                     if (safetySnapshotFile.exists()) secureWipeAndDelete(safetySnapshotFile)
+                    if (workingSqliteFile.exists()) secureWipeAndDelete(workingSqliteFile)
 
                     // Ensure restarted process skips onboarding immediately after a successful restore
                     context.getSharedPreferences("app_config_sync", Context.MODE_PRIVATE)

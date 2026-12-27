@@ -239,6 +239,7 @@ private fun DetailSummaryRow(
 private data class LoanLegSummary(
     val principal: Double,
     val interest: Double,
+    val foreclosureCharges: Double,
     val isDisbursal: Boolean,
     val creditAmount: Double,
     val outflow: Double
@@ -261,16 +262,29 @@ private fun LoanRepaymentItemCard(
     ) {
         var principal = 0.0
         var interest = 0.0
+        var foreclosure = 0.0
         var disbursal = false
         var creditAmt = 0.0
         var outflow = 0.0
         for (leg in journalWithLegs.legs) {
             when (leg.entryType) {
                 EntryType.DEBIT -> {
-                    if (leg.accountId == loanAccountId && principal == 0.0) {
-                        principal = leg.amount
-                    } else if (leg.accountId in expenseAccountIds && interest == 0.0) {
-                        interest = leg.amount
+                    when {
+                        leg.accountId == loanAccountId -> principal += leg.amount
+                        leg.postingTag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_FORECLOSURE_CHARGE ->
+                            foreclosure += leg.amount
+
+                        leg.postingTag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST ->
+                            interest += leg.amount
+
+                        leg.accountId in expenseAccountIds -> {
+                            val lowerNotes = leg.notes.lowercase()
+                            if (lowerNotes.contains("foreclosure") || lowerNotes.contains("penalty")) {
+                                foreclosure += leg.amount
+                            } else {
+                                interest += leg.amount
+                            }
+                        }
                     }
                 }
 
@@ -284,10 +298,11 @@ private fun LoanRepaymentItemCard(
                 }
             }
         }
-        LoanLegSummary(principal, interest, disbursal, creditAmt, outflow)
+        LoanLegSummary(principal, interest, foreclosure, disbursal, creditAmt, outflow)
     }
     val principalAmount = legSummary.principal
     val interestAmount = legSummary.interest
+    val foreclosureAmount = legSummary.foreclosureCharges
     val isDisbursalOrOpening = legSummary.isDisbursal
     val loanCreditAmount = legSummary.creditAmount
     val totalCashOutflow = legSummary.outflow
@@ -332,7 +347,7 @@ private fun LoanRepaymentItemCard(
                         )
                     } else {
                         Text(
-                            text = "-" + formatter.format(if (totalCashOutflow > 0.0) totalCashOutflow else principalAmount + interestAmount),
+                            text = "-" + formatter.format(if (totalCashOutflow > 0.0) totalCashOutflow else principalAmount + interestAmount + foreclosureAmount),
                             style = MaterialTheme.financialTypography.small,
                             fontWeight = FontWeight.Bold,
                             color = finColors.expense
@@ -360,11 +375,12 @@ private fun LoanRepaymentItemCard(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
-            } else if (principalAmount > 0.0 || interestAmount > 0.0) {
+            } else if (principalAmount > 0.0 || interestAmount > 0.0 || foreclosureAmount > 0.0) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(
+                androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (principalAmount > 0.0) {
                         Surface(
@@ -391,6 +407,21 @@ private fun LoanRepaymentItemCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = finColors.expense,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (foreclosureAmount > 0.0) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = finColors.gold.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "Fee: ${formatter.format(foreclosureAmount)}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = finColors.gold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }

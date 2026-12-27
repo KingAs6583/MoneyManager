@@ -21,9 +21,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -85,10 +87,14 @@ fun InvestmentsScreen(
     val pagerState = rememberPagerState(initialPage = initialPage) { tabs.size }
     val coroutineScope = rememberCoroutineScope()
 
+    var lastAppliedInitialTab by rememberSaveable { mutableIntStateOf(initialTab) }
     LaunchedEffect(initialTab) {
-        val target = initialTab.coerceIn(0, tabs.lastIndex)
-        if (pagerState.currentPage != target) {
-            pagerState.scrollToPage(target)
+        if (initialTab != lastAppliedInitialTab) {
+            lastAppliedInitialTab = initialTab
+            val target = initialTab.coerceIn(0, tabs.lastIndex)
+            if (pagerState.currentPage != target) {
+                pagerState.scrollToPage(target)
+            }
         }
     }
 

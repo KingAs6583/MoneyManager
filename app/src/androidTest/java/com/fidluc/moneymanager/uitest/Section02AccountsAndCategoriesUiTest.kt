@@ -160,9 +160,11 @@ class Section02AccountsAndCategoriesUiTest {
             .performTextInput("25000")
         closeSoftKeyboard()
         composeRule.onNodeWithText("Create Account").performScrollTo().performClick()
+        composeRule.waitForContentDescription("Add Account or Asset")
         composeRule.waitForText("ICICI Savings")
 
         // Search filter (wait for debounced filter to hide HDFC Test)
+        composeRule.waitForContentDescription("Search")
         composeRule.onNodeWithContentDescription("Search").performClick()
         composeRule.onNode(hasSetTextAction()).performTextInput("ICICI")
         composeRule.waitUntil(timeoutMillis = 5_000L) {

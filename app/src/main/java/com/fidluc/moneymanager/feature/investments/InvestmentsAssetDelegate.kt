@@ -33,6 +33,7 @@ internal class InvestmentsAssetDelegate(
     private val onMessage: (String) -> Unit
 ) {
     private val isRegisterInFlight = AtomicBoolean(false)
+    private val isUpdateAssetInFlight = AtomicBoolean(false)
     private val depreciationInFlight = AtomicBoolean(false)
 
     fun registerCapitalizedAsset(
@@ -144,6 +145,7 @@ internal class InvestmentsAssetDelegate(
         notes: String,
         onSuccess: (() -> Unit)? = null
     ) {
+        if (!isUpdateAssetInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 if (purchaseCost != null && (!purchaseCost.isFinite() || purchaseCost <= 0.0)) {
@@ -154,15 +156,24 @@ internal class InvestmentsAssetDelegate(
                     onMessage("Salvage value must be a finite non-negative number.")
                     return@launch
                 }
+                if (usefulLifeMonths < 0) {
+                    onMessage("Useful life cannot be negative.")
+                    return@launch
+                }
                 if (!quantity.isFinite() || quantity <= 0.0) {
                     onMessage("Quantity must be a finite positive number.")
                     return@launch
                 }
                 val existing = assetRepository.getAssetById(assetId) ?: return@launch
+                val resolvedCost = purchaseCost ?: existing.purchaseCost
+                if (salvageValue > resolvedCost) {
+                    onMessage("Salvage value cannot exceed purchase cost.")
+                    return@launch
+                }
                 val updated = existing.copy(
                     assetName = name.trim(),
                     category = category,
-                    purchaseCost = purchaseCost ?: existing.purchaseCost,
+                    purchaseCost = resolvedCost,
                     salvageValue = salvageValue,
                     usefulLifeMonths = usefulLifeMonths,
                     depreciationMethod = depreciationMethod,
@@ -178,6 +189,8 @@ internal class InvestmentsAssetDelegate(
                 onSuccess?.invoke()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update asset")
+            } finally {
+                isUpdateAssetInFlight.set(false)
             }
         }
     }

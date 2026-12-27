@@ -79,7 +79,8 @@ internal fun IncomeTriageCard(
         }
     }
     var salaryEmployerLabel by remember { mutableStateOf("") }
-    var customSalaryCategory by remember { mutableStateOf<AccountEntity?>(null) }
+    var customSalaryCategoryId by remember { mutableStateOf<Long?>(null) }
+    var customSalaryCategoryName by remember { mutableStateOf<String?>(null) }
     var saveRule by remember { mutableStateOf(true) }
     val totalAmount by remember(allRows) {
         derivedStateOf {
@@ -137,7 +138,7 @@ internal fun IncomeTriageCard(
                     ) {
                         Text(
                             text = when (group.kind) {
-                                IncomeTriageKind.SALARY -> "Salary → ${customSalaryCategory?.name ?: salaryEmployerLabel.ifBlank { "Salary & Wages" }}"
+                                IncomeTriageKind.SALARY -> "Salary → ${customSalaryCategoryName ?: salaryEmployerLabel.ifBlank { "Salary & Wages" }}"
                                 IncomeTriageKind.DIVIDEND -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Dividend Income"
                                 IncomeTriageKind.INTEREST -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Interest Income"
                                 IncomeTriageKind.CASHBACK -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Rewards & Cashback"
@@ -151,7 +152,8 @@ internal fun IncomeTriageCard(
                                 value = salaryEmployerLabel,
                                 onValueChange = {
                                     salaryEmployerLabel = it
-                                    customSalaryCategory = null
+                                    customSalaryCategoryId = null
+                                    customSalaryCategoryName = null
                                 },
                                 label = { Text("Employer Sub-category (Optional, under Salary & Wages)") },
                                 placeholder = { Text("Leave blank to use Salary & Wages") },
@@ -161,8 +163,8 @@ internal fun IncomeTriageCard(
                             TextButton(
                                 onClick = {
                                     onCreateCategoryClick(SystemCategoryProvisioner.PARENT_SALARY_WAGES) { id, name ->
-                                        customSalaryCategory =
-                                            incomeCategories.firstOrNull { it.id == id }
+                                        customSalaryCategoryId = id
+                                        customSalaryCategoryName = name
                                         salaryEmployerLabel = name
                                     }
                                 }
@@ -207,7 +209,7 @@ internal fun IncomeTriageCard(
                             val chosen = group.rows.filter { checkedMap[it.stagedId] != false }
                             if (chosen.isEmpty()) return@mapNotNull null
                             val subName = when (group.kind) {
-                                IncomeTriageKind.SALARY -> customSalaryCategory?.name
+                                IncomeTriageKind.SALARY -> customSalaryCategoryName
                                     ?: salaryEmployerLabel.trim()
                                         .ifBlank { SystemCategoryProvisioner.PARENT_SALARY_WAGES }
 
@@ -215,7 +217,7 @@ internal fun IncomeTriageCard(
                             }
                             val catId =
                                 if (group.kind == IncomeTriageKind.SALARY && salaryEmployerLabel.isNotBlank()) {
-                                    customSalaryCategory?.id
+                                    customSalaryCategoryId
                                 } else {
                                     group.existingCategoryId
                                 }

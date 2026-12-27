@@ -52,6 +52,8 @@ data class PersonDebtDetailUiState(
     val selectedDateMillis: Long = System.currentTimeMillis(),
     val periodInflow: Double = 0.0,
     val periodOutflow: Double = 0.0,
+    val unrecoveredWriteOffAmount: Double = 0.0,
+    val hasMore: Boolean = false,
     val isLoading: Boolean = false
 )
 
@@ -71,6 +73,8 @@ class PersonDebtDetailViewModel(
     private val isPrincipalInFlight = AtomicBoolean(false)
     private val isWriteOffInFlight = AtomicBoolean(false)
     private val isRecoveryInFlight = AtomicBoolean(false)
+    private val isReopenInFlight = AtomicBoolean(false)
+    private val isExtendDueInFlight = AtomicBoolean(false)
 
     private val monthFormat = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat =
@@ -83,6 +87,7 @@ class PersonDebtDetailViewModel(
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(AccountDetailViewMode.ALL_TIME)
+    private val _allTimeLimit = MutableStateFlow(100)
 
     // Resolved Target Account ID
     private val targetAccountIdFlow = MutableStateFlow(accountId)
@@ -109,7 +114,8 @@ class PersonDebtDetailViewModel(
     private data class DebtRangeQueryKey(
         val calendar: Calendar,
         val mode: AccountDetailViewMode,
-        val accountId: Long?
+        val accountId: Long?,
+        val limit: Int
     )
 
     private data class DebtRangePeriodData(
@@ -119,28 +125,32 @@ class PersonDebtDetailViewModel(
         val transactions: List<JournalWithLegs>,
         val totalDebit: Double,
         val totalCredit: Double,
-        val internalReinstatementDebit: Double
+        val internalReinstatementDebit: Double,
+        val hasMore: Boolean
     )
 
     private val rangeFlow = combine(
         _calendar,
         _viewMode,
-        targetAccountIdFlow
-    ) { cal, mode, resolvedAccId ->
-        DebtRangeQueryKey(cal, mode, resolvedAccId)
-    }.flatMapLatest { (cal, mode, resolvedAccId) ->
+        targetAccountIdFlow,
+        _allTimeLimit
+    ) { cal, mode, resolvedAccId, allTimeLimit ->
+        DebtRangeQueryKey(cal, mode, resolvedAccId, allTimeLimit)
+    }.flatMapLatest { (cal, mode, resolvedAccId, allTimeLimit) ->
         if (resolvedAccId == null || resolvedAccId <= 0L) {
-            flowOf(DebtRangePeriodData(mode, "All Time", 0L, emptyList(), 0.0, 0.0, 0.0))
+            flowOf(DebtRangePeriodData(mode, "All Time", 0L, emptyList(), 0.0, 0.0, 0.0, false))
         } else {
             val startTime: Long
             val endTime: Long
             val label: String
+            val queryLimit: Int
 
             when (mode) {
                 AccountDetailViewMode.ALL_TIME -> {
                     startTime = 0L
                     endTime = Long.MAX_VALUE
                     label = "All Time"
+                    queryLimit = allTimeLimit
                 }
 
                 AccountDetailViewMode.MONTH -> {
@@ -164,6 +174,7 @@ class PersonDebtDetailViewModel(
                     endTime = endCal.timeInMillis
 
                     label = monthFormat.get()!!.format(monthCal.time)
+                    queryLimit = 5000
                 }
 
                 AccountDetailViewMode.DAY -> {
@@ -182,6 +193,7 @@ class PersonDebtDetailViewModel(
                     endTime = endCal.timeInMillis
 
                     label = dayFormat.get()!!.format(dayCal.time)
+                    queryLimit = 5000
                 }
             }
 
@@ -190,7 +202,7 @@ class PersonDebtDetailViewModel(
                     resolvedAccId,
                     startTime,
                     endTime,
-                    limit = 100
+                    limit = queryLimit
                 ),
                 transactionRepository.observeAccountLegTotalInRange(
                     resolvedAccId,
@@ -210,6 +222,9 @@ class PersonDebtDetailViewModel(
                     endTime
                 )
             ) { txList, totalDebit, totalCredit, internalReinstatementDebit ->
+                val hasMore = mode == AccountDetailViewMode.ALL_TIME &&
+                        txList.size >= queryLimit &&
+                        queryLimit < 5000
                 DebtRangePeriodData(
                     mode = mode,
                     label = label,
@@ -217,10 +232,16 @@ class PersonDebtDetailViewModel(
                     transactions = txList,
                     totalDebit = totalDebit,
                     totalCredit = totalCredit,
-                    internalReinstatementDebit = internalReinstatementDebit
+                    internalReinstatementDebit = internalReinstatementDebit,
+                    hasMore = hasMore
                 )
             }
         }
+    }
+
+    private val unrecoveredWriteOffFlow: Flow<Double> = targetAccountIdFlow.flatMapLatest { id ->
+        if (id != null && id > 0L) debtLoanRepository.observeUnrecoveredBadDebtWriteOff(id)
+        else flowOf(0.0)
     }
 
     val uiState: StateFlow<PersonDebtDetailUiState> = combine(
@@ -229,8 +250,9 @@ class PersonDebtDetailViewModel(
             if (id != null && id > 0L) accountRepository.observeAccount(id) else flowOf(null)
         },
         rangeFlow,
-        accountRepository.observeAllAccountsIncludingArchived()
-    ) { summary, account, rangeData, allAccounts ->
+        accountRepository.observeAllAccountsIncludingArchived(),
+        unrecoveredWriteOffFlow
+    ) { summary, account, rangeData, allAccounts, unrecoveredWriteOff ->
         val mode = rangeData.mode
         val label = rangeData.label
         val dateMillis = rangeData.dateMillis
@@ -268,6 +290,8 @@ class PersonDebtDetailViewModel(
             // DEBIT on Receivable (lent by you) or Payable (paid back by you) = cash OUT
             periodInflow = rangeData.totalCredit,
             periodOutflow = adjustedOutflow,
+            unrecoveredWriteOffAmount = unrecoveredWriteOff.coerceAtLeast(0.0),
+            hasMore = rangeData.hasMore,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -277,7 +301,12 @@ class PersonDebtDetailViewModel(
     )
 
     fun setViewMode(mode: AccountDetailViewMode) {
+        _allTimeLimit.value = 100
         _viewMode.value = mode
+    }
+
+    fun loadMoreTransactions() {
+        _allTimeLimit.value = (_allTimeLimit.value + 100).coerceAtMost(5000)
     }
 
     fun onPreviousPeriod() {
@@ -382,12 +411,15 @@ class PersonDebtDetailViewModel(
     fun reopenDebt() {
         val targetDebtId = uiState.value.summary?.id ?: 0L
         if (targetDebtId <= 0L) return
+        if (!isReopenInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.updateDebtStatus(targetDebtId, DebtStatus.ACTIVE)
                 _userMessage.trySend("Account reopened.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to reopen")
+            } finally {
+                isReopenInFlight.set(false)
             }
         }
     }
@@ -438,12 +470,15 @@ class PersonDebtDetailViewModel(
 
     fun extendDueDate(newDueDate: Long) {
         val summary = uiState.value.summary ?: return
+        if (!isExtendDueInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 debtLoanRepository.extendDueDate(summary.id, newDueDate)
                 _userMessage.trySend("Due date updated")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to extend due date")
+            } finally {
+                isExtendDueInFlight.set(false)
             }
         }
     }

@@ -252,7 +252,10 @@ fun FyOperationProgressSheet(
     state: FyCloseProgressUiState,
     modifier: Modifier = Modifier
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { false }
+    )
     MoneyManagerModalBottomSheet(
         onDismissRequest = {},
         sheetState = sheetState,

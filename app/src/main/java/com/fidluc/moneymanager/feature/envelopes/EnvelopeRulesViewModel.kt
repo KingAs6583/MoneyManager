@@ -55,12 +55,16 @@ class EnvelopeRulesViewModel(
 
         activeCategories.map { cat ->
             val catRules = rulesByCatId[cat.id].orEmpty()
-            val totalPct = catRules
-                .filter { it.ruleType == RuleType.PERCENTAGE && it.isActive }
-                .sumOf { it.allocationValue }
-            val totalFixed = catRules
-                .filter { it.ruleType == RuleType.FIXED_AMOUNT && it.isActive }
-                .sumOf { it.allocationValue }
+            val totalPct = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                catRules
+                    .filter { it.ruleType == RuleType.PERCENTAGE && it.isActive }
+                    .sumOf { it.allocationValue }
+            )
+            val totalFixed = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                catRules
+                    .filter { it.ruleType == RuleType.FIXED_AMOUNT && it.isActive }
+                    .sumOf { it.allocationValue }
+            )
 
             IncomeCategoryRulesItem(
                 category = cat,
@@ -77,24 +81,31 @@ class EnvelopeRulesViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+    private val inFlightRuleIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
 
     fun deleteRule(rule: EnvelopeRuleEntity) {
+        if (!inFlightRuleIds.add(rule.id)) return
         viewModelScope.launch {
             try {
                 envelopeRepository.deleteRule(rule)
                 _userMessage.trySend("Rule deleted")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete rule")
+            } finally {
+                inFlightRuleIds.remove(rule.id)
             }
         }
     }
 
     fun toggleRuleActive(rule: EnvelopeRuleEntity) {
+        if (!inFlightRuleIds.add(rule.id)) return
         viewModelScope.launch {
             try {
                 envelopeRepository.updateRule(rule.copy(isActive = !rule.isActive))
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update rule")
+            } finally {
+                inFlightRuleIds.remove(rule.id)
             }
         }
     }

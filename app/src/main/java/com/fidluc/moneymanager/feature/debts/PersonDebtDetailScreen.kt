@@ -202,7 +202,7 @@ fun PersonDebtDetailScreen(
                                                 showWriteOffSheet = true
                                             }
                                         )
-                                    } else if (summary.status == DebtStatus.SETTLED) {
+                                    } else if (summary.status == DebtStatus.SETTLED && uiState.unrecoveredWriteOffAmount > 0.005) {
                                         TopBarOverflowMenuItem(
                                             text = "Recover Bad Debt",
                                             icon = Icons.Filled.Restore,
@@ -512,6 +512,18 @@ fun PersonDebtDetailScreen(
                                 onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                             )
                         }
+                        if (uiState.hasMore) {
+                            item(key = "load_more_debt_tx") {
+                                OutlinedButton(
+                                    onClick = { viewModel.loadMoreTransactions() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Text("Load More Transactions")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -704,8 +716,18 @@ fun PersonDebtDetailScreen(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
+                val maxRecoverable = uiState.unrecoveredWriteOffAmount
+                val parsedAmt = recoverAmountText.toDoubleOrNull()
+                val isRecoveryInputError = recoverAmountText.isNotBlank() && (
+                        parsedAmt == null || !parsedAmt.isFinite() || parsedAmt <= 0.0 ||
+                                parsedAmt > maxRecoverable + 0.005
+                        )
                 Text(
-                    text = "Record money recovered from ${summary.counterpartyName} as Bad Debt Recovery income.",
+                    text = "Record money recovered from ${summary.counterpartyName} as Bad Debt Recovery income (max ${
+                        formatter.formatExact(
+                            maxRecoverable
+                        )
+                    }).",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -714,6 +736,18 @@ fun PersonDebtDetailScreen(
                     onValueChange = { recoverAmountText = it },
                     label = "Recovered Amount",
                     placeholder = "0.00",
+                    isError = isRecoveryInputError,
+                    supportingText = if (isRecoveryInputError) {
+                        {
+                            Text(
+                                "Enter an amount between 0.01 and ${
+                                    formatter.formatExact(
+                                        maxRecoverable
+                                    )
+                                }"
+                            )
+                        }
+                    } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -760,14 +794,18 @@ fun PersonDebtDetailScreen(
                     ) {
                         Text("Cancel", maxLines = 1, softWrap = false)
                     }
-                    val parsedAmt = recoverAmountText.toDoubleOrNull() ?: 0.0
+                    val recoveryAmt = parsedAmt ?: 0.0
+                    val isRecoveryValid = recoveryAmt.isFinite() &&
+                            recoveryAmt > 0.0 &&
+                            recoveryAmt <= maxRecoverable + 0.005
                     Button(
                         onClick = {
                             val bankId = selectedBankId ?: return@Button
-                            viewModel.recoverBadDebt(parsedAmt, bankId, recoverNote)
+                            if (!isRecoveryValid) return@Button
+                            viewModel.recoverBadDebt(recoveryAmt, bankId, recoverNote)
                             showRecoverSheet = false
                         },
-                        enabled = parsedAmt > 0.0 && selectedBankId != null,
+                        enabled = isRecoveryValid && selectedBankId != null,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.financialColors.income),
                         modifier = Modifier

@@ -428,7 +428,7 @@ object BankStatementParser {
             rowIndex++
             if (rowIndex < mapping.headerRowIndex) return@forEachRow
             if (tokens.isEmpty()) return@forEachRow
-            if (isLikelyHeaderRow(tokens, mapping)) return@forEachRow
+            if (isLikelyHeaderRow(tokens, mapping, hasPending = pending != null)) return@forEachRow
             if (isFooterOrSummaryRow(tokens)) return@forEachRow
 
             val rawDate = tokens.getOrNull(mapping.dateIndex)?.trim().orEmpty()
@@ -543,13 +543,19 @@ object BankStatementParser {
         return if (mapping.flipSigns) rawPair.second to rawPair.first else rawPair
     }
 
-    private fun isLikelyHeaderRow(tokens: List<String>, mapping: StatementColumnMapping): Boolean {
+    private fun isLikelyHeaderRow(
+        tokens: List<String>,
+        mapping: StatementColumnMapping,
+        hasPending: Boolean
+    ): Boolean {
         val dateCol = tokens.getOrNull(mapping.dateIndex)?.trim()?.lowercase(Locale.ROOT).orEmpty()
         if (dateCol == "date" || dateCol.contains("txn date") || dateCol.contains("tran date") ||
             dateCol.contains("value date") || dateCol.contains("post date") || dateCol.contains("posting date")
         ) {
             return true
         }
+        // Preserve wrapped continuation rows with blank date whose narration mentions header words.
+        if (hasPending && dateCol.isBlank()) return false
         val (debit, credit) = resolveDebitCredit(tokens, mapping)
         if (debit > 0.0 || credit > 0.0) return false
         val descCol = tokens.getOrNull(mapping.descIndex)?.lowercase(Locale.ROOT).orEmpty()

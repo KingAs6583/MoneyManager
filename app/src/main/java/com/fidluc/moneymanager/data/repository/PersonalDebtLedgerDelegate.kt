@@ -68,7 +68,8 @@ internal class PersonalDebtLedgerDelegate(
                     accountId = badDebtExpenseId,
                     amount = roundedAmount,
                     entryType = EntryType.DEBIT,
-                    notes = cleanNotes
+                    notes = cleanNotes,
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.BAD_DEBT_WRITE_OFF
                 ),
                 LedgerEntryEntity(
                     journalId = 0,
@@ -106,6 +107,15 @@ internal class PersonalDebtLedgerDelegate(
 
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
             require(roundedAmount > 0.0) { "Recovery amount must be at least 0.01" }
+            val unrecoveredWriteOff = FinancialMathUtils.roundFiat(
+                debtLoanDao.getUnrecoveredBadDebtWriteOffSync(debt.accountId).coerceAtLeast(0.0)
+            )
+            require(unrecoveredWriteOff > 0.005) {
+                "No prior bad debt write-off exists for this contact."
+            }
+            require(roundedAmount <= unrecoveredWriteOff + 0.005) {
+                "Recovery amount ($roundedAmount) exceeds unrecovered write-off ($unrecoveredWriteOff)."
+            }
             val recoveryIncomeId = SystemCategoryProvisioner.ensureSystemCategory(
                 accountDao = accountDao,
                 parentName = SystemCategoryProvisioner.PARENT_FINANCE_DEBT_INCOME,

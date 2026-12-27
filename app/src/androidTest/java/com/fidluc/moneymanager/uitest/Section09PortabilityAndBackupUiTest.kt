@@ -347,7 +347,7 @@ class Section09PortabilityAndBackupUiTest {
             nodes[nodes.fetchSemanticsNodes().lastIndex].performClick()
         }
         composeRule.waitForIdle()
-        composeRule.waitForText("Select CSV / OFX / Excel / PDF")
+        composeRule.waitForText("Select CSV / Excel / PDF")
 
         // Pending staged rows trigger the Resume Sandbox banner CTA
         composeRule.waitForText("Review Sandbox (3 pending)")

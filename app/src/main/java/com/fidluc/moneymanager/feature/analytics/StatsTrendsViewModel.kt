@@ -53,7 +53,20 @@ class StatsTrendsViewModel(
     private val _currentMonthKey = MutableStateFlow(currentMonthKey())
     private val _trendsTimeframeState = MutableStateFlow(TrendsTimeframeState())
     private val _trendsComparisonRanges = MutableStateFlow<TrendsComparisonRanges?>(null)
+    private val _pendingCompareRangeA = MutableStateFlow<Pair<Long, Long>?>(null)
+    private val _pendingCompareRangeB = MutableStateFlow<Pair<Long, Long>?>(null)
     private val _expandedTrendWindow = MutableStateFlow<Pair<String, Pair<Long, Long>>?>(null)
+
+    val pendingCompareRangeA: StateFlow<Pair<Long, Long>?> = _pendingCompareRangeA
+    val pendingCompareRangeB: StateFlow<Pair<Long, Long>?> = _pendingCompareRangeB
+
+    fun updatePendingCompareRangeA(startMillis: Long, endMillis: Long) {
+        _pendingCompareRangeA.value = startMillis to endMillis
+    }
+
+    fun updatePendingCompareRangeB(startMillis: Long, endMillis: Long) {
+        _pendingCompareRangeB.value = startMillis to endMillis
+    }
 
     fun refreshCurrentPeriod() {
         _currentMonthKey.value = currentMonthKey()
@@ -245,6 +258,8 @@ class StatsTrendsViewModel(
 
     fun clearTrendsCustomComparison() {
         _trendsComparisonRanges.value = null
+        _pendingCompareRangeA.value = null
+        _pendingCompareRangeB.value = null
     }
 
     companion object {

@@ -381,7 +381,9 @@ class StatsTabsDeepUiTest {
         composeRule.waitForText("CATEGORIES")
         composeRule.waitForText("Total Spent")
         composeRule.onAllNodesWithText("Groceries", substring = true).onFirst().assertIsDisplayed()
+        scrollToText("Dining", substring = true)
         composeRule.onAllNodesWithText("Dining", substring = true).onFirst().assertIsDisplayed()
+        scrollToText("Income ·", substring = true)
 
         // Toggle Expenses <-> Income domain
         composeRule.onNodeWithText("Income ·", substring = true).performClick()

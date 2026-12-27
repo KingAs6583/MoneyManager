@@ -130,13 +130,45 @@ fun AddSecurityPositionScreen(
         SECURITY_ASSET_TYPES
     val compoundingOptions = COMPOUNDING_OPTIONS
 
-    val isFormValid = remember(isFixedDeposit, symbol, buyPriceText, quantityText) {
+    val isFormValid = remember(
+        isFixedDeposit,
+        isBond,
+        isFixedIncome,
+        isOpeningBalance,
+        symbol,
+        buyPriceText,
+        quantityText,
+        interestRateText,
+        tenureMonthsText,
+        faceValueText,
+        brokerageFeeText,
+        taxesText,
+        selectedPayoutBankAccountId,
+        selectedBrokerAccountId
+    ) {
+        val price = buyPriceText.toDoubleOrNull()
+        val qty = quantityText.toDoubleOrNull()
+        val rateValid = interestRateText.isBlank() ||
+                (interestRateText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
+        val tenureValid = tenureMonthsText.isBlank() ||
+                (tenureMonthsText.trim().toIntOrNull()?.let { it > 0 } == true)
+        val faceValueValid = !isBond || faceValueText.isBlank() ||
+                (faceValueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true)
+        val feeValid = isOpeningBalance || isFixedIncome || brokerageFeeText.isBlank() ||
+                (brokerageFeeText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
+        val taxValid = isOpeningBalance || isFixedIncome || taxesText.isBlank() ||
+                (taxesText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
         if (isFixedDeposit) {
-            symbol.isNotBlank() && (buyPriceText.toDoubleOrNull() ?: 0.0) > 0.0
+            symbol.isNotBlank() &&
+                    price != null && price.isFinite() && price > 0.0 &&
+                    rateValid && tenureValid &&
+                    (isOpeningBalance || selectedPayoutBankAccountId != null)
         } else {
             symbol.isNotBlank() &&
-                    (quantityText.toDoubleOrNull() ?: 0.0) > 0.0 &&
-                    (buyPriceText.toDoubleOrNull() ?: 0.0) > 0.0
+                    qty != null && qty.isFinite() && qty > 0.0 &&
+                    price != null && price.isFinite() && price > 0.0 &&
+                    rateValid && tenureValid && faceValueValid && feeValid && taxValid &&
+                    (isOpeningBalance || selectedBrokerAccountId != null)
         }
     }
 
@@ -260,22 +292,34 @@ fun AddSecurityPositionScreen(
 
             Button(
                 onClick = {
-                    val rate = interestRateText.toDoubleOrNull() ?: 0.0
-                    val tenureMonths = tenureMonthsText.toIntOrNull() ?: 12
+                    val rate =
+                        if (interestRateText.isBlank()) 0.0 else (interestRateText.toDoubleOrNull()
+                            ?: return@Button)
+                    val tenureMonths =
+                        if (tenureMonthsText.isBlank()) 12 else (tenureMonthsText.trim()
+                            .toIntOrNull()?.takeIf { it > 0 } ?: return@Button)
                     val maturityDate = Calendar.getInstance().apply {
                         timeInMillis = startTimestamp
                         add(Calendar.MONTH, tenureMonths)
                     }.timeInMillis
                     val fees =
-                        if (isOpeningBalance) 0.0 else (brokerageFeeText.toDoubleOrNull() ?: 0.0)
-                    val taxes = if (isOpeningBalance) 0.0 else (taxesText.toDoubleOrNull() ?: 0.0)
+                        if (isOpeningBalance || isFixedIncome || brokerageFeeText.isBlank()) 0.0
+                        else (brokerageFeeText.toDoubleOrNull()
+                            ?.takeIf { it.isFinite() && it >= 0.0 } ?: return@Button)
+                    val taxes =
+                        if (isOpeningBalance || isFixedIncome || taxesText.isBlank()) 0.0
+                        else (taxesText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                            ?: return@Button)
 
                     when {
                         isFixedDeposit -> {
-                            val principal = buyPriceText.toDoubleOrNull() ?: 0.0
+                            val principal =
+                                buyPriceText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                                    ?: return@Button
                             val fdFundingAccountId =
-                                if (isOpeningBalance) null else selectedPayoutBankAccountId
-                            if (symbol.isNotBlank() && principal > 0.0) {
+                                if (isOpeningBalance) null else (selectedPayoutBankAccountId
+                                    ?: return@Button)
+                            if (symbol.isNotBlank()) {
                                 onConfirm(
                                     symbol,
                                     name.ifBlank { symbol },

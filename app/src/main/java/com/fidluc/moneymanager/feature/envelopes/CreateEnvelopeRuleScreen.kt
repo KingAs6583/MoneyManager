@@ -67,6 +67,7 @@ fun CreateEnvelopeRuleScreen(
     var selectedTargetEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var selectedSpilloverEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var preservedArchivedSpilloverId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
+    var didPrefillScalars by remember(existingRule?.id) { mutableStateOf(false) }
     var didPrefillExisting by remember(existingRule?.id) { mutableStateOf(false) }
     var selectedRuleType by remember { mutableStateOf(RuleType.PERCENTAGE) }
     var valueText by remember { mutableStateOf("") }
@@ -85,20 +86,29 @@ fun CreateEnvelopeRuleScreen(
         if (existingRule != null) {
             if (!didPrefillExisting) {
                 val rule = existingRule!!
-                selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
-                selectedTargetEnvelope = envelopes.find { it.id == rule.envelopeId }
-                val activeSpillover =
-                    rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
-                selectedSpilloverEnvelope = activeSpillover
-                preservedArchivedSpilloverId =
-                    if (rule.spilloverEnvelopeId != null && activeSpillover == null) {
-                        rule.spilloverEnvelopeId
-                    } else {
-                        null
-                    }
-                selectedRuleType = rule.ruleType
-                valueText = rule.allocationValue.toString()
-                priorityText = rule.priority.toString()
+                if (!didPrefillScalars) {
+                    selectedRuleType = rule.ruleType
+                    valueText = rule.allocationValue.toString()
+                    priorityText = rule.priority.toString()
+                    didPrefillScalars = true
+                }
+                if (selectedCategory == null) {
+                    selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
+                }
+                if (selectedTargetEnvelope == null) {
+                    selectedTargetEnvelope = envelopes.find { it.id == rule.envelopeId }
+                }
+                if (selectedSpilloverEnvelope == null) {
+                    val activeSpillover =
+                        rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
+                    selectedSpilloverEnvelope = activeSpillover
+                    preservedArchivedSpilloverId =
+                        if (rule.spilloverEnvelopeId != null && activeSpillover == null) {
+                            rule.spilloverEnvelopeId
+                        } else {
+                            null
+                        }
+                }
                 if (incomeCategories.isNotEmpty() && envelopes.isNotEmpty()) {
                     didPrefillExisting = true
                 }
@@ -285,7 +295,12 @@ fun CreateEnvelopeRuleScreen(
                     val cat = selectedCategory
                     val targetEnv = selectedTargetEnvelope
                     val value = valueText.toDoubleOrNull() ?: 0.0
-                    val priority = (priorityText.toIntOrNull() ?: 1).coerceAtLeast(1)
+                    val priorityTrimmed = priorityText.trim()
+                    val parsedPriority =
+                        if (priorityTrimmed.isEmpty()) 1 else priorityTrimmed.toIntOrNull()
+                    if (parsedPriority == null || parsedPriority < 1) {
+                        return@Button
+                    }
 
                     if (cat != null && targetEnv != null && value.isFinite() && value > 0.0) {
                         viewModel.saveRule(
@@ -293,7 +308,7 @@ fun CreateEnvelopeRuleScreen(
                             envelopeId = targetEnv.id,
                             ruleType = selectedRuleType,
                             allocationValue = value,
-                            priority = priority,
+                            priority = parsedPriority,
                             spilloverEnvelopeId = selectedSpilloverEnvelope?.id
                                 ?: preservedArchivedSpilloverId,
                             onSuccess = onNavigateBack
@@ -303,7 +318,9 @@ fun CreateEnvelopeRuleScreen(
                 enabled = !isSaving &&
                         selectedCategory != null &&
                         selectedTargetEnvelope != null &&
-                        (valueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true),
+                        (valueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true) &&
+                        (priorityText.isBlank() || (priorityText.trim().toIntOrNull()
+                            ?.let { it >= 1 } == true)),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier

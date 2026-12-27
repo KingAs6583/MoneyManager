@@ -201,12 +201,17 @@ class FinancialReportsViewModel(
         if (!_isExporting.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val state = uiState.value
-                val startTime = state.computedStartDate
-                val endTime = state.computedEndDate
-                val currency = state.currencySymbol
+                val config = _reportsConfig.value
+                val fyStartMonthStr = appSettingsDataStore.fiscalYearStartMonthFlow.first()
+                val (startTime, endTime) = calculateDateRange(
+                    preset = config.selectedDatePreset,
+                    customStart = config.customStartDate,
+                    customEnd = config.customEndDate,
+                    fiscalYearStartMonth = fyStartMonthStr
+                )
+                val currency = uiState.value.currencySymbol
 
-                if (state.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
+                if (config.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
                     var exportedCount = 0
                     val taxPolicyConfig = appSettingsDataStore.taxPolicyConfigFlow.first()
                     val savedTaxpayerType = appSettingsDataStore.taxpayerTypeFlow.first()
@@ -239,7 +244,7 @@ class FinancialReportsViewModel(
                         "Fiscal-Year Workbook (.xlsx) exported ($exportedCount transactions)."
                     )
                 } else {
-                    val csvContent = when (state.selectedReportType) {
+                    val csvContent = when (config.selectedReportType) {
                         ReportType.PNL -> dataPortabilityRepository.generatePnlReport(
                             startTime,
                             endTime,
@@ -280,7 +285,7 @@ class FinancialReportsViewModel(
                     val fileName = resolveExportDisplayName(
                         context = appContext,
                         uri = uri,
-                        fallback = "${state.selectedReportType.name.lowercase()}.csv"
+                        fallback = "${config.selectedReportType.name.lowercase()}.csv"
                     )
                     _lastExportedFile.value = LastExportedFile(
                         fileName = fileName,
@@ -289,7 +294,7 @@ class FinancialReportsViewModel(
                         canOpenDirectly = true
                     )
                     _userMessage.trySend(
-                        "${state.selectedReportType.displayName} exported successfully."
+                        "${config.selectedReportType.displayName} exported successfully."
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -303,6 +308,22 @@ class FinancialReportsViewModel(
     }
 
     companion object {
+        fun localMillisToUtcMidnight(localMillis: Long): Long {
+            val localCal = Calendar.getInstance().apply { timeInMillis = localMillis }
+            return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                clear()
+                set(
+                    localCal.get(Calendar.YEAR),
+                    localCal.get(Calendar.MONTH),
+                    localCal.get(Calendar.DAY_OF_MONTH),
+                    0,
+                    0,
+                    0
+                )
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
         private fun normalizeStartOfDay(utcMillis: Long): Long {
             val utcCal =
                 Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }

@@ -47,7 +47,8 @@ fun TransactionFormHeader(
     onAmountChange: (String) -> Unit,
     onCalculatorClick: () -> Unit,
     currencySymbol: String,
-    themeTabColor: Color
+    themeTabColor: Color,
+    tabsEnabled: Boolean = true
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         // Tab Row (scrollable when 4+ tabs such as Friend / Personal IOU)
@@ -55,7 +56,8 @@ fun TransactionFormHeader(
             tabs.forEachIndexed { index, title ->
                 Tab(
                     selected = selectedTabIndex == index,
-                    onClick = { onTabSelected(index) },
+                    enabled = tabsEnabled || selectedTabIndex == index,
+                    onClick = { if (tabsEnabled) onTabSelected(index) },
                     text = {
                         Text(
                             text = title,

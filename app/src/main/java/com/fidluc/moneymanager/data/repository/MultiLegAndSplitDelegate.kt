@@ -223,6 +223,15 @@ internal class MultiLegAndSplitDelegate(
         require(!existing.isVoided && existing.reversalOfId == null) {
             "Voided or reversal transactions cannot be edited."
         }
+        require(existing.linkedAssetId == null) {
+            "Capitalized asset journals cannot be edited in the multi-leg editor."
+        }
+        require(ledgerDao.findTradeLinkedJournalIds(listOf(journalId)).isEmpty()) {
+            "Investment trade journals cannot be edited in the multi-leg editor."
+        }
+        require(ledgerDao.findDepreciationLinkedJournalIds(listOf(journalId)).isEmpty()) {
+            "Depreciation journals cannot be edited in the multi-leg editor."
+        }
         val journal = existing.copy(
             timestamp = timestamp,
             description = cleanDescription,

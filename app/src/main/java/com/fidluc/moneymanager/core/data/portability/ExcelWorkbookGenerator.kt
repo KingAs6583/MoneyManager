@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.dao.AccountPeriodFlowTuple
 import com.fidluc.moneymanager.data.database.dao.EnvelopePeriodFlowTuple
@@ -22,7 +23,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToLong
 
 /**
  * Memory-safe, GC-friendly streaming `.xlsx` workbook generator powered by [SheetStream].
@@ -572,13 +572,14 @@ object ExcelWorkbookGenerator {
                             debitBuilder.setLength(0)
                             creditBuilder.setLength(0)
                             var totalDebitAmount = 0.0
-                            var firstNotes = ""
+                            val distinctNotes = LinkedHashSet<String>()
 
                             for (leg in tx.legs) {
                                 val accName =
                                     accountById[leg.accountId]?.name ?: "#${leg.accountId}"
-                                if (firstNotes.isEmpty() && leg.notes.isNotBlank()) {
-                                    firstNotes = leg.notes
+                                val trimmedNote = leg.notes.trim()
+                                if (trimmedNote.isNotEmpty()) {
+                                    distinctNotes.add(trimmedNote)
                                 }
                                 if (leg.entryType == EntryType.DEBIT) {
                                     if (debitBuilder.isNotEmpty()) debitBuilder.append(", ")
@@ -596,7 +597,7 @@ object ExcelWorkbookGenerator {
                             cell(debitBuilder.toString())
                             cell(creditBuilder.toString())
                             cell(round2(totalDebitAmount), PredefinedStyle.CURRENCY)
-                            cell(firstNotes)
+                            cell(distinctNotes.joinToString(" "))
                         }
                     }
                 }
@@ -633,5 +634,5 @@ object ExcelWorkbookGenerator {
         return result
     }
 
-    private fun round2(value: Double): Double = (value * 100.0).roundToLong() / 100.0
+    private fun round2(value: Double): Double = FinancialMathUtils.roundFiat(value)
 }

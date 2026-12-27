@@ -275,7 +275,8 @@ class PortfolioTradingDelegate(
         exitQuantity: Double? = null,
         exitExchangeCharges: Double = 0.0,
         exitGst: Double = 0.0,
-        exitDpCharges: Double = 0.0
+        exitDpCharges: Double = 0.0,
+        onSuccess: () -> Unit = {}
     ) {
         if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
         coroutineScope.launch {
@@ -294,6 +295,7 @@ class PortfolioTradingDelegate(
                     exitDpCharges = exitDpCharges
                 )
                 onMessage("Swing trade closed at price $exitPrice")
+                onSuccess()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to close swing trade")
             } finally {

@@ -254,7 +254,7 @@ internal fun BreakdownHeroSummaryCard(
             val dailyAvg = if (isExpenseMode) {
                 state.avgDailySpend
             } else {
-                state.monthlyIncome / state.daysInMonth.coerceAtLeast(1)
+                state.monthlyIncome / state.elapsedDays.coerceAtLeast(1)
             }
 
             Row(

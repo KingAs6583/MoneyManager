@@ -103,6 +103,9 @@ class DebtLoanRepository(
     fun observeTotalInterestPaidForLoan(accountId: Long): Flow<Double> =
         debtLoanDao.observeTotalInterestPaidForLoan(accountId).distinctUntilChanged()
 
+    fun observeUnrecoveredBadDebtWriteOff(accountId: Long): Flow<Double> =
+        debtLoanDao.observeUnrecoveredBadDebtWriteOff(accountId).distinctUntilChanged()
+
     /**
      * Create a friend loan or formal bank loan with an automatically provisioned dedicated account
      * (e.g. "Receivable: Alex", "Payable: Sam", or "Loan: City Bank") and atomic double-entry ledger funding.
@@ -131,6 +134,12 @@ class DebtLoanRepository(
         runInTransactionWithResult {
             require(amount.isFinite() && amount >= 0.0) {
                 "Loan amount must be finite and non-negative: $amount"
+            }
+            require(interestRate.isFinite() && interestRate >= 0.0) {
+                "Interest rate must be finite and non-negative: $interestRate"
+            }
+            require(emiAmount == null || (emiAmount.isFinite() && emiAmount >= 0.0)) {
+                "EMI amount must be finite and non-negative: $emiAmount"
             }
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
             require(roundedAmount >= 0.0) { "Loan amount cannot be negative: $amount" }
@@ -616,7 +625,8 @@ class DebtLoanRepository(
         amount: Double,
         bankAccountId: Long,
         notes: String = "",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        dueDate: Long? = null
     ): Long = amendmentDelegate.updatePersonalIouTransaction(
         journalId = journalId,
         counterpartyName = counterpartyName,
@@ -624,7 +634,8 @@ class DebtLoanRepository(
         amount = amount,
         bankAccountId = bankAccountId,
         notes = notes,
-        timestamp = timestamp
+        timestamp = timestamp,
+        dueDate = dueDate
     )
 
     suspend fun updateDebtLoanDetails(

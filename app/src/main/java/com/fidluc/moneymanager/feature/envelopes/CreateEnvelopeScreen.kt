@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,7 @@ import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
 import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
 
 /**
  * Dedicated full-screen creation and editing view for virtual budget envelopes.
@@ -69,6 +71,7 @@ fun CreateEnvelopeScreen(
     val envelopesUiState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
     val availableUnallocated = envelopesUiState.unallocatedCash
     val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
@@ -84,6 +87,7 @@ fun CreateEnvelopeScreen(
     var envelopeTypeExpanded by remember { mutableStateOf(false) }
 
     val isEditMode = envelopeId != null && envelopeId > 0L
+    var prefilledEnvelopeId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(envelopeId) {
         if (envelopeId != null && envelopeId > 0L) {
@@ -96,6 +100,10 @@ fun CreateEnvelopeScreen(
                 selectedEnvelopeType = entity.envelopeType
                 selectedRolloverMode = entity.rolloverMode
                 isProtected = entity.isProtected
+                prefilledEnvelopeId = envelopeId
+            } else {
+                snackbarHostState.showSnackbar("Envelope not found. It may have been removed.")
+                onNavigateBack()
             }
         }
     }
@@ -361,14 +369,23 @@ fun CreateEnvelopeScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            val isEditPrefillReady = !isEditMode || prefilledEnvelopeId == envelopeId
             Button(
                 onClick = {
                     if (name.isBlank()) {
                         nameError = "Name cannot be blank"
                         return@Button
                     }
-                    val target = targetText.toDoubleOrNull() ?: 0.0
-                    val cap = capText.toDoubleOrNull() ?: 0.0
+                    val target = if (targetText.isBlank()) 0.0 else targetText.toDoubleOrNull()
+                    if (target == null || !target.isFinite() || target < 0.0) {
+                        snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative target budget") }
+                        return@Button
+                    }
+                    val cap = if (capText.isBlank()) 0.0 else capText.toDoubleOrNull()
+                    if (cap == null || !cap.isFinite() || cap < 0.0) {
+                        snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative cap limit") }
+                        return@Button
+                    }
                     if (isEditMode) {
                         viewModel.updateEnvelope(
                             envelopeId = envelopeId,
@@ -381,8 +398,14 @@ fun CreateEnvelopeScreen(
                             onSuccess = onNavigateBack
                         )
                     } else {
-                        val initBal = initialBalanceText.toDoubleOrNull() ?: 0.0
+                        val initBal =
+                            if (initialBalanceText.isBlank()) 0.0 else initialBalanceText.toDoubleOrNull()
+                        if (initBal == null || !initBal.isFinite() || initBal < 0.0) {
+                            snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative opening allocation") }
+                            return@Button
+                        }
                         if (initBal > availableUnallocated) {
+                            snackbarScope.launch { snackbarHostState.showSnackbar("Initial allocation exceeds available unallocated cash") }
                             return@Button
                         }
                         viewModel.createEnvelope(
@@ -397,8 +420,8 @@ fun CreateEnvelopeScreen(
                         )
                     }
                 },
-                enabled = name.isNotBlank() && (isEditMode || (initialBalanceText.toDoubleOrNull()
-                    ?: 0.0) <= availableUnallocated),
+                enabled = isEditPrefillReady && name.isNotBlank() && (isEditMode || initialBalanceText.isBlank() || (initialBalanceText.toDoubleOrNull()
+                    ?.let { it.isFinite() && it >= 0.0 && it <= availableUnallocated } == true)),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier

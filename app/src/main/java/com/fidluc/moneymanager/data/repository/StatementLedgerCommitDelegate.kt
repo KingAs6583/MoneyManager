@@ -42,35 +42,46 @@ internal class StatementLedgerCommitDelegate(
     private val ioDispatcher: CoroutineDispatcher
 ) {
     suspend fun ensureUncategorizedCategoryIds(): Pair<Long, Long> = withContext(ioDispatcher) {
-        val allAccounts = database.accountDao().getAllAccounts()
-        val expenseId = allAccounts
-            .firstOrNull {
-                it.type == AccountType.EXPENSE && it.name.equals(
-                    "Uncategorized",
-                    ignoreCase = true
-                )
-            }?.id
-            ?: database.accountDao().insertAccount(
+        val accountDao = database.accountDao()
+        val allAccounts = accountDao.getAllAccounts()
+        val now = System.currentTimeMillis()
+        val existingExpense = allAccounts.firstOrNull {
+            it.type == AccountType.EXPENSE && it.name.equals("Uncategorized", ignoreCase = true)
+        }
+        val expenseId = if (existingExpense != null) {
+            if (!existingExpense.isActive) {
+                accountDao.updateAccount(existingExpense.copy(isActive = true, updatedAt = now))
+            }
+            existingExpense.id
+        } else {
+            accountDao.insertAccount(
                 AccountEntity(
                     name = "Uncategorized",
                     type = AccountType.EXPENSE,
                     subType = AccountSubType.EXPENSE_CATEGORY
                 )
             )
-        val incomeId = allAccounts
-            .firstOrNull {
-                it.type == AccountType.INCOME && it.name.equals(
-                    "Uncategorized Income",
-                    ignoreCase = true
-                )
-            }?.id
-            ?: database.accountDao().insertAccount(
+        }
+        val existingIncome = allAccounts.firstOrNull {
+            it.type == AccountType.INCOME && it.name.equals(
+                "Uncategorized Income",
+                ignoreCase = true
+            )
+        }
+        val incomeId = if (existingIncome != null) {
+            if (!existingIncome.isActive) {
+                accountDao.updateAccount(existingIncome.copy(isActive = true, updatedAt = now))
+            }
+            existingIncome.id
+        } else {
+            accountDao.insertAccount(
                 AccountEntity(
                     name = "Uncategorized Income",
                     type = AccountType.INCOME,
                     subType = AccountSubType.INCOME_CATEGORY
                 )
             )
+        }
         expenseId to incomeId
     }
 
@@ -556,15 +567,7 @@ internal class StatementLedgerCommitDelegate(
         fallbackCategoryId: Long,
         rows: List<ParsedStatementRow>
     ): Int = withContext(ioDispatcher) {
-        val incomeAccount =
-            database.accountDao().getAllAccounts().firstOrNull { it.type == AccountType.INCOME }
-        val uncategorizedIncomeId = incomeAccount?.id ?: database.accountDao().insertAccount(
-            AccountEntity(
-                name = "Uncategorized Income",
-                type = AccountType.INCOME,
-                subType = AccountSubType.INCOME_CATEGORY
-            )
-        )
+        val (_, uncategorizedIncomeId) = ensureUncategorizedCategoryIds()
 
         val eligibleRows = rows.filter { !it.isDuplicate && it.isIncluded }
         var count = 0

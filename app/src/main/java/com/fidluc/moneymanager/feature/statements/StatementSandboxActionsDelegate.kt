@@ -63,58 +63,63 @@ internal class StatementSandboxActionsDelegate(
                 wizardState.value.activeBatchId
             }
         val accountScope = wizardState.value.sandboxAccountFilterId
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         scope.launch {
-            val matchingAllIds = if (applyToAllMatching && needle.isNotEmpty()) {
-                sandboxRepository.getPendingIdsMatchingKeyword(
-                    batchId = batchScope,
-                    accountIdFilter = accountScope,
-                    keyword = needle,
-                    isDebit = isExpense
+            try {
+                val matchingAllIds = if (applyToAllMatching && needle.isNotEmpty()) {
+                    sandboxRepository.getPendingIdsMatchingKeyword(
+                        batchId = batchScope,
+                        accountIdFilter = accountScope,
+                        keyword = needle,
+                        isDebit = isExpense
+                    )
+                } else {
+                    emptyList()
+                }
+                val targetIds = (stagedIds + matchingAllIds).distinct().filter { it > 0L }
+                if (targetIds.isEmpty()) return@launch
+                sandboxRepository.overrideBatchClassification(
+                    stagedIds = targetIds,
+                    categoryId = categoryId,
+                    categoryName = categoryName,
+                    linkedAssetId = linkedAssetId,
+                    keywordPattern = keywordPattern,
+                    saveRule = saveRule && categoryId != null,
+                    isExpense = isExpense,
+                    triageBucket = StagedTriageBucket.SANDBOX_GENERAL,
+                    splitLoanPrincipal = splitLoanPrincipal,
+                    customTitle = customTitle,
+                    updateCustomTitle = updateCustomTitle,
+                    includeRawInNotes = includeRawInNotes,
+                    updateIncludeRaw = updateIncludeRaw
                 )
-            } else {
-                emptyList()
+                if (applyToAllMatching && saveRule && categoryId != null && needle.isNotEmpty()) {
+                    val auxState = auxStateProvider()
+                    sandboxRepository.rerunAutoMatch(
+                        batchId = batchScope,
+                        expenseCategories = auxState.expenseCategories,
+                        incomeCategories = auxState.incomeCategories,
+                        formalLoans = auxState.liabilityAccounts.filter { it.subType == AccountSubType.LOAN },
+                        brokerageAccounts = auxState.assetAccounts.filter { it.subType == AccountSubType.BROKERAGE },
+                        primaryBankAccount = auxState.assetAccounts.firstOrNull { it.subType == AccountSubType.BANK },
+                        primaryCashAccount = auxState.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
+                        allTransferAccounts = auxState.assetAccounts + auxState.liabilityAccounts,
+                        overrideWithLearnedRules = true,
+                        accountIdFilter = accountScope
+                    )
+                }
+                wizardState.update {
+                    it.copy(
+                        isMultiSelectMode = false,
+                        selectedStagedIds = emptySet(),
+                        activeSubScreen = SandboxSubScreen.WIZARD,
+                        classificationTarget = null
+                    )
+                }
+                userMessage.trySend("Updated ${targetIds.size} item(s) -> $categoryName")
+            } finally {
+                isLoading.value = false
             }
-            val targetIds = (stagedIds + matchingAllIds).distinct().filter { it > 0L }
-            if (targetIds.isEmpty()) return@launch
-            sandboxRepository.overrideBatchClassification(
-                stagedIds = targetIds,
-                categoryId = categoryId,
-                categoryName = categoryName,
-                linkedAssetId = linkedAssetId,
-                keywordPattern = keywordPattern,
-                saveRule = saveRule && categoryId != null,
-                isExpense = isExpense,
-                triageBucket = StagedTriageBucket.SANDBOX_GENERAL,
-                splitLoanPrincipal = splitLoanPrincipal,
-                customTitle = customTitle,
-                updateCustomTitle = updateCustomTitle,
-                includeRawInNotes = includeRawInNotes,
-                updateIncludeRaw = updateIncludeRaw
-            )
-            if (applyToAllMatching && saveRule && categoryId != null && needle.isNotEmpty()) {
-                val auxState = auxStateProvider()
-                sandboxRepository.rerunAutoMatch(
-                    batchId = batchScope,
-                    expenseCategories = auxState.expenseCategories,
-                    incomeCategories = auxState.incomeCategories,
-                    formalLoans = auxState.liabilityAccounts.filter { it.subType == AccountSubType.LOAN },
-                    brokerageAccounts = auxState.assetAccounts.filter { it.subType == AccountSubType.BROKERAGE },
-                    primaryBankAccount = auxState.assetAccounts.firstOrNull { it.subType == AccountSubType.BANK },
-                    primaryCashAccount = auxState.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
-                    allTransferAccounts = auxState.assetAccounts + auxState.liabilityAccounts,
-                    overrideWithLearnedRules = true,
-                    accountIdFilter = accountScope
-                )
-            }
-            wizardState.update {
-                it.copy(
-                    isMultiSelectMode = false,
-                    selectedStagedIds = emptySet(),
-                    activeSubScreen = SandboxSubScreen.WIZARD,
-                    classificationTarget = null
-                )
-            }
-            userMessage.trySend("Updated ${targetIds.size} item(s) -> $categoryName")
         }
     }
 
@@ -353,13 +358,18 @@ internal class StatementSandboxActionsDelegate(
         val accountFilter = wizardState.value.sandboxAccountFilterId
         val batchId = effectiveSandboxBatchId()
         if (batchId == null && !wizardState.value.isAllSandboxMode && accountFilter == null) return
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         scope.launch {
-            val removed = sandboxRepository.deleteDuplicatesInStagedBatch(
-                batchId = batchId,
-                accountIdFilter = accountFilter
-            )
-            if (removed > 0) {
-                userMessage.trySend("Removed $removed duplicate rows from Sandbox.")
+            try {
+                val removed = sandboxRepository.deleteDuplicatesInStagedBatch(
+                    batchId = batchId,
+                    accountIdFilter = accountFilter
+                )
+                if (removed > 0) {
+                    userMessage.trySend("Removed $removed duplicate rows from Sandbox.")
+                }
+            } finally {
+                isLoading.value = false
             }
         }
     }
@@ -458,31 +468,36 @@ internal class StatementSandboxActionsDelegate(
     }
 
     fun resetSandbox() {
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         scope.launch(Dispatchers.IO) {
-            val accountFilter = wizardState.value.sandboxAccountFilterId
-            val batchId = if (accountFilter != null || wizardState.value.isAllSandboxMode) {
-                null
-            } else {
-                wizardState.value.activeBatchId
+            try {
+                val accountFilter = wizardState.value.sandboxAccountFilterId
+                val batchId = if (accountFilter != null || wizardState.value.isAllSandboxMode) {
+                    null
+                } else {
+                    wizardState.value.activeBatchId
+                }
+                val removed = sandboxRepository.resetSandboxForAccount(batchId, accountFilter)
+                val remainingAny = sandboxRepository.getPendingCount() > 0
+                if (!remainingAny) {
+                    rawDescriptionMap.clear()
+                }
+                wizardState.update {
+                    it.copy(
+                        importStep = if (remainingAny) 4 else 1,
+                        importPreview = null,
+                        activeBatchId = null,
+                        sandboxAccountFilterId = null,
+                        preferredSandboxTab = null,
+                        isAllSandboxMode = remainingAny,
+                        showUncategorizedOnly = false,
+                        pdfPassword = null
+                    )
+                }
+                userMessage.trySend("Cleared $removed staged items from Sandbox.")
+            } finally {
+                isLoading.value = false
             }
-            val removed = sandboxRepository.resetSandboxForAccount(batchId, accountFilter)
-            val remainingAny = sandboxRepository.getPendingCount() > 0
-            if (!remainingAny) {
-                rawDescriptionMap.clear()
-            }
-            wizardState.update {
-                it.copy(
-                    importStep = if (remainingAny) 4 else 1,
-                    importPreview = null,
-                    activeBatchId = null,
-                    sandboxAccountFilterId = null,
-                    preferredSandboxTab = null,
-                    isAllSandboxMode = remainingAny,
-                    showUncategorizedOnly = false,
-                    pdfPassword = null
-                )
-            }
-            userMessage.trySend("Cleared $removed staged items from Sandbox.")
         }
     }
 
@@ -545,6 +560,7 @@ internal class StatementSandboxActionsDelegate(
     }
 
     fun skipStageToSandbox(stage: TriageStage) {
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         val summary = previewStateProvider().triageSummary
         val rows = when (stage) {
             TriageStage.CHARGES -> summary.chargeRows
@@ -555,16 +571,20 @@ internal class StatementSandboxActionsDelegate(
         val ids = rows.map { it.stagedId }.filter { it > 0L }
         val remainingStages = summary.availableStages.filter { it != stage }
         scope.launch {
-            if (ids.isNotEmpty()) {
-                sandboxRepository.moveBucketToSandbox(ids)
-            }
-            wizardState.update { state ->
-                val nextStage = remainingStages.firstOrNull()
-                if (nextStage == null) {
-                    state.copy(importStep = 4)
-                } else {
-                    state.copy(activeTriageStage = nextStage)
+            try {
+                if (ids.isNotEmpty()) {
+                    sandboxRepository.moveBucketToSandbox(ids)
                 }
+                wizardState.update { state ->
+                    val nextStage = remainingStages.firstOrNull()
+                    if (nextStage == null) {
+                        state.copy(importStep = 4)
+                    } else {
+                        state.copy(activeTriageStage = nextStage)
+                    }
+                }
+            } finally {
+                isLoading.value = false
             }
         }
     }
@@ -576,28 +596,35 @@ internal class StatementSandboxActionsDelegate(
         customCategoryName: String,
         saveRule: Boolean
     ) {
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         val targetAccId = wizardStateProvider().selectedTargetAccountId
         val targetAccName =
             auxStateProvider().activeAccounts.firstOrNull { it.id == targetAccId }?.name ?: "Bank"
         val remainingStages =
             previewStateProvider().triageSummary.availableStages.filter { it != TriageStage.CHARGES }
         scope.launch {
-            val unselectedIds = unselectedRows.map { it.stagedId }.filter { it > 0L }
-            if (unselectedIds.isNotEmpty()) {
-                sandboxRepository.moveBucketToSandbox(unselectedIds)
+            try {
+                val unselectedIds = unselectedRows.map { it.stagedId }.filter { it > 0L }
+                if (unselectedIds.isNotEmpty()) {
+                    sandboxRepository.moveBucketToSandbox(unselectedIds)
+                }
+                val (_, resolvedName) = triageDelegate.confirmCharges(
+                    rows = selectedRows,
+                    targetAccountName = targetAccName,
+                    customCategoryId = customCategoryId,
+                    customCategoryName = customCategoryName,
+                    saveRule = saveRule
+                )
+                wizardState.update { state ->
+                    val nextStage = remainingStages.firstOrNull()
+                    if (nextStage == null) state.copy(importStep = 4) else state.copy(
+                        activeTriageStage = nextStage
+                    )
+                }
+                userMessage.trySend("Assigned ${selectedRows.size} bank charge(s) -> $resolvedName")
+            } finally {
+                isLoading.value = false
             }
-            val (_, resolvedName) = triageDelegate.confirmCharges(
-                rows = selectedRows,
-                targetAccountName = targetAccName,
-                customCategoryId = customCategoryId,
-                customCategoryName = customCategoryName,
-                saveRule = saveRule
-            )
-            wizardState.update { state ->
-                val nextStage = remainingStages.firstOrNull()
-                if (nextStage == null) state.copy(importStep = 4) else state.copy(activeTriageStage = nextStage)
-            }
-            userMessage.trySend("Assigned ${selectedRows.size} bank charge(s) -> $resolvedName")
         }
     }
 
@@ -609,25 +636,32 @@ internal class StatementSandboxActionsDelegate(
         splitLoanPrincipal: Boolean,
         saveRule: Boolean
     ) {
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         val remainingStages =
             previewStateProvider().triageSummary.availableStages.filter { it != TriageStage.EMIS }
         scope.launch {
-            val unselectedIds = unselectedRows.map { it.stagedId }.filter { it > 0L }
-            if (unselectedIds.isNotEmpty()) {
-                sandboxRepository.moveBucketToSandbox(unselectedIds)
+            try {
+                val unselectedIds = unselectedRows.map { it.stagedId }.filter { it > 0L }
+                if (unselectedIds.isNotEmpty()) {
+                    sandboxRepository.moveBucketToSandbox(unselectedIds)
+                }
+                triageDelegate.confirmEmis(
+                    rows = selectedRows,
+                    loanAccountId = loanAccountId,
+                    loanAccountName = loanAccountName,
+                    splitLoanPrincipal = splitLoanPrincipal,
+                    saveRule = saveRule
+                )
+                wizardState.update { state ->
+                    val nextStage = remainingStages.firstOrNull()
+                    if (nextStage == null) state.copy(importStep = 4) else state.copy(
+                        activeTriageStage = nextStage
+                    )
+                }
+                userMessage.trySend("Linked ${selectedRows.size} EMI(s) -> $loanAccountName")
+            } finally {
+                isLoading.value = false
             }
-            triageDelegate.confirmEmis(
-                rows = selectedRows,
-                loanAccountId = loanAccountId,
-                loanAccountName = loanAccountName,
-                splitLoanPrincipal = splitLoanPrincipal,
-                saveRule = saveRule
-            )
-            wizardState.update { state ->
-                val nextStage = remainingStages.firstOrNull()
-                if (nextStage == null) state.copy(importStep = 4) else state.copy(activeTriageStage = nextStage)
-            }
-            userMessage.trySend("Linked ${selectedRows.size} EMI(s) -> $loanAccountName")
         }
     }
 
@@ -636,19 +670,26 @@ internal class StatementSandboxActionsDelegate(
         unselectedRows: List<ParsedStatementRow>,
         saveRule: Boolean
     ) {
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         val remainingStages =
             previewStateProvider().triageSummary.availableStages.filter { it != TriageStage.INCOME }
         scope.launch {
-            val unselectedIds = unselectedRows.map { it.stagedId }.filter { it > 0L }
-            if (unselectedIds.isNotEmpty()) {
-                sandboxRepository.moveBucketToSandbox(unselectedIds)
+            try {
+                val unselectedIds = unselectedRows.map { it.stagedId }.filter { it > 0L }
+                if (unselectedIds.isNotEmpty()) {
+                    sandboxRepository.moveBucketToSandbox(unselectedIds)
+                }
+                val count = triageDelegate.confirmIncomeGroups(selections, saveRule)
+                wizardState.update { state ->
+                    val nextStage = remainingStages.firstOrNull()
+                    if (nextStage == null) state.copy(importStep = 4) else state.copy(
+                        activeTriageStage = nextStage
+                    )
+                }
+                userMessage.trySend("Categorized $count income item(s)")
+            } finally {
+                isLoading.value = false
             }
-            val count = triageDelegate.confirmIncomeGroups(selections, saveRule)
-            wizardState.update { state ->
-                val nextStage = remainingStages.firstOrNull()
-                if (nextStage == null) state.copy(importStep = 4) else state.copy(activeTriageStage = nextStage)
-            }
-            userMessage.trySend("Categorized $count income item(s)")
         }
     }
 
@@ -657,20 +698,25 @@ internal class StatementSandboxActionsDelegate(
         unselectedRows: List<ParsedStatementRow>,
         saveRule: Boolean
     ) {
+        if (!isLoading.compareAndSet(expect = false, update = true)) return
         val remainingStages =
             previewStateProvider().triageSummary.availableStages.filter { it != TriageStage.UTILITIES }
         scope.launch {
-            val count = triageDelegate.confirmUtilityGroups(selections, saveRule)
-            if (unselectedRows.isEmpty()) {
-                wizardState.update { state ->
-                    val nextStage = remainingStages.firstOrNull()
-                    if (nextStage == null) state.copy(importStep = 4) else state.copy(
-                        activeTriageStage = nextStage
-                    )
+            try {
+                val count = triageDelegate.confirmUtilityGroups(selections, saveRule)
+                if (unselectedRows.isEmpty()) {
+                    wizardState.update { state ->
+                        val nextStage = remainingStages.firstOrNull()
+                        if (nextStage == null) state.copy(importStep = 4) else state.copy(
+                            activeTriageStage = nextStage
+                        )
+                    }
+                    userMessage.trySend("Categorized $count utility bill(s)")
+                } else {
+                    userMessage.trySend("Categorized $count bill(s) · ${unselectedRows.size} remaining in Stage D")
                 }
-                userMessage.trySend("Categorized $count utility bill(s)")
-            } else {
-                userMessage.trySend("Categorized $count bill(s) · ${unselectedRows.size} remaining in Stage D")
+            } finally {
+                isLoading.value = false
             }
         }
     }

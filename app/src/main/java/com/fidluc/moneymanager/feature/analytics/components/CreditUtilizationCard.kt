@@ -44,8 +44,11 @@ fun CreditUtilizationCard(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
-    val totalLimit = remember(cards) { cards.sumOf { it.creditLimit } }
-    val totalBalance = remember(cards) { cards.sumOf { it.currentBalance } }
+    val configuredCards = remember(cards) { cards.filter { it.creditLimit > 0.0 } }
+    val totalLimit = remember(configuredCards) { configuredCards.sumOf { it.creditLimit } }
+    val totalBalance = remember(configuredCards) {
+        configuredCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
+    }
     val overallPercentage = remember(totalLimit, totalBalance) {
         if (totalLimit > 0.0) {
             ((totalBalance / totalLimit) * 100.0).coerceAtLeast(0.0)

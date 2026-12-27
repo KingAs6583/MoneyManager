@@ -31,6 +31,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -91,6 +92,7 @@ fun BrokerDetailScreen(
     val holdings by viewModel.holdingsUiState.collectAsStateWithLifecycle()
     val trades by viewModel.tradesUiState.collectAsStateWithLifecycle()
     val ledger by viewModel.ledgerUiState.collectAsStateWithLifecycle()
+    val hasMoreLedger by viewModel.hasMoreLedger.collectAsStateWithLifecycle()
     val bankAccounts by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -437,7 +439,7 @@ fun BrokerDetailScreen(
                                 ) {
                                     items(
                                         items = holdings,
-                                        key = { "holding_${it.symbol}" },
+                                        key = { "holding_${it.symbol}_${it.assetType}" },
                                         contentType = { "holding_card" }
                                     ) { holding ->
                                         AggregatedHoldingCard(
@@ -584,6 +586,18 @@ fun BrokerDetailScreen(
                                                 )
                                             }
                                         )
+                                    }
+                                    if (hasMoreLedger) {
+                                        item(key = "load_more_broker_ledger") {
+                                            OutlinedButton(
+                                                onClick = { viewModel.loadMoreLedger() },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 8.dp)
+                                            ) {
+                                                Text("Load More Transactions")
+                                            }
+                                        }
                                     }
                                 }
                             }

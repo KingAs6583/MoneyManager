@@ -311,10 +311,31 @@ fun CreateDebtLoanScreen(
                                 r
                             }
                             val parsedTenure =
-                                if (debtType == DebtType.FORMAL_LOAN) tenureMonthsText.toIntOrNull() else null
+                                if (debtType == DebtType.FORMAL_LOAN && tenureMonthsText.isNotBlank()) {
+                                    val t = tenureMonthsText.trim().toIntOrNull()
+                                    if (t == null || t <= 0) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Please enter a valid positive tenure in months.")
+                                        }
+                                        return@Button
+                                    }
+                                    t
+                                } else {
+                                    null
+                                }
                             val parsedDueDay =
-                                if (debtType == DebtType.FORMAL_LOAN) paymentDueDayText.toIntOrNull()
-                                    ?.coerceIn(1, 31) else null
+                                if (debtType == DebtType.FORMAL_LOAN && paymentDueDayText.isNotBlank()) {
+                                    val d = paymentDueDayText.trim().toIntOrNull()
+                                    if (d == null || d !in 1..31) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Please enter a payment due day between 1 and 31.")
+                                        }
+                                        return@Button
+                                    }
+                                    d
+                                } else {
+                                    null
+                                }
                             val parsedEmi = if (debtType == DebtType.FORMAL_LOAN) {
                                 val emiTrimmed = emiText.trim()
                                 if (emiTrimmed.isEmpty()) {

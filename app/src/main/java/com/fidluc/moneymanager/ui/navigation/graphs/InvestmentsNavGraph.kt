@@ -405,9 +405,11 @@ fun NavGraphBuilder.investmentsNavGraph(
             }
             map
         }
+        val isImportingHoldings by investmentsViewModel.isImportingHoldings.collectAsStateWithLifecycle()
         ImportPortfolioScreen(
             brokerageAccounts = auxState.brokerageAccounts,
             existingSymbolsByBroker = existingSymbolsByBroker,
+            isImporting = isImportingHoldings,
             onCreateBrokerageAccount = { name ->
                 investmentsViewModel.createDefaultBrokerageAccount(name)
             },
@@ -634,12 +636,14 @@ fun NavGraphBuilder.investmentsNavGraph(
         StockDetailScreen(
             viewModel = stockDetailViewModel,
             onNavigateBack = { navController.popBackStack() },
-            onNavigateToRecordTrade = { symbol, name, price ->
+            onNavigateToRecordTrade = { symbol, name, price, assetType ->
                 navController.navigate(
                     AppRoutes.RecordTradeRoute(
                         initialSymbol = symbol,
                         initialCompanyName = name,
-                        initialPrice = price
+                        initialPrice = price,
+                        initialAssetType = assetType ?: effectiveAssetType?.ifBlank { "EQUITY" }
+                        ?: "EQUITY"
                     )
                 )
             },

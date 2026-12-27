@@ -86,6 +86,13 @@ fun CloseSwingTradeScreen(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     val trade by viewModel.observeTradeById(tradeId)
         .collectAsStateWithLifecycle(initialValue = null)
@@ -146,12 +153,18 @@ fun CloseSwingTradeScreen(
     }
 
     val parsedExitCharges = remember(brokerageText, sttText, exchangeText, gstText, dpChargesText) {
-        val brok = brokerageText.toDoubleOrNull() ?: 0.0
-        val stt = sttText.toDoubleOrNull() ?: 0.0
-        val exch = exchangeText.toDoubleOrNull() ?: 0.0
-        val gst = gstText.toDoubleOrNull() ?: 0.0
-        val dp = dpChargesText.toDoubleOrNull() ?: 0.0
-        val total = FinancialMathUtils.roundTo(brok + stt + exch + gst + dp, 2)
+        val parseFee: (String) -> Double = { raw ->
+            if (raw.isBlank()) 0.0 else raw.trim().toDoubleOrNull() ?: Double.NaN
+        }
+        val brok = parseFee(brokerageText)
+        val stt = parseFee(sttText)
+        val exch = parseFee(exchangeText)
+        val gst = parseFee(gstText)
+        val dp = parseFee(dpChargesText)
+        val allFinite =
+            brok.isFinite() && stt.isFinite() && exch.isFinite() && gst.isFinite() && dp.isFinite()
+        val total =
+            if (allFinite) FinancialMathUtils.roundTo(brok + stt + exch + gst + dp, 2) else 0.0
         doubleArrayOf(brok, stt, exch, gst, dp, total)
     }
     val exitBrokerage = parsedExitCharges[0]
@@ -168,6 +181,7 @@ fun CloseSwingTradeScreen(
                 onDismiss = onNavigateBack
             )
         },
+        snackbarHostState = snackbarHostState,
         isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
@@ -185,7 +199,13 @@ fun CloseSwingTradeScreen(
             val isAlreadyClosed = currentTrade.tradeStatus == TradeStatus.CLOSED
             val brokerName = allCashAccounts.find { it.id == currentTrade.accountId }?.name
                 ?: "Demat #${currentTrade.accountId}"
-            val qtyValid = exitQty > 0.0 && exitQty <= currentTrade.quantity + 0.0001
+            val exitChargesValid = exitBrokerage.isFinite() && exitBrokerage >= 0.0 &&
+                    exitStt.isFinite() && exitStt >= 0.0 &&
+                    exitExchange.isFinite() && exitExchange >= 0.0 &&
+                    exitGst.isFinite() && exitGst >= 0.0 &&
+                    exitDp.isFinite() && exitDp >= 0.0
+            val qtyValid =
+                exitQty.isFinite() && exitQty > 0.0 && exitQty <= currentTrade.quantity + 0.0001
             val ratio = if (currentTrade.quantity > 0.0) (exitQty / currentTrade.quantity).coerceIn(
                 0.0,
                 1.0
@@ -564,9 +584,16 @@ fun CloseSwingTradeScreen(
                         exitQuantity = exitQty,
                         exitExchangeCharges = exitExchange,
                         exitGst = exitGst,
-                        exitDpCharges = exitDp
+                        exitDpCharges = exitDp,
+                        onSuccess = onNavigateBack
                     )
-                    onNavigateBack()
+                }
+                if (!exitChargesValid) {
+                    Text(
+                        text = "Please enter valid non-negative numbers in the exit charges breakdown.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
                 Button(
                     onClick = {
@@ -577,7 +604,7 @@ fun CloseSwingTradeScreen(
                             commitExit()
                         }
                     },
-                    enabled = !isAlreadyClosed && exitPrice > 0.0 && qtyValid,
+                    enabled = !isAlreadyClosed && exitPrice.isFinite() && exitPrice > 0.0 && qtyValid && exitChargesValid,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()

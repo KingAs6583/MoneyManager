@@ -254,8 +254,9 @@ class StatsHealthViewModel(
             monthlyExpenses = normalizedMonthlyExpenses
         )
 
-        val totalCreditBalance = creditCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
-        val totalCreditLimit = creditCards.sumOf { it.creditLimit }
+        val configuredCards = creditCards.filter { it.creditLimit > 0.0 }
+        val totalCreditBalance = configuredCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
+        val totalCreditLimit = configuredCards.sumOf { it.creditLimit }
         val creditUtilizationPct = if (totalCreditLimit > 0.0) {
             (totalCreditBalance / totalCreditLimit) * 100.0
         } else {
@@ -277,7 +278,7 @@ class StatsHealthViewModel(
             creditUtilizationPct = creditUtilizationPct,
             hasCreditCards = creditCards.isNotEmpty(),
             hasFinancialActivity = hasActivity,
-            hasConfiguredCreditLimit = totalCreditLimit > 0.0
+            hasConfiguredCreditLimit = configuredCards.isNotEmpty() && configuredCards.size == creditCards.size
         )
 
         StatsOverviewUiState(

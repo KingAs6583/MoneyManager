@@ -225,7 +225,6 @@ internal fun submitAddTransaction(
                     amount = finalAmount,
                     fromAccountId = selectedAssetAccountId,
                     toAccountId = selectedToAssetAccountId,
-                    envelopeId = selectedEnvelopeId,
                     description = resolvedDescription,
                     notes = resolvedNotes,
                     timestamp = selectedTimestamp

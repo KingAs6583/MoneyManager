@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.onboarding
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
@@ -72,6 +73,7 @@ fun OnboardingRestoreCard(
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = OpenFolderWithHintContract()
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         if (uri != null) {
             pickedTreeUri = uri
             isScanning = true
@@ -117,7 +119,11 @@ fun OnboardingRestoreCard(
                 Button(
                     onClick = {
                         context.securityManager.suppressNextAutoLock()
-                        folderPickerLauncher.launch(null)
+                        try {
+                            folderPickerLauncher.launch(null)
+                        } catch (_: ActivityNotFoundException) {
+                            context.securityManager.clearAutoLockSuppression()
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 ) {

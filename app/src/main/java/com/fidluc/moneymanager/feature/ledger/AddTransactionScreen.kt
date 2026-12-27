@@ -106,12 +106,74 @@ fun AddTransactionScreen(
         "TRANSFER" -> 2
         else -> 0
     }
+    val isEditMode = prefillJournalId != null && prefillJournalId > 0L
     var selectedTabTypeIndex by rememberSaveable { mutableIntStateOf(initialPageIndex) }
     val pagerState = rememberPagerState(initialPage = initialPageIndex) { tabs.size }
 
-    LaunchedEffect(pagerState.currentPage) {
-        if (selectedTabTypeIndex != pagerState.currentPage) {
-            selectedTabTypeIndex = pagerState.currentPage
+    // Tax & Frictional Charges State (hoisted above tab switch helper)
+    var taxAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var frictionalCost by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var selectedTaxAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
+    var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedLinkedAssetId by rememberSaveable { mutableStateOf(prefilledAssetId) }
+    var selectedExpenseCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
+    var splitParticipants by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver(
+            save = { list ->
+                list.flatMap {
+                    listOf(
+                        it.name,
+                        it.netBalance.toString(),
+                        it.exactShareText
+                    )
+                }
+            },
+            restore = { flat: List<String> ->
+                flat.chunked(3).mapNotNull { chunk ->
+                    if (chunk.size == 3) {
+                        SplitParticipantUi(
+                            name = chunk[0],
+                            netBalance = chunk[1].toDoubleOrNull() ?: 0.0,
+                            exactShareText = chunk[2]
+                        )
+                    } else null
+                }
+            }
+        )
+    ) { mutableStateOf(emptyList()) }
+
+    fun switchTransactionTab(newIndex: Int) {
+        if (isEditMode || selectedTabTypeIndex == newIndex) return
+        selectedTabTypeIndex = newIndex
+        taxAmount = 0.0
+        frictionalCost = 0.0
+        selectedTaxAccountId = null
+        showAdditionalDetails = false
+        selectedEnvelopeId = null
+        if (newIndex != 1) {
+            isSplitEnabled = false
+            splitParticipants = emptyList()
+        }
+        if (newIndex == 1 && selectedExpenseCategoryId != null) {
+            selectedEnvelopeId = viewModel.getDefaultEnvelopeForExpenseCategory(
+                selectedExpenseCategoryId!!
+            )
+        }
+        if (newIndex != 1 && prefilledAssetId == null) {
+            selectedLinkedAssetId = null
+        }
+    }
+
+    LaunchedEffect(pagerState.settledPage, pagerState.isScrollInProgress) {
+        if (pagerState.isScrollInProgress) return@LaunchedEffect
+        if (isEditMode) {
+            if (pagerState.settledPage != selectedTabTypeIndex) {
+                pagerState.scrollToPage(selectedTabTypeIndex)
+            }
+        } else if (selectedTabTypeIndex != pagerState.settledPage) {
+            switchTransactionTab(pagerState.settledPage)
         }
     }
 
@@ -150,47 +212,13 @@ fun AddTransactionScreen(
     var descriptionText by rememberSaveable { mutableStateOf("") }
     var notesText by rememberSaveable { mutableStateOf("") }
 
-    // Tax & Frictional Charges State
-    var taxAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
-    var frictionalCost by rememberSaveable { mutableDoubleStateOf(0.0) }
-    var selectedTaxAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
-
-    // Toggle for Advanced Details
-    var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
-
-    // Split Expense State (collapsed by default; creation mode only)
-    var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
+    // Split Expense Mode (collapsed by default; creation mode only)
     var splitMode by rememberSaveable { mutableStateOf(SplitMode.EQUAL) }
-    var splitParticipants by rememberSaveable(
-        stateSaver = androidx.compose.runtime.saveable.listSaver(
-            save = { list ->
-                list.flatMap {
-                    listOf(
-                        it.name,
-                        it.netBalance.toString(),
-                        it.exactShareText
-                    )
-                }
-            },
-            restore = { flat: List<String> ->
-                flat.chunked(3).mapNotNull { chunk ->
-                    if (chunk.size == 3) {
-                        SplitParticipantUi(
-                            name = chunk[0],
-                            netBalance = chunk[1].toDoubleOrNull() ?: 0.0,
-                            exactShareText = chunk[2]
-                        )
-                    } else null
-                }
-            }
-        )
-    ) { mutableStateOf(emptyList()) }
     var showSplitFriendPicker by remember { mutableStateOf(false) }
 
     // Account & Category selections (null by default - blank default requirement)
     var selectedAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedToAssetAccountId by rememberSaveable { mutableStateOf(prefilledToAccountId) }
-    var selectedExpenseCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var incomeAllocationPreview by remember { mutableStateOf<IncomeAllocationPreview?>(null) }
 
@@ -215,9 +243,7 @@ fun AddTransactionScreen(
             incomeAllocationPreview = null
         }
     }
-    var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingProtectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
-    var selectedLinkedAssetId by rememberSaveable { mutableStateOf(prefilledAssetId) }
     var lastAutoAssetCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     // Inline Creation Sheet State
@@ -238,6 +264,7 @@ fun AddTransactionScreen(
                 selectedTimestamp = prefill.timestamp
                 taxAmount = prefill.taxAmount
                 frictionalCost = prefill.frictionalCost
+                selectedTaxAccountId = prefill.taxAccountId
                 selectedEnvelopeId = prefill.envelopeId
                 selectedLinkedAssetId = prefill.linkedAssetId
 
@@ -314,8 +341,6 @@ fun AddTransactionScreen(
             }
         }
     }
-
-    var postAllocationSummary by remember { mutableStateOf<IncomeAllocationPostSaveSummary?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.postIncomeAllocationEvent.collect {
@@ -474,27 +499,8 @@ fun AddTransactionScreen(
             TransactionFormHeader(
                 tabs = tabs,
                 selectedTabIndex = selectedTabTypeIndex,
-                onTabSelected = { newIndex ->
-                    if (selectedTabTypeIndex != newIndex) {
-                        selectedTabTypeIndex = newIndex
-                        // Tab isolation: sanitize tab-specific fields when switching tabs
-                        if (prefillJournalId == null) {
-                            taxAmount = 0.0
-                            frictionalCost = 0.0
-                            selectedTaxAccountId = null
-                            showAdditionalDetails = false
-                            selectedEnvelopeId = null
-                            if (newIndex == 1 && selectedExpenseCategoryId != null) {
-                                selectedEnvelopeId = viewModel.getDefaultEnvelopeForExpenseCategory(
-                                    selectedExpenseCategoryId!!
-                                )
-                            }
-                            if (newIndex != 1 && prefilledAssetId == null) {
-                                selectedLinkedAssetId = null
-                            }
-                        }
-                    }
-                },
+                tabsEnabled = !isEditMode,
+                onTabSelected = { newIndex -> switchTransactionTab(newIndex) },
                 selectedTimestamp = selectedTimestamp,
                 onDatePickerClick = { showDatePickerDialog = true },
                 amountText = amountText,
@@ -511,56 +517,61 @@ fun AddTransactionScreen(
             }
 
             val applyTemplate: (TransactionBookmarkEntity) -> Unit = { template ->
-                val applied = resolveAppliedTemplate(
-                    template = template,
-                    currentAmountText = amountText,
-                    currentTaxAmount = taxAmount,
-                    currentShowAdditionalDetails = showAdditionalDetails,
-                    activeTaxProfile = activeTaxProfile
-                )
-                amountText = applied.amountText
-                descriptionText = applied.descriptionText
-                notesText = applied.notesText
-                selectedEnvelopeId = applied.selectedEnvelopeId
-                selectedTaxAccountId = applied.selectedTaxAccountId
-                taxAmount = applied.taxAmount
-                showAdditionalDetails = applied.showAdditionalDetails
-                selectedTabTypeIndex = applied.tabIndex
-                when (applied.tabIndex) {
-                    0 -> {
-                        selectedIncomeCategoryId = applied.fromAccountId
-                        selectedAssetAccountId = applied.toAccountId
-                    }
+                if (!isEditMode) {
+                    val applied = resolveAppliedTemplate(
+                        template = template,
+                        currentAmountText = amountText,
+                        currentTaxAmount = taxAmount,
+                        currentShowAdditionalDetails = showAdditionalDetails,
+                        activeTaxProfile = activeTaxProfile
+                    )
+                    switchTransactionTab(applied.tabIndex)
+                    amountText = applied.amountText
+                    descriptionText = applied.descriptionText
+                    notesText = applied.notesText
+                    selectedEnvelopeId = applied.selectedEnvelopeId
+                    selectedTaxAccountId = applied.selectedTaxAccountId
+                    taxAmount = applied.taxAmount
+                    showAdditionalDetails = applied.showAdditionalDetails
+                    when (applied.tabIndex) {
+                        0 -> {
+                            selectedIncomeCategoryId = applied.fromAccountId
+                            selectedAssetAccountId = applied.toAccountId
+                        }
 
-                    1 -> {
-                        selectedAssetAccountId = applied.fromAccountId
-                        selectedExpenseCategoryId = applied.toAccountId
-                    }
+                        1 -> {
+                            selectedAssetAccountId = applied.fromAccountId
+                            selectedExpenseCategoryId = applied.toAccountId
+                        }
 
-                    else -> {
-                        selectedAssetAccountId = applied.fromAccountId
-                        selectedToAssetAccountId = applied.toAccountId
+                        else -> {
+                            selectedAssetAccountId = applied.fromAccountId
+                            selectedToAssetAccountId = applied.toAccountId
+                        }
                     }
-                }
-                coroutineScope.launch {
-                    snackbarHostState.showSnackbar("Loaded '${template.title}'")
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Loaded '${template.title}'")
+                    }
                 }
             }
 
-            AddTransactionBlueprintBar(
-                bookmarks = bookmarks,
-                currentTabType = currentTabType,
-                paymentAccounts = paymentAccounts,
-                depositAccounts = depositAccounts,
-                expenseCategories = expenseCategories,
-                incomeCategories = incomeCategories,
-                envelopes = envelopes,
-                onApplyTemplate = applyTemplate,
-                onNavigateToSavedTemplates = onNavigateToSavedTemplates
-            )
+            if (!isEditMode) {
+                AddTransactionBlueprintBar(
+                    bookmarks = bookmarks,
+                    currentTabType = currentTabType,
+                    paymentAccounts = paymentAccounts,
+                    depositAccounts = depositAccounts,
+                    expenseCategories = expenseCategories,
+                    incomeCategories = incomeCategories,
+                    envelopes = envelopes,
+                    onApplyTemplate = applyTemplate,
+                    onNavigateToSavedTemplates = onNavigateToSavedTemplates
+                )
+            }
 
             AddTransactionPagerSection(
                 pagerState = pagerState,
+                userScrollEnabled = !isEditMode,
                 themeTabColor = themeTabColor,
                 depositAccounts = depositAccounts,
                 paymentAccounts = paymentAccounts,
@@ -715,11 +726,6 @@ fun AddTransactionScreen(
                 }
                 showInlineCategorySheet = false
             }
-        },
-        postAllocationSummary = postAllocationSummary,
-        onDismissPostAllocation = {
-            postAllocationSummary = null
-            onNavigateBack()
         }
     )
 }

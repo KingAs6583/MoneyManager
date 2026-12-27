@@ -77,9 +77,19 @@ fun RecordCorporateActionScreen(
 
     // Demat Broker selection
     var selectedBrokerId by remember { mutableStateOf(brokerAccounts.firstOrNull()?.id) }
+    LaunchedEffect(brokerAccounts) {
+        if (selectedBrokerId == null && brokerAccounts.isNotEmpty()) {
+            selectedBrokerId = brokerAccounts.first().id
+        }
+    }
 
     // Bank Account selection (for dividend)
     var selectedBankId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id) }
+    LaunchedEffect(bankAccounts) {
+        if (selectedBankId == null && bankAccounts.isNotEmpty()) {
+            selectedBankId = bankAccounts.first().id
+        }
+    }
 
     // Dividend Form Fields
     var grossDividendInput by remember { mutableStateOf("") }
@@ -92,28 +102,41 @@ fun RecordCorporateActionScreen(
     var notesInput by remember { mutableStateOf("") }
 
     val grossAmount = grossDividendInput.toDoubleOrNull() ?: 0.0
-    val tdsAmount = tdsInput.toDoubleOrNull() ?: 0.0
-    val netCashReceived = (grossAmount - tdsAmount).coerceAtLeast(0.0)
+    val tdsAmount = if (tdsInput.isBlank()) 0.0 else tdsInput.toDoubleOrNull() ?: Double.NaN
+    val netCashReceived = if (grossAmount.isFinite() && tdsAmount.isFinite()) {
+        (grossAmount - tdsAmount).coerceAtLeast(0.0)
+    } else {
+        0.0
+    }
 
-    val ratioNum = ratioNumeratorInput.toDoubleOrNull() ?: 1.0
-    val ratioDen = ratioDenominatorInput.toDoubleOrNull() ?: 1.0
+    val ratioNum = ratioNumeratorInput.toDoubleOrNull() ?: 0.0
+    val ratioDen = ratioDenominatorInput.toDoubleOrNull() ?: 0.0
 
     val displayedQuantity = selectedBrokerId?.let { brokerQuantities[it] } ?: currentQuantity
 
     val calculatedNewQty = when (selectedMode) {
         CorporateActionMode.DIVIDEND -> displayedQuantity
         CorporateActionMode.STOCK_SPLIT -> {
-            if (ratioDen > 0.0) displayedQuantity * (ratioNum / ratioDen) else displayedQuantity
+            if (ratioNum.isFinite() && ratioDen.isFinite() && ratioDen > 0.0) {
+                displayedQuantity * (ratioNum / ratioDen)
+            } else displayedQuantity
         }
 
         CorporateActionMode.BONUS_SHARES -> {
-            if (ratioDen > 0.0) displayedQuantity + (displayedQuantity * (ratioNum / ratioDen)) else displayedQuantity
+            if (ratioNum.isFinite() && ratioDen.isFinite() && ratioDen > 0.0) {
+                displayedQuantity + (displayedQuantity * (ratioNum / ratioDen))
+            } else displayedQuantity
         }
     }
 
     val canSubmit = when (selectedMode) {
-        CorporateActionMode.DIVIDEND -> grossAmount > 0.0 && selectedBankId != null && tdsAmount < grossAmount
-        CorporateActionMode.STOCK_SPLIT, CorporateActionMode.BONUS_SHARES -> ratioNum > 0.0 && ratioDen > 0.0
+        CorporateActionMode.DIVIDEND -> grossAmount.isFinite() && grossAmount > 0.0 &&
+                tdsAmount.isFinite() && tdsAmount >= 0.0 &&
+                tdsAmount < grossAmount &&
+                selectedBankId != null
+
+        CorporateActionMode.STOCK_SPLIT, CorporateActionMode.BONUS_SHARES ->
+            ratioNum.isFinite() && ratioNum > 0.0 && ratioDen.isFinite() && ratioDen > 0.0
     }
 
     var showCorporateActionConfirm by remember { mutableStateOf(false) }
@@ -383,9 +406,9 @@ fun RecordCorporateActionScreen(
                                     formatter.format(
                                         netCashReceived
                                     )
-                                }) & Tax (+${formatter.format(tdsAmount)}), Credits Dividend Income (${
+                                }) & Tax (+${formatter.format(if (tdsAmount.isFinite()) tdsAmount else 0.0)}), Credits Dividend Income (${
                                     formatter.format(
-                                        grossAmount
+                                        if (grossAmount.isFinite()) grossAmount else 0.0
                                     )
                                 }).",
                                 style = MaterialTheme.typography.labelSmall,

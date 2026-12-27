@@ -179,14 +179,26 @@ object SystemCategoryProvisioner {
                     ignoreCase = true
                 )
             }
-            val id = existing?.id ?: accountDao.insertAccount(
-                AccountEntity(
-                    name = PARENT_SALARY_WAGES,
-                    type = AccountType.INCOME,
-                    subType = AccountSubType.INCOME_CATEGORY,
-                    parentId = null
+            val id = if (existing != null) {
+                if (!existing.isActive) {
+                    accountDao.updateAccount(
+                        existing.copy(
+                            isActive = true,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                existing.id
+            } else {
+                accountDao.insertAccount(
+                    AccountEntity(
+                        name = PARENT_SALARY_WAGES,
+                        type = AccountType.INCOME,
+                        subType = AccountSubType.INCOME_CATEGORY,
+                        parentId = null
+                    )
                 )
-            )
+            }
             return id to (existing?.name ?: PARENT_SALARY_WAGES)
         }
         val id = ensureSystemCategory(

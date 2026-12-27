@@ -10,7 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Periodic offline WorkManager worker that saves a rolling SQLite snapshot
@@ -42,13 +41,11 @@ class LocalAutoBackupWorker(
         val tempSnapshotFile =
             File.createTempFile("local_auto_backup_", ".db", applicationContext.cacheDir)
         return@withContext try {
-            FileOutputStream(tempSnapshotFile).use { out ->
-                app.dataPortabilityRepository.exportDatabaseToStream(
-                    context = applicationContext,
-                    outputStream = out,
-                    password = null
-                )
-            }
+            DatabaseBackupEngine.snapshotDatabaseToFile(
+                context = applicationContext,
+                database = app.database,
+                destFile = tempSnapshotFile
+            )
             val fileName = UserFolderBackupHelper.buildAutoBackupFileName(isEncrypted = false)
             val writeResult = UserFolderBackupHelper.writeBackupToUserFolder(
                 context = applicationContext,

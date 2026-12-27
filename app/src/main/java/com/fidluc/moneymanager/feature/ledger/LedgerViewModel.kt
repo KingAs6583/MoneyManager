@@ -81,6 +81,8 @@ class LedgerViewModel(
     private val _accountFilterLimit = MutableStateFlow(100)
 
     private val _selectedTransactionType = MutableStateFlow<String?>(null)
+    private val inFlightJournalIds: MutableSet<Long> =
+        java.util.Collections.synchronizedSet(mutableSetOf())
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     private val _isSelectionMode = MutableStateFlow(false)
@@ -481,23 +483,29 @@ class LedgerViewModel(
     }
 
     fun voidTransaction(journalId: Long, reason: String = "Reversal requested") {
+        if (!inFlightJournalIds.add(journalId)) return
         viewModelScope.launch {
             try {
                 transactionRepository.voidTransaction(journalId, reason)
                 _userMessage.trySend("Transaction voided and reversal entry posted.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to void transaction")
+            } finally {
+                inFlightJournalIds.remove(journalId)
             }
         }
     }
 
     fun deleteTransaction(journalId: Long) {
+        if (!inFlightJournalIds.add(journalId)) return
         viewModelScope.launch {
             try {
                 transactionRepository.deleteTransaction(journalId)
                 _userMessage.trySend("Transaction deleted.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete transaction")
+            } finally {
+                inFlightJournalIds.remove(journalId)
             }
         }
     }

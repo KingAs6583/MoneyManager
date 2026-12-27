@@ -87,8 +87,8 @@ fun DashboardScreen(
     val tabs = STATS_TABS
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     var rangeSheetTarget by remember { mutableStateOf<StatsRangeTarget?>(null) }
-    var pendingCompareRangeA by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    var pendingCompareRangeB by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val pendingCompareRangeA by trendsViewModel.pendingCompareRangeA.collectAsStateWithLifecycle()
+    val pendingCompareRangeB by trendsViewModel.pendingCompareRangeB.collectAsStateWithLifecycle()
 
     AppScreenContainer(
         topBar = {
@@ -284,13 +284,13 @@ fun DashboardScreen(
                         }
 
                         StatsRangeTarget.TRENDS_COMPARE_A -> {
-                            pendingCompareRangeA = startMillis to endMillis
+                            trendsViewModel.updatePendingCompareRangeA(startMillis, endMillis)
                             rangeSheetTarget = StatsRangeTarget.TRENDS_COMPARE_B
                         }
 
                         StatsRangeTarget.TRENDS_COMPARE_A_ONLY -> {
                             val newA = startMillis to endMillis
-                            pendingCompareRangeA = newA
+                            trendsViewModel.updatePendingCompareRangeA(newA.first, newA.second)
                             val rangeB = pendingCompareRangeB
                             if (rangeB != null) {
                                 val labelA =
@@ -335,7 +335,7 @@ fun DashboardScreen(
 
                         StatsRangeTarget.TRENDS_COMPARE_B -> {
                             val newB = startMillis to endMillis
-                            pendingCompareRangeB = newB
+                            trendsViewModel.updatePendingCompareRangeB(newB.first, newB.second)
                             val rangeA = pendingCompareRangeA
                             if (rangeA != null) {
                                 val labelA =

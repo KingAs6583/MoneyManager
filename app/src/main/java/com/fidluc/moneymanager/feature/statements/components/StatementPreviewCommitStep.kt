@@ -606,7 +606,10 @@ fun StatementPreviewCommitStep(
                     }
                 }
             } else {
-                items(uncategorizedGroups, key = { "grp_${it.patternKey}" }) { group ->
+                items(
+                    uncategorizedGroups,
+                    key = { "grp_${it.patternKey}_${if (it.isMajorityExpense) "dr" else "cr"}" }
+                ) { group ->
                     SandboxDescriptionGroupCard(
                         group = group,
                         onClassifyGroup = {

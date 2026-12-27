@@ -480,7 +480,7 @@ fun CreateRecurringTransactionScreen(
     if (showToAccountSheet) {
         val toItems = when (selectedTypeIndex) {
             1 -> uiState.assetAccounts
-            2 -> uiState.assetAccounts.filter { it.id != selectedFromAccount?.id }
+            2 -> (uiState.assetAccounts + uiState.creditCardAccounts).filter { it.id != selectedFromAccount?.id }
             else -> uiState.expenseAccounts
         }
         SelectionSheet(

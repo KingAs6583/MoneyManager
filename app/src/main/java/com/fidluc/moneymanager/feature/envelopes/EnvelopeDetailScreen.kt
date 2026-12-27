@@ -296,7 +296,14 @@ fun EnvelopeDetailScreen(
                     ) { rule ->
                         val catName = incomeCategoriesMap[rule.incomeCategoryId] ?: "Income Stream"
                         val valueLabel = if (rule.ruleType == RuleType.PERCENTAGE) {
-                            "${rule.allocationValue.toInt()}%"
+                            val pct =
+                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(rule.allocationValue)
+                            if (pct % 1.0 == 0.0) "${pct.toInt()}%" else "${
+                                com.fidluc.moneymanager.core.utils.formatFixed(
+                                    pct,
+                                    2
+                                ).trimEnd('0').trimEnd('.')
+                            }%"
                         } else {
                             formatter.formatExact(rule.allocationValue)
                         }
@@ -426,7 +433,10 @@ fun EnvelopeDetailScreen(
             message = "Archiving will hide this envelope from the active list. Historical transactions remain preserved.",
             confirmButtonText = "Archive",
             isDestructive = true,
-            onConfirm = { viewModel.archiveEnvelope(onSuccess = onNavigateBack) },
+            onConfirm = {
+                showArchiveConfirmDialog = false
+                viewModel.archiveEnvelope(onSuccess = onNavigateBack)
+            },
             onDismiss = { showArchiveConfirmDialog = false }
         )
     }

@@ -202,7 +202,10 @@ object CalendarDayDeduplicator {
                     )
                     if (fuzzy.status != StagedDuplicateStatus.NONE) {
                         ledgerFuzzyWindow.firstOrNull { (existing, entry) ->
-                            !entry.consumed && existing.journalId == fuzzy.matchedJournalId
+                            !entry.consumed &&
+                                    existing.journalId == fuzzy.matchedJournalId &&
+                                    existing.isDebit == isDebit &&
+                                    kotlin.math.abs(existing.amount - amount) <= 0.01
                         }?.second?.consumed = true
                         return fuzzy
                     }

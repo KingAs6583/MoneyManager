@@ -157,6 +157,7 @@ fun LoanTransactionScreen(
     var foreclosureChargesText by rememberSaveable { mutableStateOf("") }
     var notesText by rememberSaveable { mutableStateOf("") }
     var lastPrefilledLoanId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var autoPrefilledEmi by rememberSaveable { mutableStateOf(false) }
     var didPrefillEdit by rememberSaveable(editJournalId) { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
 
@@ -230,6 +231,7 @@ fun LoanTransactionScreen(
                     interestText = "0"
                 }
                 lastPrefilledLoanId = currentLoanId
+                autoPrefilledEmi = true
             }
         }
     }
@@ -418,13 +420,23 @@ fun LoanTransactionScreen(
                     when {
                         isEditingTopUp -> selectedTab = 2
                         isEditMode -> if (idx in 0..1) selectedTab = idx
-                        else -> selectedTab = idx
+                        else -> {
+                            selectedTab = idx
+                            if (idx == 2 && autoPrefilledEmi) {
+                                principalText = ""
+                                interestText = ""
+                                autoPrefilledEmi = false
+                            }
+                        }
                     }
                 },
                 selectedTimestamp = selectedTimestamp,
                 onDatePickerClick = { showDatePicker = true },
                 amountText = principalText,
-                onAmountChange = { principalText = it },
+                onAmountChange = {
+                    autoPrefilledEmi = false
+                    principalText = it
+                },
                 onCalculatorClick = { onNavigateToCalculator(principalText) },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = accentColor
@@ -504,7 +516,10 @@ fun LoanTransactionScreen(
             if (selectedTab == 0) {
                 MoneyManagerTextField(
                     value = interestText,
-                    onValueChange = { interestText = it },
+                    onValueChange = {
+                        autoPrefilledEmi = false
+                        interestText = it
+                    },
                     label = "Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -570,7 +585,10 @@ fun LoanTransactionScreen(
 
                 MoneyManagerTextField(
                     value = interestText,
-                    onValueChange = { interestText = it },
+                    onValueChange = {
+                        autoPrefilledEmi = false
+                        interestText = it
+                    },
                     label = "Accrued Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
                     supportingText = {

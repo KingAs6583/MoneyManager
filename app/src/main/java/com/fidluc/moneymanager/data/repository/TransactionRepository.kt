@@ -851,7 +851,11 @@ class TransactionRepository(
             ) {
                 reverseTaggedLoanPrincipalForLegs(existingLegs)
             }
-            val reversalId = ledgerDao.voidTransaction(journalId, reason)
+            val reversalId = if (trade != null) {
+                ledgerDao.voidTradeLinkedTransaction(journalId, reason)
+            } else {
+                ledgerDao.voidTransaction(journalId, reason)
+            }
             syncDebtStatusesForAccountIds(affectedAccountIds)
             reversalId
         }

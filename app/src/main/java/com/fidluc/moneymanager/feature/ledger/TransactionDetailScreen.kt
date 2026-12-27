@@ -865,9 +865,6 @@ internal fun resolveTransactionEditTarget(
     } else {
         null
     }
-    val cardAccountId = transaction.legs.firstOrNull {
-        accountMap[it.accountId]?.subType == AccountSubType.CREDIT_CARD
-    }?.accountId
     val isSecurityTx = transaction.legs.any {
         accountMap[it.accountId]?.isInternalSecurityAccount() == true
     }
@@ -895,7 +892,6 @@ internal fun resolveTransactionEditTarget(
         )
 
         openingNonEquityAccountId != null -> TransactionEditTarget.Account(openingNonEquityAccountId)
-        cardAccountId != null -> TransactionEditTarget.Account(cardAccountId)
         isSecurityTx -> TransactionEditTarget.SecurityTrade(brokerAccountId)
         isBalanceSheetMultiLeg -> TransactionEditTarget.MultiLegJournal
         else -> TransactionEditTarget.StandardTransaction

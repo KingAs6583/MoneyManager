@@ -146,6 +146,7 @@ data class StatsBreakdownUiState(
     val monthlyExpenses: Double = 0.0,
     val netBalance: Double = 0.0,
     val avgDailySpend: Double = 0.0,
+    val elapsedDays: Int = 30,
     val daysInMonth: Int = 30,
 
     val preset: SplitPeriodPreset = SplitPeriodPreset.MONTH,

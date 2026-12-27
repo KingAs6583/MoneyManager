@@ -314,7 +314,7 @@ internal fun NavGraphBuilder.debtLoanRoutes(
                     dueDate = dueDate
                 )
             },
-            onUpdatePersonalIou = { journalId, counterpartyName, action, amount, bankId, notes, timestamp ->
+            onUpdatePersonalIou = { journalId, counterpartyName, action, amount, bankId, notes, timestamp, dueDate ->
                 app.debtLoanRepository.updatePersonalIouTransaction(
                     journalId = journalId,
                     counterpartyName = counterpartyName,
@@ -322,7 +322,8 @@ internal fun NavGraphBuilder.debtLoanRoutes(
                     amount = amount,
                     bankAccountId = bankId,
                     notes = notes,
-                    timestamp = timestamp
+                    timestamp = timestamp,
+                    dueDate = dueDate
                 )
             },
             onCreateNewContactDebt = { debtType ->

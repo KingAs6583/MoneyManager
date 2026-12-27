@@ -102,6 +102,7 @@ class EnvelopeDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+    private val isMutationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun transferBetweenEnvelopes(
         fromEnvelopeId: Long,
@@ -109,6 +110,7 @@ class EnvelopeDetailViewModel(
         amount: Double,
         notes: String
     ) {
+        if (!isMutationInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 envelopeRepository.transferBetweenEnvelopes(
@@ -120,6 +122,8 @@ class EnvelopeDetailViewModel(
                 _userMessage.trySend("Transferred successfully")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Transfer failed")
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
     }
@@ -135,6 +139,7 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("Amount exceeds available unallocated cash")
             return
         }
+        if (!isMutationInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 envelopeRepository.allocateFunds(
@@ -145,6 +150,8 @@ class EnvelopeDetailViewModel(
                 _userMessage.trySend("Funded envelope successfully")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Funding failed")
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
     }
@@ -158,6 +165,7 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("Amount exceeds envelope balance")
             return
         }
+        if (!isMutationInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 envelopeRepository.releaseToPool(
@@ -168,11 +176,14 @@ class EnvelopeDetailViewModel(
                 _userMessage.trySend("Released funds to unallocated pool")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Release failed")
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
     }
 
     fun archiveEnvelope(onSuccess: () -> Unit) {
+        if (!isMutationInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 val entity = envelopeRepository.getEnvelopeById(envelopeId)
@@ -183,6 +194,8 @@ class EnvelopeDetailViewModel(
                 }
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to archive envelope")
+            } finally {
+                isMutationInFlight.set(false)
             }
         }
     }

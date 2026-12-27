@@ -11,7 +11,6 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.InlineAccountCreationSheet
 import com.fidluc.moneymanager.feature.accounts.components.InlineCategoryCreationSheet
-import com.fidluc.moneymanager.feature.ledger.IncomeAllocationPostSaveSummary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,9 +32,7 @@ internal fun AddTransactionModals(
     incomeCategories: List<AccountEntity>,
     expenseCategories: List<AccountEntity>,
     onDismissInlineCategory: () -> Unit,
-    onCreateInlineCategory: (name: String, type: AccountType, parentId: Long?) -> Unit,
-    postAllocationSummary: IncomeAllocationPostSaveSummary?,
-    onDismissPostAllocation: () -> Unit
+    onCreateInlineCategory: (name: String, type: AccountType, parentId: Long?) -> Unit
 ) {
     if (showDatePickerDialog) {
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedTimestamp)
@@ -77,18 +74,5 @@ internal fun AddTransactionModals(
             onDismiss = onDismissInlineCategory,
             onCategoryCreated = onCreateInlineCategory
         )
-    }
-
-    postAllocationSummary?.let { summary ->
-        val allocResult = summary.allocationResult
-        if (allocResult != null && allocResult.allocations.isNotEmpty()) {
-            PostIncomeAllocationPrompt(
-                categoryName = summary.categoryName,
-                totalIncome = summary.totalAmount,
-                allocationResult = allocResult,
-                onDismiss = onDismissPostAllocation,
-                onAdjustAllocations = onDismissPostAllocation
-            )
-        }
     }
 }

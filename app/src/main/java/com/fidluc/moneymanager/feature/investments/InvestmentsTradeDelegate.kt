@@ -33,6 +33,8 @@ internal class InvestmentsTradeDelegate(
     private val isSellInFlight = AtomicBoolean(false)
     private val isEditTradeInFlight = AtomicBoolean(false)
     private val isVoidTradeInFlight = AtomicBoolean(false)
+    private val _isImportingHoldings = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isImportingHoldings: kotlinx.coroutines.flow.StateFlow<Boolean> = _isImportingHoldings
 
     fun createDefaultBrokerageAccount(name: String = "Demat Brokerage Vault") {
         coroutineScope.launch {
@@ -122,6 +124,7 @@ internal class InvestmentsTradeDelegate(
         isOpeningBalance: Boolean = true,
         onComplete: () -> Unit = {}
     ) {
+        if (!_isImportingHoldings.compareAndSet(false, true)) return
         coroutineScope.launch {
             try {
                 val result = investmentRepository.importPortfolioHoldings(
@@ -137,6 +140,8 @@ internal class InvestmentsTradeDelegate(
                 onComplete()
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to import holdings")
+            } finally {
+                _isImportingHoldings.value = false
             }
         }
     }
@@ -242,6 +247,10 @@ internal class InvestmentsTradeDelegate(
         entryTimestamp: Long? = null,
         exitTimestamp: Long? = null
     ) {
+        val wrappedSuccess: () -> Unit = {
+            onTradeRecorded(assetType)
+            onSuccess()
+        }
         when (mode) {
             TradeEntryMode.BUY_HOLDING, TradeEntryMode.SELL_HOLDING -> {
                 val tradeType =
@@ -264,7 +273,7 @@ internal class InvestmentsTradeDelegate(
                     tradeDate = entryTimestamp ?: System.currentTimeMillis(),
                     notes = notes,
                     sinkingFundAssetId = sinkingFundAssetId,
-                    onSuccess = onSuccess
+                    onSuccess = wrappedSuccess
                 )
             }
 
@@ -281,7 +290,7 @@ internal class InvestmentsTradeDelegate(
                 gst = gst,
                 entryTimestamp = entryTimestamp ?: System.currentTimeMillis(),
                 notes = notes,
-                onSuccess = onSuccess
+                onSuccess = wrappedSuccess
             )
 
             TradeEntryMode.COMPLETED_SWING -> {
@@ -302,11 +311,10 @@ internal class InvestmentsTradeDelegate(
                     exitTimestamp = resolvedExitTs,
                     totalCharges = totalCharges,
                     notes = notes,
-                    onSuccess = onSuccess
+                    onSuccess = wrappedSuccess
                 )
             }
         }
-        onTradeRecorded(assetType)
     }
 
     suspend fun getTradeById(tradeId: Long): InvestmentTradeEntity? =

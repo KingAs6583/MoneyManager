@@ -73,7 +73,8 @@ internal fun AddTransactionPagerSection(
     onParticipantExactShareChange: (String, String) -> Unit = { _, _ -> },
     onRemoveSplitParticipant: (String) -> Unit = {},
     onOpenSplitFriendPicker: () -> Unit = {},
-    incomeAllocationPreview: com.fidluc.moneymanager.feature.ledger.IncomeAllocationPreview? = null
+    incomeAllocationPreview: com.fidluc.moneymanager.feature.ledger.IncomeAllocationPreview? = null,
+    userScrollEnabled: Boolean = true
 ) {
     Spacer(modifier = Modifier.height(16.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -91,6 +92,7 @@ internal fun AddTransactionPagerSection(
 
     HorizontalPager(
         state = pagerState,
+        userScrollEnabled = userScrollEnabled,
         verticalAlignment = Alignment.Top,
         modifier = Modifier.fillMaxWidth()
     ) { page ->

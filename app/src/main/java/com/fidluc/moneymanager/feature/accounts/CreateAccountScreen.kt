@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
 
 private data class AccountTypeOption(
     val label: String,
@@ -97,7 +99,9 @@ fun CreateAccountScreen(
 ) {
     val accountsState by viewModel.accountsUiState.collectAsStateWithLifecycle()
     val envelopesState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
@@ -618,7 +622,9 @@ fun CreateAccountScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             Button(
+                enabled = !isSaving,
                 onClick = {
+                    if (isSaving) return@Button
                     if (name.isBlank()) {
                         nameError = "Name cannot be blank"
                         return@Button
@@ -638,49 +644,73 @@ fun CreateAccountScreen(
                         onNavigateToDebtLoan(type, name.ifBlank { null })
                         return@Button
                     }
-                    if (name.isNotBlank()) {
-                        val cycleDay =
-                            billingCycleDayText.toIntOrNull()?.coerceIn(1, 31) ?: 15
-                        val dueDay = paymentDueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5
-                        val initialBal = initialBalanceText.toDoubleOrNull() ?: 0.0
-                        val credLimit = creditLimitText.toDoubleOrNull() ?: 0.0
-                        val stealthPct =
-                            stealthPercentageText.toDoubleOrNull()?.coerceIn(1.0, 100.0) ?: 100.0
-                        val defaultEnv =
-                            if (selectedTypeOption.type == AccountType.EXPENSE) selectedEnvelopeId else null
+                    val parsedInitial =
+                        if (initialBalanceText.isBlank()) 0.0 else initialBalanceText.toDoubleOrNull()
+                    if (parsedInitial == null || !parsedInitial.isFinite() || parsedInitial < 0.0) {
+                        snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative opening balance") }
+                        return@Button
+                    }
+                    val isCreditCard = selectedTypeOption.subType == AccountSubType.CREDIT_CARD
+                    val parsedCreditLimit =
+                        if (!isCreditCard || creditLimitText.isBlank()) 0.0 else creditLimitText.toDoubleOrNull()
+                    if (parsedCreditLimit == null || !parsedCreditLimit.isFinite() || parsedCreditLimit < 0.0) {
+                        snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative credit limit") }
+                        return@Button
+                    }
+                    val cycleDay =
+                        if (!isCreditCard || billingCycleDayText.isBlank()) 15 else billingCycleDayText.toIntOrNull()
+                    if (isCreditCard && (cycleDay == null || cycleDay !in 1..31)) {
+                        snackbarScope.launch { snackbarHostState.showSnackbar("Statement date must be a day between 1 and 31") }
+                        return@Button
+                    }
+                    val dueDay =
+                        if (!isCreditCard || paymentDueDayText.isBlank()) 5 else paymentDueDayText.toIntOrNull()
+                    if (isCreditCard && (dueDay == null || dueDay !in 1..31)) {
+                        snackbarScope.launch { snackbarHostState.showSnackbar("Due date must be a day between 1 and 31") }
+                        return@Button
+                    }
+                    val parsedStealth =
+                        if (stealthPercentageText.isBlank()) 100.0 else stealthPercentageText.toDoubleOrNull()
+                    if (parsedStealth == null || !parsedStealth.isFinite() || parsedStealth !in 1.0..100.0) {
+                        snackbarScope.launch { snackbarHostState.showSnackbar("Display percentage must be between 1 and 100") }
+                        return@Button
+                    }
+                    val resolvedCycleDay = cycleDay ?: 15
+                    val resolvedDueDay = dueDay ?: 5
+                    val defaultEnv =
+                        if (selectedTypeOption.type == AccountType.EXPENSE) selectedEnvelopeId else null
 
-                        if (accountId != null && accountId > 0L) {
-                            viewModel.updateAccount(
-                                accountId = accountId,
-                                name = name,
-                                type = selectedTypeOption.type,
-                                subType = selectedTypeOption.subType,
-                                initialBalance = initialBal,
-                                creditLimit = credLimit,
-                                billingCycleDay = cycleDay,
-                                paymentDueDay = dueDay,
-                                notes = notes,
-                                includeInNetWorth = includeInNetWorth,
-                                displayPercentage = stealthPct,
-                                defaultEnvelopeId = defaultEnv,
-                                onSuccess = onNavigateBack
-                            )
-                        } else {
-                            viewModel.createAccount(
-                                name = name,
-                                type = selectedTypeOption.type,
-                                subType = selectedTypeOption.subType,
-                                initialBalance = initialBal,
-                                creditLimit = credLimit,
-                                billingCycleDay = cycleDay,
-                                paymentDueDay = dueDay,
-                                notes = notes,
-                                includeInNetWorth = includeInNetWorth,
-                                displayPercentage = stealthPct,
-                                defaultEnvelopeId = defaultEnv,
-                                onSuccess = onNavigateBack
-                            )
-                        }
+                    if (accountId != null && accountId > 0L) {
+                        viewModel.updateAccount(
+                            accountId = accountId,
+                            name = name,
+                            type = selectedTypeOption.type,
+                            subType = selectedTypeOption.subType,
+                            initialBalance = parsedInitial,
+                            creditLimit = parsedCreditLimit,
+                            billingCycleDay = resolvedCycleDay,
+                            paymentDueDay = resolvedDueDay,
+                            notes = notes,
+                            includeInNetWorth = includeInNetWorth,
+                            displayPercentage = parsedStealth,
+                            defaultEnvelopeId = defaultEnv,
+                            onSuccess = onNavigateBack
+                        )
+                    } else {
+                        viewModel.createAccount(
+                            name = name,
+                            type = selectedTypeOption.type,
+                            subType = selectedTypeOption.subType,
+                            initialBalance = parsedInitial,
+                            creditLimit = parsedCreditLimit,
+                            billingCycleDay = resolvedCycleDay,
+                            paymentDueDay = resolvedDueDay,
+                            notes = notes,
+                            includeInNetWorth = includeInNetWorth,
+                            displayPercentage = parsedStealth,
+                            defaultEnvelopeId = defaultEnv,
+                            onSuccess = onNavigateBack
+                        )
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),

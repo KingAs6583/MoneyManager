@@ -69,7 +69,7 @@ fun StockDetailScreen(
     modifier: Modifier = Modifier,
     viewModel: StockDetailViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToRecordTrade: ((symbol: String, name: String, price: Double) -> Unit)? = null,
+    onNavigateToRecordTrade: ((symbol: String, name: String, price: Double, assetType: String?) -> Unit)? = null,
     onNavigateToCorporateAction: ((symbol: String, assetType: String?) -> Unit)? = null,
     onNavigateToContractNote: ((tradeId: Long) -> Unit)? = null
 ) {
@@ -178,7 +178,8 @@ fun StockDetailScreen(
                                     onNavigateToRecordTrade?.invoke(
                                         holding?.symbol ?: viewModel.symbol,
                                         holding?.name ?: "",
-                                        holding?.currentPrice ?: 0.0
+                                        holding?.currentPrice ?: 0.0,
+                                        holding?.assetType
                                     )
                                 }
                             )
@@ -242,7 +243,8 @@ fun StockDetailScreen(
                         onNavigateToRecordTrade?.invoke(
                             holding?.symbol ?: viewModel.symbol,
                             holding?.name ?: "",
-                            holding?.currentPrice ?: 0.0
+                            holding?.currentPrice ?: 0.0,
+                            holding?.assetType
                         )
                     }
                 )

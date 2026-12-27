@@ -321,17 +321,16 @@ class AssetRepository(
                             else -> leg
                         }
                     }
-                    val existingFinancedCreditLegs = capJournal.legs.filter {
-                        it.entryType == EntryType.CREDIT &&
-                                it.postingTag == com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL
+                    val existingCreditLegs = capJournal.legs.filter {
+                        it.entryType == EntryType.CREDIT
                     }
                     ledgerDao.updateBalancedTransaction(
                         journalId = capJournal.journal.id,
                         journal = capJournal.journal.copy(description = "Capitalized Asset: $stdName"),
                         legs = updatedLegs
                     )
-                    if (existingFinancedCreditLegs.isNotEmpty() && debtLoanDao != null) {
-                        for (oldLeg in existingFinancedCreditLegs) {
+                    if (existingCreditLegs.isNotEmpty() && debtLoanDao != null) {
+                        for (oldLeg in existingCreditLegs) {
                             val delta =
                                 com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
                                     newCreditTotal - oldLeg.amount
@@ -343,9 +342,19 @@ class AssetRepository(
                                         com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
                                             (debt.principalAmount + delta).coerceAtLeast(0.0)
                                         )
+                                    val newStatus = if (debt.status == DebtStatus.DEFAULTED) {
+                                        DebtStatus.DEFAULTED
+                                    } else {
+                                        val bal =
+                                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                                debtLoanDao.getOutstandingBalance(oldLeg.accountId)
+                                            )
+                                        if (kotlin.math.abs(bal) <= 0.005) DebtStatus.SETTLED else DebtStatus.ACTIVE
+                                    }
                                     debtLoanDao.updateDebtLoan(
                                         debt.copy(
                                             principalAmount = newPrincipal,
+                                            status = newStatus,
                                             updatedAt = System.currentTimeMillis()
                                         )
                                     )
@@ -596,23 +605,25 @@ class AssetRepository(
                     var financedExistingLoan = false
                     val targetLoanAccountId: Long = loanAccountId
                         ?.also { existingLoanAccId ->
-                            if (debtLoanDao != null) {
-                                val existingLoan =
-                                    debtLoanDao.getDebtLoanByAccountId(existingLoanAccId)
-                                if (existingLoan != null) {
-                                    debtLoanDao.updateDebtLoan(
-                                        existingLoan.copy(
-                                            assetId = existingLoan.assetId ?: assetId,
-                                            principalAmount = FinancialMathUtils.roundFiat(
-                                                existingLoan.principalAmount + roundedFinanced
-                                            ),
-                                            status = DebtStatus.ACTIVE,
-                                            updatedAt = System.currentTimeMillis()
-                                        )
-                                    )
-                                    financedExistingLoan = true
-                                }
-                            }
+                            val dDao = debtLoanDao
+                                ?: throw IllegalStateException(
+                                    "DebtLoanDao is required to finance an existing loan account."
+                                )
+                            val existingLoan = dDao.getDebtLoanByAccountId(existingLoanAccId)
+                                ?: throw IllegalArgumentException(
+                                    "Selected loan account does not have an associated debt record."
+                                )
+                            dDao.updateDebtLoan(
+                                existingLoan.copy(
+                                    assetId = existingLoan.assetId ?: assetId,
+                                    principalAmount = FinancialMathUtils.roundFiat(
+                                        existingLoan.principalAmount + roundedFinanced
+                                    ),
+                                    status = DebtStatus.ACTIVE,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                            financedExistingLoan = true
                         }
                         ?: if (loanCounterpartyName.isNotBlank() && debtLoanDao != null) {
                             val stdCounterparty = loanCounterpartyName.toStandardizedName()

@@ -191,6 +191,7 @@ class TransactionBookmarkRepository(
                             accountId = template.fromAccountId, // Source income category (Credit Gross)
                             amount = totalAmount,
                             entryType = EntryType.CREDIT,
+                            envelopeId = template.envelopeId,
                             notes = template.notes
                         )
                     )
@@ -208,6 +209,7 @@ class TransactionBookmarkRepository(
                             accountId = template.fromAccountId,
                             amount = effectiveAmount,
                             entryType = EntryType.CREDIT,
+                            envelopeId = template.envelopeId,
                             notes = template.notes
                         )
                     )
@@ -267,6 +269,7 @@ class TransactionBookmarkRepository(
                             accountId = template.toAccountId, // Expense category account (Debit Net)
                             amount = principalAmount,
                             entryType = EntryType.DEBIT,
+                            envelopeId = template.envelopeId,
                             notes = template.notes
                         ),
                         LedgerEntryEntity(
@@ -291,6 +294,7 @@ class TransactionBookmarkRepository(
                             accountId = template.toAccountId,
                             amount = effectiveAmount,
                             entryType = EntryType.DEBIT,
+                            envelopeId = template.envelopeId,
                             notes = template.notes
                         ),
                         LedgerEntryEntity(

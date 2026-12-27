@@ -105,7 +105,8 @@ fun PersonalDebtTransactionScreen(
         amount: Double,
         bankAccountId: Long,
         notes: String,
-        timestamp: Long
+        timestamp: Long,
+        dueDate: Long?
     ) -> Unit)? = null,
     onCreateNewContactDebt: (debtType: String) -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
@@ -189,6 +190,7 @@ fun PersonalDebtTransactionScreen(
 
             if (debtSummary != null) {
                 selectedPersonKey = debtSummary.counterpartyName.trim().lowercase()
+                dueTimestamp = debtSummary.dueDate
                 selectedTab = when {
                     debtSummary.debtType == DebtType.LENT_TO_OTHER && debtLeg.entryType == EntryType.DEBIT -> 0
                     debtSummary.debtType == DebtType.LENT_TO_OTHER && debtLeg.entryType == EntryType.CREDIT -> 1
@@ -284,7 +286,12 @@ fun PersonalDebtTransactionScreen(
                                             amount,
                                             bankId,
                                             notesText,
-                                            selectedTimestamp
+                                            selectedTimestamp,
+                                            if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
+                                                dueTimestamp
+                                            } else {
+                                                null
+                                            }
                                         )
                                     } else {
                                         onRecordPersonalIou(

@@ -60,6 +60,39 @@ class BiometricAuthManager(private val context: Context) {
     }
 
     /**
+     * Returns true on API 24–29 when a device PIN/pattern/password can be used to recover from
+     * strong-biometric lockout (where [BiometricPrompt] forbids combining `CryptoObject` with
+     * `setDeviceCredentialAllowed(true)`).
+     */
+    fun canFallbackToLegacyDeviceCredential(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R && isLegacyDeviceSecure()
+
+    fun authenticateWithLegacyDeviceCredential(
+        activity: FragmentActivity,
+        title: String = "Unlock Money Manager",
+        subtitle: String = "Enter your device PIN, pattern, or password",
+        onSuccess: () -> Unit,
+        onError: (errorCode: Int, errString: CharSequence) -> Unit,
+        onCancel: () -> Unit = {}
+    ) {
+        if (!canFallbackToLegacyDeviceCredential()) {
+            onError(
+                BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
+                "Device credential confirmation is unavailable"
+            )
+            return
+        }
+        launchLegacyDeviceCredentialConfirm(
+            activity = activity,
+            title = title,
+            subtitle = subtitle,
+            onSuccess = onSuccess,
+            onError = onError,
+            onCancel = onCancel
+        )
+    }
+
+    /**
      * Determine whether the device possesses biometric sensors or device lock credentials.
      */
     fun checkBiometricAvailability(): BiometricStatus {

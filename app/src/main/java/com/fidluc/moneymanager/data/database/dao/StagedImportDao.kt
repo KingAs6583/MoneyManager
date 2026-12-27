@@ -170,6 +170,7 @@ interface StagedImportDao {
         """
         DELETE FROM staged_transactions
         WHERE batch_id = :batchId
+          AND status IN ('PENDING', 'UNCATEGORIZED')
           AND duplicate_status IN ('EXACT_DUPLICATE', 'POSSIBLE_DUPLICATE')
         """
     )

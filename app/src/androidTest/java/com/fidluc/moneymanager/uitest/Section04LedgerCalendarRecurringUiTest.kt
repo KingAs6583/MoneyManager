@@ -285,6 +285,11 @@ class Section04LedgerCalendarRecurringUiTest {
         safeCloseKeyboard()
 
         composeRule.onNodeWithText("Save Income").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodes(hasText("New Income")).fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodes(hasText("Transactions")).fetchSemanticsNodes()
+                        .isNotEmpty()
+        }
         composeRule.waitForText(
             "Acme Corp Salary",
             substring = true,

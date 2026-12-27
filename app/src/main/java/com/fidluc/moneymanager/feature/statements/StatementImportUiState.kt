@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.statements
 
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
@@ -103,6 +104,7 @@ data class StatementWizardUiState(
     val encryptedFileMessage: String? = null,
     val activeBatchId: Long? = null,
     val selectedFileName: String = "",
+    val selectedFileUri: Uri? = null,
     val detectedFileFormat: String = "",
     val showUncategorizedOnly: Boolean = false,
     val searchQuery: String = "",

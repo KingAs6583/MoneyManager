@@ -313,8 +313,9 @@ interface AccountDao {
             AND j.is_voided = 0 
             AND j.reversal_of_id IS NULL
             AND j.timestamp BETWEEN :startTime AND :endTime
-        WHERE a.parent_id = :parentId AND a.is_active = 1
+        WHERE a.parent_id = :parentId
         GROUP BY a.id, a.name
+        HAVING MAX(a.is_active) = 1 OR ABS(period_spent) > 0.0001
         ORDER BY period_spent DESC, a.name ASC
     """
     )

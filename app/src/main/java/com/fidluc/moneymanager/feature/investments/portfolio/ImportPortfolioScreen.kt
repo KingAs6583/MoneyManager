@@ -74,6 +74,7 @@ fun ImportPortfolioScreen(
     modifier: Modifier = Modifier,
     brokerageAccounts: List<AccountEntity>,
     existingSymbolsByBroker: Map<Long, Set<String>> = emptyMap(),
+    isImporting: Boolean = false,
     onCreateBrokerageAccount: (String) -> Unit,
     onImportHoldings: (
         brokerageAccountId: Long,
@@ -554,6 +555,7 @@ fun ImportPortfolioScreen(
             Button(
                 onClick = {
                     val brokerId = selectedBrokerId ?: return@Button
+                    if (isImporting) return@Button
                     onImportHoldings(
                         brokerId,
                         parseResult.rows,
@@ -562,14 +564,14 @@ fun ImportPortfolioScreen(
                         isOpeningBalance
                     )
                 },
-                enabled = selectedBrokerId != null && parseResult.rows.isNotEmpty(),
+                enabled = !isImporting && selectedBrokerId != null && parseResult.rows.isNotEmpty(),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
                 Text(
-                    text = "Import ${parseResult.rows.size} Holdings",
+                    text = if (isImporting) "Importing..." else "Import ${parseResult.rows.size} Holdings",
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )

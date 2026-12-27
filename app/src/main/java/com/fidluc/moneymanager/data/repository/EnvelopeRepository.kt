@@ -236,6 +236,25 @@ class EnvelopeRepository(
     }
 
     suspend fun saveRule(rule: EnvelopeRuleEntity): Long = withContext(ioDispatcher) {
+        if (rule.id == 0L && rule.isActive) {
+            val existing = envelopeDao.getAllEnvelopeRules().firstOrNull {
+                it.isActive &&
+                        it.incomeCategoryId == rule.incomeCategoryId &&
+                        it.envelopeId == rule.envelopeId
+            }
+            if (existing != null) {
+                envelopeDao.updateEnvelopeRule(
+                    existing.copy(
+                        ruleType = rule.ruleType,
+                        allocationValue = rule.allocationValue,
+                        priority = rule.priority,
+                        spilloverEnvelopeId = rule.spilloverEnvelopeId,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                return@withContext existing.id
+            }
+        }
         envelopeDao.insertEnvelopeRule(rule)
     }
 

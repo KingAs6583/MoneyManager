@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.portability
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -168,12 +169,14 @@ fun DataPortabilityScreen(
     val workspaceFolderLauncher = rememberLauncherForActivityResult(
         contract = OpenFolderWithHintContract()
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         uri?.let { viewModel.onUserWorkspaceFolderSelected(it) }
     }
 
     val exportDbLauncher = rememberLauncherForActivityResult(
         contract = CreateDocumentWithInitialUriContract("*/*")
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         uri?.let {
             if (backupSummaryState.isEncryptionEnabled) {
                 targetSafUri = it
@@ -190,6 +193,7 @@ fun DataPortabilityScreen(
             arrayOf("*/*", "application/octet-stream", "application/x-sqlite3")
         )
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         uri?.let {
             pendingRestoreDbUri = it
             pendingRestoreDbFile = null
@@ -200,6 +204,7 @@ fun DataPortabilityScreen(
     val googleAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        context.securityManager.clearAutoLockSuppression()
         if (result.resultCode == Activity.RESULT_OK) {
             viewModel.handleGoogleDriveAuthorizationResult(result.data)
         }
@@ -256,12 +261,16 @@ fun DataPortabilityScreen(
                         val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "money_manager_db_$timestamp.$ext"
                         context.securityManager.suppressNextAutoLock()
-                        exportDbLauncher.launch(
-                            CreateDocumentInFolderRequest(
-                                defaultName,
-                                backupsInitialUri
+                        try {
+                            exportDbLauncher.launch(
+                                CreateDocumentInFolderRequest(
+                                    defaultName,
+                                    backupsInitialUri
+                                )
                             )
-                        )
+                        } catch (_: ActivityNotFoundException) {
+                            context.securityManager.clearAutoLockSuppression()
+                        }
                     },
                     onExportFyDbClick = {
                         val timestamp =
@@ -270,16 +279,24 @@ fun DataPortabilityScreen(
                         val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"
                         context.securityManager.suppressNextAutoLock()
-                        exportDbLauncher.launch(
-                            CreateDocumentInFolderRequest(
-                                defaultName,
-                                backupsInitialUri
+                        try {
+                            exportDbLauncher.launch(
+                                CreateDocumentInFolderRequest(
+                                    defaultName,
+                                    backupsInitialUri
+                                )
                             )
-                        )
+                        } catch (_: ActivityNotFoundException) {
+                            context.securityManager.clearAutoLockSuppression()
+                        }
                     },
                     onRestoreDbClick = {
                         context.securityManager.suppressNextAutoLock()
-                        restoreDbLauncher.launch(backupsInitialUri)
+                        try {
+                            restoreDbLauncher.launch(backupsInitialUri)
+                        } catch (_: ActivityNotFoundException) {
+                            context.securityManager.clearAutoLockSuppression()
+                        }
                     },
                     onRestoreLocalClick = { backupItem ->
                         pendingRestoreDbFile = backupItem.file
@@ -289,7 +306,16 @@ fun DataPortabilityScreen(
                     onShareLocalClick = { backupItem ->
                         val intent = viewModel.createShareIntent(backupItem.file)
                         context.securityManager.suppressNextAutoLock()
-                        context.startActivity(Intent.createChooser(intent, "Share Database Backup"))
+                        try {
+                            context.startActivity(
+                                Intent.createChooser(
+                                    intent,
+                                    "Share Database Backup"
+                                )
+                            )
+                        } catch (_: ActivityNotFoundException) {
+                            context.securityManager.clearAutoLockSuppression()
+                        }
                     },
                     onDeleteLocalClick = { backupItem ->
                         targetDeleteFileName = backupItem.fileName
@@ -305,9 +331,14 @@ fun DataPortabilityScreen(
                         viewModel.startGoogleDriveAuthorization(
                             onResolutionRequired = { pendingIntent ->
                                 context.securityManager.suppressNextAutoLock()
-                                googleAuthLauncher.launch(
-                                    IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-                                )
+                                try {
+                                    googleAuthLauncher.launch(
+                                        IntentSenderRequest.Builder(pendingIntent.intentSender)
+                                            .build()
+                                    )
+                                } catch (_: ActivityNotFoundException) {
+                                    context.securityManager.clearAutoLockSuppression()
+                                }
                             }
                         )
                     },
@@ -357,7 +388,11 @@ fun DataPortabilityScreen(
                     },
                     onChooseWorkspaceFolderClick = {
                         context.securityManager.suppressNextAutoLock()
-                        workspaceFolderLauncher.launch(backupsInitialUri)
+                        try {
+                            workspaceFolderLauncher.launch(backupsInitialUri)
+                        } catch (_: ActivityNotFoundException) {
+                            context.securityManager.clearAutoLockSuppression()
+                        }
                     },
                     onToggleLocalAutoBackup = { enabled ->
                         viewModel.setLocalAutoBackupEnabled(enabled)

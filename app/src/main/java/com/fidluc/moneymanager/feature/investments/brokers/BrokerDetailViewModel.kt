@@ -18,14 +18,18 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Immutable
 data class BrokerSummaryUiState(
@@ -48,6 +52,10 @@ class BrokerDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
+    private val isTransferInFlight = AtomicBoolean(false)
+    private val _ledgerLimit = MutableStateFlow(100)
+    private val _hasMoreLedger = MutableStateFlow(false)
+    val hasMoreLedger: StateFlow<Boolean> = _hasMoreLedger.asStateFlow()
 
     // Discrete Sliced StateFlow 1: Broker Wealth Summary
     val summaryUiState: StateFlow<BrokerSummaryUiState> = combine(
@@ -79,7 +87,15 @@ class BrokerDetailViewModel(
     val holdingsUiState: StateFlow<List<AggregatedHolding>> =
         investmentRepository.observeAggregatedHoldings(
             brokerAccountId = brokerId,
-            assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "FIXED_DEPOSIT", "BOND", "CRYPTO")
+            assetTypes = listOf(
+                "EQUITY",
+                "MUTUAL_FUND",
+                "ETF",
+                "FIXED_DEPOSIT",
+                "BOND",
+                "SGB",
+                "CRYPTO"
+            )
         )
             .flowOn(Dispatchers.Default)
             .stateIn(
@@ -99,14 +115,25 @@ class BrokerDetailViewModel(
             )
 
     // Discrete Sliced StateFlow 4: Broker Cash Ledger Transactions
-    val ledgerUiState: StateFlow<List<JournalWithLegs>> =
-        transactionRepository.observeTransactionsForAccount(accountId = brokerId, limit = 100)
-            .flowOn(Dispatchers.Default)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = emptyList()
-            )
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val ledgerUiState: StateFlow<List<JournalWithLegs>> = _ledgerLimit
+        .flatMapLatest { limit ->
+            transactionRepository.observeTransactionsForAccount(accountId = brokerId, limit = limit)
+                .map { list ->
+                    _hasMoreLedger.value = list.size >= limit && limit < 5000
+                    list
+                }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    fun loadMoreLedger() {
+        _ledgerLimit.value = (_ledgerLimit.value + 100).coerceAtMost(5000)
+    }
 
     // Discrete Sliced StateFlow 5: Bank Accounts for Fund Transfer (Deposit/Withdrawal)
     val bankAccountsUiState: StateFlow<List<AccountEntity>> =
@@ -127,12 +154,13 @@ class BrokerDetailViewModel(
         isDeposit: Boolean,
         notes: String
     ) {
+        if (!amount.isFinite() || amount <= 0.0) {
+            _userMessage.trySend("Transfer amount must be greater than zero")
+            return
+        }
+        if (!isTransferInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
-                if (!amount.isFinite() || amount <= 0.0) {
-                    _userMessage.trySend("Transfer amount must be greater than zero")
-                    return@launch
-                }
                 val fromAcc = if (isDeposit) bankAccountId else brokerId
                 val toAcc = if (isDeposit) brokerId else bankAccountId
                 val desc = if (isDeposit) "Deposit to Broker" else "Withdrawal from Broker"
@@ -149,6 +177,8 @@ class BrokerDetailViewModel(
                 )
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Transfer failed")
+            } finally {
+                isTransferInFlight.set(false)
             }
         }
     }

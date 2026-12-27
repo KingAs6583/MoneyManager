@@ -189,6 +189,9 @@ class InvestmentsViewModel(
         onSuccess
     )
 
+    val isImportingHoldings: StateFlow<Boolean>
+        get() = tradeDelegate.isImportingHoldings
+
     fun importPortfolioHoldings(
         brokerageAccountId: Long,
         rows: List<ParsedHoldingRow>,
@@ -321,10 +324,12 @@ class InvestmentsViewModel(
         exitQuantity: Double? = null,
         exitExchangeCharges: Double = 0.0,
         exitGst: Double = 0.0,
-        exitDpCharges: Double = 0.0
+        exitDpCharges: Double = 0.0,
+        onSuccess: () -> Unit = {}
     ) = portfolioTradingDelegate.closeSwingTrade(
         tradeId, exitPrice, exitBrokerage, exitStt, exitOtherCharges, exitTimestamp,
-        destinationAccountId, exitQuantity, exitExchangeCharges, exitGst, exitDpCharges
+        destinationAccountId, exitQuantity, exitExchangeCharges, exitGst, exitDpCharges,
+        onSuccess = onSuccess
     )
 
     fun recordTradeFromMode(

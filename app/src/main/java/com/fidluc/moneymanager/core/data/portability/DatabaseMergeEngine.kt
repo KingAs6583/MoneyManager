@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
+import android.os.Build
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.JournalFingerprint
@@ -131,18 +132,32 @@ internal object DatabaseMergeEngine {
                     val liveReadDb = liveDbFile?.let { openReadOnlyDatabase(it) }
                     try {
                         if (liveReadDb != null) {
-                            liveReadDb.beginTransaction()
-                            try {
-                                val preview = computeMergePreview(
-                                    liveReader = SqliteMergeDbReader(liveReadDb),
-                                    backupReader = SqliteMergeDbReader(backupDb),
-                                    fallbackTimestamp = workingSqliteFile.lastModified(),
-                                    sessionFilePath = workingSqliteFile.absolutePath
-                                )
-                                liveReadDb.setTransactionSuccessful()
-                                preview
-                            } finally {
-                                liveReadDb.endTransaction()
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                liveReadDb.beginTransactionReadOnly()
+                                try {
+                                    val preview = computeMergePreview(
+                                        liveReader = SqliteMergeDbReader(liveReadDb),
+                                        backupReader = SqliteMergeDbReader(backupDb),
+                                        fallbackTimestamp = workingSqliteFile.lastModified(),
+                                        sessionFilePath = workingSqliteFile.absolutePath
+                                    )
+                                    liveReadDb.setTransactionSuccessful()
+                                    preview
+                                } finally {
+                                    liveReadDb.endTransaction()
+                                }
+                            } else {
+                                liveReadDb.execSQL("BEGIN DEFERRED;")
+                                try {
+                                    computeMergePreview(
+                                        liveReader = SqliteMergeDbReader(liveReadDb),
+                                        backupReader = SqliteMergeDbReader(backupDb),
+                                        fallbackTimestamp = workingSqliteFile.lastModified(),
+                                        sessionFilePath = workingSqliteFile.absolutePath
+                                    )
+                                } finally {
+                                    runCatching { liveReadDb.execSQL("END;") }
+                                }
                             }
                         } else {
                             computeMergePreview(

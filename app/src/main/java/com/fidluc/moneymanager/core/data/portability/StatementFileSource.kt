@@ -265,9 +265,12 @@ object StatementFileSource {
                                 if (!anyOpen) {
                                     false
                                 } else {
-                                    val bestDelim =
-                                        detectDelimiter(lines + recordBuilder.toString())
-                                    val bestIdx = candidateDelimiters.indexOf(bestDelim)
+                                    val bestDelim = resolveOpenQuoteDelimiter(
+                                        closedLines = lines,
+                                        candidateInQuotes = candidateInQuotes
+                                    )
+                                    val bestIdx =
+                                        bestDelim?.let { candidateDelimiters.indexOf(it) } ?: -1
                                     if (bestIdx >= 0) candidateInQuotes[bestIdx] else anyOpen
                                 }
                             }
@@ -419,8 +422,11 @@ object StatementFileSource {
                     if (!anyOpen) {
                         false
                     } else {
-                        val bestDelim = detectDelimiter(rawLines + logicalLine)
-                        val bestIdx = candidateDelimiters.indexOf(bestDelim)
+                        val bestDelim = resolveOpenQuoteDelimiter(
+                            closedLines = rawLines,
+                            candidateInQuotes = candidateInQuotes
+                        )
+                        val bestIdx = bestDelim?.let { candidateDelimiters.indexOf(it) } ?: -1
                         if (bestIdx >= 0) candidateInQuotes[bestIdx] else anyOpen
                     }
                 }
@@ -451,8 +457,11 @@ object StatementFileSource {
                     inQuotes = if (!anyOpen) {
                         false
                     } else {
-                        val bestDelim = detectDelimiter(rawLines + logicalLine)
-                        val bestIdx = candidateDelimiters.indexOf(bestDelim)
+                        val bestDelim = resolveOpenQuoteDelimiter(
+                            closedLines = rawLines,
+                            candidateInQuotes = candidateInQuotes
+                        )
+                        val bestIdx = bestDelim?.let { candidateDelimiters.indexOf(it) } ?: -1
                         if (bestIdx >= 0) candidateInQuotes[bestIdx] else anyOpen
                     }
                 }
@@ -535,38 +544,76 @@ object StatementFileSource {
         return (quotes and 1) == 1
     }
 
-    internal fun detectDelimiter(sampleLines: List<String>): Char {
-        val scores = candidateDelimiters.associateWith { delim ->
-            sampleLines.take(15).sumOf { line ->
+    private fun resolveOpenQuoteDelimiter(
+        closedLines: List<String>,
+        candidateInQuotes: BooleanArray
+    ): Char? {
+        if (closedLines.isEmpty()) return null
+        val sample = closedLines.take(15)
+        var bestScore = 0
+        var bestDelim: Char? = null
+        var bestIsOpen = false
+        for (idx in candidateDelimiters.indices) {
+            val delim = candidateDelimiters[idx]
+            val score = sample.sumOf { line ->
                 val count = parseCsvLine(line, delim).size
                 if (count > 1) count else 0
             }
+            val isOpen = candidateInQuotes.getOrNull(idx) == true
+            if (score > bestScore || (score == bestScore && score > 0 && isOpen && !bestIsOpen)) {
+                bestScore = score
+                bestDelim = delim
+                bestIsOpen = isOpen
+            }
         }
-        return scores.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key ?: ','
+        return if (bestScore > 0) bestDelim else null
+    }
+
+    internal fun detectDelimiter(sampleLines: List<String>): Char {
+        return resolveOpenQuoteDelimiter(sampleLines, BooleanArray(candidateDelimiters.size)) ?: ','
     }
 
     internal fun parseCsvLine(line: String, delimiter: Char): List<String> {
         val result = ArrayList<String>()
         val current = StringBuilder()
         var inQuotes = false
+        var atFieldStart = true
         var i = 0
         while (i < line.length) {
-            when (val ch = line[i]) {
-                '"' -> {
-                    if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+            val ch = line[i]
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < line.length && line[i + 1] == '"') {
                         current.append('"')
                         i++
                     } else {
-                        inQuotes = !inQuotes
+                        inQuotes = false
+                    }
+                } else {
+                    current.append(ch)
+                }
+            } else {
+                when {
+                    ch == delimiter -> {
+                        result.add(current.toString().trim())
+                        current.clear()
+                        atFieldStart = true
+                    }
+
+                    ch == '"' && atFieldStart -> {
+                        inQuotes = true
+                        atFieldStart = false
+                    }
+
+                    ch == ' ' && atFieldStart -> {
+                        current.append(ch)
+                    }
+
+                    else -> {
+                        current.append(ch)
+                        atFieldStart = false
                     }
                 }
-
-                delimiter if !inQuotes -> {
-                    result.add(current.toString().trim())
-                    current.clear()
-                }
-
-                else -> current.append(ch)
             }
             i++
         }

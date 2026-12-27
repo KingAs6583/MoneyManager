@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +80,7 @@ fun CreateCategoryScreen(
     val categoriesState by viewModel.categoriesUiState.collectAsStateWithLifecycle()
     val activeAssets by viewModel.activePhysicalAssets.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
     val finColors = MaterialTheme.financialColors
 
     val isEditMode = categoryId != null && categoryId > 0L
@@ -159,6 +162,8 @@ fun CreateCategoryScreen(
                 typeError = null
                 selectedDefaultAssetId = accountEntity.defaultAssetId
                 prefilledCategoryId = categoryId
+            } else {
+                onNavigateBack()
             }
         }
     }
@@ -744,10 +749,15 @@ fun CreateCategoryScreen(
                         return@Button
                     }
 
-                    val stealthPct = if (selectedIsExpense) {
+                    val stealthPct = if (selectedIsExpense || stealthPercentageText.isBlank()) {
                         100.0
                     } else {
-                        stealthPercentageText.toDoubleOrNull()?.coerceIn(1.0, 100.0) ?: 100.0
+                        val parsed = stealthPercentageText.toDoubleOrNull()
+                        if (parsed == null || !parsed.isFinite() || parsed !in 1.0..100.0) {
+                            snackbarScope.launch { snackbarHostState.showSnackbar("Display percentage must be between 1 and 100") }
+                            return@Button
+                        }
+                        parsed
                     }
                     if (isEditMode) {
                         viewModel.updateCategory(

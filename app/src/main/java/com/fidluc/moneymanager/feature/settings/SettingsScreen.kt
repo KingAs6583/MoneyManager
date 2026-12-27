@@ -102,6 +102,7 @@ fun SettingsScreen(
     val securityPrefs by viewModel.securityPrefsState.collectAsStateWithLifecycle()
     val systemPrefs by viewModel.systemPrefsState.collectAsStateWithLifecycle()
     val isOptimizingDatabase by viewModel.isOptimizingDatabase.collectAsStateWithLifecycle()
+    val isDbMaintenanceBusy by viewModel.isDbMaintenanceBusy.collectAsStateWithLifecycle()
     val fyCloseProgress by viewModel.fyCloseProgress.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -377,14 +378,16 @@ fun SettingsScreen(
                         title = "Optimize & Compact Database",
                         subtitle = if (isOptimizingDatabase) {
                             "Compacting SQLite pages and checkpointing WAL log..."
+                        } else if (isDbMaintenanceBusy) {
+                            "Another database operation is in progress..."
                         } else {
                             "Reclaim disk space, defragment tables & rebuild indexes"
                         },
                         icon = Icons.Default.Storage,
-                        showArrow = !isOptimizingDatabase,
+                        showArrow = !isDbMaintenanceBusy,
                         trailingText = if (isOptimizingDatabase) "Running..." else "VACUUM",
                         onClick = {
-                            if (!isOptimizingDatabase) {
+                            if (!isDbMaintenanceBusy) {
                                 viewModel.optimizeDatabase()
                             }
                         }
@@ -392,16 +395,34 @@ fun SettingsScreen(
 
                     SettingsNavigationItem(
                         title = "Reset Transactions (Keep Accounts)",
-                        subtitle = "Clear ledger to 0 while preserving accounts, categories & envelopes (auto-backup)",
+                        subtitle = if (isDbMaintenanceBusy) {
+                            "Another database operation is in progress..."
+                        } else {
+                            "Clear ledger to 0 while preserving accounts, categories & envelopes (auto-backup)"
+                        },
                         icon = Icons.Default.Delete,
-                        onClick = { showResetKeepAccountsSheet = true }
+                        showArrow = !isDbMaintenanceBusy,
+                        onClick = {
+                            if (!isDbMaintenanceBusy) {
+                                showResetKeepAccountsSheet = true
+                            }
+                        }
                     )
 
                     SettingsNavigationItem(
                         title = "Reset All Data",
-                        subtitle = "Clear all transactions and reset to clean defaults",
+                        subtitle = if (isDbMaintenanceBusy) {
+                            "Another database operation is in progress..."
+                        } else {
+                            "Clear all transactions and reset to clean defaults"
+                        },
                         icon = Icons.Default.Delete,
-                        onClick = { showResetConfirmDialog = true }
+                        showArrow = !isDbMaintenanceBusy,
+                        onClick = {
+                            if (!isDbMaintenanceBusy) {
+                                showResetConfirmDialog = true
+                            }
+                        }
                     )
                 }
             }
