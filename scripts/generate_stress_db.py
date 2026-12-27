@@ -309,11 +309,12 @@ def seed_bulk_transactions(
     cur.executemany(
         """
         INSERT INTO journal_entries (
-            id, timestamp, description, reference_no, source_type, is_voided,
+            id, timestamp, description, reference_no, source_type,
+            payment_rail, bank_narration, is_voided,
             linked_asset_id, tax_amount, frictional_cost,
             split_gross_tax_amount, split_gross_friction_amount,
             created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         journals,
     )
@@ -490,11 +491,12 @@ def seed_assets_loans_and_recurring(cur: sqlite3.Cursor, next_j_id: int, now_ms:
     cur.executemany(
         """
         INSERT INTO journal_entries (
-            id, timestamp, description, reference_no, source_type, is_voided,
+            id, timestamp, description, reference_no, source_type,
+            payment_rail, bank_narration, is_voided,
             linked_asset_id, tax_amount, frictional_cost,
             split_gross_tax_amount, split_gross_friction_amount,
             created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         journals,
     )
@@ -545,11 +547,12 @@ def seed_staged_imports(cur: sqlite3.Cursor, rng: random.Random, staged_count: i
         """
         INSERT INTO staged_transactions (
             id, batch_id, target_account_id, timestamp, description,
+            extracted_merchant, payment_rail, match_source, narration_quality,
             debit_amount, credit_amount, balance, fingerprint,
             duplicate_status, matched_journal_id, matched_description,
             suggested_category_id, suggested_category_name, linked_asset_id,
             is_selected_for_move, status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, NULL, NULL, 'NONE', 'CLEAR', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         staged_rows,
     )

@@ -360,6 +360,11 @@ fun StatementImportScreen(
                             onSelectReadyCategoryFilter = { viewModel.selectReadyCategoryFilter(it) },
                             onToggleGroupByCleanDescription = { viewModel.toggleGroupByCleanDescription() },
                             onUnclassifySelectedRows = { viewModel.unclassifyStagedRows(it) },
+                            onAttachDuplicateToExisting = {
+                                viewModel.attachDuplicateMetadataToExisting(
+                                    it
+                                )
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         if (showCommitUncatDialog) {

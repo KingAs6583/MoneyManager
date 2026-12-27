@@ -11,6 +11,7 @@ import com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.database.entity.StagedRowStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -108,7 +109,9 @@ internal class StatementRuleAndDedupDelegate(
                     amount = if (isDebit) s.debitAmount else s.creditAmount,
                     isDebit = isDebit,
                     description = s.description,
-                    fingerprint = s.fingerprint
+                    fingerprint = s.fingerprint,
+                    referenceNo = s.extractedReference?.takeIf { it.isNotBlank() }
+                        ?.let { "REF-$it" }.orEmpty()
                 )
             }
             val dedupIndex = CalendarDayDeduplicator.DedupIndex(
@@ -141,6 +144,8 @@ internal class StatementRuleAndDedupDelegate(
                         isDebit = isDebit,
                         description = row.description,
                         fingerprint = row.fingerprint,
+                        referenceNo = row.extractedReference?.takeIf { it.isNotBlank() }
+                            ?.let { "REF-$it" },
                         excludeStagedId = row.id
                     )
                     // Keep the lowest-ID row of an identical sandbox group active so all copies aren't dropped
@@ -202,7 +207,8 @@ internal class StatementRuleAndDedupDelegate(
         primaryCashAccount: AccountEntity? = null,
         allTransferAccounts: List<AccountEntity> = emptyList(),
         overrideWithLearnedRules: Boolean = false,
-        accountIdFilter: Long? = null
+        accountIdFilter: Long? = null,
+        historyMap: Map<Pair<String, Boolean>, Long> = emptyMap()
     ): Int = withContext(ioDispatcher) {
         val rawPending = if (batchId != null) {
             database.stagedImportDao().getPendingByBatch(batchId)
@@ -221,6 +227,10 @@ internal class StatementRuleAndDedupDelegate(
         }
         if (pending.isEmpty()) return@withContext 0
 
+        val creditCardAccountIds = database.accountDao().getAllAccounts()
+            .filter { it.subType == AccountSubType.CREDIT_CARD }
+            .mapTo(HashSet()) { it.id }
+
         val rules = database.stagedImportDao().getAllMerchantRules()
             .sortedByDescending { it.normalizedPattern.trim().length }
         val batchIndex = StatementCategoryMatcher.CategoryMatcherIndex(
@@ -228,7 +238,8 @@ internal class StatementRuleAndDedupDelegate(
             incomeCategories = incomeCategories,
             formalLoans = formalLoans,
             brokerageAccounts = brokerageAccounts,
-            learnedRules = rules
+            learnedRules = rules,
+            historyMap = historyMap
         )
         val categoryDefaultAssetMap = expenseCategories.mapNotNull { cat ->
             cat.defaultAssetId?.let { cat.id to it }
@@ -238,19 +249,22 @@ internal class StatementRuleAndDedupDelegate(
         database.withTransaction {
             for (row in pending) {
                 val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
+                val isCreditCard = row.targetAccountId in creditCardAccountIds
                 val hasLearnedRule = StatementCategoryMatcher.hasLearnedRuleMatch(
                     description = row.description,
                     isCredit = !isExp,
                     learnedRules = rules,
-                    batchIndex = batchIndex
+                    batchIndex = batchIndex,
+                    rawDescription = row.rawDescription
                 )
                 if (overrideWithLearnedRules && !hasLearnedRule && (row.suggestedCategoryId
                         ?: 0L) > 0L
                 ) {
                     continue
                 }
-                val (suggestedId, suggestedName) = StatementCategoryMatcher.matchCategory(
+                val match = StatementCategoryMatcher.matchCategoryWithSource(
                     description = row.description,
+                    rawDescription = row.rawDescription,
                     isCredit = !isExp,
                     expenseCategories = expenseCategories,
                     incomeCategories = incomeCategories,
@@ -258,26 +272,29 @@ internal class StatementRuleAndDedupDelegate(
                     fallbackIncomeId = 0L,
                     learnedRules = rules,
                     allowUnrecognizedNull = true,
+                    isCreditCard = isCreditCard,
                     formalLoans = formalLoans,
                     brokerageAccounts = brokerageAccounts,
                     primaryCashAccount = primaryCashAccount,
                     primaryBankAccount = primaryBankAccount,
                     allTransferAccounts = allTransferAccounts,
-                    batchIndex = batchIndex
+                    batchIndex = batchIndex,
+                    historyMap = historyMap
                 )
-                if (suggestedId != null && suggestedId > 0L) {
+                if (match.categoryId != null && match.categoryId > 0L) {
                     val targetBucket =
                         if (hasLearnedRule) StagedTriageBucket.SANDBOX_GENERAL else row.triageBucket
                     val effectiveAssetId = row.linkedAssetId
-                        ?: if (isExp) categoryDefaultAssetMap[suggestedId] else null
+                        ?: if (isExp) categoryDefaultAssetMap[match.categoryId] else null
                     database.stagedImportDao().updateBatchClassificationWithTriage(
                         ids = listOf(row.id),
-                        categoryId = suggestedId,
-                        categoryName = suggestedName,
+                        categoryId = match.categoryId,
+                        categoryName = match.categoryName,
                         linkedAssetId = effectiveAssetId,
                         triageBucket = targetBucket,
                         splitLoanPrincipal = row.splitLoanPrincipal,
                         status = StagedRowStatus.PENDING,
+                        matchSource = match.matchSource,
                         updatedAt = now
                     )
                     matchedCount++

@@ -207,7 +207,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                 journalId = route.journalId,
                 transactionRepository = app.transactionRepository,
                 accountRepository = app.accountRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                sandboxRepository = app.statementSandboxRepository
             )
         )
         TransactionDetailScreen(

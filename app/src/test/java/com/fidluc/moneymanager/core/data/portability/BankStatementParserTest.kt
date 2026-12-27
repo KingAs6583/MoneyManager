@@ -623,4 +623,32 @@ class BankStatementParserTest {
         }.toByteArray(Charsets.UTF_8)
         StatementFileSource.inspectFile(openStream = { ByteArrayInputStream(lines) })
     }
+
+    @Test
+    fun detectAndParse_optionalReferenceColumn_prefersValidColAndFallsBackOnJunk() {
+        val csv = """
+            Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.
+            01/12/2026,UPI/CORNER BAKERY/998877665544,UTR202612010001,450.00,
+            02/12/2026,IMPS 554433221100 ACME FOODS,000000000000,1200.00,
+            03/12/2026,NEFT HDFCN24123456789 GREEN GROCERS,NA,850.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        assertEquals(2, mapping.referenceIndex)
+        assertEquals(1, mapping.descIndex)
+
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(3, preview.validRows.size)
+        assertEquals("UTR202612010001", preview.validRows[0].extractedReference)
+        assertEquals("554433221100", preview.validRows[1].extractedReference)
+        assertEquals("HDFCN24123456789", preview.validRows[2].extractedReference)
+        assertEquals("UPI", preview.validRows[0].paymentRail)
+        assertEquals("IMPS", preview.validRows[1].paymentRail)
+        assertEquals("NEFT", preview.validRows[2].paymentRail)
+    }
 }

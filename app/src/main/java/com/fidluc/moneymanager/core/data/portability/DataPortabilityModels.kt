@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.core.data.portability
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
+import com.fidluc.moneymanager.data.database.model.NarrationQuality
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import java.io.File
 
 /**
@@ -58,6 +60,7 @@ data class StatementColumnMapping(
     val creditIndex: Int = 3,
     val balanceIndex: Int? = null,
     val amountTypeIndex: Int? = null,
+    val referenceIndex: Int? = null,
     val amountMode: StatementAmountMode = StatementAmountMode.SPLIT_DEBIT_CREDIT,
     val headerRowIndex: Int = 0,
     val delimiter: Char = ',',
@@ -67,7 +70,8 @@ data class StatementColumnMapping(
     val sheetNames: List<String> = emptyList(),
     val selectedSheetIndex: Int = 0,
     val statementKind: StatementKind = StatementKind.BANK,
-    val flipSigns: Boolean = false
+    val flipSigns: Boolean = false,
+    val detectedFormat: String = "CSV"
 )
 
 /**
@@ -90,6 +94,10 @@ data class ParsedStatementRow(
     val stagedId: Long = 0L,
     val rawDescription: String = description,
     val extractedReference: String? = null,
+    val extractedMerchant: String? = null,
+    val paymentRail: String? = null,
+    val matchSource: StatementMatchSource = StatementMatchSource.NONE,
+    val narrationQuality: NarrationQuality = NarrationQuality.CLEAR,
     val linkedAssetId: Long? = null,
     val linkedAssetName: String = "",
     val triageBucket: StagedTriageBucket = StagedTriageBucket.SANDBOX_GENERAL,

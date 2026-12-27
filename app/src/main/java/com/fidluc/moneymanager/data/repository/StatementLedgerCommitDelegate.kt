@@ -3,7 +3,7 @@ package com.fidluc.moneymanager.data.repository
 import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.data.portability.BankStatementParser
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
-import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.core.data.portability.StatementNarrationExtractor
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
@@ -12,7 +12,6 @@ import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
-import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -86,57 +85,76 @@ internal class StatementLedgerCommitDelegate(
     }
 
     private class AccountLedgerDupWindow(
-        val existingRefs: HashSet<String>,
+        val existingRefSignedCents: HashSet<Pair<String, Long>>,
         val existingCurrentFp: HashSet<String>,
         val existingLegacyFp: HashSet<String>,
         val existingSignedCents: HashMap<Long, MutableList<Long>>
     )
 
-    private fun resolveTitleAndNoteText(
+    private data class ResolvedCommitText(
+        val title: String,
+        val bankNarration: String?
+    )
+
+    private fun resolveTitleAndCommitMeta(
         row: StagedTransactionEntity,
         rawText: String?,
-        ref: String?,
         titleMode: StatementSandboxRepository.LedgerTitleMode,
         useRawDescriptions: Boolean,
         includeRawInNotesForClassified: Boolean,
         includeRawInNotesForUncategorized: Boolean
-    ): Pair<String, String> {
+    ): ResolvedCommitText {
         val fullBankText = rawText?.ifBlank { row.description } ?: row.description
         val isClassified = row.suggestedCategoryId != null && row.suggestedCategoryId > 0L
+        val categoryLabel = row.suggestedCategoryName.trim()
+        val merchantLabel = row.extractedMerchant?.trim()?.takeIf { it.isNotEmpty() }
+            ?: StatementNarrationExtractor.extract(
+                row.rawDescription ?: row.description
+            ).extractedMerchant
 
         val resolvedTitle = when {
             !row.customTitle.isNullOrBlank() -> row.customTitle.trim()
             useRawDescriptions -> fullBankText
-            isClassified && titleMode == StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT ->
-                row.suggestedCategoryName.ifBlank { row.description }
+            isClassified && titleMode == StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY ->
+                formatMerchantAndCategoryTitle(
+                    merchant = merchantLabel,
+                    categoryLabel = categoryLabel,
+                    fallbackDesc = row.description
+                )
 
-            isClassified && titleMode == StatementSandboxRepository.LedgerTitleMode.CLEAN_MERCHANT_ONLY -> {
-                val extracted = StatementCategoryMatcher.extractMerchantPattern(row.description)
-                if (extracted.isNotBlank()) {
-                    extracted.split(' ').joinToString(" ") { w ->
-                        w.replaceFirstChar { ch -> ch.titlecase(Locale.ROOT) }
-                    }
-                } else {
-                    row.suggestedCategoryName.ifBlank { row.description }
-                }
-            }
+            isClassified && titleMode == StatementSandboxRepository.LedgerTitleMode.MERCHANT_ONLY ->
+                merchantLabel ?: categoryLabel.ifBlank { row.description }
+
+            isClassified && titleMode == StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY ->
+                categoryLabel.ifBlank { merchantLabel ?: row.description }
 
             else -> row.description
         }
 
         val allowRawNote = row.includeRawInNotes &&
                 if (isClassified) includeRawInNotesForClassified else includeRawInNotesForUncategorized
-        val extraNote = buildString {
-            if (!ref.isNullOrBlank()) append(" | Ref: $ref")
-            if (allowRawNote && fullBankText.isNotBlank() && !fullBankText.equals(
-                    resolvedTitle,
-                    ignoreCase = true
-                )
-            ) {
-                append(" | Bank Note: $fullBankText")
-            }
+        val bankNarration = if (allowRawNote && fullBankText.isNotBlank()) fullBankText else null
+        return ResolvedCommitText(title = resolvedTitle, bankNarration = bankNarration)
+    }
+
+    private fun formatMerchantAndCategoryTitle(
+        merchant: String?,
+        categoryLabel: String,
+        fallbackDesc: String
+    ): String {
+        val cleanCat = categoryLabel.ifBlank { return merchant ?: fallbackDesc }
+        if (cleanCat.startsWith("Transfer:", ignoreCase = true) ||
+            cleanCat.startsWith("P2P:", ignoreCase = true)
+        ) {
+            return cleanCat
         }
-        return resolvedTitle to extraNote
+        val cleanMerchant = merchant ?: return cleanCat
+        if (cleanCat.contains(cleanMerchant, ignoreCase = true) ||
+            cleanMerchant.equals(cleanCat, ignoreCase = true)
+        ) {
+            return cleanCat
+        }
+        return "$cleanMerchant · $cleanCat"
     }
 
     /**
@@ -152,7 +170,7 @@ internal class StatementLedgerCommitDelegate(
         useRawDescriptions: Boolean = false,
         rawDetailsByFingerprint: Map<String, Pair<String, String?>> = emptyMap(),
         accountIdFilter: Long? = null,
-        titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION,
+        titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true
     ): Int = withContext(ioDispatcher) {
@@ -198,16 +216,18 @@ internal class StatementLedgerCommitDelegate(
                     startTime = minTs - oneDayMs,
                     endTime = maxTs + oneDayMs
                 )
-                val existingRefs = HashSet<String>(windowTx.size)
+                val existingRefSignedCents = HashSet<Pair<String, Long>>(windowTx.size)
                 val existingCurrentFp = HashSet<String>(windowTx.size)
                 val existingLegacyFp = HashSet<String>(windowTx.size)
                 val existingSignedCents = HashMap<Long, MutableList<Long>>(windowTx.size)
                 for (tx in windowTx) {
                     val ref = tx.journal.referenceNo
-                    if (ref.startsWith("REF-")) existingRefs.add(ref)
                     val leg = tx.legs.firstOrNull { it.accountId == accId } ?: continue
                     val cents = (FinancialMathUtils.roundFiat(leg.amount) * 100.0).roundToLong()
                     val signedCents = if (leg.entryType == EntryType.DEBIT) cents else -cents
+                    if (ref.startsWith("REF-")) {
+                        existingRefSignedCents.add(ref.uppercase(Locale.ROOT) to signedCents)
+                    }
                     existingSignedCents.getOrPut(signedCents) { ArrayList(2) }
                         .add(tx.journal.timestamp)
                     val ledgerRef = ref.takeIf { it.startsWith("REF-") }?.removePrefix("REF-")
@@ -231,7 +251,7 @@ internal class StatementLedgerCommitDelegate(
                     )
                 }
                 accountWindows[accId] = AccountLedgerDupWindow(
-                    existingRefs = existingRefs,
+                    existingRefSignedCents = existingRefSignedCents,
                     existingCurrentFp = existingCurrentFp,
                     existingLegacyFp = existingLegacyFp,
                     existingSignedCents = existingSignedCents
@@ -252,17 +272,17 @@ internal class StatementLedgerCommitDelegate(
                         val mapDetails = rawDetailsByFingerprint[row.fingerprint]
                         val resolvedRawText = row.rawDescription ?: mapDetails?.first
                         val resolvedRef = row.extractedReference ?: mapDetails?.second
-                        val (finalTitle, extraNote) = resolveTitleAndNoteText(
+                        val commitMeta = resolveTitleAndCommitMeta(
                             row = row,
                             rawText = resolvedRawText,
-                            ref = resolvedRef,
                             titleMode = titleMode,
                             useRawDescriptions = useRawDescriptions,
                             includeRawInNotesForClassified = includeRawInNotesForClassified,
                             includeRawInNotesForUncategorized = includeRawInNotesForUncategorized
                         )
-                        val refNo = resolvedRef?.let { "REF-${it.take(32)}" }
-                            ?: "IMPORT-${row.timestamp}"
+                        val finalTitle = commitMeta.title
+                        val refNo =
+                            resolvedRef?.trim()?.takeIf { it.isNotEmpty() }?.let { "REF-$it" } ?: ""
                         val signedCents = if (roundedDebit > 0.0) {
                             -(roundedDebit * 100.0).roundToLong()
                         } else {
@@ -291,13 +311,14 @@ internal class StatementLedgerCommitDelegate(
                             else -> row.fingerprint in accWindow.existingCurrentFp ||
                                     row.fingerprint in accWindow.existingLegacyFp
                         }
-                        // O(1) commit-time duplicate safety net per target account
+                        // O(1) commit-time duplicate safety net: exact (ref + signedAmount) or exact fingerprint.
+                        // Respects user's explicit checkbox re-check on softer/same-day flagged rows.
+                        val refKey = refNo.takeIf { it.startsWith("REF-") }?.let {
+                            it.uppercase(Locale.ROOT) to signedCents
+                        }
                         val isRefOrFpDup =
-                            (refNo.startsWith("REF-") && refNo in accWindow.existingRefs) || isFpDup
-                        val isConfirmedExactDup =
-                            row.duplicateStatus == StagedDuplicateStatus.EXACT_DUPLICATE &&
-                                    accWindow.existingSignedCents[signedCents]?.any { abs(it - row.timestamp) <= oneDayMs } == true
-                        if (isRefOrFpDup || isConfirmedExactDup) {
+                            (refKey != null && refKey in accWindow.existingRefSignedCents) || isFpDup
+                        if (isRefOrFpDup) {
                             chunkHandledIds.add(row.id)
                             continue
                         }
@@ -344,7 +365,7 @@ internal class StatementLedgerCommitDelegate(
                                         currentMarketRate = roundedDebit,
                                         status = AssetStatus.ACTIVE,
                                         includeInNetWorth = true,
-                                        notes = if (row.includeRawInNotes) "Bank: ${row.description}" else "",
+                                        notes = "",
                                         updatedAt = now
                                     )
                                 )
@@ -352,7 +373,9 @@ internal class StatementLedgerCommitDelegate(
                                     timestamp = purchaseDate,
                                     description = "Capitalized Asset: $stdAssetName",
                                     referenceNo = refNo,
-                                    sourceType = SourceType.CSV_IMPORT,
+                                    sourceType = SourceType.STATEMENT_IMPORT,
+                                    paymentRail = row.paymentRail,
+                                    bankNarration = commitMeta.bankNarration,
                                     importBatchId = row.batchId,
                                     linkedAssetId = assetId,
                                     updatedAt = now
@@ -363,18 +386,18 @@ internal class StatementLedgerCommitDelegate(
                                         accountId = assetAccountId,
                                         amount = roundedDebit,
                                         entryType = EntryType.DEBIT,
-                                        notes = "Capitalized Asset Cost$extraNote"
+                                        notes = "Capitalized Asset Cost"
                                     ),
                                     LedgerEntryEntity(
                                         journalId = 0,
                                         accountId = rowTargetAccountId,
                                         amount = roundedDebit,
                                         entryType = EntryType.CREDIT,
-                                        notes = "Imported statement asset purchase$extraNote"
+                                        notes = "Capitalized Asset Cost"
                                     )
                                 )
                                 database.ledgerDao().insertBalancedTransaction(capJournal, capLegs)
-                                if (refNo.startsWith("REF-")) accWindow.existingRefs.add(refNo)
+                                if (refKey != null) accWindow.existingRefSignedCents.add(refKey)
                                 accWindow.existingCurrentFp.add(rowCurrentFp)
                                 if (row.fingerprint == rowLegacyFp && row.fingerprint != rowCurrentFp) {
                                     accWindow.existingLegacyFp.add(row.fingerprint)
@@ -394,12 +417,13 @@ internal class StatementLedgerCommitDelegate(
                                 timestamp = row.timestamp,
                                 description = finalTitle,
                                 referenceNo = refNo,
-                                sourceType = SourceType.CSV_IMPORT,
+                                sourceType = SourceType.STATEMENT_IMPORT,
+                                paymentRail = row.paymentRail,
+                                bankNarration = commitMeta.bankNarration,
                                 importBatchId = row.batchId,
                                 linkedAssetId = row.linkedAssetId,
                                 updatedAt = now
                             )
-                            val debitNote = "Imported statement debit$extraNote"
 
                             // Optional 3-leg Principal + Interest split for matched Formal Loans
                             val matchedLoan = if (row.splitLoanPrincipal) {
@@ -434,7 +458,7 @@ internal class StatementLedgerCommitDelegate(
                                                     accountId = catId,
                                                     amount = principalPart,
                                                     entryType = EntryType.DEBIT,
-                                                    notes = "Imported EMI Principal$extraNote",
+                                                    notes = "EMI Principal",
                                                     postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_PRINCIPAL
                                                 )
                                             )
@@ -445,7 +469,7 @@ internal class StatementLedgerCommitDelegate(
                                                 accountId = interestExpId,
                                                 amount = interestPart,
                                                 entryType = EntryType.DEBIT,
-                                                notes = "Imported EMI Interest$extraNote",
+                                                notes = "EMI Interest",
                                                 postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
                                             )
                                         )
@@ -455,7 +479,7 @@ internal class StatementLedgerCommitDelegate(
                                                 accountId = rowTargetAccountId,
                                                 amount = roundedDebit,
                                                 entryType = EntryType.CREDIT,
-                                                notes = debitNote
+                                                notes = ""
                                             )
                                         )
                                     }
@@ -466,7 +490,7 @@ internal class StatementLedgerCommitDelegate(
                                             accountId = catId,
                                             amount = roundedDebit,
                                             entryType = EntryType.DEBIT,
-                                            notes = debitNote,
+                                            notes = "",
                                             postingTag = if (row.splitLoanPrincipal) {
                                                 com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_PRINCIPAL
                                             } else {
@@ -478,7 +502,7 @@ internal class StatementLedgerCommitDelegate(
                                             accountId = rowTargetAccountId,
                                             amount = roundedDebit,
                                             entryType = EntryType.CREDIT,
-                                            notes = debitNote
+                                            notes = ""
                                         )
                                     )
                                 }
@@ -489,14 +513,14 @@ internal class StatementLedgerCommitDelegate(
                                         accountId = catId,
                                         amount = roundedDebit,
                                         entryType = EntryType.DEBIT,
-                                        notes = debitNote
+                                        notes = ""
                                     ),
                                     LedgerEntryEntity(
                                         journalId = 0,
                                         accountId = rowTargetAccountId,
                                         amount = roundedDebit,
                                         entryType = EntryType.CREDIT,
-                                        notes = debitNote
+                                        notes = ""
                                     )
                                 )
                             }
@@ -511,26 +535,27 @@ internal class StatementLedgerCommitDelegate(
                                 timestamp = row.timestamp,
                                 description = finalTitle,
                                 referenceNo = refNo,
-                                sourceType = SourceType.CSV_IMPORT,
+                                sourceType = SourceType.STATEMENT_IMPORT,
+                                paymentRail = row.paymentRail,
+                                bankNarration = commitMeta.bankNarration,
                                 importBatchId = row.batchId,
                                 linkedAssetId = row.linkedAssetId,
                                 updatedAt = now
                             )
-                            val creditNote = "Imported statement credit$extraNote"
                             val legs = listOf(
                                 LedgerEntryEntity(
                                     journalId = 0,
                                     accountId = rowTargetAccountId,
                                     amount = roundedCredit,
                                     entryType = EntryType.DEBIT,
-                                    notes = creditNote
+                                    notes = ""
                                 ),
                                 LedgerEntryEntity(
                                     journalId = 0,
                                     accountId = catId,
                                     amount = roundedCredit,
                                     entryType = EntryType.CREDIT,
-                                    notes = creditNote
+                                    notes = ""
                                 )
                             )
                             database.ledgerDao().insertBalancedTransaction(journal, legs)
@@ -539,7 +564,7 @@ internal class StatementLedgerCommitDelegate(
                             movedCount++
                         }
 
-                        if (refNo.startsWith("REF-")) accWindow.existingRefs.add(refNo)
+                        if (refKey != null) accWindow.existingRefSignedCents.add(refKey)
                         accWindow.existingCurrentFp.add(rowCurrentFp)
                         if (row.fingerprint == rowLegacyFp && row.fingerprint != rowCurrentFp) {
                             accWindow.existingLegacyFp.add(row.fingerprint)
@@ -583,8 +608,11 @@ internal class StatementLedgerCommitDelegate(
                         val journal = JournalEntryEntity(
                             timestamp = row.timestamp,
                             description = row.description,
-                            referenceNo = "IMPORT-${row.timestamp}",
-                            sourceType = SourceType.CSV_IMPORT
+                            referenceNo = row.extractedReference?.trim()?.takeIf { it.isNotEmpty() }
+                                ?.let { "REF-$it" } ?: "",
+                            sourceType = SourceType.STATEMENT_IMPORT,
+                            paymentRail = row.paymentRail,
+                            bankNarration = row.rawDescription.takeIf { it.isNotBlank() }
                         )
                         val legs = listOf(
                             LedgerEntryEntity(
@@ -592,14 +620,14 @@ internal class StatementLedgerCommitDelegate(
                                 accountId = debitCategoryId,
                                 amount = roundedDebit,
                                 entryType = EntryType.DEBIT,
-                                notes = "Imported statement debit"
+                                notes = ""
                             ),
                             LedgerEntryEntity(
                                 journalId = 0,
                                 accountId = targetAccountId,
                                 amount = roundedDebit,
                                 entryType = EntryType.CREDIT,
-                                notes = "Imported statement debit"
+                                notes = ""
                             )
                         )
                         database.ledgerDao().insertBalancedTransaction(journal, legs)
@@ -610,8 +638,11 @@ internal class StatementLedgerCommitDelegate(
                         val journal = JournalEntryEntity(
                             timestamp = row.timestamp,
                             description = row.description,
-                            referenceNo = "IMPORT-${row.timestamp}",
-                            sourceType = SourceType.CSV_IMPORT
+                            referenceNo = row.extractedReference?.trim()?.takeIf { it.isNotEmpty() }
+                                ?.let { "REF-$it" } ?: "",
+                            sourceType = SourceType.STATEMENT_IMPORT,
+                            paymentRail = row.paymentRail,
+                            bankNarration = row.rawDescription.takeIf { it.isNotBlank() }
                         )
                         val legs = listOf(
                             LedgerEntryEntity(
@@ -619,14 +650,14 @@ internal class StatementLedgerCommitDelegate(
                                 accountId = targetAccountId,
                                 amount = roundedCredit,
                                 entryType = EntryType.DEBIT,
-                                notes = "Imported statement credit"
+                                notes = ""
                             ),
                             LedgerEntryEntity(
                                 journalId = 0,
                                 accountId = creditCategoryId,
                                 amount = roundedCredit,
                                 entryType = EntryType.CREDIT,
-                                notes = "Imported statement credit"
+                                notes = ""
                             )
                         )
                         database.ledgerDao().insertBalancedTransaction(journal, legs)

@@ -92,6 +92,10 @@ internal class StatementParsingDelegate(
                     ?: row.description,
                 extractedReference = row.extractedReference
                     ?: rawDescriptionMap[row.fingerprint]?.second,
+                extractedMerchant = row.extractedMerchant,
+                paymentRail = row.paymentRail,
+                matchSource = row.matchSource,
+                narrationQuality = row.narrationQuality,
                 linkedAssetId = row.linkedAssetId,
                 linkedAssetName = row.linkedAssetId?.let { capitalAssetsById[it]?.assetName }
                     .orEmpty(),
@@ -119,7 +123,7 @@ internal class StatementParsingDelegate(
         useRawDescriptions: Boolean,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>,
         accountIdFilter: Long? = null,
-        titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION,
+        titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true
     ): Int {
@@ -183,7 +187,11 @@ internal class StatementParsingDelegate(
         if (sampleRows.isEmpty()) return StatementInspectResult.EmptyTable
 
         val formatLabel = when {
-            mapping.sheetNames.isNotEmpty() -> "Excel"
+            mapping.detectedFormat.equals("PDF", ignoreCase = true) -> "PDF"
+            mapping.detectedFormat.equals(
+                "EXCEL",
+                ignoreCase = true
+            ) || mapping.sheetNames.isNotEmpty() -> "Excel"
             displayName.endsWith(".pdf", ignoreCase = true) -> "PDF"
             displayName.endsWith(".xls", ignoreCase = true) ||
                     displayName.endsWith(".xlsx", ignoreCase = true) -> "Excel"
@@ -237,6 +245,7 @@ internal class StatementParsingDelegate(
             "Please select a target account before importing."
         }
         val learnedRules = sandboxRepository.getMerchantRules()
+        val historyMap = sandboxRepository.loadLedgerHistoryMap()
 
         val rawPreview = BankStatementParser.parseStatementSource(
             openStream = {
@@ -263,7 +272,8 @@ internal class StatementParsingDelegate(
             formalLoans = aux.liabilityAccounts.filter { it.subType == AccountSubType.LOAN },
             brokerageAccounts = aux.assetAccounts.filter { it.subType == AccountSubType.BROKERAGE },
             primaryCashAccount = aux.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
-            allTransferAccounts = aux.assetAccounts + aux.liabilityAccounts
+            allTransferAccounts = aux.assetAccounts + aux.liabilityAccounts,
+            historyMap = historyMap
         )
 
         if (preview.validRows.isEmpty()) return StatementStageResult.EmptyRows
@@ -289,7 +299,8 @@ internal class StatementParsingDelegate(
             fileName = fileName,
             rows = preview.validRows,
             existingCandidates = existingCandidates,
-            isCreditCard = isCreditCard
+            isCreditCard = isCreditCard,
+            sourceFormat = wizard.columnMapping.detectedFormat.ifBlank { "CSV" }
         )
         val hasTriage = sandboxRepository.hasTriageItemsInBatch(batchId)
         return StatementStageResult.Success(

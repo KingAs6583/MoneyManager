@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +35,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -323,12 +327,41 @@ fun StandardTransactionCard(
         }
     }
 
-    val subtitleString = remember(cardData.routingString, cardData.displayTitle, timeOrDate) {
-        if (cardData.routingString.isNotBlank() && cardData.routingString != cardData.displayTitle) {
-            "$timeOrDate • ${cardData.routingString}"
-        } else {
-            timeOrDate
+    val subtitleString = remember(
+        cardData.routingString,
+        cardData.displayTitle,
+        cardData.sourceAcc,
+        cardData.destAcc,
+        cardData.isIncome,
+        cardData.isExpense,
+        viewingAccountId,
+        timeOrDate,
+        transaction.journal.sourceType
+    ) {
+        val parts = ArrayList<String>(3)
+        parts.add(timeOrDate)
+        val cleanRouting = when {
+            cardData.routingString.isBlank() -> ""
+            cardData.displayTitle.contains(cardData.routingString, ignoreCase = true) -> ""
+            (cardData.isExpense || cardData.isIncome) &&
+                    cardData.displayTitle.contains(" · ") -> {
+                val accountOnly = if (cardData.isExpense) cardData.sourceAcc else cardData.destAcc
+                if (cardData.displayTitle.contains(
+                        accountOnly,
+                        ignoreCase = true
+                    )
+                ) "" else accountOnly
+            }
+
+            else -> cardData.routingString
         }
+        if (cleanRouting.isNotBlank()) {
+            parts.add(cleanRouting)
+        }
+        if (transaction.journal.sourceType == SourceType.STATEMENT_IMPORT) {
+            parts.add("Imported")
+        }
+        parts.joinToString(" • ")
     }
 
     var showVoidConfirm by remember { mutableStateOf(false) }
@@ -382,6 +415,74 @@ fun StandardTransactionCard(
         expandedContentSlot = if (allowExpand && !isSelectionMode) {
             {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val hasRail = !transaction.journal.paymentRail.isNullOrBlank()
+                    val hasRef = transaction.journal.referenceNo.isNotBlank()
+                    if (hasRail || hasRef) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (hasRail) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                ) {
+                                    Text(
+                                        text = transaction.journal.paymentRail,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(
+                                            horizontal = 5.dp,
+                                            vertical = 1.dp
+                                        )
+                                    )
+                                }
+                            }
+                            if (hasRef) {
+                                Text(
+                                    text = "Ref: ${transaction.journal.referenceNo.removePrefix("REF-")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                        }
+                    }
+                    val semanticLegLabels =
+                        setOf("EMI Principal", "EMI Interest", "Capitalized Asset Cost")
+                    val firstUserNote = transaction.legs
+                        .map { it.notes.trim() }
+                        .firstOrNull { it.isNotEmpty() && it !in semanticLegLabels }
+                    if (!firstUserNote.isNullOrBlank() &&
+                        !firstUserNote.equals(
+                            transaction.journal.description.trim(),
+                            ignoreCase = true
+                        )
+                    ) {
+                        Text(
+                            text = "Notes: $firstUserNote",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    val bankNarr = transaction.journal.bankNarration?.trim()
+                    if (!bankNarr.isNullOrBlank() &&
+                        !bankNarr.equals(transaction.journal.description.trim(), ignoreCase = true)
+                    ) {
+                        Text(
+                            text = "Bank: $bankNarr",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     transaction.legs.forEach { leg ->
                         val acc = accountMap[leg.accountId]
                         val accName = acc?.name ?: "Account"

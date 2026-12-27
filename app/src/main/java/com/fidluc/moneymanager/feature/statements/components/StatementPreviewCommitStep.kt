@@ -116,7 +116,8 @@ fun StatementPreviewCommitStep(
     uncategorizedGroups: List<SandboxDescriptionGroup> = emptyList(),
     onSelectReadyCategoryFilter: (Long?) -> Unit = {},
     onToggleGroupByCleanDescription: () -> Unit = {},
-    onUnclassifySelectedRows: (List<Long>) -> Unit = {}
+    onUnclassifySelectedRows: (List<Long>) -> Unit = {},
+    onAttachDuplicateToExisting: (Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
@@ -289,6 +290,43 @@ fun StatementPreviewCommitStep(
 
         if (activeTab == SandboxTab.READY_PREVIEW) {
             item(key = "ready_preview_controls") {
+                val sampleReadyRow = remember(pagedRows) {
+                    pagedRows.firstOrNull {
+                        it.suggestedCategoryId != null &&
+                                !it.suggestedCategoryName.startsWith(
+                                    "Transfer:",
+                                    ignoreCase = true
+                                ) &&
+                                !it.suggestedCategoryName.startsWith("P2P:", ignoreCase = true)
+                    }
+                }
+                val exampleTitle = remember(sampleReadyRow, ledgerTitleMode) {
+                    sampleReadyRow?.let { row ->
+                        val cat = row.suggestedCategoryName.trim()
+                        val merchant = row.extractedMerchant?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: com.fidluc.moneymanager.core.data.portability.StatementNarrationExtractor
+                                .extract(row.rawDescription ?: row.description).extractedMerchant
+                        when (ledgerTitleMode) {
+                            StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY ->
+                                if (merchant != null && cat.isNotBlank() && !cat.contains(
+                                        merchant,
+                                        ignoreCase = true
+                                    )
+                                ) {
+                                    "$merchant · $cat"
+                                } else cat.ifBlank { merchant ?: row.description }
+
+                            StatementSandboxRepository.LedgerTitleMode.MERCHANT_ONLY ->
+                                merchant ?: cat.ifBlank { row.description }
+
+                            StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY ->
+                                cat.ifBlank { merchant ?: row.description }
+
+                            StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION ->
+                                row.description
+                        }
+                    }
+                }
                 SandboxReadyPreviewControlsCard(
                     scopedReadyCount = scopedReadyCount,
                     scopedReadyInflow = scopedReadyInflow,
@@ -298,7 +336,8 @@ fun StatementPreviewCommitStep(
                     privacyFormatter = privacyFormatter,
                     onSetLedgerTitleMode = onSetLedgerTitleMode,
                     onToggleIncludeRawInNotesDefault = onToggleIncludeRawInNotesDefault,
-                    onCommitReadyClick = onCommitReadyClick
+                    onCommitReadyClick = onCommitReadyClick,
+                    exampleTitle = exampleTitle
                 )
             }
 
@@ -505,7 +544,7 @@ fun StatementPreviewCommitStep(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Keep bank narration in Notes (Uncategorized)",
+                            text = "Save raw bank narration (Uncategorized)",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier
                                 .weight(1f)
@@ -652,7 +691,12 @@ fun StatementPreviewCommitStep(
                                     currentIncludeRawInNotes = row.includeRawInNotes,
                                     currentSplitLoanPrincipal = row.splitLoanPrincipal,
                                     amount = if (isExp) row.debitAmount else row.creditAmount,
-                                    timestamp = row.timestamp
+                                    timestamp = row.timestamp,
+                                    rawDescription = row.rawDescription ?: row.description,
+                                    extractedReference = row.extractedReference,
+                                    paymentRail = row.paymentRail,
+                                    narrationQuality = row.narrationQuality,
+                                    matchSource = row.matchSource
                                 )
                             )
                         }
@@ -692,6 +736,9 @@ fun StatementPreviewCommitStep(
                     isBulkSelected = row.id in selectedStagedIds,
                     onToggleBulkSelect = { onToggleBulkRowSelect(row.id) },
                     onToggleIncluded = { onToggleRowIncluded(row.id, row.isSelectedForMove) },
+                    onAttachToExisting = if (row.matchedJournalId != null && row.duplicateStatus != com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus.NONE) {
+                        { onAttachDuplicateToExisting(row.id) }
+                    } else null,
                     onOpenClassifier = {
                         val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
                         val amt = if (isExp) "-${privacyFormatter.formatExact(row.debitAmount)}"
@@ -715,7 +762,12 @@ fun StatementPreviewCommitStep(
                                 currentIncludeRawInNotes = row.includeRawInNotes,
                                 currentSplitLoanPrincipal = row.splitLoanPrincipal,
                                 amount = if (isExp) row.debitAmount else row.creditAmount,
-                                timestamp = row.timestamp
+                                timestamp = row.timestamp,
+                                rawDescription = row.rawDescription ?: row.description,
+                                extractedReference = row.extractedReference,
+                                paymentRail = row.paymentRail,
+                                narrationQuality = row.narrationQuality,
+                                matchSource = row.matchSource
                             )
                         )
                     }

@@ -25,6 +25,9 @@ interface ImportBatchDao {
     @Query("SELECT * FROM import_batches WHERE id = :id LIMIT 1")
     suspend fun getBatchById(id: Long): ImportBatchEntity?
 
+    @Query("SELECT * FROM import_batches WHERE id = :id LIMIT 1")
+    fun observeBatchById(id: Long): Flow<ImportBatchEntity?>
+
     @Query("SELECT * FROM import_batches ORDER BY imported_at DESC")
     fun observeAllBatches(): Flow<List<ImportBatchEntity>>
 

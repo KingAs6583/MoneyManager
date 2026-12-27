@@ -28,7 +28,7 @@ internal data class WizardState(
     val preferredSandboxTab: SandboxTab? = null,
     val sandboxAccountFilterId: Long? = null,
     val sandboxPageLimit: Int = 60,
-    val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT,
+    val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,

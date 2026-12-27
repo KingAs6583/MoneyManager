@@ -70,6 +70,24 @@ fun StatementColumnMappingStep(
     val headerNames = remember(sampleRows, columnMapping.headerRowIndex) {
         sampleRows.getOrNull(columnMapping.headerRowIndex).orEmpty()
     }
+    val sampleDataRow = remember(sampleRows, columnMapping.headerRowIndex) {
+        sampleRows.drop(columnMapping.headerRowIndex + 1)
+            .firstOrNull { row -> row.any { it.isNotBlank() } }
+            .orEmpty()
+    }
+    val hasReferenceConflict = remember(columnMapping) {
+        val refIdx = columnMapping.referenceIndex ?: return@remember false
+        val used = buildSet {
+            add(columnMapping.dateIndex)
+            add(columnMapping.descIndex)
+            add(columnMapping.debitIndex)
+            if (columnMapping.amountMode == StatementAmountMode.SPLIT_DEBIT_CREDIT) {
+                add(columnMapping.creditIndex)
+            }
+            columnMapping.amountTypeIndex?.let(::add)
+        }
+        refIdx in used
+    }
     val rowLabels = remember(sampleRows) {
         sampleRows.take(16).mapIndexed { idx, row ->
             val preview = row.filter { it.isNotBlank() }.take(3).joinToString(" · ")
@@ -260,6 +278,8 @@ fun StatementColumnMappingStep(
             label = "Date Column",
             selectedIndex = columnMapping.dateIndex,
             headerNames = headerNames,
+            oneBasedDisplay = true,
+            sampleValue = sampleDataRow.getOrNull(columnMapping.dateIndex),
             onIndexSelected = { onMappingUpdated(columnMapping.copy(dateIndex = it)) },
             modifier = Modifier.fillMaxWidth()
         )
@@ -267,9 +287,27 @@ fun StatementColumnMappingStep(
             label = "Description Column",
             selectedIndex = columnMapping.descIndex,
             headerNames = headerNames,
+            oneBasedDisplay = true,
+            sampleValue = sampleDataRow.getOrNull(columnMapping.descIndex),
             onIndexSelected = { onMappingUpdated(columnMapping.copy(descIndex = it)) },
             modifier = Modifier.fillMaxWidth()
         )
+        OptionalColumnIndexSelector(
+            label = "Reference / UTR Column (Optional)",
+            selectedIndex = columnMapping.referenceIndex,
+            headerNames = headerNames,
+            noneLabel = "None (extract from narration)",
+            sampleValue = columnMapping.referenceIndex?.let { sampleDataRow.getOrNull(it) },
+            onIndexSelected = { onMappingUpdated(columnMapping.copy(referenceIndex = it)) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (hasReferenceConflict) {
+            Text(
+                text = "Reference column matches another mapped column. Pick a different column or choose None.",
+                style = MaterialTheme.typography.labelSmall,
+                color = finColors.gold
+            )
+        }
 
         when (columnMapping.amountMode) {
             StatementAmountMode.SPLIT_DEBIT_CREDIT -> {
@@ -277,6 +315,7 @@ fun StatementColumnMappingStep(
                     label = "Debit Column",
                     selectedIndex = columnMapping.debitIndex,
                     headerNames = headerNames,
+                    oneBasedDisplay = true,
                     onIndexSelected = { onMappingUpdated(columnMapping.copy(debitIndex = it)) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -284,6 +323,7 @@ fun StatementColumnMappingStep(
                     label = "Credit Column",
                     selectedIndex = columnMapping.creditIndex,
                     headerNames = headerNames,
+                    oneBasedDisplay = true,
                     onIndexSelected = { onMappingUpdated(columnMapping.copy(creditIndex = it)) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -294,6 +334,7 @@ fun StatementColumnMappingStep(
                     label = "Amount Column",
                     selectedIndex = columnMapping.debitIndex,
                     headerNames = headerNames,
+                    oneBasedDisplay = true,
                     onIndexSelected = {
                         onMappingUpdated(
                             columnMapping.copy(debitIndex = it, creditIndex = it)
@@ -308,6 +349,7 @@ fun StatementColumnMappingStep(
                     label = "Amount Column",
                     selectedIndex = columnMapping.debitIndex,
                     headerNames = headerNames,
+                    oneBasedDisplay = true,
                     onIndexSelected = {
                         onMappingUpdated(
                             columnMapping.copy(debitIndex = it, creditIndex = it)
@@ -319,6 +361,7 @@ fun StatementColumnMappingStep(
                     label = "Dr/Cr Type Column",
                     selectedIndex = columnMapping.amountTypeIndex ?: 3,
                     headerNames = headerNames,
+                    oneBasedDisplay = true,
                     onIndexSelected = { onMappingUpdated(columnMapping.copy(amountTypeIndex = it)) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -398,7 +441,8 @@ private fun ColumnIndexSelector(
     maxIndex: Int = maxOf(9, headerNames.lastIndex),
     emptyPrefix: String = "Column",
     oneBasedDisplay: Boolean = false,
-    useDirectHeaderLabels: Boolean = false
+    useDirectHeaderLabels: Boolean = false,
+    sampleValue: String? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     fun displayLabel(idx: Int): String {
@@ -456,6 +500,108 @@ private fun ColumnIndexSelector(
                     )
                 }
             }
+        }
+        val cleanSample = sampleValue?.trim()
+        if (!cleanSample.isNullOrEmpty()) {
+            Text(
+                text = "Sample: $cleanSample",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OptionalColumnIndexSelector(
+    label: String,
+    selectedIndex: Int?,
+    headerNames: List<String>,
+    noneLabel: String,
+    onIndexSelected: (Int?) -> Unit,
+    modifier: Modifier = Modifier,
+    maxIndex: Int = maxOf(9, headerNames.lastIndex),
+    sampleValue: String? = null
+) {
+    var expanded by remember { mutableStateOf(false) }
+    fun displayLabel(idx: Int?): String {
+        if (idx == null) return noneLabel
+        val displayNum = idx + 1
+        val header = headerNames.getOrNull(idx)?.trim().orEmpty()
+        return if (header.isNotEmpty()) "$header (#$displayNum)" else "Column #$displayNum"
+    }
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = !expanded }
+        ) {
+            OutlinedTextField(
+                value = displayLabel(selectedIndex),
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                modifier = Modifier
+                    .menuAnchor(
+                        type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                        enabled = true
+                    )
+                    .fillMaxWidth()
+            )
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            noneLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    onClick = {
+                        onIndexSelected(null)
+                        expanded = false
+                    }
+                )
+                (0..maxIndex).forEach { idx ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                displayLabel(idx),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        onClick = {
+                            onIndexSelected(idx)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+        val cleanSample = sampleValue?.trim()
+        if (selectedIndex != null && !cleanSample.isNullOrEmpty()) {
+            Text(
+                text = "Sample: $cleanSample",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

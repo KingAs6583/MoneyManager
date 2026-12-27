@@ -732,6 +732,7 @@ internal object DatabaseMergeEngine {
         }
         val query = """
             SELECT id, created_at, timestamp, description, reference_no, source_type,
+                   payment_rail, bank_narration,
                    is_voided, tax_amount, frictional_cost,
                    $splitGrossTaxExpr, $splitGrossFrictionExpr,
                    updated_at, reversal_of_id, linked_parent_journal_id, linked_asset_id
@@ -744,6 +745,8 @@ internal object DatabaseMergeEngine {
             val descIdx = cursor.getColumnIndexOrThrow("description")
             val refIdx = cursor.getColumnIndexOrThrow("reference_no")
             val srcIdx = cursor.getColumnIndexOrThrow("source_type")
+            val railIdx = cursor.getColumnIndex("payment_rail")
+            val bankNarrIdx = cursor.getColumnIndex("bank_narration")
             val voidIdx = cursor.getColumnIndexOrThrow("is_voided")
             val taxIdx = cursor.getColumnIndexOrThrow("tax_amount")
             val costIdx = cursor.getColumnIndexOrThrow("frictional_cost")
@@ -771,6 +774,12 @@ internal object DatabaseMergeEngine {
                         description = cursor.getString(descIdx),
                         referenceNo = if (!cursor.isNull(refIdx)) cursor.getString(refIdx) else "",
                         sourceType = if (!cursor.isNull(srcIdx)) cursor.getString(srcIdx) else SourceType.MANUAL.name,
+                        paymentRail = if (railIdx >= 0 && !cursor.isNull(railIdx)) cursor.getString(
+                            railIdx
+                        ) else null,
+                        bankNarration = if (bankNarrIdx >= 0 && !cursor.isNull(bankNarrIdx)) cursor.getString(
+                            bankNarrIdx
+                        ) else null,
                         isVoided = cursor.getInt(voidIdx),
                         taxAmount = cursor.getDouble(taxIdx),
                         frictionalCost = cursor.getDouble(costIdx),
@@ -885,6 +894,7 @@ internal object DatabaseMergeEngine {
                     """
                     UPDATE journal_entries
                     SET timestamp = ?, description = ?, reference_no = ?, source_type = ?,
+                        payment_rail = ?, bank_narration = ?,
                         is_voided = ?, tax_amount = ?, frictional_cost = ?,
                         split_gross_tax_amount = ?, split_gross_friction_amount = ?,
                         updated_at = ?, reversal_of_id = ?, linked_parent_journal_id = ?
@@ -895,6 +905,8 @@ internal object DatabaseMergeEngine {
                         row.description,
                         row.referenceNo,
                         row.sourceType,
+                        row.paymentRail,
+                        row.bankNarration,
                         row.isVoided,
                         row.taxAmount,
                         row.frictionalCost,
@@ -944,6 +956,8 @@ internal object DatabaseMergeEngine {
         val description: String,
         val referenceNo: String,
         val sourceType: String,
+        val paymentRail: String? = null,
+        val bankNarration: String? = null,
         val isVoided: Int,
         val taxAmount: Double,
         val frictionalCost: Double,
@@ -1054,7 +1068,7 @@ internal object DatabaseMergeEngine {
             val rawReversalOfIds = mutableMapOf<Long, Long>()
             val rawLinkedParentIds = mutableMapOf<Long, Long>()
             backupReader.query(
-                "SELECT id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, linked_asset_id, linked_parent_journal_id, tax_amount, frictional_cost, $splitGrossTaxExpr, $splitGrossFrictionExpr, created_at, updated_at FROM journal_entries WHERE id IN ($placeholders);",
+                "SELECT id, timestamp, description, reference_no, source_type, payment_rail, bank_narration, is_voided, reversal_of_id, linked_asset_id, linked_parent_journal_id, tax_amount, frictional_cost, $splitGrossTaxExpr, $splitGrossFrictionExpr, created_at, updated_at FROM journal_entries WHERE id IN ($placeholders);",
                 args
             ).use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow("id")
@@ -1062,6 +1076,8 @@ internal object DatabaseMergeEngine {
                 val descIdx = cursor.getColumnIndexOrThrow("description")
                 val refNoIdx = cursor.getColumnIndexOrThrow("reference_no")
                 val srcIdx = cursor.getColumnIndexOrThrow("source_type")
+                val railIdx = cursor.getColumnIndex("payment_rail")
+                val bankNarrIdx = cursor.getColumnIndex("bank_narration")
                 val voidIdx = cursor.getColumnIndexOrThrow("is_voided")
                 val reversalIdx = cursor.getColumnIndexOrThrow("reversal_of_id")
                 val linkedAssetIdx = cursor.getColumnIndexOrThrow("linked_asset_id")
@@ -1100,6 +1116,12 @@ internal object DatabaseMergeEngine {
                         description = cursor.getString(descIdx),
                         referenceNo = cursor.getString(refNoIdx),
                         sourceType = srcType,
+                        paymentRail = if (railIdx >= 0 && !cursor.isNull(railIdx)) cursor.getString(
+                            railIdx
+                        ) else null,
+                        bankNarration = if (bankNarrIdx >= 0 && !cursor.isNull(bankNarrIdx)) cursor.getString(
+                            bankNarrIdx
+                        ) else null,
                         isVoided = cursor.getInt(voidIdx) == 1,
                         reversalOfId = null,
                         importBatchId = null,

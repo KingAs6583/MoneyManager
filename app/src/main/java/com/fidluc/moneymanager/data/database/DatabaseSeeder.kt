@@ -341,11 +341,11 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (10, 10, 'CREDIT', 1000.0)")
 
         // Apex Bank Statement Imported Entries (Journals 11 & 12 linked to batch 1)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (11, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 'STB-IMP-01', 'CSV_IMPORT', 0, 1, ${t.twentyTwoDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (11, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 'STB-IMP-01', 'STATEMENT_IMPORT', 0, 1, ${t.twentyTwoDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (11, 35, 4, 'DEBIT', 420.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (11, 10, 'CREDIT', 420.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (12, ${t.twentyDaysAgo}, 'Metro SmartCard Auto Top-up', 'MTR-IMP-02', 'CSV_IMPORT', 0, 1, ${t.twentyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (12, ${t.twentyDaysAgo}, 'Metro SmartCard Auto Top-up', 'MTR-IMP-02', 'STATEMENT_IMPORT', 0, 1, ${t.twentyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (12, 40, 3, 'DEBIT', 1000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (12, 10, 'CREDIT', 1000.0)")
 
@@ -469,12 +469,12 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (36, 10, 'CREDIT', 5000.0)")
 
         // Alpha Broker Web Dividend Voucher (Journal 37 linked to batch 2)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (37, ${t.twentyDaysAgo}, 'Alpha Broker Web: Dividend Payout', 'BRK-DIV-01', 'CSV_IMPORT', 0, 2, ${t.twentyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (37, ${t.twentyDaysAgo}, 'Alpha Broker Web: Dividend Payout', 'BRK-DIV-01', 'STATEMENT_IMPORT', 0, 2, ${t.twentyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (37, 13, 6, 'DEBIT', 350.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (37, 47, 'CREDIT', 350.0)")
 
         // Alpha Broker AMC Charges (Journal 38 linked to batch 2)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (38, ${t.tenDaysAgo}, 'Alpha Broker Web: Quarterly AMC Charge', 'BRK-AMC-01', 'CSV_IMPORT', 0, 2, ${t.tenDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (38, ${t.tenDaysAgo}, 'Alpha Broker Web: Quarterly AMC Charge', 'BRK-AMC-01', 'STATEMENT_IMPORT', 0, 2, ${t.tenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (38, 44, 'DEBIT', 354.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (38, 13, 'CREDIT', 354.0)")
 

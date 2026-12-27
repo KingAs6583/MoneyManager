@@ -38,7 +38,8 @@ internal object BackupSqliteValidator {
             "updated_at"
         ),
         "journal_entries" to setOf(
-            "id", "timestamp", "description", "reference_no", "source_type", "is_voided",
+            "id", "timestamp", "description", "reference_no", "source_type",
+            "payment_rail", "bank_narration", "is_voided",
             "reversal_of_id", "import_batch_id", "linked_asset_id", "linked_parent_journal_id",
             "tax_amount", "frictional_cost", "split_gross_tax_amount",
             "split_gross_friction_amount", "created_at", "updated_at"
@@ -152,7 +153,8 @@ internal object BackupSqliteValidator {
         ),
         "staged_transactions" to setOf(
             "id", "batch_id", "target_account_id", "timestamp", "description",
-            "raw_description", "extracted_reference", "debit_amount",
+            "raw_description", "extracted_reference", "extracted_merchant",
+            "payment_rail", "match_source", "narration_quality", "debit_amount",
             "credit_amount", "balance", "fingerprint", "duplicate_status", "matched_journal_id",
             "matched_description", "suggested_category_id", "suggested_category_name",
             "linked_asset_id", "capitalize_asset_name", "capitalize_asset_date", "triage_bucket",

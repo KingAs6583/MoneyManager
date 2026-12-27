@@ -323,6 +323,19 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
+        SELECT * FROM journal_entries
+        WHERE is_voided = 0
+          AND reversal_of_id IS NULL
+          AND source_type IN ('MANUAL', 'STATEMENT_IMPORT')
+        ORDER BY timestamp DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentTransactionsForHistory(limit: Int = 2000): List<JournalWithLegs>
+
+    @Transaction
+    @Query(
+        """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries le ON le.journal_id = j.id
         INNER JOIN accounts a ON le.account_id = a.id

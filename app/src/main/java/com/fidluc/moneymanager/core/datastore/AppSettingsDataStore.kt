@@ -75,6 +75,14 @@ class AppSettingsDataStore(context: Context) {
         private val LAST_LOCAL_AUTO_BACKUP_TS_KEY =
             longPreferencesKey("last_local_auto_backup_ts")
 
+        // Statement Import Defaults
+        private val STATEMENT_LEDGER_TITLE_MODE_KEY =
+            stringPreferencesKey("statement_ledger_title_mode")
+        private val STATEMENT_INCLUDE_RAW_CLASSIFIED_KEY =
+            booleanPreferencesKey("statement_include_raw_classified")
+        private val STATEMENT_INCLUDE_RAW_UNCATEGORIZED_KEY =
+            booleanPreferencesKey("statement_include_raw_uncategorized")
+
         // Statutory Tax Policy Keys
         private val TAX_LTCG_EXEMPTION_LIMIT_KEY = doublePreferencesKey("tax_ltcg_exemption_limit")
         private val TAX_STCG_RATE_KEY = doublePreferencesKey("tax_stcg_rate")
@@ -451,6 +459,36 @@ class AppSettingsDataStore(context: Context) {
     suspend fun setLastNotifiedTaxMilestoneKey(key: String) {
         dataStore.edit { prefs ->
             prefs[LAST_NOTIFIED_TAX_MILESTONE_KEY] = key
+        }
+    }
+
+    val statementLedgerTitleModeFlow: Flow<String> = dataStore.data.map { prefs ->
+        prefs[STATEMENT_LEDGER_TITLE_MODE_KEY] ?: "MERCHANT_AND_CATEGORY"
+    }
+
+    val statementIncludeRawClassifiedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[STATEMENT_INCLUDE_RAW_CLASSIFIED_KEY] ?: true
+    }
+
+    val statementIncludeRawUncategorizedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[STATEMENT_INCLUDE_RAW_UNCATEGORIZED_KEY] ?: true
+    }
+
+    suspend fun setStatementLedgerTitleMode(modeName: String) {
+        dataStore.edit { prefs ->
+            prefs[STATEMENT_LEDGER_TITLE_MODE_KEY] = modeName
+        }
+    }
+
+    suspend fun setStatementIncludeRawClassified(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[STATEMENT_INCLUDE_RAW_CLASSIFIED_KEY] = enabled
+        }
+    }
+
+    suspend fun setStatementIncludeRawUncategorized(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[STATEMENT_INCLUDE_RAW_UNCATEGORIZED_KEY] = enabled
         }
     }
 

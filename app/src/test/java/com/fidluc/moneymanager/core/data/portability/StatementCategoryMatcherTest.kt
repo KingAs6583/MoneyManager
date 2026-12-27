@@ -47,7 +47,7 @@ class StatementCategoryMatcherTest {
     @Test
     fun matchCategory_merchantKeywords_resolveExpectedCategories() {
         val (transportId, transportName) = StatementCategoryMatcher.matchCategory(
-            description = "UPI/HPCL PETROL PUMP",
+            description = "UPI/PETROL PUMP STATION",
             isCredit = false,
             expenseCategories = expenseCategories,
             incomeCategories = incomeCategories,
@@ -254,5 +254,50 @@ class StatementCategoryMatcherTest {
             primaryCashAccount = cashAcc
         )
         assertEquals(null, atmFeeId)
+    }
+
+    @Test
+    fun matchCategory_usesConsistentLedgerHistory_andLearnedRuleOverridesHistory() {
+        val historyMap = mapOf(
+            ("corner bakery" to true) to 10L
+        )
+        val historyMatch = StatementCategoryMatcher.matchCategoryWithSource(
+            description = "UPI/412345678901/CORNER BAKERY",
+            isCredit = false,
+            expenseCategories = expenseCategories,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            allowUnrecognizedNull = true,
+            historyMap = historyMap
+        )
+        assertEquals(10L, historyMatch.categoryId)
+        assertEquals("Food & Dining", historyMatch.categoryName)
+        assertEquals(
+            com.fidluc.moneymanager.data.database.model.StatementMatchSource.HISTORY,
+            historyMatch.matchSource
+        )
+
+        val rule = com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity(
+            normalizedPattern = "corner bakery",
+            categoryId = 11L,
+            isExpense = true
+        )
+        val ruleOverride = StatementCategoryMatcher.matchCategoryWithSource(
+            description = "UPI/CORNER BAKERY",
+            isCredit = false,
+            expenseCategories = expenseCategories,
+            incomeCategories = incomeCategories,
+            fallbackExpenseId = 12L,
+            fallbackIncomeId = 21L,
+            learnedRules = listOf(rule),
+            allowUnrecognizedNull = true,
+            historyMap = historyMap
+        )
+        assertEquals(11L, ruleOverride.categoryId)
+        assertEquals(
+            com.fidluc.moneymanager.data.database.model.StatementMatchSource.LEARNED_RULE,
+            ruleOverride.matchSource
+        )
     }
 }

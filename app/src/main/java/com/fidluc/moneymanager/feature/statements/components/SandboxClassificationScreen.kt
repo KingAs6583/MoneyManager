@@ -294,6 +294,65 @@ fun SandboxClassificationScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val hasExtraContext = !target.paymentRail.isNullOrBlank() ||
+                            !target.extractedReference.isNullOrBlank() ||
+                            (target.rawDescription.isNotBlank() && target.rawDescription != target.title)
+                    if (hasExtraContext) {
+                        var showRawContext by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showRawContext = !showRawContext }
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!target.paymentRail.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = target.paymentRail,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(
+                                            horizontal = 5.dp,
+                                            vertical = 1.dp
+                                        )
+                                    )
+                                }
+                            }
+                            if (!target.extractedReference.isNullOrBlank()) {
+                                Text(
+                                    text = "Ref: ${target.extractedReference}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                            if (target.rawDescription.isNotBlank() && target.rawDescription != target.title) {
+                                Text(
+                                    text = if (showRawContext) "Hide Original ▲" else "Original Narration ▼",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = showRawContext && target.rawDescription.isNotBlank()
+                        ) {
+                            Text(
+                                text = target.rawDescription,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -656,7 +715,7 @@ fun SandboxClassificationScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Save bank narration in Notes",
+                                        text = "Save raw bank narration",
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier
                                             .weight(1f)

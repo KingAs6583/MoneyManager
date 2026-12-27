@@ -13,6 +13,8 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
+import com.fidluc.moneymanager.data.database.model.NarrationQuality
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.domain.statements.IncomeTriageKind
 import kotlinx.collections.immutable.ImmutableList
@@ -59,7 +61,12 @@ data class SandboxClassificationTarget(
     val currentIncludeRawInNotes: Boolean = true,
     val currentSplitLoanPrincipal: Boolean = false,
     val amount: Double = 0.0,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val rawDescription: String = "",
+    val extractedReference: String? = null,
+    val paymentRail: String? = null,
+    val narrationQuality: NarrationQuality = NarrationQuality.CLEAR,
+    val matchSource: StatementMatchSource = StatementMatchSource.NONE
 )
 
 @Immutable
@@ -122,7 +129,7 @@ data class StatementWizardUiState(
     val errorMessage: String? = null,
     val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
     val sandboxPageLimit: Int = 60,
-    val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT,
+    val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,

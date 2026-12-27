@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.data.portability.StatementNarrationExtractor
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
@@ -61,7 +63,9 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.feature.ledger.components.EditImportedRuleSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlin.math.abs
@@ -132,11 +136,48 @@ fun TransactionDetailScreen(
 
     val transaction = uiState.transaction
     var showHelpSheet by remember { mutableStateOf(false) }
+    var showEditRuleSheet by remember { mutableStateOf(false) }
 
     if (showHelpSheet) {
         FeatureInfoBottomSheet(
             topic = HelpTopic.DOUBLE_ENTRY_LEGS,
             onDismissRequest = { showHelpSheet = false }
+        )
+    }
+
+    if (showEditRuleSheet && transaction != null) {
+        val expenseLeg =
+            transaction.legs.firstOrNull { uiState.accountMap[it.accountId]?.type == AccountType.EXPENSE }
+        val incomeLeg =
+            transaction.legs.firstOrNull { uiState.accountMap[it.accountId]?.type == AccountType.INCOME }
+        val isTransferTx = expenseLeg == null && incomeLeg == null
+        val isExpTx = expenseLeg != null || incomeLeg == null
+        val initialCatId = expenseLeg?.accountId ?: incomeLeg?.accountId
+        ?: transaction.legs.firstOrNull { it.entryType == EntryType.DEBIT }?.accountId
+        val seedText = transaction.journal.bankNarration?.takeIf { it.isNotBlank() }
+            ?: transaction.journal.description
+        val initialPattern = remember(seedText) {
+            StatementNarrationExtractor.extractMerchantPattern(seedText)
+        }
+        EditImportedRuleSheet(
+            initialTitle = transaction.journal.description,
+            initialCategoryId = initialCatId,
+            initialRulePattern = initialPattern,
+            isExpense = isExpTx,
+            isTransfer = isTransferTx,
+            categories = if (isExpTx) uiState.expenseCategories else uiState.incomeCategories,
+            transferAccounts = uiState.transferAccounts,
+            onDismiss = { showEditRuleSheet = false },
+            onSave = { newTitle, newCategoryId, saveRule, rulePattern ->
+                showEditRuleSheet = false
+                viewModel.updateImportedTransactionAndRule(
+                    newTitle = newTitle,
+                    newCategoryId = newCategoryId,
+                    isExpense = isExpTx,
+                    saveRule = saveRule,
+                    rulePattern = rulePattern
+                )
+            }
         )
     }
 
@@ -166,8 +207,15 @@ fun TransactionDetailScreen(
                                         transaction = transaction,
                                         accountMap = uiState.accountMap
                                     )
+                                    val isSimpleImported =
+                                        transaction.journal.sourceType == SourceType.STATEMENT_IMPORT &&
+                                                transaction.legs.size == 2
                                     TopBarOverflowMenuItem(
-                                        text = "Edit Transaction",
+                                        text = if (isSimpleImported) {
+                                            "Full Editor (Date/Amount/Splits)"
+                                        } else {
+                                            "Edit Transaction"
+                                        },
                                         icon = Icons.Default.Edit,
                                         onClick = {
                                             showTopOverflowMenu = false
@@ -567,11 +615,70 @@ fun TransactionDetailScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val sourceLabel = when (transaction.journal.sourceType) {
+                                SourceType.STATEMENT_IMPORT -> {
+                                    val fmt = uiState.importBatch?.sourceName?.trim().orEmpty()
+                                    if (fmt.isNotEmpty() && !fmt.equals(
+                                            "STATEMENT_SANDBOX",
+                                            ignoreCase = true
+                                        )
+                                    ) {
+                                        val prettyFmt = when (fmt.uppercase()) {
+                                            "EXCEL" -> "Excel"
+                                            "PDF" -> "PDF"
+                                            "CSV" -> "CSV"
+                                            else -> fmt
+                                        }
+                                        "Statement Import · $prettyFmt"
+                                    } else {
+                                        "Statement Import"
+                                    }
+                                }
+
+                                SourceType.RECURRING_RULE -> "Recurring Rule"
+                                SourceType.DEPRECIATION -> "Depreciation"
+                                SourceType.MANUAL -> "Manual"
+                            }
                             Text(
-                                transaction.journal.sourceType.name,
+                                sourceLabel,
                                 style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                        }
+
+                        uiState.importBatch?.fileName?.takeIf { it.isNotBlank() }?.let { fileName ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "Statement File",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    fileName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        transaction.journal.paymentRail?.takeIf { it.isNotBlank() }?.let { rail ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Payment Rail",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    rail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
 
                         if (transaction.journal.taxAmount > 0.0) {
@@ -617,20 +724,50 @@ fun TransactionDetailScreen(
                                 ignoreCase = true
                             )
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     "Notes",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                SelectionContainer {
+                                    Text(
+                                        notes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+
+                        val bankNarration = transaction.journal.bankNarration?.trim()
+                        if (!bankNarration.isNullOrBlank()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
-                                    notes,
+                                    "Original Bank Narration",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    SelectionContainer {
+                                        Text(
+                                            bankNarration,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -726,6 +863,31 @@ fun TransactionDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (transaction.journal.sourceType == SourceType.STATEMENT_IMPORT &&
+                        !transaction.journal.isVoided &&
+                        transaction.legs.size == 2
+                    ) {
+                        OutlinedButton(
+                            onClick = { showEditRuleSheet = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Edit & Save Rule",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     if (!transaction.journal.isVoided) {
                         OutlinedButton(
                             onClick = { showVoidConfirmDialog = true },

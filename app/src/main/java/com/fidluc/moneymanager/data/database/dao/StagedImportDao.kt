@@ -11,6 +11,8 @@ import com.fidluc.moneymanager.data.database.entity.StagedRowStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.NarrationQuality
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import kotlinx.coroutines.flow.Flow
 
 @Immutable
@@ -60,11 +62,21 @@ data class StagedSandboxRowTuple(
     val splitLoanPrincipal: Boolean,
     val includeRawInNotes: Boolean,
     val isSelectedForMove: Boolean,
-    val triageBucket: StagedTriageBucket
+    val triageBucket: StagedTriageBucket,
+    val extractedReference: String? = null,
+    val extractedMerchant: String? = null,
+    val paymentRail: String? = null,
+    val matchSource: StatementMatchSource = StatementMatchSource.NONE,
+    val narrationQuality: NarrationQuality = NarrationQuality.CLEAR,
+    val rawDescription: String? = null,
+    val matchedJournalId: Long? = null
 )
 
 @Dao
 interface StagedImportDao {
+
+    @Query("SELECT * FROM staged_transactions WHERE id = :id LIMIT 1")
+    suspend fun getStagedById(id: Long): StagedTransactionEntity?
 
     @Query(
         """
@@ -306,6 +318,7 @@ interface StagedImportDao {
             capitalize_asset_date = NULL,
             triage_bucket = COALESCE(:triageBucket, triage_bucket),
             split_loan_principal = :splitLoanPrincipal,
+            match_source = COALESCE(:matchSource, match_source),
             status = :status,
             updated_at = :updatedAt
         WHERE id IN (:ids)
@@ -319,6 +332,7 @@ interface StagedImportDao {
         triageBucket: StagedTriageBucket?,
         splitLoanPrincipal: Boolean,
         status: StagedRowStatus,
+        matchSource: StatementMatchSource? = null,
         updatedAt: Long = System.currentTimeMillis()
     )
 
@@ -427,7 +441,14 @@ interface StagedImportDao {
             s.split_loan_principal AS splitLoanPrincipal,
             s.include_raw_in_notes AS includeRawInNotes,
             s.is_selected_for_move AS isSelectedForMove,
-            s.triage_bucket AS triageBucket
+            s.triage_bucket AS triageBucket,
+            s.extracted_reference AS extractedReference,
+            s.extracted_merchant AS extractedMerchant,
+            s.payment_rail AS paymentRail,
+            s.match_source AS matchSource,
+            s.narration_quality AS narrationQuality,
+            s.raw_description AS rawDescription,
+            s.matched_journal_id AS matchedJournalId
         FROM staged_transactions s
         LEFT JOIN accounts a ON s.target_account_id = a.id
         LEFT JOIN asset_holdings ast ON s.linked_asset_id = ast.id
@@ -451,6 +472,8 @@ interface StagedImportDao {
             OR LOWER(s.description) LIKE :searchPattern
             OR LOWER(COALESCE(s.custom_title, '')) LIKE :searchPattern
             OR LOWER(s.suggested_category_name) LIKE :searchPattern
+            OR LOWER(COALESCE(s.extracted_reference, '')) LIKE :searchPattern
+            OR LOWER(COALESCE(s.raw_description, '')) LIKE :searchPattern
             OR CAST(s.debit_amount AS TEXT) LIKE :searchPattern
             OR CAST(s.credit_amount AS TEXT) LIKE :searchPattern
           )
@@ -515,7 +538,14 @@ interface StagedImportDao {
             s.split_loan_principal AS splitLoanPrincipal,
             s.include_raw_in_notes AS includeRawInNotes,
             s.is_selected_for_move AS isSelectedForMove,
-            s.triage_bucket AS triageBucket
+            s.triage_bucket AS triageBucket,
+            s.extracted_reference AS extractedReference,
+            s.extracted_merchant AS extractedMerchant,
+            s.payment_rail AS paymentRail,
+            s.match_source AS matchSource,
+            s.narration_quality AS narrationQuality,
+            s.raw_description AS rawDescription,
+            s.matched_journal_id AS matchedJournalId
         FROM staged_transactions s
         LEFT JOIN accounts a ON s.target_account_id = a.id
         LEFT JOIN asset_holdings ast ON s.linked_asset_id = ast.id
@@ -534,6 +564,8 @@ interface StagedImportDao {
             :searchPattern = ''
             OR LOWER(s.description) LIKE :searchPattern
             OR LOWER(COALESCE(s.custom_title, '')) LIKE :searchPattern
+            OR LOWER(COALESCE(s.extracted_reference, '')) LIKE :searchPattern
+            OR LOWER(COALESCE(s.raw_description, '')) LIKE :searchPattern
             OR CAST(s.debit_amount AS TEXT) LIKE :searchPattern
             OR CAST(s.credit_amount AS TEXT) LIKE :searchPattern
           )
@@ -556,6 +588,7 @@ interface StagedImportDao {
             capitalize_asset_name = NULL,
             capitalize_asset_date = NULL,
             split_loan_principal = 0,
+            match_source = 'NONE',
             status = 'UNCATEGORIZED',
             updated_at = :updatedAt
         WHERE id IN (:ids)
@@ -600,6 +633,7 @@ interface StagedImportDao {
             capitalize_asset_date = NULL,
             triage_bucket = COALESCE(:triageBucket, triage_bucket),
             split_loan_principal = :splitLoanPrincipal,
+            match_source = CASE WHEN :updateMatchSource = 1 THEN COALESCE(:matchSource, 'NONE') ELSE match_source END,
             status = :status,
             updated_at = :updatedAt
         WHERE id IN (:ids)
@@ -617,6 +651,8 @@ interface StagedImportDao {
         triageBucket: StagedTriageBucket?,
         splitLoanPrincipal: Boolean,
         status: StagedRowStatus,
+        matchSource: StatementMatchSource? = null,
+        updateMatchSource: Boolean = false,
         updatedAt: Long = System.currentTimeMillis()
     )
 

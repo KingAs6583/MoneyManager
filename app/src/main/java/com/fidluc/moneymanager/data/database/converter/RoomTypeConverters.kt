@@ -15,10 +15,12 @@ import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.ImportStatus
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
+import com.fidluc.moneymanager.data.database.model.NarrationQuality
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.data.database.model.RolloverMode
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.database.model.SourceType
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
 
@@ -186,5 +188,21 @@ class RoomTypeConverters {
     @TypeConverter
     fun toStagedTriageBucket(value: String?): StagedTriageBucket? = value?.let {
         runCatching { StagedTriageBucket.valueOf(it) }.getOrDefault(StagedTriageBucket.SANDBOX_GENERAL)
+    }
+
+    @TypeConverter
+    fun fromStatementMatchSource(value: StatementMatchSource?): String? = value?.name
+
+    @TypeConverter
+    fun toStatementMatchSource(value: String?): StatementMatchSource? = value?.let {
+        runCatching { StatementMatchSource.valueOf(it) }.getOrDefault(StatementMatchSource.NONE)
+    }
+
+    @TypeConverter
+    fun fromNarrationQuality(value: NarrationQuality?): String? = value?.name
+
+    @TypeConverter
+    fun toNarrationQuality(value: String?): NarrationQuality? = value?.let {
+        runCatching { NarrationQuality.valueOf(it) }.getOrDefault(NarrationQuality.CLEAR)
     }
 }

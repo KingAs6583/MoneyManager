@@ -38,7 +38,8 @@ internal fun SandboxReadyPreviewControlsCard(
     privacyFormatter: FinancialPrivacyFormatter,
     onSetLedgerTitleMode: (StatementSandboxRepository.LedgerTitleMode) -> Unit,
     onToggleIncludeRawInNotesDefault: (Boolean) -> Unit,
-    onCommitReadyClick: () -> Unit
+    onCommitReadyClick: () -> Unit,
+    exampleTitle: String? = null
 ) {
     val finColors = MaterialTheme.financialColors
     Card(
@@ -143,6 +144,28 @@ internal fun SandboxReadyPreviewControlsCard(
                 }
             }
 
+            val resolvedExample =
+                exampleTitle?.takeIf { it.isNotBlank() } ?: when (ledgerTitleMode) {
+                    StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY ->
+                        "Corner Bakery · Food & Dining"
+
+                    StatementSandboxRepository.LedgerTitleMode.MERCHANT_ONLY ->
+                        "Corner Bakery"
+
+                    StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY ->
+                        "Food & Dining"
+
+                    StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION ->
+                        "UPI-CORNER BAKERY-ORDER"
+                }
+            Text(
+                text = "Example: $resolvedExample",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -154,15 +177,15 @@ internal fun SandboxReadyPreviewControlsCard(
                         .padding(end = 8.dp)
                 ) {
                     Text(
-                        text = "Save full bank narration in Notes",
+                        text = "Save raw bank narration",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = if (includeRawInNotesForClassified) {
-                            "Ledger Title stays clean; full CSV description saved inside Notes."
+                            "Stored separately in Bank Narration (keeps Notes clean; excluded from FTS search)."
                         } else {
-                            "Omits raw CSV narration from Notes; keeps only Ref & Import source."
+                            "Omits raw bank narration; keeps Payment Rail & Ref # only."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

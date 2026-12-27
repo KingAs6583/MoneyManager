@@ -42,7 +42,7 @@ class StatementImportViewModel(
     application: Application,
     private val sandboxRepository: StatementSandboxRepository,
     private val accountRepository: AccountRepository,
-    appSettingsDataStore: AppSettingsDataStore,
+    private val appSettingsDataStore: AppSettingsDataStore,
     initialTargetAccountId: Long? = null,
     initialOpenSandbox: Boolean = false
 ) : AndroidViewModel(application) {
@@ -271,6 +271,27 @@ class StatementImportViewModel(
         initialValue = StatementSandboxPreviewUiState()
     )
 
+    init {
+        viewModelScope.launch {
+            appSettingsDataStore.statementLedgerTitleModeFlow.collect { modeName ->
+                val mode = StatementSandboxRepository.LedgerTitleMode.entries
+                    .firstOrNull { it.name == modeName }
+                    ?: StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY
+                _wizardState.update { it.copy(ledgerTitleMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            appSettingsDataStore.statementIncludeRawClassifiedFlow.collect { enabled ->
+                _wizardState.update { it.copy(includeRawInNotesForClassified = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            appSettingsDataStore.statementIncludeRawUncategorizedFlow.collect { enabled ->
+                _wizardState.update { it.copy(includeRawInNotesForUncategorized = enabled) }
+            }
+        }
+    }
+
     fun setSelectedTargetAccount(accountId: Long) {
         val selectedAcc = triageAuxState.value.activeAccounts.firstOrNull { it.id == accountId }
         val autoKind = if (selectedAcc?.subType == AccountSubType.CREDIT_CARD) {
@@ -336,15 +357,38 @@ class StatementImportViewModel(
 
     fun setLedgerTitleMode(mode: StatementSandboxRepository.LedgerTitleMode) {
         _wizardState.update { it.copy(ledgerTitleMode = mode) }
+        viewModelScope.launch {
+            appSettingsDataStore.setStatementLedgerTitleMode(mode.name)
+        }
     }
 
     fun toggleIncludeRawInNotesDefault(isClassifiedTab: Boolean) {
+        var nextValue = true
         _wizardState.update { state ->
             if (isClassifiedTab) {
-                state.copy(includeRawInNotesForClassified = !state.includeRawInNotesForClassified)
+                nextValue = !state.includeRawInNotesForClassified
+                state.copy(includeRawInNotesForClassified = nextValue)
             } else {
-                state.copy(includeRawInNotesForUncategorized = !state.includeRawInNotesForUncategorized)
+                nextValue = !state.includeRawInNotesForUncategorized
+                state.copy(includeRawInNotesForUncategorized = nextValue)
             }
+        }
+        viewModelScope.launch {
+            if (isClassifiedTab) {
+                appSettingsDataStore.setStatementIncludeRawClassified(nextValue)
+            } else {
+                appSettingsDataStore.setStatementIncludeRawUncategorized(nextValue)
+            }
+        }
+    }
+
+    fun attachDuplicateMetadataToExisting(stagedId: Long) {
+        viewModelScope.launch {
+            val ok = sandboxRepository.attachMetadataToMatchedLedgerRow(stagedId)
+            _userMessage.trySend(
+                if (ok) "Attached ref & narration to existing transaction."
+                else "Could not attach metadata to matched transaction."
+            )
         }
     }
 
