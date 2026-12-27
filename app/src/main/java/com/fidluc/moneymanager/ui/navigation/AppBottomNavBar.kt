@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -38,6 +40,7 @@ data class TopLevelDestination(
     val route: AppRoutes,
     val label: String,
     val icon: ImageVector,
+    val selectedIcon: ImageVector = icon,
     val enabled: Boolean = true
 )
 
@@ -46,8 +49,26 @@ val TOP_LEVEL_DESTINATIONS = listOf(
     TopLevelDestination(AppRoutes.AccountCategoryHubRoute, "Accounts", AccountBalanceWallet),
     TopLevelDestination(AppRoutes.InvestmentsRoute(), "Wealth", Icons.Filled.Timeline),
     TopLevelDestination(AppRoutes.DashboardRoute, "Stats", Icons.Outlined.BarChart, enabled = true),
-    TopLevelDestination(AppRoutes.SettingsRoute, "Settings", Icons.Filled.Settings)
+    TopLevelDestination(
+        route = AppRoutes.SettingsRoute,
+        label = "Settings",
+        icon = Icons.Outlined.Settings,
+        selectedIcon = Icons.Filled.Settings
+    )
 )
+
+/**
+ * Shared memory-safe navigation helper for switching between top-level hub destinations.
+ */
+fun NavController.navigateToTopLevel(route: AppRoutes) {
+    navigate(route) {
+        popUpTo(AppRoutes.LedgerRoute) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
 
 /**
  * Memory-safe bottom navigation bar responding dynamically to Light/Dark mode.
@@ -82,25 +103,22 @@ fun AppBottomNavBar(
                 enabled = destination.enabled,
                 onClick = {
                     if (destination.enabled) {
-                        navController.navigate(destination.route) {
-                            popUpTo(AppRoutes.LedgerRoute) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navController.navigateToTopLevel(destination.route)
                     }
                 },
                 icon = {
                     Icon(
-                        imageVector = destination.icon,
+                        imageVector = if (isSelected) destination.selectedIcon else destination.icon,
                         contentDescription = destination.label
                     )
                 },
                 label = {
                     Text(
                         text = destination.label,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(

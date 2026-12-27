@@ -1,7 +1,9 @@
 package com.fidluc.moneymanager.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
@@ -118,20 +123,25 @@ fun NetWorthSummaryCard(
                     }
 
                     if (showPrivacyToggle) {
-                        Surface(
-                            onClick = onToggleMask,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                CircleShape
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = onToggleMask),
+                            contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
-                                    .padding(5.dp),
+                                    .size(32.dp)
+                                    .background(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                        shape = CircleShape
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                        shape = CircleShape
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -163,52 +173,58 @@ fun NetWorthSummaryCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = finColors.income.copy(alpha = 0.1f),
-                    border = BorderStroke(1.dp, finColors.income.copy(alpha = 0.2f)),
+                    color = finColors.incomeContainer.copy(alpha = 0.4f),
+                    border = BorderStroke(1.dp, finColors.income.copy(alpha = 0.25f)),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = "Assets",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = formatter.formatOverview(totalAssets),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = finColors.income
+                            color = finColors.onIncomeContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = finColors.expense.copy(alpha = 0.1f),
-                    border = BorderStroke(1.dp, finColors.expense.copy(alpha = 0.2f)),
+                    color = finColors.expenseContainer.copy(alpha = 0.4f),
+                    border = BorderStroke(1.dp, finColors.expense.copy(alpha = 0.25f)),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = "Liabilities",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = formatter.formatOverview(totalLiabilities),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = finColors.expense
+                            color = finColors.onExpenseContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

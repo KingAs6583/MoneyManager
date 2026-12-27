@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -40,6 +41,7 @@ import com.fidluc.moneymanager.feature.templates.CreateTemplateViewModel
 import com.fidluc.moneymanager.feature.templates.SavedTemplatesScreen
 import com.fidluc.moneymanager.feature.templates.SavedTemplatesViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
+import com.fidluc.moneymanager.ui.navigation.navigateToTopLevel
 import kotlinx.coroutines.launch
 
 /**
@@ -159,16 +161,16 @@ fun NavGraphBuilder.ledgerNavGraph(
                 navController.navigate(AppRoutes.CalculatorRoute(initialExpression = currentAmount))
             },
             onNavigateToDebtLoan = {
-                navController.navigate(AppRoutes.InvestmentsRoute(initialTab = 2))
+                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute(initialTab = 2))
             },
             onNavigateToDebtHub = {
-                navController.navigate(AppRoutes.InvestmentsRoute(initialTab = 2))
+                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute(initialTab = 2))
             },
             onNavigateToAssetCreation = { query ->
                 navController.navigate(AppRoutes.AddCapitalizedAssetRoute(initialName = query))
             },
             onNavigateToInvestments = {
-                navController.navigate(AppRoutes.InvestmentsRoute())
+                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute())
             },
             onNavigateToSavedTemplates = {
                 navController.navigate(AppRoutes.SavedTemplatesRoute)
@@ -199,6 +201,7 @@ fun NavGraphBuilder.ledgerNavGraph(
     composable<AppRoutes.TransactionDetailRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.TransactionDetailRoute>()
         val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var isLookupNavigating by remember { mutableStateOf(false) }
         val detailViewModel: TransactionDetailViewModel = viewModel(
             factory = TransactionDetailViewModel.Factory(
                 journalId = route.journalId,
@@ -227,62 +230,86 @@ fun NavGraphBuilder.ledgerNavGraph(
                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId = linkedJournalId))
             },
             onNavigateToEditLoanByAccount = { accountId, isOpeningBalance, journalId ->
-                scope.launch {
-                    val debtLoan = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
-                    if (debtLoan != null) {
-                        val journalWithLegs = if (debtLoan.debtType == DebtType.FORMAL_LOAN) {
-                            app.debtLoanRepository.getJournalWithLegsById(journalId)
-                        } else null
-                        val isFormalLoanOrigination = debtLoan.debtType == DebtType.FORMAL_LOAN &&
-                                (isOpeningBalance || (journalWithLegs != null && isLoanOriginationDescription(
-                                    journalWithLegs.journal.description
-                                )))
-                        val isFormalLoanTopUp = debtLoan.debtType == DebtType.FORMAL_LOAN &&
-                                journalWithLegs != null &&
-                                com.fidluc.moneymanager.data.repository.isFormalLoanTopUpJournal(
-                                    journalWithLegs,
-                                    debtLoan.accountId
-                                )
-                        when {
-                            isOpeningBalance || isFormalLoanOrigination -> navController.navigate(
-                                AppRoutes.CreateDebtLoanRoute(debtLoanId = debtLoan.id)
-                            )
+                if (!isLookupNavigating) {
+                    isLookupNavigating = true
+                    scope.launch {
+                        try {
+                            val debtLoan = app.debtLoanRepository.getDebtLoanByAccountId(accountId)
+                            if (debtLoan != null) {
+                                val journalWithLegs =
+                                    if (debtLoan.debtType == DebtType.FORMAL_LOAN) {
+                                        app.debtLoanRepository.getJournalWithLegsById(journalId)
+                                    } else null
+                                val isFormalLoanOrigination =
+                                    debtLoan.debtType == DebtType.FORMAL_LOAN &&
+                                            (isOpeningBalance || (journalWithLegs != null && isLoanOriginationDescription(
+                                                journalWithLegs.journal.description
+                                            )))
+                                val isFormalLoanTopUp = debtLoan.debtType == DebtType.FORMAL_LOAN &&
+                                        journalWithLegs != null &&
+                                        com.fidluc.moneymanager.data.repository.isFormalLoanTopUpJournal(
+                                            journalWithLegs,
+                                            debtLoan.accountId
+                                        )
+                                when {
+                                    isOpeningBalance || isFormalLoanOrigination -> navController.navigate(
+                                        AppRoutes.CreateDebtLoanRoute(debtLoanId = debtLoan.id)
+                                    ) { launchSingleTop = true }
 
-                            debtLoan.debtType == DebtType.FORMAL_LOAN -> navController.navigate(
-                                AppRoutes.LoanTransactionRoute(
-                                    debtLoanId = debtLoan.id,
-                                    editJournalId = journalId,
-                                    initialTab = if (isFormalLoanTopUp) 2 else 0
-                                )
-                            )
+                                    debtLoan.debtType == DebtType.FORMAL_LOAN -> navController.navigate(
+                                        AppRoutes.LoanTransactionRoute(
+                                            debtLoanId = debtLoan.id,
+                                            editJournalId = journalId,
+                                            initialTab = if (isFormalLoanTopUp) 2 else 0
+                                        )
+                                    ) { launchSingleTop = true }
 
-                            else -> navController.navigate(
-                                AppRoutes.PersonalDebtTransactionRoute(
-                                    initialMode = debtLoan.debtType.name,
-                                    debtLoanId = debtLoan.id,
-                                    editingJournalId = journalId
-                                )
-                            )
+                                    else -> navController.navigate(
+                                        AppRoutes.PersonalDebtTransactionRoute(
+                                            initialMode = debtLoan.debtType.name,
+                                            debtLoanId = debtLoan.id,
+                                            editingJournalId = journalId
+                                        )
+                                    ) { launchSingleTop = true }
+                                }
+                            } else if (isOpeningBalance) {
+                                navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId)) {
+                                    launchSingleTop = true
+                                }
+                            } else {
+                                navController.navigate(
+                                    AppRoutes.AddTransactionRoute(
+                                        prefillJournalId = journalId
+                                    )
+                                ) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        } finally {
+                            isLookupNavigating = false
                         }
-                    } else if (isOpeningBalance) {
-                        navController.navigate(AppRoutes.CreateAccountRoute(accountId = accountId))
-                    } else {
-                        navController.navigate(AppRoutes.AddTransactionRoute(prefillJournalId = journalId))
                     }
                 }
             },
             onNavigateToEditSecurityTrade = { journalId, brokerId ->
-                scope.launch {
-                    val trade = app.investmentRepository.getTradeByJournalId(journalId)
-                    if (trade != null && TradeReversalAndEditEngine.isTradeEditable(trade)) {
-                        navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = trade.id))
-                    } else if (brokerId != null) {
-                        navController.navigate(AppRoutes.BrokerDetailRoute(brokerId = brokerId)) {
-                            launchSingleTop = true
-                        }
-                    } else {
-                        navController.navigate(AppRoutes.InvestmentsRoute()) {
-                            launchSingleTop = true
+                if (!isLookupNavigating) {
+                    isLookupNavigating = true
+                    scope.launch {
+                        try {
+                            val trade = app.investmentRepository.getTradeByJournalId(journalId)
+                            if (trade != null && TradeReversalAndEditEngine.isTradeEditable(trade)) {
+                                navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = trade.id)) {
+                                    launchSingleTop = true
+                                }
+                            } else if (brokerId != null) {
+                                navController.navigate(AppRoutes.BrokerDetailRoute(brokerId = brokerId)) {
+                                    launchSingleTop = true
+                                }
+                            } else {
+                                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute())
+                            }
+                        } finally {
+                            isLookupNavigating = false
                         }
                     }
                 }

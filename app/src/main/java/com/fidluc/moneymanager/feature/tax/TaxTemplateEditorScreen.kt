@@ -118,8 +118,22 @@ fun TaxTemplateEditorScreen(
     var otherLtcgRateText by remember { mutableStateOf("12.5") }
     var applyCessToCapitalGains by remember { mutableStateOf(true) }
 
-    // Multi-Row Brackets state
+    // Multi-Row Brackets state (parallel stable IDs keep text fields from resetting on keystrokes)
     val bracketList = remember { mutableStateListOf<TaxBracketModel>() }
+    val bracketRowIds = remember { mutableStateListOf<Long>() }
+    var nextBracketRowId by remember { mutableStateOf(0L) }
+    var bracketSyncVersion by remember { mutableStateOf(0) }
+    var initialFormSnapshot by remember { mutableStateOf<String?>(null) }
+
+    fun resetBracketRows(newRows: List<TaxBracketModel>) {
+        bracketList.clear()
+        bracketRowIds.clear()
+        newRows.forEach { row ->
+            bracketList.add(row)
+            bracketRowIds.add(nextBracketRowId++)
+        }
+        bracketSyncVersion++
+    }
 
     // Raw JSON Editor state
     var rawBracketsJson by remember { mutableStateOf("[]") }
@@ -129,6 +143,36 @@ fun TaxTemplateEditorScreen(
     var isSaving by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
+
+    fun buildFormSnapshot(): String = listOf(
+        displayName,
+        countryCode,
+        currencyCode,
+        fyStartMonthText,
+        standardDeductionText,
+        stcgRateText,
+        ltcgRateText,
+        ltcgExemptionText,
+        equityHoldingDaysText,
+        otherAssetHoldingDaysText,
+        advanceTaxThreshold.toString(),
+        advanceTaxScheduleJson,
+        indirectTaxName,
+        indirectTaxRateText,
+        indirectTaxMode,
+        withholdingTaxName,
+        withholdingTaxRateText,
+        cessRateText,
+        rebateLimitText,
+        rebateMode,
+        maxRebateAmountText,
+        allowItemizedDeductions.toString(),
+        allowStclAgainstLtcg.toString(),
+        otherLtcgRateText,
+        applyCessToCapitalGains.toString(),
+        rawBracketsJson,
+        TaxProfileParser.serializeBrackets(bracketList)
+    ).joinToString("|")
 
     // Load initial template data
     LaunchedEffect(templateId) {
@@ -168,22 +212,27 @@ fun TaxTemplateEditorScreen(
                 applyCessToCapitalGains = template.applyCessToCapitalGains
 
                 val parsed = TaxProfileParser.parseBrackets(template.incomeTaxBracketsJson)
-                bracketList.clear()
-                if (parsed.isNotEmpty()) {
-                    bracketList.addAll(parsed)
-                } else {
-                    bracketList.add(TaxBracketModel(upTo = 50000.0, rate = 0.0))
-                    bracketList.add(TaxBracketModel(upTo = 1.0E12, rate = 15.0))
-                }
+                resetBracketRows(
+                    parsed.ifEmpty {
+                        listOf(
+                            TaxBracketModel(upTo = 50000.0, rate = 0.0),
+                            TaxBracketModel(upTo = 1.0E12, rate = 15.0)
+                        )
+                    }
+                )
                 rawBracketsJson = template.incomeTaxBracketsJson
             }
         } else {
             displayName = "Custom Tax Profile"
-            bracketList.clear()
-            bracketList.add(TaxBracketModel(upTo = 50000.0, rate = 0.0))
-            bracketList.add(TaxBracketModel(upTo = 1.0E12, rate = 15.0))
+            resetBracketRows(
+                listOf(
+                    TaxBracketModel(upTo = 50000.0, rate = 0.0),
+                    TaxBracketModel(upTo = 1.0E12, rate = 15.0)
+                )
+            )
             rawBracketsJson = TaxProfileParser.serializeBrackets(bracketList)
         }
+        initialFormSnapshot = buildFormSnapshot()
         isLoaded = true
     }
 
@@ -291,17 +340,23 @@ fun TaxTemplateEditorScreen(
         }
     }
 
-    // Intercept back navigation
-    BackHandler {
-        showDiscardDialog = true
+    val handleDismissRequest: () -> Unit = {
+        if (isLoaded && initialFormSnapshot != null && buildFormSnapshot() != initialFormSnapshot) {
+            showDiscardDialog = true
+        } else {
+            onNavigateBack()
+        }
     }
+
+    // Intercept back navigation
+    BackHandler(onBack = handleDismissRequest)
 
     AppScreenContainer(
         modifier = modifier.fillMaxSize(),
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Tax Profile" else "Build Tax Profile",
-                onDismiss = { showDiscardDialog = true },
+                onDismiss = handleDismissRequest,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.TAX_PROFILE_RULES,
@@ -429,6 +484,7 @@ fun TaxTemplateEditorScreen(
                                 val nextUpTo =
                                     if (lastUpTo < 1.0E11) lastUpTo + 500000.0 else 1.0E12
                                 bracketList.add(TaxBracketModel(upTo = nextUpTo, rate = 20.0))
+                                bracketRowIds.add(nextBracketRowId++)
                             },
                             shape = RoundedCornerShape(8.dp)
                         ) {
@@ -444,13 +500,18 @@ fun TaxTemplateEditorScreen(
 
                     // Slabs Rows
                     bracketList.forEachIndexed { index, bracket ->
+                        val rowId = bracketRowIds.getOrElse(index) { index.toLong() }
                         TaxBracketRowItem(
                             bracket = bracket,
+                            rowKey = rowId to bracketSyncVersion,
                             canDelete = bracketList.size > 1,
                             onUpdate = { updated -> bracketList[index] = updated },
                             onDelete = {
                                 if (bracketList.size > 1) {
                                     bracketList.removeAt(index)
+                                    if (index < bracketRowIds.size) {
+                                        bracketRowIds.removeAt(index)
+                                    }
                                 }
                             }
                         )
@@ -659,8 +720,7 @@ fun TaxTemplateEditorScreen(
                                 rawBracketsJson = imported.incomeTaxBracketsJson
                                 val parsed =
                                     TaxProfileParser.parseBrackets(imported.incomeTaxBracketsJson)
-                                bracketList.clear()
-                                bracketList.addAll(parsed)
+                                resetBracketRows(parsed)
                                 jsonError = null
                                 validationError = null
                             }.onFailure { err ->

@@ -566,6 +566,7 @@ fun NavGraphBuilder.investmentsNavGraph(
                 .collectAsStateWithLifecycle(initialValue = emptyList())
             if (matchedPos != null) {
                 val coroutineScope = rememberCoroutineScope()
+                val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
                 var showEditHoldingSheet by remember(matchedPos.id) { mutableStateOf(false) }
                 val payoutBankName = matchedPos.payoutBankAccountId?.let { bankId ->
                     allAccounts.firstOrNull { it.id == bankId }?.name
@@ -577,7 +578,8 @@ fun NavGraphBuilder.investmentsNavGraph(
                     onEditClick = { showEditHoldingSheet = true },
                     onLiquidateClick = { posId ->
                         navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = posId))
-                    }
+                    },
+                    snackbarHostState = snackbarHostState
                 )
                 if (showEditHoldingSheet) {
                     com.fidluc.moneymanager.feature.investments.portfolio.EditHoldingBottomSheet(
@@ -603,13 +605,19 @@ fun NavGraphBuilder.investmentsNavGraph(
                                         "InvestmentsNavGraph",
                                         "Failed to update holding details: ${e.message}"
                                     )
+                                    snackbarHostState.showSnackbar(
+                                        e.message ?: "Failed to update position details."
+                                    )
                                 }
                             }
                         }
                     )
                 }
             } else {
-                MissingFixedIncomePositionState(onNavigateBack = { navController.popBackStack() })
+                MissingFixedIncomePositionState(
+                    title = "Position Details",
+                    onNavigateBack = { navController.popBackStack() }
+                )
             }
             return@composable
         }
@@ -830,8 +838,9 @@ fun NavGraphBuilder.investmentsNavGraph(
     // 12. Trade Contract Note (Full Screen)
     composable<AppRoutes.TradeContractNoteRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.TradeContractNoteRoute>()
-        var loadedTrade by remember { mutableStateOf<InvestmentTradeEntity?>(null) }
-        var brokerName by remember { mutableStateOf("Brokerage") }
+        var loadedTrade by remember(route.tradeId) { mutableStateOf<InvestmentTradeEntity?>(null) }
+        var isLoadingTrade by remember(route.tradeId) { mutableStateOf(true) }
+        var brokerName by remember(route.tradeId) { mutableStateOf("Brokerage") }
         LaunchedEffect(route.tradeId) {
             val trade = app.investmentRepository.getTradeById(route.tradeId)
             loadedTrade = trade
@@ -839,6 +848,7 @@ fun NavGraphBuilder.investmentsNavGraph(
                 brokerName = app.accountRepository.getAccountById(trade.accountId)?.name
                     ?: "Broker #${trade.accountId}"
             }
+            isLoadingTrade = false
         }
         val trade = loadedTrade
         if (trade != null) {
@@ -852,6 +862,14 @@ fun NavGraphBuilder.investmentsNavGraph(
                 onEditTrade = { target ->
                     navController.navigate(AppRoutes.RecordTradeRoute(editTradeId = target.id))
                 }
+            )
+        } else if (isLoadingTrade) {
+            LoadingContractNoteState(onNavigateBack = { navController.popBackStack() })
+        } else {
+            MissingFixedIncomePositionState(
+                title = "Contract Note",
+                message = "This trade contract note is no longer available.",
+                onNavigateBack = { navController.popBackStack() }
             )
         }
     }
@@ -889,37 +907,39 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
         val pos = loadedPosition
         if (pos != null) {
+            val anchoredNow = remember(route.holdingId) { System.currentTimeMillis() }
             val totalCost = pos.quantity * pos.averageBuyPrice
             val isFixedIncome =
                 pos.assetType == "FIXED_DEPOSIT" || pos.assetType == "BOND"
-            val now = System.currentTimeMillis()
-            val accrued = if (isFixedIncome) {
-                if (pos.assetType == "BOND" || !pos.isCumulative) {
-                    val principal = if (pos.faceValue > 0.0) {
-                        pos.faceValue * pos.quantity
-                    } else {
-                        totalCost
-                    }
-                    com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.calculateSimpleAccruedInterest(
-                        principal = principal,
-                        annualRatePercent = pos.interestRate,
-                        startDate = pos.startDate,
-                        currentDate = now
-                    )
-                } else {
-                    val compoundingPerYear =
-                        com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.parseCompoundingPerYear(
-                            pos.compoundingFrequency
+            val accrued = remember(pos, totalCost, isFixedIncome, anchoredNow) {
+                if (isFixedIncome) {
+                    if (pos.assetType == "BOND" || !pos.isCumulative) {
+                        val principal = if (pos.faceValue > 0.0) {
+                            pos.faceValue * pos.quantity
+                        } else {
+                            totalCost
+                        }
+                        com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.calculateSimpleAccruedInterest(
+                            principal = principal,
+                            annualRatePercent = pos.interestRate,
+                            startDate = pos.startDate,
+                            currentDate = anchoredNow
                         )
-                    com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.calculateAccruedInterest(
-                        principal = totalCost,
-                        annualRatePercent = pos.interestRate,
-                        startDate = pos.startDate,
-                        currentDate = now,
-                        compoundingPerYear = compoundingPerYear
-                    )
-                }
-            } else 0.0
+                    } else {
+                        val compoundingPerYear =
+                            com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.parseCompoundingPerYear(
+                                pos.compoundingFrequency
+                            )
+                        com.fidluc.moneymanager.core.utils.FixedIncomeCalculator.calculateAccruedInterest(
+                            principal = totalCost,
+                            annualRatePercent = pos.interestRate,
+                            startDate = pos.startDate,
+                            currentDate = anchoredNow,
+                            compoundingPerYear = compoundingPerYear
+                        )
+                    }
+                } else 0.0
+            }
             val marketValue = when {
                 pos.assetType == "BOND" -> {
                     val liveBondValue = pos.quantity * pos.currentPrice
@@ -995,6 +1015,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         val pos = loadedPosition
         if (pos != null) {
             val coroutineScope = rememberCoroutineScope()
+            val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
             var showEditHoldingSheet by remember(pos.id) { mutableStateOf(false) }
             val payoutBankName = pos.payoutBankAccountId?.let { bankId ->
                 allAccounts.firstOrNull { it.id == bankId }?.name
@@ -1006,7 +1027,8 @@ fun NavGraphBuilder.investmentsNavGraph(
                 onEditClick = { showEditHoldingSheet = true },
                 onLiquidateClick = { posId ->
                     navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = posId))
-                }
+                },
+                snackbarHostState = snackbarHostState
             )
             if (showEditHoldingSheet) {
                 com.fidluc.moneymanager.feature.investments.portfolio.EditHoldingBottomSheet(
@@ -1032,13 +1054,19 @@ fun NavGraphBuilder.investmentsNavGraph(
                                     "InvestmentsNavGraph",
                                     "Failed to update holding details: ${e.message}"
                                 )
+                                snackbarHostState.showSnackbar(
+                                    e.message ?: "Failed to update position details."
+                                )
                             }
                         }
                     }
                 )
             }
         } else if (!isLoading) {
-            MissingFixedIncomePositionState(onNavigateBack = { navController.popBackStack() })
+            MissingFixedIncomePositionState(
+                title = "Position Details",
+                onNavigateBack = { navController.popBackStack() }
+            )
         }
     }
 }
@@ -1068,11 +1096,39 @@ private fun InvestmentPositionEntity.toEditableHolding() =
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @androidx.compose.runtime.Composable
-private fun MissingFixedIncomePositionState(onNavigateBack: () -> Unit) {
+private fun LoadingContractNoteState(onNavigateBack: () -> Unit) {
     com.fidluc.moneymanager.core.ui.components.AppScreenContainer(
         topBar = {
             com.fidluc.moneymanager.core.ui.components.DrilldownTopBar(
-                title = "Liquidate Position",
+                title = "Contract Note",
+                onNavigateBack = onNavigateBack,
+                showPrivacyToggle = false
+            )
+        },
+        isStandalone = true
+    ) { innerPadding ->
+        androidx.compose.foundation.layout.Box(
+            modifier = androidx.compose.ui.Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            androidx.compose.material3.CircularProgressIndicator()
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@androidx.compose.runtime.Composable
+private fun MissingFixedIncomePositionState(
+    onNavigateBack: () -> Unit,
+    title: String = "Liquidate Position",
+    message: String = "This fixed-income position is no longer available."
+) {
+    com.fidluc.moneymanager.core.ui.components.AppScreenContainer(
+        topBar = {
+            com.fidluc.moneymanager.core.ui.components.DrilldownTopBar(
+                title = title,
                 subtitle = "Not found",
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = false
@@ -1088,7 +1144,7 @@ private fun MissingFixedIncomePositionState(onNavigateBack: () -> Unit) {
             contentAlignment = androidx.compose.ui.Alignment.Center
         ) {
             androidx.compose.material3.Text(
-                text = "This fixed-income position is no longer available.",
+                text = message,
                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
             )

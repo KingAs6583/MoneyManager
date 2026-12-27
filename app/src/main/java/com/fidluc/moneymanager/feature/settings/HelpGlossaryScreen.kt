@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -123,7 +122,7 @@ fun HelpGlossaryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                item {
+                item(key = "cat_all") {
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
@@ -163,10 +162,9 @@ fun HelpGlossaryScreen(
                 ) {
                     items(filteredTopics, key = { it.name }) { topic ->
                         FinanceCard(
+                            onClick = { activeTopic = topic },
                             contentPadding = 14.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { activeTopic = topic }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 verticalAlignment = Alignment.Top,

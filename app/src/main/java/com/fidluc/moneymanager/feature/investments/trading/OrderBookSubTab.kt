@@ -36,7 +36,6 @@ import com.fidluc.moneymanager.feature.investments.portfolio.PortfolioEmptyState
 import com.fidluc.moneymanager.feature.investments.portfolio.PortfolioSearchEmptyMessage
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.util.Locale
 
 internal enum class OrderBookWindow(val label: String) {
     TODAY("Today"),
@@ -202,11 +201,7 @@ internal fun LazyListScope.orderBookSubTabItems(
         ) { trade ->
             val finColors = MaterialTheme.financialColors
             val bName = accountNameMap[trade.accountId] ?: "Demat #${trade.accountId}"
-            val orderQtyStr = if (trade.quantity % 1.0 == 0.0) {
-                trade.quantity.toLong().toString()
-            } else {
-                String.format(Locale.US, "%.2f", trade.quantity)
-            }
+            val orderQtyStr = formatter.formatQuantity(trade.quantity)
             Card(
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -246,7 +241,7 @@ internal fun LazyListScope.orderBookSubTabItems(
                                 Text(
                                     text = trade.tradeType.name,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 9.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (trade.tradeType.name.startsWith("BUY")) MaterialTheme.colorScheme.primary else finColors.expense,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),

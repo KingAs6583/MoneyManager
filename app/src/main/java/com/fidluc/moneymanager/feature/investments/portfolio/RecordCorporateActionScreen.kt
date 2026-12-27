@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -49,7 +48,6 @@ import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 enum class CorporateActionMode {
     DIVIDEND,
@@ -190,7 +188,8 @@ fun RecordCorporateActionScreen(
                             enabled = canSubmit && !isSubmitting,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selectedMode == CorporateActionMode.DIVIDEND) finColors.income else MaterialTheme.colorScheme.primary
+                                containerColor = if (selectedMode == CorporateActionMode.DIVIDEND) finColors.income else MaterialTheme.colorScheme.primary,
+                                contentColor = if (selectedMode == CorporateActionMode.DIVIDEND) finColors.onIncome else MaterialTheme.colorScheme.onPrimary
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -208,8 +207,7 @@ fun RecordCorporateActionScreen(
                                     CorporateActionMode.BONUS_SHARES -> "Apply Bonus Issue"
                                 },
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = Color.White
+                                fontSize = 13.sp
                             )
                         }
                     }
@@ -246,8 +244,8 @@ fun RecordCorporateActionScreen(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = finColors.income.copy(alpha = 0.15f),
-                        selectedLabelColor = finColors.income
+                        selectedContainerColor = finColors.incomeContainer,
+                        selectedLabelColor = finColors.onIncomeContainer
                     )
                 )
 
@@ -391,7 +389,7 @@ fun RecordCorporateActionScreen(
                                     )
                                 }).",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -453,10 +451,7 @@ fun RecordCorporateActionScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                val formattedNewQty =
-                                    if (calculatedNewQty % 1.0 == 0.0) calculatedNewQty.toLong()
-                                        .toString()
-                                    else String.format(Locale.US, "%.2f", calculatedNewQty)
+                                val formattedNewQty = formatter.formatQuantity(calculatedNewQty)
                                 Text(
                                     text = "$displayedQuantity → $formattedNewQty Qty",
                                     style = MaterialTheme.typography.titleSmall,
@@ -471,7 +466,7 @@ fun RecordCorporateActionScreen(
                                 else
                                     "New bonus shares are credited at zero extra cash outlay; average cost basis adjusts proportionally.",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }

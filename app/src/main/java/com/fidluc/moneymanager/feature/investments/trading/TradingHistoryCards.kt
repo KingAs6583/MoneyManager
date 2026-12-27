@@ -104,7 +104,7 @@ internal fun TradingHeroCard(
                     Text(
                         text = "Gross Realized",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -125,7 +125,7 @@ internal fun TradingHeroCard(
                     Text(
                         text = "Total Charges",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -148,7 +148,7 @@ internal fun TradingHeroCard(
                     Text(
                         text = "Charges Drag",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -224,7 +224,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     Text(
                         text = "Gross Wins / Losses",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -254,7 +254,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     Text(
                         text = "Avg Win / Avg Loss",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -291,7 +291,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     Text(
                         text = "${analytics.winningCount}W / ${analytics.losingCount}L",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -329,7 +329,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     Text(
                         text = "${analytics.closedTradesCount} Closed Trades",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -353,7 +353,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                         Text(
                             text = "Best: ${bestTrade.symbol} (+${formatter.formatOverview(bestTrade.netPnl)})",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = finColors.income,
                             maxLines = 1,
@@ -373,7 +373,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                                 )
                             })",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = finColors.expense,
                             maxLines = 1,
@@ -498,8 +498,7 @@ internal fun TradingHistoryTradeCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            val qtyStr = if (trade.quantity % 1.0 == 0.0) trade.quantity.toLong().toString()
-            else "%.2f".format(trade.quantity)
+            val qtyStr = formatter.formatQuantity(trade.quantity)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

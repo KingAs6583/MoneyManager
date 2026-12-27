@@ -256,7 +256,7 @@ fun RecordAdvanceTaxBottomSheet(
                     onClick = {
                         val parsed = amountText.toDoubleOrNull()
                         when {
-                            parsed == null || parsed <= 0.0 -> {
+                            parsed == null || !parsed.isFinite() || parsed <= 0.0 -> {
                                 errorMessage = "Please enter a valid positive amount."
                             }
 

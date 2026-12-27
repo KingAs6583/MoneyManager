@@ -161,7 +161,7 @@ private fun SwingSummaryStrip(swingTrades: List<InvestmentTradeEntity>) {
                 Text(
                     text = "Open Capital",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
@@ -181,7 +181,7 @@ private fun SwingSummaryStrip(swingTrades: List<InvestmentTradeEntity>) {
                 Text(
                     text = "Realized P&L",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
@@ -204,7 +204,7 @@ private fun SwingSummaryStrip(swingTrades: List<InvestmentTradeEntity>) {
                 Text(
                     text = "Win Rate",
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )

@@ -233,7 +233,7 @@ private fun WorkerInspectorRow(
             ) {
                 Text(
                     text = status.stateLabel,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = badgeColor,
                     maxLines = 1,

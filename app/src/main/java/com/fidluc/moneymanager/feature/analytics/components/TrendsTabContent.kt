@@ -297,7 +297,7 @@ fun TrendsTabContent(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                                 ),
-                                modifier = Modifier.height(30.dp)
+                                modifier = Modifier.heightIn(min = 36.dp)
                             )
                             FilterChip(
                                 selected = chartMode == TrendsChartMode.LINE,
@@ -314,7 +314,7 @@ fun TrendsTabContent(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                                 ),
-                                modifier = Modifier.height(30.dp)
+                                modifier = Modifier.heightIn(min = 36.dp)
                             )
                             FilterChip(
                                 selected = chartMode == TrendsChartMode.COMBO,
@@ -331,7 +331,7 @@ fun TrendsTabContent(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                                 ),
-                                modifier = Modifier.height(30.dp)
+                                modifier = Modifier.heightIn(min = 36.dp)
                             )
                         }
 
@@ -556,7 +556,7 @@ fun TrendsTabContent(
                                                 horizontal = 8.dp,
                                                 vertical = 2.dp
                                             ),
-                                            modifier = Modifier.heightIn(min = 28.dp)
+                                            modifier = Modifier.heightIn(min = 36.dp)
                                         ) {
                                             Text(
                                                 "Open in Split",
@@ -686,7 +686,7 @@ private fun TrendsTimeframeRow(
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                 ),
-                modifier = Modifier.height(30.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             )
         }
     }

@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,7 +53,7 @@ fun InvestmentsSpeedDialFab(
             FloatingActionButton(
                 onClick = onAddAsset,
                 containerColor = finColors.gold,
-                contentColor = Color.White,
+                contentColor = finColors.onGold,
                 modifier = modifier
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add Asset")
@@ -74,13 +72,13 @@ fun InvestmentsSpeedDialFab(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = finColors.income,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.clickable {
+                            onClick = {
                                 onDismissSpeedDial()
                                 onAddDebtLoan("LENT_TO_OTHER")
-                            }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = finColors.income,
+                            shadowElevation = 3.dp
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -89,20 +87,20 @@ fun InvestmentsSpeedDialFab(
                                 Text(
                                     text = "+ I Lent Money",
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = finColors.onIncome,
                                     fontSize = 12.sp
                                 )
                             }
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = finColors.rose,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.clickable {
+                            onClick = {
                                 onDismissSpeedDial()
                                 onAddDebtLoan("BORROWED_FROM_OTHER")
-                            }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = finColors.rose,
+                            shadowElevation = 3.dp
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -111,20 +109,20 @@ fun InvestmentsSpeedDialFab(
                                 Text(
                                     text = "+ I Borrowed Money",
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = finColors.onRose,
                                     fontSize = 12.sp
                                 )
                             }
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = finColors.walletBlue,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.clickable {
+                            onClick = {
                                 onDismissSpeedDial()
                                 onAddDebtLoan("FORMAL_LOAN")
-                            }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = finColors.walletBlue,
+                            shadowElevation = 3.dp
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -133,7 +131,7 @@ fun InvestmentsSpeedDialFab(
                                 Text(
                                     text = "+ Bank Loan",
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = finColors.onWalletBlue,
                                     fontSize = 12.sp
                                 )
                             }
@@ -144,7 +142,7 @@ fun InvestmentsSpeedDialFab(
                 FloatingActionButton(
                     onClick = onToggleSpeedDial,
                     containerColor = finColors.rose,
-                    contentColor = Color.White,
+                    contentColor = finColors.onRose,
                     shape = CircleShape
                 ) {
                     Icon(
@@ -167,13 +165,13 @@ fun InvestmentsSpeedDialFab(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.clickable {
+                            onClick = {
                                 onDismissSpeedDial()
                                 onRecordTrade()
-                            }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            shadowElevation = 3.dp
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -182,20 +180,20 @@ fun InvestmentsSpeedDialFab(
                                 Text(
                                     text = "Buy / Sell Trade",
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                     fontSize = 12.sp
                                 )
                             }
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = finColors.walletBlue,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.clickable {
+                            onClick = {
                                 onDismissSpeedDial()
                                 onAddPosition()
-                            }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = finColors.walletBlue,
+                            shadowElevation = 3.dp
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -204,7 +202,7 @@ fun InvestmentsSpeedDialFab(
                                 Text(
                                     text = "+ Add Holding / FD",
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = finColors.onWalletBlue,
                                     fontSize = 12.sp
                                 )
                             }

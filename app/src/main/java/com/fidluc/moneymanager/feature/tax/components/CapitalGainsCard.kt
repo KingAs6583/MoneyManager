@@ -29,11 +29,18 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @Composable
 fun CapitalGainsCard(
     state: CapitalGainsUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isIndiaProfile: Boolean = true,
+    stcgRatePct: Double = 20.0,
+    ltcgRatePct: Double = 12.5,
+    equityHoldingMonths: Int = 12
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val cg = state.summary
+    val formatRate: (Double) -> String = { rate ->
+        if (rate % 1.0 == 0.0) rate.toInt().toString() else rate.toString()
+    }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -122,14 +129,18 @@ fun CapitalGainsCard(
                         .padding(10.dp)
                 ) {
                     Text(
-                        text = "STCG (< 12 Mo)",
+                        text = "STCG (< $equityHoldingMonths Mo)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Flat 20% (Sec 111A)",
-                        fontSize = 10.sp,
+                        text = if (isIndiaProfile) {
+                            "Flat ${formatRate(stcgRatePct)}% (Sec 111A)"
+                        } else {
+                            "Short-Term Rate: ${formatRate(stcgRatePct)}%"
+                        },
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -157,14 +168,14 @@ fun CapitalGainsCard(
                         .padding(10.dp)
                 ) {
                     Text(
-                        text = "LTCG (≥ 12 Mo)",
+                        text = "LTCG (≥ $equityHoldingMonths Mo)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "12.5% over ${formatter.formatOverview(state.ltcgExemptionLimit)}",
-                        fontSize = 10.sp,
+                        text = "${formatRate(ltcgRatePct)}% over ${formatter.formatOverview(state.ltcgExemptionLimit)}",
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -191,7 +202,11 @@ fun CapitalGainsCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Sec 112A Annual Exemption Utilized",
+                        text = if (isIndiaProfile) {
+                            "Sec 112A Annual Exemption Utilized"
+                        } else {
+                            "Annual LTCG Exemption Utilized"
+                        },
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

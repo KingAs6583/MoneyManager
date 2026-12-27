@@ -42,21 +42,6 @@ import kotlin.math.round
 
 private const val MS_PER_DAY_LONG = 86_400_000L
 
-private fun formatTwoDecimals(value: Double): String {
-    val scaled = round(value * 100.0).toLong()
-    val sign = if (scaled < 0L) "-" else ""
-    val absScaled = abs(scaled)
-    val whole = absScaled / 100L
-    val frac = absScaled % 100L
-    return buildString(12) {
-        append(sign)
-        append(whole)
-        append('.')
-        if (frac < 10L) append('0')
-        append(frac)
-    }
-}
-
 private fun formatSignedOneDecimalPercent(value: Double): String {
     val scaled = round(value * 10.0).toLong()
     val sign = if (value >= 0.0) "+" else "-"
@@ -84,11 +69,7 @@ fun SwingTradeCard(
     val finColors = MaterialTheme.financialColors
     val isClosed = trade.tradeStatus == TradeStatus.CLOSED
     val isProfit = if (isClosed) trade.netPnl >= 0.0 else trade.grossPnl >= 0.0
-    val qtyStr = if (trade.quantity % 1.0 == 0.0) {
-        trade.quantity.toLong().toString()
-    } else {
-        formatTwoDecimals(trade.quantity)
-    }
+    val qtyStr = formatter.formatQuantity(trade.quantity)
 
     val holdingDays = if (isClosed && trade.exitTimestamp != null) {
         maxOf(1L, (trade.exitTimestamp - trade.tradeTimestamp) / MS_PER_DAY_LONG)
@@ -136,7 +117,7 @@ fun SwingTradeCard(
                         Text(
                             text = brokerName,
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -162,7 +143,7 @@ fun SwingTradeCard(
                             Text(
                                 text = if (isLongTerm) "Long-term" else "Short-term",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 9.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = taxColor,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
@@ -179,7 +160,7 @@ fun SwingTradeCard(
                         Text(
                             text = if (isClosed) "CLOSED" else "OPEN",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isClosed) MaterialTheme.colorScheme.onSurfaceVariant else finColors.gold,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -233,7 +214,7 @@ fun SwingTradeCard(
                         Text(
                             text = "Charges: -${formatter.formatOverview(trade.totalCharges)}",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = formatter.subtitleMaxLines,
                             overflow = TextOverflow.Ellipsis
@@ -264,7 +245,7 @@ fun SwingTradeCard(
                             Text(
                                 text = formatSignedOneDecimalPercent(returnPct),
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isProfit) finColors.income else finColors.expense,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -312,7 +293,7 @@ fun SwingTradeCard(
                 Text(
                     text = dateLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -323,7 +304,7 @@ fun SwingTradeCard(
                     Text(
                         text = "Contract Note",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         color = MaterialTheme.colorScheme.primary
                     )

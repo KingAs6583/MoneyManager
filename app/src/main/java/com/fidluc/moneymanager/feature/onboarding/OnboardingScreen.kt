@@ -87,6 +87,8 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
     onNavigateToDriveRestore: () -> Unit = {},
     onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit = { _, _, _ -> },
+    restoreErrorMessage: String? = null,
+    onDismissRestoreError: () -> Unit = {},
     onCompleteSetup: ((
         currencySymbol: String,
         bankAccountName: String,
@@ -253,6 +255,8 @@ fun OnboardingScreen(
                 onSkip = onFinish,
                 onNavigateToDriveRestore = onNavigateToDriveRestore,
                 onRestoreLocalBackup = onRestoreLocalBackup,
+                restoreErrorMessage = restoreErrorMessage,
+                onDismissRestoreError = onDismissRestoreError,
                 onComplete = { symbol, bankName, bankBal, cashBal, biometrics ->
                     if (onCompleteSetup != null) {
                         onCompleteSetup(symbol, bankName, bankBal, cashBal, biometrics)
@@ -271,6 +275,8 @@ private fun QuickSetupContent(
     onSkip: () -> Unit,
     onNavigateToDriveRestore: () -> Unit,
     onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit,
+    restoreErrorMessage: String?,
+    onDismissRestoreError: () -> Unit,
     onComplete: (currencySymbol: String, bankAccountName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit
 ) {
     val detectedSymbol = remember { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
@@ -348,7 +354,9 @@ private fun QuickSetupContent(
 
             OnboardingRestoreCard(
                 onNavigateToDriveRestore = onNavigateToDriveRestore,
-                onRestoreLocalBackup = onRestoreLocalBackup
+                onRestoreLocalBackup = onRestoreLocalBackup,
+                restoreErrorMessage = restoreErrorMessage,
+                onDismissRestoreError = onDismissRestoreError
             )
 
             // Currency Selector

@@ -48,11 +48,7 @@ fun AggregatedHoldingCard(
     val finColors = MaterialTheme.financialColors
     val isPositive = holding.unrealizedPnl >= 0.0
 
-    val qtyStr = if (holding.totalQuantity % 1.0 == 0.0) {
-        holding.totalQuantity.toLong().toString()
-    } else {
-        String.format(Locale.US, "%.2f", holding.totalQuantity)
-    }
+    val qtyStr = formatter.formatQuantity(holding.totalQuantity)
     val returnPctStr = String.format(Locale.US, "%+.1f%%", holding.returnPercentage)
 
     Card(
@@ -98,7 +94,7 @@ fun AggregatedHoldingCard(
                         ) {
                             Text(
                                 text = assetBadge,
-                                fontSize = 9.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -125,7 +121,7 @@ fun AggregatedHoldingCard(
                         ) {
                             Text(
                                 text = badgeText,
-                                fontSize = 9.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = finColors.gold,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -140,7 +136,7 @@ fun AggregatedHoldingCard(
                         ) {
                             Text(
                                 text = "SINKING FUND",
-                                fontSize = 8.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = finColors.walletBlue,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)

@@ -286,7 +286,7 @@ private fun IncomeCategoryRulesCard(
                         ) {
                             Text(
                                 text = "${categoryItem.rules.size} rules",
-                                fontSize = 9.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (categoryItem.rules.isNotEmpty()) finColors.walletBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -469,8 +469,8 @@ private fun RuleItemCard(
 
                     if (spilloverEnvelope != null) {
                         Text(
-                            text = "-> ${spilloverEnvelope.name}",
-                            fontSize = 10.sp,
+                            text = "→ ${spilloverEnvelope.name}",
+                            fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

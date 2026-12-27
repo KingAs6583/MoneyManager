@@ -161,18 +161,16 @@ fun TradeContractNoteScreen(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (trade.intentTag == IntentTag.TRADING) finColors.gold.copy(
-                        alpha = 0.15f
-                    ) else MaterialTheme.colorScheme.primary.copy(
-                        alpha = 0.15f
-                    )
+                    color = if (trade.intentTag == IntentTag.TRADING) finColors.goldContainer
+                    else MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
                         text = if (trade.intentTag == IntentTag.TRADING) "SWING TRADE" else "DELIVERY",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (trade.intentTag == IntentTag.TRADING) finColors.gold else MaterialTheme.colorScheme.primary
+                        color = if (trade.intentTag == IntentTag.TRADING) finColors.onGoldContainer
+                        else MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }

@@ -615,7 +615,7 @@ fun TaxAndPnlScreen(
                                             ) {
                                                 Text(
                                                     text = "Benchmark",
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
                                                     softWrap = false,

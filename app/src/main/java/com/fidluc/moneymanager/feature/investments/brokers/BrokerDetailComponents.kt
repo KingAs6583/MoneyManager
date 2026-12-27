@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Button
@@ -46,7 +49,6 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 @Composable
 internal fun EmptyTabPlaceholder(
@@ -132,7 +134,7 @@ internal fun BrokerTradeItemCard(
                         Text(
                             text = trade.tradeType.name,
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = badgeColor,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -140,8 +142,7 @@ internal fun BrokerTradeItemCard(
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                val qtyStr = if (trade.quantity % 1.0 == 0.0) trade.quantity.toLong()
-                    .toString() else String.format(Locale.US, "%.2f", trade.quantity)
+                val qtyStr = formatter.formatQuantity(trade.quantity)
                 Text(
                     text = "$qtyStr Qty @ ${formatter.format(trade.entryPrice)} • ${
                         DateUtils.formatDate(
@@ -195,6 +196,8 @@ internal fun BrokerCashTransferSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

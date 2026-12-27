@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -197,7 +196,9 @@ fun StatementImportScreen(
                     }
                 )
             } else {
-                viewModel.closeSubScreen()
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    viewModel.closeSubScreen()
+                }
             }
         }
 
@@ -701,13 +702,13 @@ private fun StepProgressHeader(currentStep: Int) {
                         Icon(
                             Icons.Default.Check,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = finColors.onIncome,
                             modifier = Modifier.size(16.dp)
                         )
                     } else {
                         Text(
                             text = "$stepNumber",
-                            color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isCurrent) finColors.onWalletBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )

@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -144,7 +144,7 @@ fun BreakdownTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (state.preset != SplitPeriodPreset.CUSTOM) {
-                    IconButton(onClick = onPreviousMonth, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onPreviousMonth, modifier = Modifier.size(48.dp)) {
                         Icon(
                             imageVector = Icons.Outlined.ChevronLeft,
                             contentDescription = "Previous Period",
@@ -152,7 +152,7 @@ fun BreakdownTabContent(
                         )
                     }
                 } else {
-                    Spacer(modifier = Modifier.size(36.dp))
+                    Spacer(modifier = Modifier.size(48.dp))
                 }
 
                 Column(
@@ -196,7 +196,7 @@ fun BreakdownTabContent(
                     IconButton(
                         onClick = onNextMonth,
                         enabled = state.canGoNext,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ChevronRight,
@@ -209,7 +209,7 @@ fun BreakdownTabContent(
                         )
                     }
                 } else {
-                    Spacer(modifier = Modifier.size(36.dp))
+                    Spacer(modifier = Modifier.size(48.dp))
                 }
             }
         }
@@ -376,7 +376,7 @@ private fun SplitPeriodControlsRow(
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                 ),
-                modifier = Modifier.height(30.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             )
         }
 
@@ -400,7 +400,7 @@ private fun SplitPeriodControlsRow(
                         modifier = Modifier.size(14.dp)
                     )
                 },
-                modifier = Modifier.height(30.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             )
             DropdownMenu(
                 expanded = compMenuExpanded,

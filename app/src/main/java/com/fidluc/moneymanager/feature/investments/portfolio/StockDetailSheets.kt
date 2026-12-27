@@ -93,7 +93,7 @@ internal fun UpdateLtpBottomSheet(
                 Button(
                     onClick = {
                         val parsed = ltpInputText.toDoubleOrNull()
-                        if (parsed != null && parsed >= 0.0) {
+                        if (parsed != null && parsed.isFinite() && parsed >= 0.0) {
                             onSave(parsed)
                             onDismiss()
                         }

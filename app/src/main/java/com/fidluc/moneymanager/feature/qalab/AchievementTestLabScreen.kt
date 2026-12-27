@@ -458,7 +458,7 @@ private fun TestBadgeRow(
                         Text(
                             text = tier.displayName.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = tier.borderGradientColors[0],
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)

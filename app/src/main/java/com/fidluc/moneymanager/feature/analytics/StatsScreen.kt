@@ -117,7 +117,7 @@ fun DashboardScreen(
         modifier = modifier.fillMaxSize()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Short & Sweet 4-Tab Navigation Bar
+            // Short & Sweet 3-Tab Navigation Bar
             SecondaryTabRow(
                 selectedTabIndex = pagerState.currentPage,
                 containerColor = Color.Transparent,

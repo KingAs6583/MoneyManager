@@ -5,12 +5,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,16 +35,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.util.Calendar
@@ -175,7 +181,7 @@ fun CalendarMonthGrid(
                     Column {
                         Text(
                             "Income",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
@@ -189,7 +195,7 @@ fun CalendarMonthGrid(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             "Expense",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
@@ -203,7 +209,7 @@ fun CalendarMonthGrid(
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             "Net Flow",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
@@ -285,16 +291,35 @@ private fun DayCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val hasIncome = (cashFlow?.incomeAmount ?: 0.0) > 0.0
-    val hasExpense = (cashFlow?.expenseAmount ?: 0.0) > 0.0
+    val fontScale = LocalDensity.current.fontScale
+    val incomeAmt = cashFlow?.incomeAmount ?: 0.0
+    val expenseAmt = cashFlow?.expenseAmount ?: 0.0
+    val hasIncome = incomeAmt > 0.0
+    val hasExpense = expenseAmt > 0.0
+    val isMasked = formatter.mode == PrivacyScalerMode.MASKED
+    val cellDescription =
+        remember(day, isToday, hasIncome, hasExpense, incomeAmt, expenseAmt, formatter) {
+            buildString {
+                append("Day ${day.dayOfMonth}")
+                if (isToday) append(", today")
+                if (day.isCurrentMonth && hasIncome) {
+                    append(", income ${formatter.formatOverview(incomeAmt)}")
+                }
+                if (day.isCurrentMonth && hasExpense) {
+                    append(", expense ${formatter.formatOverview(expenseAmt)}")
+                }
+            }
+        }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .padding(2.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable { onClick() }
+            .semantics(mergeDescendants = true) { contentDescription = cellDescription }
             .then(
                 if (isSelected) {
                     Modifier.border(1.5.dp, finColors.income, RoundedCornerShape(8.dp))
@@ -309,66 +334,100 @@ private fun DayCell(
             ),
         contentAlignment = Alignment.TopCenter
     ) {
+        val incomeText = if (day.isCurrentMonth && hasIncome && !isMasked) {
+            "+${formatter.formatOverview(incomeAmt)}"
+        } else null
+        val expenseText = if (day.isCurrentMonth && hasExpense && !isMasked) {
+            "-${formatter.formatOverview(expenseAmt)}"
+        } else null
+        val canShowCompactNumbers = !isMasked &&
+                fontScale <= 1.15f &&
+                maxWidth >= 56.dp &&
+                (incomeText == null || incomeText.length <= 5) &&
+                (expenseText == null || expenseText.length <= 5)
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(top = 3.dp)
+            modifier = Modifier.padding(top = 3.dp, bottom = 3.dp)
         ) {
             // Day Number
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = if (isToday) {
                     Modifier
-                        .size(18.dp)
+                        .size(20.dp)
                         .background(finColors.income, CircleShape)
                 } else {
-                    Modifier.size(18.dp)
+                    Modifier.size(20.dp)
                 }
             ) {
                 Text(
                     text = day.dayOfMonth.toString(),
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                     color = when {
-                        isToday -> Color.White
+                        isToday -> finColors.onIncome
                         !day.isCurrentMonth -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
                         isSelected -> finColors.income
                         else -> MaterialTheme.colorScheme.onSurface
-                    }
+                    },
+                    maxLines = 1
                 )
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
 
-            // Income / Expense mini totals
-            if (day.isCurrentMonth) {
-                if (hasIncome) {
-                    Text(
-                        text = "+${formatCompact(cashFlow!!.incomeAmount)}",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = finColors.income,
-                        maxLines = 1
-                    )
-                }
-                if (hasExpense) {
-                    Text(
-                        text = "-${formatCompact(cashFlow!!.expenseAmount)}",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = finColors.rose,
-                        maxLines = 1
-                    )
+            if (day.isCurrentMonth && (hasIncome || hasExpense)) {
+                if (canShowCompactNumbers) {
+                    if (incomeText != null) {
+                        Text(
+                            text = incomeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.income,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (expenseText != null) {
+                        Text(
+                            text = expenseText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = finColors.rose,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasIncome) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(finColors.income)
+                            )
+                        }
+                        if (hasExpense) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(finColors.rose)
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
-}
-
-private fun formatCompact(amount: Double): String {
-    return when {
-        amount >= 100_000 -> "${kotlin.math.round(amount / 100_000.0).toLong()}L"
-        amount >= 1_000 -> "${kotlin.math.round(amount / 1_000.0).toLong()}k"
-        else -> amount.toLong().toString()
     }
 }
 

@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,11 +77,13 @@ fun FinancialListItem(
             colorScheme.surface
         }
     }
+    val fontScale = LocalDensity.current.fontScale
+    val itemHorizontalGap = if (fontScale > 1.2f) 10.dp else 12.dp
     val amountTextStyle = remember(typography.bodyLarge) {
         typography.bodyLarge.copy(
             fontFeatureSettings = "tnum",
             fontWeight = FontWeight.Bold,
-            fontSize = 18.sp
+            fontSize = 17.sp
         )
     }
     val supportingAmountTextStyle = remember(typography.labelSmall) {
@@ -88,6 +94,7 @@ fun FinancialListItem(
 
     val cardModifier = modifier
         .fillMaxWidth()
+        .clip(FinancialCardShape)
         .border(
             width = if (isSelected) 1.5.dp else 1.dp,
             color = borderColor,
@@ -132,7 +139,7 @@ fun FinancialListItem(
             ) {
                 if (leadingIconSlot != null) {
                     leadingIconSlot()
-                    Spacer(modifier = Modifier.width(16.dp))
+                    Spacer(modifier = Modifier.width(itemHorizontalGap))
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
@@ -151,14 +158,21 @@ fun FinancialListItem(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isVoided) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "VOIDED",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.financialColors.expense,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.financialColors.expenseContainer.copy(alpha = 0.65f)
+                            ) {
+                                Text(
+                                    text = "VOIDED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.financialColors.onExpenseContainer,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
 
@@ -173,14 +187,18 @@ fun FinancialListItem(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(itemHorizontalGap))
 
-                Column(horizontalAlignment = Alignment.End) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.widthIn(max = 152.dp)
+                ) {
                     Text(
                         text = amountText,
                         color = amountColor,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         style = amountTextStyle
                     )
                     if (supportingAmountText != null) {
@@ -188,8 +206,8 @@ fun FinancialListItem(
                             text = supportingAmountText,
                             style = supportingAmountTextStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

@@ -229,7 +229,7 @@ fun InvestmentsOverviewTab(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = finColors.walletBlue,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp
+                                        fontSize = 11.sp
                                     )
                                 }
                                 Text(
@@ -269,7 +269,7 @@ fun InvestmentsOverviewTab(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = finColors.gold,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -311,7 +311,7 @@ fun InvestmentsOverviewTab(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -377,7 +377,10 @@ fun InvestmentsOverviewTab(
                                 }
                                 Button(
                                     onClick = { onApproveDepreciation(schedule) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = finColors.income,
+                                        contentColor = finColors.onIncome
+                                    ),
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.height(34.dp)
                                 ) {

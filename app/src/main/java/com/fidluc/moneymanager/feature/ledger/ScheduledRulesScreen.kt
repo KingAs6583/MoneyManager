@@ -189,7 +189,7 @@ fun ScheduledRulesScreen(
                                                 )
                                             }
                                         Text(
-                                            text = "$fromAcc -> $toAcc • Due $dueFormatted",
+                                            text = "$fromAcc → $toAcc • Due $dueFormatted",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -312,7 +312,7 @@ fun ScheduledRuleCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "$fromAccount  ->  $toAccount",
+                text = "$fromAccount  →  $toAccount",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

@@ -52,7 +52,8 @@ fun FixedIncomeDetailScreen(
     onNavigateBack: () -> Unit,
     onLiquidateClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    onEditClick: (() -> Unit)? = null
+    onEditClick: (() -> Unit)? = null,
+    snackbarHostState: androidx.compose.material3.SnackbarHostState? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -110,6 +111,7 @@ fun FixedIncomeDetailScreen(
     }
 
     AppScreenContainer(
+        snackbarHostState = snackbarHostState,
         topBar = {
             DrilldownTopBar(
                 title = position.name.ifBlank { position.symbol },
@@ -256,7 +258,7 @@ fun FixedIncomeDetailScreen(
                         )
                         DetailInfoRow(
                             "Units Held",
-                            String.format(Locale.US, "%.2f", position.quantity)
+                            formatter.formatQuantity(position.quantity)
                         )
                     }
                     DetailInfoRow(

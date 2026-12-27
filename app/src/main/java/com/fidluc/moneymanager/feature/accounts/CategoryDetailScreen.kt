@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -210,7 +211,7 @@ fun CategoryDetailScreen(
                                             finColors.expense.copy(alpha = 0.15f)
                                         }
                                     ),
-                                    modifier = Modifier.height(28.dp)
+                                    modifier = Modifier.heightIn(min = 36.dp)
                                 )
                             }
                         }
@@ -224,7 +225,7 @@ fun CategoryDetailScreen(
                             ) {
                                 IconButton(
                                     onClick = { viewModel.stepMonth(-1) },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -339,12 +340,13 @@ fun CategoryDetailScreen(
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SectionHeader(
                             title = "Subcategories",
-                            badgeText = "${summaryState.subcategories.size}"
+                            badgeText = "${summaryState.subcategories.size}",
+                            modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
                             onClick = {
@@ -355,7 +357,7 @@ fun CategoryDetailScreen(
                                 }
                             },
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.heightIn(min = 36.dp)
                         ) {
                             Icon(
                                 Icons.Default.Add,

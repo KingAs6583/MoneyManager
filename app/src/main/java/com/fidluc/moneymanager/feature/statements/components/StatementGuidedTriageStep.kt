@@ -335,7 +335,7 @@ private fun BankChargesTriageCard(
                         text = if (customSelectedCategory != null) {
                             customSelectedCategory!!.name
                         } else {
-                            "${SystemCategoryProvisioner.PARENT_BANK_CARD_CHARGES} -> $suggestedCategoryName (Auto-created under ${targetAccountName})"
+                            "${SystemCategoryProvisioner.PARENT_BANK_CARD_CHARGES} → $suggestedCategoryName (Auto-created under ${targetAccountName})"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
@@ -50,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -371,7 +371,7 @@ fun PersonDebtDetailScreen(
                                     text = if (isLent) "Receive Payment" else "Make Payment",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = if (isLent) finColors.onIncome else finColors.onExpense
                                 )
                             }
                             val isOverdue = summary?.dueDate != null && summary.dueDate < nowMillis
@@ -568,6 +568,7 @@ fun PersonDebtDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -620,6 +621,7 @@ fun PersonDebtDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -668,7 +670,7 @@ fun PersonDebtDetailScreen(
                     ) {
                         Text(
                             "Write Off",
-                            color = Color.White,
+                            color = finColors.onRose,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false
@@ -692,6 +694,7 @@ fun PersonDebtDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -773,7 +776,7 @@ fun PersonDebtDetailScreen(
                     ) {
                         Text(
                             "Record Recovery",
-                            color = Color.White,
+                            color = finColors.onIncome,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false

@@ -58,6 +58,17 @@ fun CreditUtilizationCard(
         else -> finColors.expense
     }
 
+    val overallContainerColor = when {
+        overallPercentage < 30.0 -> finColors.incomeContainer
+        overallPercentage <= 50.0 -> finColors.goldContainer
+        else -> finColors.expenseContainer
+    }
+    val overallOnContainerColor = when {
+        overallPercentage < 30.0 -> finColors.onIncomeContainer
+        overallPercentage <= 50.0 -> finColors.onGoldContainer
+        else -> finColors.onExpenseContainer
+    }
+
     val statusLabel = when {
         overallPercentage < 30.0 -> "Healthy (<30%)"
         overallPercentage <= 50.0 -> "Caution (30-50%)"
@@ -94,13 +105,13 @@ fun CreditUtilizationCard(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = overallColor.copy(alpha = 0.15f)
+                    color = overallContainerColor
                 ) {
                     Text(
                         text = "${overallPercentage.toInt()}%",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = overallColor,
+                        color = overallOnContainerColor,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -235,7 +246,7 @@ fun CreditUtilizationCard(
                                 }
                                 Text(
                                     text = "${cardPercent.toInt()}% Utilized${if (onCardClick != null) " ›" else ""}",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = cardColor,
                                     maxLines = 1

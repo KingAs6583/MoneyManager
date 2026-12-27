@@ -191,7 +191,7 @@ fun CalculatorScreen(
                             text = "Tap item to reuse",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            fontSize = 10.sp
+                            fontSize = 11.sp
                         )
                     }
 

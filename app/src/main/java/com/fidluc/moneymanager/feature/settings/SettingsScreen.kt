@@ -323,7 +323,7 @@ fun SettingsScreen(
 
                     SettingsNavigationItem(
                         title = "Import Bank Statement",
-                        subtitle = "Ingest CSV/OFX statement with column mapping & duplicate protection",
+                        subtitle = "Ingest CSV, Excel, or PDF statement with column mapping & duplicate protection",
                         icon = Icons.Filled.FileUpload,
                         onClick = onNavigateToStatementImport
                     )
@@ -452,7 +452,7 @@ fun SettingsScreen(
                         subtitle = "v${BuildConfig.VERSION_NAME} • Offline Double-Entry Engine",
                         showArrow = false,
                         icon = Icons.Default.Info,
-                        onClick = {}
+                        onClick = null
                     )
                 }
             }
@@ -463,7 +463,7 @@ fun SettingsScreen(
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = finColors.gold.copy(alpha = 0.10f)
+                            containerColor = finColors.goldContainer.copy(alpha = 0.45f)
                         ),
                         border = BorderStroke(1.dp, finColors.gold.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
@@ -478,7 +478,7 @@ fun SettingsScreen(
                                 Icon(
                                     imageVector = Icons.Default.PlayArrow,
                                     contentDescription = "Developer Lab",
-                                    tint = finColors.gold,
+                                    tint = finColors.onGoldContainer,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -487,7 +487,7 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp,
-                                    color = finColors.gold
+                                    color = finColors.onGoldContainer
                                 )
                             }
                             Text(

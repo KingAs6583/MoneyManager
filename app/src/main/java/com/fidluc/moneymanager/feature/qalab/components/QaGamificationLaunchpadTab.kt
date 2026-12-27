@@ -234,7 +234,7 @@ internal fun QaGamificationLaunchpadTab(
                 )
                 SettingsNavigationItem(
                     title = "Bank Statement Import Wizard",
-                    subtitle = "Test CSV/OFX streaming parser and column mapping",
+                    subtitle = "Test CSV/Excel/PDF streaming parser and column mapping",
                     icon = Icons.Filled.FileUpload,
                     onClick = onNavigateToStatementImport
                 )

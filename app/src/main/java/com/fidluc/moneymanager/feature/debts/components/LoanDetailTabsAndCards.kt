@@ -354,7 +354,7 @@ private fun LoanRepaymentItemCard(
                 ) {
                     Text(
                         text = "Loan Disbursal / Initial Inception",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = finColors.income,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -373,7 +373,7 @@ private fun LoanRepaymentItemCard(
                         ) {
                             Text(
                                 text = "Principal: ${formatter.format(principalAmount)}",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = finColors.income,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -388,7 +388,7 @@ private fun LoanRepaymentItemCard(
                         ) {
                             Text(
                                 text = "Interest: ${formatter.format(interestAmount)}",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = finColors.expense,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

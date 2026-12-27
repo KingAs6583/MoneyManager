@@ -318,7 +318,7 @@ private fun RegimeSubCard(
                     )
                     Text(
                         text = subtitle,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -353,13 +353,13 @@ private fun RegimeSubCard(
             ) {
                 Text(
                     text = "Taxable: ${formatter.format(result.netTaxableNormalIncome)}",
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Text(
                 text = "Std Ded: ${formatter.format(result.standardDeduction)}",
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

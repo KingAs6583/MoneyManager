@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -39,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,9 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Dedicated screen for importing, sanitizing, mapping, and updating/inserting
@@ -80,12 +85,14 @@ fun ImportPortfolioScreen(
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     var selectedFileName by remember { mutableStateOf("") }
     var csvTable by remember { mutableStateOf<List<List<String>>>(emptyList()) }
     var parseError by remember { mutableStateOf<String?>(null) }
+    var isParsingFile by remember { mutableStateOf(false) }
 
     var selectedBrokerId by remember { mutableStateOf(brokerageAccounts.firstOrNull()?.id) }
     var newBrokerName by remember { mutableStateOf("Main Brokerage") }
@@ -108,31 +115,40 @@ fun ImportPortfolioScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                val cursor = context.contentResolver.query(uri, null, null, null, null)
-                val displayName = cursor?.use {
-                    val idx = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (it.moveToFirst() && idx >= 0) it.getString(idx) else null
-                } ?: uri.lastPathSegment ?: "holdings.csv"
+            isParsingFile = true
+            parseError = null
+            scope.launch {
+                try {
+                    val (displayName, table) = withContext(Dispatchers.IO) {
+                        val cursor = context.contentResolver.query(uri, null, null, null, null)
+                        val name = cursor?.use {
+                            val idx = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (it.moveToFirst() && idx >= 0) it.getString(idx) else null
+                        } ?: uri.lastPathSegment ?: "holdings.csv"
 
-                val table = PortfolioHoldingsCsvParser.parseTableSource {
-                    context.contentResolver.openInputStream(uri)
-                        ?: throw IllegalStateException("Unable to open selected file")
-                }
+                        val parsedTable = PortfolioHoldingsCsvParser.parseTableSource {
+                            context.contentResolver.openInputStream(uri)
+                                ?: throw IllegalStateException("Unable to open selected file")
+                        }
+                        name to parsedTable
+                    }
 
-                if (table.size <= 1) {
-                    parseError =
-                        "No readable holdings rows found. For PDFs, please use a digital (text-based) PDF, Excel, or CSV."
+                    if (table.size <= 1) {
+                        parseError =
+                            "No readable holdings rows found. For PDFs, please use a digital (text-based) PDF, Excel, or CSV."
+                        csvTable = emptyList()
+                    } else {
+                        parseError = null
+                        selectedFileName = displayName
+                        csvTable = table
+                        mapping = PortfolioHoldingsCsvParser.autoDetectMapping(table.first())
+                    }
+                } catch (e: Exception) {
+                    parseError = e.message ?: "Unable to read CSV file"
                     csvTable = emptyList()
-                } else {
-                    parseError = null
-                    selectedFileName = displayName
-                    csvTable = table
-                    mapping = PortfolioHoldingsCsvParser.autoDetectMapping(table.first())
+                } finally {
+                    isParsingFile = false
                 }
-            } catch (e: Exception) {
-                parseError = e.message ?: "Unable to read CSV file"
-                csvTable = emptyList()
             }
         }
     }
@@ -213,10 +229,19 @@ fun ImportPortfolioScreen(
                                 )
                             )
                         },
+                        enabled = !isParsingFile,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (selectedFileName.isBlank()) "Choose Statement File" else "Change Statement File")
+                        if (isParsingFile) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                            Text("Reading Statement File...")
+                        } else {
+                            Text(if (selectedFileName.isBlank()) "Choose Statement File" else "Change Statement File")
+                        }
                     }
                 }
             }
@@ -495,7 +520,7 @@ fun ImportPortfolioScreen(
                                 ) {
                                     Text(
                                         text = actionBadge,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = when (actionBadge) {
                                             "NEW" -> finColors.income

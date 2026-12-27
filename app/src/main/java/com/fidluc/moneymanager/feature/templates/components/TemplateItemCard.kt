@@ -89,7 +89,7 @@ fun TemplateItemCard(
                     ) {
                         Text(
                             text = template.transactionType.uppercase(),
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = badgeColor,
                             maxLines = 1
@@ -104,7 +104,7 @@ fun TemplateItemCard(
                         ) {
                             Text(
                                 text = "${template.taxRate}% Tax",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1

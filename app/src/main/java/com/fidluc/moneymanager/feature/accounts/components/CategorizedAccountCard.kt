@@ -151,7 +151,7 @@ fun CategorizedAccountCard(
                         Box {
                             IconButton(
                                 onClick = { menuExpanded = true },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     Icons.Default.MoreVert,
@@ -277,7 +277,7 @@ fun CategorizedAccountCard(
                             ) {
                                 Text(
                                     text = "Excluded from Net Worth",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = finColors.expense,
                                     maxLines = 1,
@@ -293,7 +293,7 @@ fun CategorizedAccountCard(
                             ) {
                                 Text(
                                     text = "Stealth ${node.displayPercentage.toInt()}%",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = finColors.walletBlue,
                                     maxLines = 1,
@@ -306,7 +306,7 @@ fun CategorizedAccountCard(
                     if (!node.includeInNetWorth) {
                         Text(
                             text = "Tracking only",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,

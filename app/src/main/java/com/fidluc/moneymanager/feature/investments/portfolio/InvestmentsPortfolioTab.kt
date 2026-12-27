@@ -40,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -424,6 +423,7 @@ fun InvestmentsPortfolioTab(
         when (selectedChip) {
             PortfolioChip.HOLDINGS -> holdingsSubTabItems(
                 holdings = sortedEquityHoldings,
+                hasAnyHoldings = equityHoldings.isNotEmpty(),
                 isMutualFund = false,
                 searchQuery = searchQuery,
                 selectedFilter = holdingFilter,
@@ -441,6 +441,7 @@ fun InvestmentsPortfolioTab(
 
             PortfolioChip.MUTUAL_FUNDS -> holdingsSubTabItems(
                 holdings = sortedMutualFunds,
+                hasAnyHoldings = mutualFunds.isNotEmpty(),
                 isMutualFund = true,
                 searchQuery = searchQuery,
                 selectedFilter = holdingFilter,
@@ -575,21 +576,22 @@ internal fun PortfolioEmptyStateCard(
             Spacer(modifier = Modifier.height(14.dp))
             Button(
                 onClick = onAction,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Icon(
                     Icons.Default.Add,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = Color.White
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     buttonText,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
             }
         }

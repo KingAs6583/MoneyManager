@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -222,6 +223,7 @@ fun PersonalDebtTransactionScreen(
     val isMoneyIn =
         currentAction == PersonalIouAction.RECEIVE || currentAction == PersonalIouAction.BORROW
     val accentColor = if (isMoneyIn) finColors.income else finColors.rose
+    val accentContentColor = if (isMoneyIn) finColors.onIncome else finColors.onRose
 
     AppScreenContainer(
         isStandalone = true,
@@ -313,13 +315,13 @@ fun PersonalDebtTransactionScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                     ) {
                         Text(
                             text = if (isSubmitting) "Saving..." else "Save ${tabs[selectedTab]}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = accentContentColor
                         )
                     }
                 }
@@ -501,7 +503,7 @@ fun PersonalDebtTransactionScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 IconButton(
                                     onClick = { dueTimestamp = null },
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,

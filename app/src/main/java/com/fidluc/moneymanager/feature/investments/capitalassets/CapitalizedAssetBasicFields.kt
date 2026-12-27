@@ -59,11 +59,9 @@ internal fun CapitalizedAssetCategorySection(
                     onClick = { onCategorySelected(category) },
                     label = { Text(category.name.replace("_", " ")) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = if (category == AssetCategory.GOLD) finColors.gold.copy(
-                            alpha = 0.2f
-                        )
+                        selectedContainerColor = if (category == AssetCategory.GOLD) finColors.goldContainer
                         else MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = if (category == AssetCategory.GOLD) finColors.gold
+                        selectedLabelColor = if (category == AssetCategory.GOLD) finColors.onGoldContainer
                         else MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 )

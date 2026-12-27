@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +56,7 @@ import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ListAlt
 import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.investments.components.BrokerBadgeCard
 import com.fidluc.moneymanager.feature.investments.components.CorporateActionCard
 import com.fidluc.moneymanager.feature.investments.components.StockHeroCard
@@ -90,13 +91,11 @@ fun StockDetailScreen(
         }
     }
 
+    val formatter = LocalFinancialPrivacyFormatter.current
     val holding = uiState.holding
     val isPositive = (holding?.unrealizedPnl ?: 0.0) >= 0.0
     val returnPctStr = String.format(Locale.US, "%+.2f%%", holding?.returnPercentage ?: 0.0)
-    val qtyStr = if (holding != null) {
-        if (holding.totalQuantity % 1.0 == 0.0) holding.totalQuantity.toLong().toString()
-        else String.format(Locale.US, "%.2f", holding.totalQuantity)
-    } else "0"
+    val qtyStr = if (holding != null) formatter.formatQuantity(holding.totalQuantity) else "0"
     val dateFormatPattern = LocalDateFormat.current
 
     AppScreenContainer(
@@ -123,7 +122,7 @@ fun StockDetailScreen(
                                     Text(
                                         text = formatAssetTypeLabel(holding.assetType),
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -482,25 +481,26 @@ private fun StockDetailBottomBar(
 
             Button(
                 onClick = onRecordTradeClick,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 modifier = Modifier
                     .weight(1.2f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(
                     Icons.Default.Add,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = Color.White
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     "Buy / Sell Trade",
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
-                    color = Color.White,
                     maxLines = 1,
                     softWrap = false
                 )

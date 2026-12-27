@@ -60,6 +60,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -147,6 +148,9 @@ fun LedgerScreen(
 
     BackHandler(enabled = isSelectionMode) {
         viewModel.clearSelection()
+    }
+    BackHandler(enabled = !isSelectionMode && showSpeedDialFab) {
+        showSpeedDialFab = false
     }
 
     val uniformSelectionType: AccountType? =
@@ -388,16 +392,16 @@ fun LedgerScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = finColors.expense,
-                                shadowElevation = 4.dp,
-                                modifier = Modifier.clickable {
+                                onClick = {
                                     showSpeedDialFab = false
                                     onNavigateToAddTransaction(
                                         "EXPENSE",
                                         resolveQuickAddTimestamp()
                                     )
-                                }
+                                },
+                                shape = RoundedCornerShape(24.dp),
+                                color = finColors.expense,
+                                shadowElevation = 4.dp
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -406,23 +410,23 @@ fun LedgerScreen(
                                     Text(
                                         text = "- Expense",
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        color = finColors.onExpense,
                                         fontSize = 12.sp
                                     )
                                 }
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = finColors.income,
-                                shadowElevation = 4.dp,
-                                modifier = Modifier.clickable {
+                                onClick = {
                                     showSpeedDialFab = false
                                     onNavigateToAddTransaction(
                                         "INCOME",
                                         resolveQuickAddTimestamp()
                                     )
-                                }
+                                },
+                                shape = RoundedCornerShape(24.dp),
+                                color = finColors.income,
+                                shadowElevation = 4.dp
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -431,23 +435,23 @@ fun LedgerScreen(
                                     Text(
                                         text = "+ Income",
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        color = finColors.onIncome,
                                         fontSize = 12.sp
                                     )
                                 }
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = finColors.walletBlue,
-                                shadowElevation = 4.dp,
-                                modifier = Modifier.clickable {
+                                onClick = {
                                     showSpeedDialFab = false
                                     onNavigateToAddTransaction(
                                         "TRANSFER",
                                         resolveQuickAddTimestamp()
                                     )
-                                }
+                                },
+                                shape = RoundedCornerShape(24.dp),
+                                color = finColors.walletBlue,
+                                shadowElevation = 4.dp
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -456,20 +460,20 @@ fun LedgerScreen(
                                     Text(
                                         text = "Transfer",
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        color = finColors.onWalletBlue,
                                         fontSize = 12.sp
                                     )
                                 }
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.tertiary,
-                                shadowElevation = 4.dp,
-                                modifier = Modifier.clickable {
+                                onClick = {
                                     showSpeedDialFab = false
                                     onNavigateToWealthActions()
-                                }
+                                },
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.tertiary,
+                                shadowElevation = 4.dp
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -494,7 +498,7 @@ fun LedgerScreen(
                     ) {
                         Icon(
                             imageVector = if (showSpeedDialFab) Icons.Default.Close else Icons.Default.Add,
-                            contentDescription = "Add Transaction"
+                            contentDescription = if (showSpeedDialFab) "Close menu" else "Add Transaction"
                         )
                     }
                 }
@@ -580,7 +584,7 @@ fun LedgerScreen(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
-                                modifier = Modifier.height(30.dp)
+                                modifier = Modifier.heightIn(min = 36.dp)
                             )
                         }
 
@@ -595,7 +599,9 @@ fun LedgerScreen(
                                     Text(
                                         "Account: $selectedAccName",
                                         fontSize = 11.sp,
-                                        fontWeight = if (filterState.selectedAccountId != null) FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (filterState.selectedAccountId != null) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 },
                                 trailingIcon = {
@@ -611,7 +617,7 @@ fun LedgerScreen(
                                     containerColor = MaterialTheme.colorScheme.surface,
                                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
-                                modifier = Modifier.height(30.dp)
+                                modifier = Modifier.heightIn(min = 36.dp)
                             )
                         }
                     }
@@ -696,30 +702,34 @@ fun LedgerScreen(
                         if (pendingSandboxCount > 0) {
                             item(key = "sandbox_reminder_banner", contentType = "banner") {
                                 Surface(
+                                    onClick = { onOpenSandbox() },
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onOpenSandbox() }
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = "$pendingSandboxCount imported items in Sandbox",
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
                                         Text(
                                             text = "Review →",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -732,7 +742,7 @@ fun LedgerScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(top = 14.dp, bottom = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
@@ -740,7 +750,10 @@ fun LedgerScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        letterSpacing = 1.sp
+                                        letterSpacing = 1.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (group.dayIncome > 0.0) {

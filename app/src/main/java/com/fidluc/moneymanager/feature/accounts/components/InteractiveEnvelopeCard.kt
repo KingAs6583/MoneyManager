@@ -108,7 +108,7 @@ fun InteractiveEnvelopeCard(
                             ) {
                                 Text(
                                     text = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) "SINKING FUND" else "MONTHLY RESET",
-                                    fontSize = 8.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
@@ -122,7 +122,7 @@ fun InteractiveEnvelopeCard(
                                 ) {
                                     Text(
                                         text = "PROTECTED",
-                                        fontSize = 8.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = finColors.gold,
                                         modifier = Modifier.padding(
@@ -145,7 +145,7 @@ fun InteractiveEnvelopeCard(
                                             EnvelopeType.DEBT_PAYOFF -> "DEBT"
                                             EnvelopeType.SPENDING -> ""
                                         },
-                                        fontSize = 8.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = finColors.walletBlue,
                                         modifier = Modifier.padding(
@@ -172,7 +172,7 @@ fun InteractiveEnvelopeCard(
                     )
                     Text(
                         text = if (envelope.currentBalance >= 0) "Available" else "Overspent",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (envelope.currentBalance >= 0) MaterialTheme.colorScheme.onSurfaceVariant else finColors.expense
                     )
@@ -235,7 +235,7 @@ fun InteractiveEnvelopeCard(
                     )
                     Text(
                         text = "${(progress * 100).toInt()}%",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -248,7 +248,7 @@ fun InteractiveEnvelopeCard(
                 ) {
                     Text(
                         text = "Flexible Budget",
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -289,7 +289,10 @@ fun InteractiveEnvelopeCard(
                     if (envelope.currentBalance < 0.0 && onCoverDeficitClick != null) {
                         Button(
                             onClick = onCoverDeficitClick,
-                            colors = ButtonDefaults.buttonColors(containerColor = finColors.expense),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = finColors.expense,
+                                contentColor = finColors.onExpense
+                            ),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                             modifier = Modifier.height(28.dp)
@@ -299,7 +302,10 @@ fun InteractiveEnvelopeCard(
                     } else {
                         Button(
                             onClick = onFundClick,
-                            colors = ButtonDefaults.buttonColors(containerColor = finColors.income),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = finColors.income,
+                                contentColor = finColors.onIncome
+                            ),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                             modifier = Modifier.height(28.dp)

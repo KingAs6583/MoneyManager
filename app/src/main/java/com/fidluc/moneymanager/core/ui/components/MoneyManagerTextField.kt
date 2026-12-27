@@ -67,10 +67,15 @@ fun MoneyManagerTextField(
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.financialColors.walletBlue,
+            focusedLabelColor = MaterialTheme.financialColors.walletBlue,
+            cursorColor = MaterialTheme.financialColors.walletBlue,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-            errorBorderColor = MaterialTheme.financialColors.coral
+            errorBorderColor = MaterialTheme.financialColors.coral,
+            errorLabelColor = MaterialTheme.financialColors.coral,
+            errorCursorColor = MaterialTheme.financialColors.coral,
+            errorSupportingTextColor = MaterialTheme.financialColors.coral
         )
     )
 }

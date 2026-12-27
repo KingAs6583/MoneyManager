@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.settings.components
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.preferences.ThemeMode
@@ -108,7 +109,7 @@ internal fun SettingsPickerSheetDispatcher(
         }
 
         SettingsSheetType.DATE_FORMAT -> {
-            val now = System.currentTimeMillis()
+            val now = remember(activeSheet) { System.currentTimeMillis() }
             OptionSelectionSheet(
                 title = "Select Date Format",
                 options = SUPPORTED_DATE_FORMATS.map { format ->

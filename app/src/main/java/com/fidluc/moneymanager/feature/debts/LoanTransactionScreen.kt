@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -98,6 +99,9 @@ fun LoanTransactionScreen(
         timestamp: Long
     ) -> Unit,
     onCreateNewLoan: () -> Unit = {},
+    onNavigateToCalculator: (String) -> Unit = {},
+    calculatorResult: Double? = null,
+    onClearCalculatorResult: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val finColors = MaterialTheme.financialColors
@@ -138,6 +142,17 @@ fun LoanTransactionScreen(
     var showDatePicker by remember { mutableStateOf(false) }
 
     var principalText by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(calculatorResult) {
+        if (calculatorResult != null && calculatorResult.isFinite() && calculatorResult >= 0.0) {
+            principalText = if (calculatorResult % 1.0 == 0.0) {
+                calculatorResult.toLong().toString()
+            } else {
+                String.format(java.util.Locale.US, "%.2f", calculatorResult)
+            }
+            onClearCalculatorResult()
+        }
+    }
     var interestText by rememberSaveable { mutableStateOf("") }
     var foreclosureChargesText by rememberSaveable { mutableStateOf("") }
     var notesText by rememberSaveable { mutableStateOf("") }
@@ -222,6 +237,10 @@ fun LoanTransactionScreen(
     val accentColor = when (selectedTab) {
         2 -> finColors.income
         else -> finColors.walletBlue
+    }
+    val accentContentColor = when (selectedTab) {
+        2 -> finColors.onIncome
+        else -> finColors.onWalletBlue
     }
 
     AppScreenContainer(
@@ -362,7 +381,7 @@ fun LoanTransactionScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                     ) {
                         Text(
                             text = when {
@@ -372,7 +391,7 @@ fun LoanTransactionScreen(
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = accentContentColor
                         )
                     }
                 }
@@ -406,7 +425,7 @@ fun LoanTransactionScreen(
                 onDatePickerClick = { showDatePicker = true },
                 amountText = principalText,
                 onAmountChange = { principalText = it },
-                onCalculatorClick = {},
+                onCalculatorClick = { onNavigateToCalculator(principalText) },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = accentColor
             )

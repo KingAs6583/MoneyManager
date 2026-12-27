@@ -53,7 +53,9 @@ import kotlinx.coroutines.launch
 fun OnboardingRestoreCard(
     onNavigateToDriveRestore: () -> Unit,
     onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    restoreErrorMessage: String? = null,
+    onDismissRestoreError: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -175,6 +177,7 @@ fun OnboardingRestoreCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Button(
                         onClick = {
+                            onDismissRestoreError()
                             if (latest.isEncrypted) {
                                 passwordInput = ""
                                 passwordPromptItem = latest
@@ -186,6 +189,24 @@ fun OnboardingRestoreCard(
                         }
                     ) {
                         Text("Restore")
+                    }
+                }
+            }
+
+            if (!restoreErrorMessage.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = restoreErrorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onDismissRestoreError) {
+                        Text("Dismiss")
                     }
                 }
             }

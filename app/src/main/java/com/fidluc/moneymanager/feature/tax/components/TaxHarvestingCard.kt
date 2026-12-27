@@ -32,7 +32,9 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @Composable
 fun TaxHarvestingCard(
     state: TaxHarvestingUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isIndiaProfile: Boolean = true,
+    equityHoldingDays: Int = 365
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -52,7 +54,7 @@ fun TaxHarvestingCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "TAX HARVESTING & SEC 112A",
+                    text = if (isIndiaProfile) "TAX HARVESTING & SEC 112A" else "TAX HARVESTING & EXEMPTION",
                     style = MaterialTheme.typography.labelSmall,
                     letterSpacing = 0.8.sp,
                     fontWeight = FontWeight.Bold,
@@ -67,7 +69,11 @@ fun TaxHarvestingCard(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                 ) {
                     Text(
-                        text = "Sec 112A Limit: ${formatter.formatOverview(summary.annualLtcgExemptionLimit)}",
+                        text = if (isIndiaProfile) {
+                            "Sec 112A Limit: ${formatter.formatOverview(summary.annualLtcgExemptionLimit)}"
+                        } else {
+                            "Exemption Limit: ${formatter.formatOverview(summary.annualLtcgExemptionLimit)}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -153,7 +159,11 @@ fun TaxHarvestingCard(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Open equity positions eligible to book zero-tax profit under remaining Sec 112A quota.",
+                text = if (isIndiaProfile) {
+                    "Open equity positions eligible to book zero-tax profit under remaining Sec 112A quota."
+                } else {
+                    "Open equity positions eligible to book tax-exempt profit under remaining annual quota."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -168,9 +178,13 @@ fun TaxHarvestingCard(
                 ) {
                     Text(
                         text = if (summary.remainingLtcgExemption <= 0.0) {
-                            "Annual Sec 112A limit fully exhausted for this fiscal year."
+                            if (isIndiaProfile) {
+                                "Annual Sec 112A limit fully exhausted for this fiscal year."
+                            } else {
+                                "Annual long-term gains exemption fully exhausted for this fiscal year."
+                            }
                         } else {
-                            "No open equity/mutual fund positions held over 365 days with unrealized profit."
+                            "No open equity/mutual fund positions held over $equityHoldingDays days with unrealized profit."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -192,7 +206,11 @@ fun TaxHarvestingCard(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Tax-Loss Offset Opportunities (Sec 70/71)",
+                    text = if (isIndiaProfile) {
+                        "Tax-Loss Offset Opportunities (Sec 70/71)"
+                    } else {
+                        "Tax-Loss Offset Opportunities"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface

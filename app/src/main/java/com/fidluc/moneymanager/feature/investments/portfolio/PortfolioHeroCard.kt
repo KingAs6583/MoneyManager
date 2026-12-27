@@ -151,7 +151,7 @@ fun PortfolioHeroCard(
                                 Text(
                                     text = String.format(Locale.US, "%+.1f%%", returnPct),
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isProf) finColors.income else finColors.expense,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -277,7 +277,7 @@ fun PortfolioHeroCard(
                                 Text(
                                     text = "Stocks $stockPct%",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -294,7 +294,7 @@ fun PortfolioHeroCard(
                                 Text(
                                     text = "MFs $mfPct%",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -311,7 +311,7 @@ fun PortfolioHeroCard(
                                 Text(
                                     text = "Fixed Inc $fiPct%",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -382,7 +382,7 @@ fun PortfolioHeroCard(
                                 Text(
                                     text = "${metrics.winningTradesCount}W / ${metrics.losingTradesCount}L",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),

@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -86,9 +87,13 @@ fun InvestmentsScreen(
 
     LaunchedEffect(initialTab) {
         val target = initialTab.coerceIn(0, tabs.lastIndex)
-        if (initialTab != 0 && pagerState.currentPage != target) {
+        if (pagerState.currentPage != target) {
             pagerState.scrollToPage(target)
         }
+    }
+
+    BackHandler(enabled = showSecuritySpeedDial) {
+        showSecuritySpeedDial = false
     }
 
     LaunchedEffect(pagerState.currentPage) {

@@ -242,13 +242,13 @@ fun CloseSwingTradeScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = finColors.gold.copy(alpha = 0.15f)
+                                color = finColors.goldContainer
                             ) {
                                 Text(
                                     text = if (isAlreadyClosed) "CLOSED" else "OPEN SWING",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = finColors.gold,
+                                    color = finColors.onGoldContainer,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )

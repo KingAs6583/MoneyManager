@@ -311,7 +311,7 @@ private fun AutoBackupToggleRow(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        fontSize = 10.sp
+                        fontSize = 11.sp
                     )
                 }
             }

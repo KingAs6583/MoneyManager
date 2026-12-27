@@ -33,7 +33,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -370,6 +369,11 @@ fun AddTransactionScreen(
         1 -> finColors.rose
         else -> finColors.walletBlue
     }
+    val themeTabContentColor = when (selectedTabTypeIndex) {
+        0 -> finColors.onIncome
+        1 -> finColors.onRose
+        else -> finColors.onWalletBlue
+    }
 
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
     val isFormDirty =
@@ -448,7 +452,7 @@ fun AddTransactionScreen(
                             text = if (isSubmitting) "Saving..." else if (prefillJournalId != null) "Update ${tabs[selectedTabTypeIndex]}" else "Save ${tabs[selectedTabTypeIndex]}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = themeTabContentColor
                         )
                     }
                 }

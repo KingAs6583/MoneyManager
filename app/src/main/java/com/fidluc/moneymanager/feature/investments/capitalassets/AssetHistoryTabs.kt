@@ -245,7 +245,7 @@ internal fun AssetDepreciationScheduleTab(
                                 text = "Book Value: ${formatter.format(schedule.bookValue)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp
+                                fontSize = 11.sp
                             )
                         }
                     }
@@ -278,7 +278,7 @@ private fun ScheduleStatusBadge(isExecuted: Boolean, isDue: Boolean) {
                     "Executed",
                     style = MaterialTheme.typography.labelSmall,
                     color = finColors.income,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -303,7 +303,7 @@ private fun ScheduleStatusBadge(isExecuted: Boolean, isDue: Boolean) {
                     "Due",
                     style = MaterialTheme.typography.labelSmall,
                     color = finColors.gold,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -317,7 +317,7 @@ private fun ScheduleStatusBadge(isExecuted: Boolean, isDue: Boolean) {
                 text = "Upcoming",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
             )
         }

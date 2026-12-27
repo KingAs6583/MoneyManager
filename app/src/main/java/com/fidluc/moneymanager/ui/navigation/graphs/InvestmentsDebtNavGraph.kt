@@ -178,6 +178,9 @@ internal fun NavGraphBuilder.debtLoanRoutes(
         }
         val isEditDataReady = editJournalId == null || editJournalId <= 0L ||
                 (loadedJournal != null && selectedLoan != null && allAccountsIncludingArchived.isNotEmpty())
+        val calculatorResult by backStackEntry.savedStateHandle
+            .getStateFlow<Double?>("calculator_result", null)
+            .collectAsStateWithLifecycle()
         LoanTransactionScreen(
             initialLoanId = route.debtLoanId,
             editJournalId = editJournalId,
@@ -251,6 +254,13 @@ internal fun NavGraphBuilder.debtLoanRoutes(
             },
             onCreateNewLoan = {
                 navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = "FORMAL_LOAN"))
+            },
+            onNavigateToCalculator = { currentAmount ->
+                navController.navigate(AppRoutes.CalculatorRoute(initialExpression = currentAmount))
+            },
+            calculatorResult = calculatorResult,
+            onClearCalculatorResult = {
+                backStackEntry.savedStateHandle.remove<Double?>("calculator_result")
             },
             onNavigateBack = { navController.popBackStack() }
         )

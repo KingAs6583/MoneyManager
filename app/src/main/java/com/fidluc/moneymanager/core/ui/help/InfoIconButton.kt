@@ -50,11 +50,11 @@ fun InfoIconButton(
         Box(
             contentAlignment = Alignment.Center,
             modifier = modifier
-                .size(28.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(bounded = true, radius = 14.dp),
+                    indication = ripple(bounded = true, radius = 20.dp),
                     role = Role.Button,
                     onClick = { showSheet = true }
                 )

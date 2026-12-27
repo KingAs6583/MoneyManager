@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,11 +140,11 @@ internal fun HoldingPickerBottomSheet(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Qty: ${
-                                        if (h.totalQuantity % 1.0 == 0.0) h.totalQuantity.toLong()
-                                            .toString()
-                                        else String.format(Locale.US, "%.2f", h.totalQuantity)
-                                    } • LTP: ${formatter.format(h.currentPrice)} • Avg: ${
+                                    text = "Qty: ${formatter.formatQuantity(h.totalQuantity)} • LTP: ${
+                                        formatter.format(
+                                            h.currentPrice
+                                        )
+                                    } • Avg: ${
                                         formatter.format(h.weightedAveragePrice)
                                     }",
                                     style = MaterialTheme.typography.labelSmall,

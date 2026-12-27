@@ -84,7 +84,7 @@ fun SectionHeader(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onActionClick)
                     .padding(horizontal = 8.dp, vertical = 6.dp)

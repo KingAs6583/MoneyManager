@@ -236,7 +236,7 @@ fun SmartEmiRepaymentSheet(
                         if (debt.interestRate > 0.0) {
                             Text(
                                 text = "${debt.interestRate}% p.a. calculated",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 color = finColors.walletBlue,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -312,7 +312,7 @@ fun SmartEmiRepaymentSheet(
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = finColors.coral,
-                                selectedLabelColor = Color.White
+                                selectedLabelColor = finColors.onCoral
                             )
                         )
                     }
@@ -410,7 +410,7 @@ fun SmartEmiRepaymentSheet(
                     text = "Record EMI Payment",
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    color = Color.White
+                    color = finColors.onWalletBlue
                 )
             }
 

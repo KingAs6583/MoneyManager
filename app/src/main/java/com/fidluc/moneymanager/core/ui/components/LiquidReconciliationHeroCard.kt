@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,8 +47,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
@@ -97,10 +100,10 @@ fun LiquidReconciliationHeroCard(
             // Row 1: Header Label + Hero Liquid Cash Amount
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -110,16 +113,16 @@ fun LiquidReconciliationHeroCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 0.8.sp
+                            letterSpacing = 0.8.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (onInfoClick != null) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = "About Virtual Envelopes",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(15.dp)
-                                    .clickable { onInfoClick() }
+                            InfoIconButton(
+                                topic = HelpTopic.VIRTUAL_ENVELOPES,
+                                compact = true,
+                                contentDescription = "About Virtual Envelopes"
                             )
                         }
                     }
@@ -127,7 +130,9 @@ fun LiquidReconciliationHeroCard(
                         text = "In Bank & Cash Accounts",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -135,7 +140,9 @@ fun LiquidReconciliationHeroCard(
                     text = formatter.formatOverview(totalLiquidCash),
                     style = MaterialTheme.financialTypography.large,
                     fontWeight = FontWeight.Bold,
-                    color = finColors.walletBlue
+                    color = finColors.walletBlue,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -172,11 +179,11 @@ fun LiquidReconciliationHeroCard(
             // Row 3: Two Clean Metric Columns (Allocated in Envelopes vs Free Buffer)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Left Column: Allocated in Envelopes
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -190,7 +197,9 @@ fun LiquidReconciliationHeroCard(
                             text = "Allocated ($allocatedPct%)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(modifier = Modifier.height(2.dp))
@@ -198,20 +207,26 @@ fun LiquidReconciliationHeroCard(
                         text = formatter.formatOverview(totalAllocated),
                         style = MaterialTheme.financialTypography.medium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 // Right Column: Free Buffer (or Deficit Warning)
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (unallocatedCash >= 0) finColors.income.copy(alpha = 0.10f) else finColors.expense.copy(
-                        alpha = 0.10f
-                    ),
-                    modifier = if (onDistributeCashClick != null) {
-                        Modifier.clickable { onDistributeCashClick() }
-                    } else Modifier
-                ) {
+                val bufferContainerColor = if (unallocatedCash >= 0) {
+                    finColors.incomeContainer.copy(alpha = 0.45f)
+                } else {
+                    finColors.expenseContainer.copy(alpha = 0.45f)
+                }
+                val bufferContentColor = if (unallocatedCash >= 0) {
+                    finColors.onIncomeContainer
+                } else {
+                    finColors.onExpenseContainer
+                }
+                val bufferDotColor =
+                    if (unallocatedCash >= 0) finColors.income else finColors.expense
+                val freeBufferContent: @Composable () -> Unit = {
                     Column(
                         horizontalAlignment = Alignment.End,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -223,17 +238,16 @@ fun LiquidReconciliationHeroCard(
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
-                                    .background(
-                                        if (unallocatedCash >= 0) finColors.income else finColors.expense,
-                                        CircleShape
-                                    )
+                                    .background(bufferDotColor, CircleShape)
                             )
                             Text(
                                 text = if (unallocatedCash >= 0) "Free Buffer" else "Deficit",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (unallocatedCash >= 0) finColors.income else finColors.expense,
-                                fontSize = 11.sp
+                                color = bufferContentColor,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -245,9 +259,26 @@ fun LiquidReconciliationHeroCard(
                             },
                             style = MaterialTheme.financialTypography.medium,
                             fontWeight = FontWeight.Bold,
-                            color = if (unallocatedCash >= 0) finColors.income else finColors.expense
+                            color = bufferContentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                if (onDistributeCashClick != null) {
+                    Surface(
+                        onClick = onDistributeCashClick,
+                        shape = RoundedCornerShape(8.dp),
+                        color = bufferContainerColor,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        content = freeBufferContent
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = bufferContainerColor,
+                        content = freeBufferContent
+                    )
                 }
             }
 
@@ -296,11 +327,13 @@ fun LiquidReconciliationHeroCard(
                 ) {
                     if (onDistributeCashClick != null && unallocatedCash > 0.0) {
                         Surface(
+                            onClick = onDistributeCashClick,
                             shape = RoundedCornerShape(8.dp),
-                            color = finColors.income.copy(alpha = 0.12f),
+                            color = finColors.incomeContainer.copy(alpha = 0.55f),
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onDistributeCashClick() }
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 36.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -311,7 +344,9 @@ fun LiquidReconciliationHeroCard(
                                     text = "Distribute Cash",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = finColors.income
+                                    color = finColors.onIncomeContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -319,11 +354,13 @@ fun LiquidReconciliationHeroCard(
 
                     if (onRulesClick != null) {
                         Surface(
+                            onClick = onRulesClick,
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onRulesClick() }
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 36.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -334,7 +371,9 @@ fun LiquidReconciliationHeroCard(
                                     text = "Income Rules ›",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -362,7 +401,6 @@ fun DistributeFreeCashSheet(
 
     var selectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
     var allocateAmountText by remember { mutableStateOf("") }
-    var allocationNotes by remember { mutableStateOf("Allocated from free liquid cash") }
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -423,13 +461,16 @@ fun DistributeFreeCashSheet(
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "Target: ${targetEnv.envelopeName}",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 TextButton(onClick = { selectedEnvelopeId = null }) {
                                     Text("Change", fontSize = 11.sp)
@@ -456,42 +497,58 @@ fun DistributeFreeCashSheet(
                             ) {
                                 listOf(500.0, 1000.0, 5000.0).forEach { quickAmt ->
                                     Surface(
+                                        onClick = {
+                                            allocateAmountText = quickAmt.toInt().toString()
+                                        },
                                         shape = RoundedCornerShape(6.dp),
                                         color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.clickable {
-                                            allocateAmountText = quickAmt.toInt().toString()
-                                        }
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .heightIn(min = 36.dp)
                                     ) {
-                                        Text(
-                                            text = "+${quickAmt.toInt()}",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                        Box(
+                                            contentAlignment = Alignment.Center,
                                             modifier = Modifier.padding(
                                                 horizontal = 8.dp,
                                                 vertical = 4.dp
                                             )
-                                        )
+                                        ) {
+                                            Text(
+                                                text = "+${quickAmt.toInt()}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
                                 }
 
                                 if (unallocatedCash > 0) {
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = finColors.income.copy(alpha = 0.15f),
-                                        modifier = Modifier.clickable {
+                                        onClick = {
                                             allocateAmountText = formatFixed(unallocatedCash, 2)
-                                        }
+                                        },
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = finColors.incomeContainer.copy(alpha = 0.6f),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .heightIn(min = 36.dp)
                                     ) {
-                                        Text(
-                                            text = "All Free Buffer",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = finColors.income,
+                                        Box(
+                                            contentAlignment = Alignment.Center,
                                             modifier = Modifier.padding(
                                                 horizontal = 8.dp,
                                                 vertical = 4.dp
                                             )
-                                        )
+                                        ) {
+                                            Text(
+                                                text = "All Free Buffer",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = finColors.onIncomeContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -505,7 +562,11 @@ fun DistributeFreeCashSheet(
                                 onClick = {
                                     val amt = allocateAmountText.toDoubleOrNull() ?: 0.0
                                     if (amt > 0) {
-                                        onFundEnvelope(targetEnv.envelopeId, amt, allocationNotes)
+                                        onFundEnvelope(
+                                            targetEnv.envelopeId,
+                                            amt,
+                                            "Allocated from free liquid cash"
+                                        )
                                         selectedEnvelopeId = null
                                         allocateAmountText = ""
                                         onDismiss()
@@ -610,8 +671,10 @@ fun DistributeFreeCashSheet(
                                 },
                                 shape = RoundedCornerShape(6.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 36.dp)
                             ) {
                                 Text("Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }

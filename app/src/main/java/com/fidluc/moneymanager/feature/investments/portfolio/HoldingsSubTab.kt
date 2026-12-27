@@ -27,6 +27,7 @@ import com.fidluc.moneymanager.feature.investments.HoldingSort
 
 internal fun LazyListScope.holdingsSubTabItems(
     holdings: List<AggregatedHolding>,
+    hasAnyHoldings: Boolean = holdings.isNotEmpty(),
     isMutualFund: Boolean,
     searchQuery: String,
     selectedFilter: HoldingFilter,
@@ -38,7 +39,7 @@ internal fun LazyListScope.holdingsSubTabItems(
     onSelectUpdatePrice: (AggregatedHolding) -> Unit,
     onRequestRecordTrade: ((assetType: String, symbol: String, companyName: String, price: Double?) -> Unit)?
 ) {
-    if (holdings.isEmpty()) {
+    if (!hasAnyHoldings) {
         item(key = if (isMutualFund) "empty_mf" else "empty_holdings") {
             if (searchQuery.isNotBlank()) {
                 PortfolioSearchEmptyMessage(

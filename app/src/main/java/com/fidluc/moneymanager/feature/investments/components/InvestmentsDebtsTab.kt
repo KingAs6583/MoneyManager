@@ -590,7 +590,7 @@ private fun PersonalDebtObligationCard(
                             ) {
                                 Text(
                                     text = if (isSettled) "Settled" else if (isLent) "Lent" else "Borrowed",
-                                    fontSize = 9.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSettled) MaterialTheme.colorScheme.onSurfaceVariant else if (isLent) finColors.income else finColors.rose,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -613,7 +613,7 @@ private fun PersonalDebtObligationCard(
                                             debt.dueDate,
                                             dateFormatPattern
                                         ),
-                                        fontSize = 9.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isOverdue) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(

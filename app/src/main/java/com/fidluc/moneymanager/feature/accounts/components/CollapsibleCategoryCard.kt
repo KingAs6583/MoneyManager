@@ -152,7 +152,7 @@ fun CollapsibleCategoryCard(
                                     text = "• Stealth ${node.displayPercentage.toInt()}%",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = finColors.walletBlue,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -175,7 +175,7 @@ fun CollapsibleCategoryCard(
                         if (node.children.isNotEmpty()) {
                             Text(
                                 text = "Group Total",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -337,12 +337,12 @@ private fun CategoryChildRow(
     val childPrefix = if (isChildStealth) "~" else ""
 
     Surface(
+        onClick = { onNodeClick(child.accountId) },
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
-            .clickable { onNodeClick(child.accountId) }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -385,7 +385,7 @@ private fun CategoryChildRow(
                 Box {
                     IconButton(
                         onClick = { childMenuExpanded = true },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             Icons.Default.MoreVert,

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,10 +14,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
@@ -96,6 +97,17 @@ fun <T> SelectionSheet(
                     )
                 },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear Search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),
@@ -134,10 +146,11 @@ fun <T> SelectionSheet(
                 Spacer(Modifier.height(16.dp))
             }
 
-            LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+            LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
                 itemsIndexed(
                     items = filteredItems,
-                    key = { index, item -> itemKey?.invoke(item) ?: "${itemLabel(item)}_$index" }
+                    key = { index, item -> itemKey?.invoke(item) ?: "${itemLabel(item)}_$index" },
+                    contentType = { _, item -> if (isSectionHeader(item)) "header" else "row" }
                 ) { _, item ->
                     val isHeader = isSectionHeader(item)
                     val isSelectable = isItemSelectable(item)
@@ -196,8 +209,11 @@ fun <T> SelectionSheet(
         }
     }
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    LaunchedEffect(items.size) {
+        if (items.size > 6) {
+            kotlinx.coroutines.delay(150)
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 }
 

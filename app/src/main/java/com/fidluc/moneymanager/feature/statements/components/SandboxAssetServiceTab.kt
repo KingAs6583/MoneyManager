@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -190,8 +191,9 @@ internal fun SandboxAssetServiceTab(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
+                val dateFormatPattern = LocalDateFormat.current
                 val formattedDate =
-                    DateUtils.formatDate(capitalizePurchaseDate, "dd MMM yyyy")
+                    DateUtils.formatDate(capitalizePurchaseDate, dateFormatPattern)
                 OutlinedButton(
                     onClick = { showCapitalizeDatePicker = true },
                     modifier = Modifier.weight(1f)

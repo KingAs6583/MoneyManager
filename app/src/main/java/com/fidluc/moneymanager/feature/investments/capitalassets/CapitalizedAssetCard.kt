@@ -113,13 +113,13 @@ fun CapitalizedAssetCard(
                             val isGoldCategory = asset.category == AssetCategory.GOLD
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = if (isGoldCategory) finColors.gold.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer
+                                color = if (isGoldCategory) finColors.goldContainer else MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
                                     text = categoryLabel,
-                                    fontSize = 8.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isGoldCategory) finColors.gold else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = if (isGoldCategory) finColors.onGoldContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(
                                         horizontal = 5.dp,
                                         vertical = 1.5.dp
@@ -129,10 +129,10 @@ fun CapitalizedAssetCard(
 
                             if (asset.quantity > 1.0 || asset.unit != "UNITS") {
                                 Text(
-                                    text = "• ${asset.quantity} ${asset.unit}${if (asset.purity.isNotBlank()) " (${asset.purity})" else ""}",
+                                    text = "• ${formatter.formatQuantity(asset.quantity)} ${asset.unit}${if (asset.purity.isNotBlank()) " (${asset.purity})" else ""}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     maxLines = formatter.subtitleMaxLines,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -154,7 +154,7 @@ fun CapitalizedAssetCard(
                     )
                     Text(
                         text = "Net Book Value",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -174,7 +174,7 @@ fun CapitalizedAssetCard(
                     ) {
                         Text(
                             text = "Excluded from Net Worth",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = finColors.expense,
                             maxLines = 1,
@@ -237,14 +237,14 @@ fun CapitalizedAssetCard(
                         text = "Amortized: -${formatter.formatOverview(asset.accumulatedDepreciation)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = finColors.expense,
-                        fontSize = 10.sp
+                        fontSize = 11.sp
                     )
                     if (asset.lifetimeMaintenanceCost > 0.0) {
                         Text(
                             text = "Repairs: ${formatter.formatOverview(asset.lifetimeMaintenanceCost)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = finColors.walletBlue,
-                            fontSize = 10.sp
+                            fontSize = 11.sp
                         )
                     }
                 }
@@ -269,7 +269,7 @@ fun CapitalizedAssetCard(
                     } else {
                         Text(
                             text = "Capital Asset",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

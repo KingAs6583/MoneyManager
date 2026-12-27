@@ -364,8 +364,8 @@ fun RecordTradeScreen(
                         onClick = { mode = TradeEntryMode.BUY_HOLDING },
                         label = { Text("Buy Holding", fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = finColors.income.copy(alpha = 0.15f),
-                            selectedLabelColor = finColors.income
+                            selectedContainerColor = finColors.incomeContainer,
+                            selectedLabelColor = finColors.onIncomeContainer
                         )
                     )
                     FilterChip(
@@ -373,8 +373,8 @@ fun RecordTradeScreen(
                         onClick = { mode = TradeEntryMode.SELL_HOLDING },
                         label = { Text("Sell Holding", fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = finColors.expense.copy(alpha = 0.15f),
-                            selectedLabelColor = finColors.expense
+                            selectedContainerColor = finColors.expenseContainer,
+                            selectedLabelColor = finColors.onExpenseContainer
                         )
                     )
                     FilterChip(
@@ -675,9 +675,11 @@ fun RecordTradeScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             // 11. Submit Button
-            val isFormValid = symbol.isNotBlank() && qty > 0.0 && entryPrice > 0.0 &&
+            val isFormValid = symbol.isNotBlank() &&
+                    qty.isFinite() && qty > 0.0 &&
+                    entryPrice.isFinite() && entryPrice > 0.0 &&
                     selectedBrokerId > 0L &&
-                    (mode != TradeEntryMode.COMPLETED_SWING || exitPrice > 0.0)
+                    (mode != TradeEntryMode.COMPLETED_SWING || (exitPrice.isFinite() && exitPrice > 0.0))
 
             Button(
                 onClick = {

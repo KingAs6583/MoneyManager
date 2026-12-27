@@ -252,7 +252,7 @@ internal fun ComparePeriodsCard(
                     text = "TOP CATEGORY SHIFTS",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     letterSpacing = 0.8.sp
                 )
                 Spacer(modifier = Modifier.height(4.dp))

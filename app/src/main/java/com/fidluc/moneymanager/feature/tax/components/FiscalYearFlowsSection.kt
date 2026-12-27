@@ -18,6 +18,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -157,23 +161,80 @@ fun FiscalYearFlowsSection(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    breakdownState.expenseCategories.take(8).forEach { cat ->
+                    val allExpenseCategories = breakdownState.expenseCategories
+                    var showAllExpenses by remember(allExpenseCategories.size) {
+                        mutableStateOf(
+                            false
+                        )
+                    }
+                    val visibleCategories = if (showAllExpenses || allExpenseCategories.size <= 8) {
+                        allExpenseCategories
+                    } else {
+                        allExpenseCategories.take(8)
+                    }
+                    val hiddenCategories = if (!showAllExpenses && allExpenseCategories.size > 8) {
+                        allExpenseCategories.drop(8)
+                    } else {
+                        emptyList()
+                    }
+
+                    visibleCategories.forEach { cat ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = cat.categoryName,
                                 fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = formatter.format(cat.totalAmount),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = finColors.expense
+                            )
+                        }
+                    }
+
+                    if (hiddenCategories.isNotEmpty()) {
+                        val otherTotal = hiddenCategories.sumOf { it.totalAmount }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Other (${hiddenCategories.size} categories)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = formatter.format(otherTotal),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = finColors.expense
+                            )
+                        }
+                    }
+
+                    if (allExpenseCategories.size > 8) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { showAllExpenses = !showAllExpenses },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text(
+                                text = if (showAllExpenses) "Show less" else "Show all (${allExpenseCategories.size})",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }

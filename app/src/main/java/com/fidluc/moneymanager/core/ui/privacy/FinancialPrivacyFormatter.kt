@@ -29,27 +29,101 @@ data class FinancialPrivacyFormatter(
     val subtitleMaxLines: Int get() = if (wrapListItemText) 2 else 1
 
     private val symbols: DecimalFormatSymbols = DecimalFormatSymbols.getInstance(locale)
+    private val groupingSeparator: Char = symbols.groupingSeparator
     private val decimalSeparator: Char = symbols.decimalSeparator
     private val zeroDigit: Char = symbols.zeroDigit
     private val zeroOffset: Int = zeroDigit - '0'
 
-    private fun resolveDecimalFormat(): DecimalFormat {
+    private fun resolveDecimalFormat(patternSuffix: String = ""): DecimalFormat {
         val cache = decimalFormatCache.get() ?: mutableMapOf<String, DecimalFormat>().also {
             decimalFormatCache.set(it)
         }
-        val key = "${locale.toLanguageTag()}|${numberScaleSystem.name}"
+        val key = "${locale.toLanguageTag()}|${numberScaleSystem.name}$patternSuffix"
         return cache.getOrPut(key) {
             val symbols = DecimalFormatSymbols(locale)
-            if (numberScaleSystem == NumberScaleSystem.INDIAN) {
-                DecimalFormat("#,##,##0.00", symbols)
-            } else {
-                DecimalFormat("#,##0.00", symbols)
+            val pattern = when (patternSuffix) {
+                "|int" -> "#,##0"
+                "|qty" -> "#,##0.##"
+                "|qty_plain" -> "0.##"
+                "|amt_plain" -> "0.00"
+                else -> "#,##0.00"
             }
+            DecimalFormat(pattern, symbols)
         }
     }
 
     private val decimalFormat: DecimalFormat
         get() = resolveDecimalFormat()
+
+    /**
+     * Inserts Indian-system grouping separators (3 digits from the right, then groups of 2)
+     * into an ungrouped numeric string that may have a leading minus sign and decimal fraction.
+     */
+    private fun applyIndianGrouping(raw: String): String {
+        val negOffset = if (raw.isNotEmpty() && raw[0] == '-') 1 else 0
+        val dotIndex = raw.indexOf(decimalSeparator, negOffset)
+        val intEnd = if (dotIndex >= 0) dotIndex else raw.length
+        val intLen = intEnd - negOffset
+        if (intLen <= 3) return raw
+
+        val extraSeps = (intLen - 3 + 1) / 2
+        val sb = StringBuilder(raw.length + extraSeps)
+        if (negOffset == 1) sb.append('-')
+
+        val firstGroupLen = if ((intLen - 3) % 2 == 0) 2 else 1
+        var idx = negOffset
+        sb.append(raw, idx, idx + firstGroupLen)
+        idx += firstGroupLen
+        while (idx < intEnd - 3) {
+            sb.append(groupingSeparator)
+            sb.append(raw, idx, idx + 2)
+            idx += 2
+        }
+        sb.append(groupingSeparator)
+        sb.append(raw, idx, raw.length)
+        return sb.toString()
+    }
+
+    /**
+     * Formats a whole-number count with grouping separators according to [numberScaleSystem] and [locale].
+     * Example: 10,000 (INTERNATIONAL) or 1,00,000 (INDIAN).
+     * Does not apply currency symbols or privacy scaling/masking.
+     */
+    fun formatCount(count: Long): String {
+        if (numberScaleSystem == NumberScaleSystem.INDIAN) {
+            val raw = if (zeroOffset == 0) {
+                count.toString()
+            } else {
+                buildString {
+                    for (c in count.toString()) {
+                        append(if (c in '0'..'9') (c + zeroOffset) else c)
+                    }
+                }
+            }
+            return applyIndianGrouping(raw)
+        }
+        return resolveDecimalFormat("|int").format(count)
+    }
+
+    /**
+     * Formats an integer count with grouping separators according to [numberScaleSystem] and [locale].
+     */
+    fun formatCount(count: Int): String = formatCount(count.toLong())
+
+    /**
+     * Formats a quantity (shares, units, weight, etc.) with grouping separators and up to 2 optional
+     * fractional digits according to [numberScaleSystem] and [locale].
+     * Example: 10000.0 -> "10,000", 10000.25 -> "10,000.25".
+     * Does not apply currency symbols or privacy scaling/masking.
+     */
+    fun formatQuantity(quantity: Double): String {
+        if (!quantity.isFinite()) return "0"
+        val normalized = if (quantity == 0.0) 0.0 else quantity
+        if (numberScaleSystem == NumberScaleSystem.INDIAN) {
+            return applyIndianGrouping(resolveDecimalFormat("|qty_plain").format(normalized))
+        }
+        return resolveDecimalFormat("|qty").format(normalized)
+    }
 
     companion object {
         private val decimalFormatCache = object : ThreadLocal<MutableMap<String, DecimalFormat>>() {
@@ -64,25 +138,33 @@ data class FinancialPrivacyFormatter(
     fun formatExact(amount: Double, currencySymbol: String = this.currencySymbol): String =
         format(amount, currencySymbol)
 
+    private fun formatCurrencyMagnitude(absAmount: Double): String {
+        return if (numberScaleSystem == NumberScaleSystem.INDIAN) {
+            applyIndianGrouping(resolveDecimalFormat("|amt_plain").format(absAmount))
+        } else {
+            decimalFormat.format(absAmount)
+        }
+    }
+
     /**
      * Formats an amount based on the active [PrivacyScalerMode] and [currencySymbol].
      */
     fun format(amount: Double, currencySymbol: String = this.currencySymbol): String {
         return when (mode) {
             PrivacyScalerMode.NORMAL -> {
-                val formatted = decimalFormat.format(abs(amount))
+                val formatted = formatCurrencyMagnitude(abs(amount))
                 if (amount < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
 
             PrivacyScalerMode.SCALE_10X -> {
                 val scaled = amount / 10.0
-                val formatted = decimalFormat.format(abs(scaled))
+                val formatted = formatCurrencyMagnitude(abs(scaled))
                 if (scaled < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
 
             PrivacyScalerMode.SCALE_100X -> {
                 val scaled = amount / 100.0
-                val formatted = decimalFormat.format(abs(scaled))
+                val formatted = formatCurrencyMagnitude(abs(scaled))
                 if (scaled < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
 

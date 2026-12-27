@@ -45,7 +45,7 @@ fun UpdateSecurityPriceDialog(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var newPriceInput by remember(holding) { mutableStateOf(holding.currentPrice.toString()) }
     val parsedPrice = newPriceInput.toDoubleOrNull()
-    val isValid = parsedPrice != null && parsedPrice > 0.0
+    val isValid = parsedPrice != null && parsedPrice.isFinite() && parsedPrice > 0.0
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,

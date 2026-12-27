@@ -90,7 +90,7 @@ internal fun AssetHistoryValuationCard(
                             color = if (isGoldAsset) finColors.gold else MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "${assetEntity.quantity} ${assetEntity.unit}${if (assetEntity.purity.isNotBlank()) " • ${assetEntity.purity}" else ""}",
+                            text = "${formatter.formatQuantity(assetEntity.quantity)} ${assetEntity.unit}${if (assetEntity.purity.isNotBlank()) " • ${assetEntity.purity}" else ""}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -213,7 +213,7 @@ internal fun AssetSinkingFundBasketCard(
                 ) {
                     Text(
                         text = if (remainingDeficit <= 0.0) "100% FUNDED" else "$fundedPct% FUNDED",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (remainingDeficit <= 0.0) finColors.income else finColors.walletBlue,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -276,7 +276,7 @@ internal fun AssetSinkingFundBasketCard(
                 ) {
                     Text(
                         text = "${sinkingFundBasket.holdingCount} earmarked position(s)",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
@@ -285,7 +285,7 @@ internal fun AssetSinkingFundBasketCard(
                                 sinkingFundBasket.totalUnrealizedPnl
                             )
                         }",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (sinkingFundBasket.totalUnrealizedPnl >= 0.0) finColors.income else finColors.expense
                     )
@@ -348,7 +348,7 @@ internal fun UpdateAssetRateBottomSheet(
             Button(
                 onClick = {
                     val parsed = rateInput.toDoubleOrNull()
-                    if (parsed != null && parsed > 0.0) {
+                    if (parsed != null && parsed.isFinite() && parsed > 0.0) {
                         onSaveRate(parsed)
                         onDismiss()
                     }

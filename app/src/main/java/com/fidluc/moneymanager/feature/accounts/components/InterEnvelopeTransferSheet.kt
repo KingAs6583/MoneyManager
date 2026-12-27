@@ -494,11 +494,11 @@ fun InterEnvelopeTransferSheet(
                                             horizontal = 8.dp,
                                             vertical = 2.dp
                                         ),
-                                        modifier = Modifier.height(28.dp)
+                                        modifier = Modifier.heightIn(min = 36.dp)
                                     ) {
                                         Text(
                                             "+${formatter.currencySymbol}${qAmt.toInt()}",
-                                            fontSize = 10.sp
+                                            fontSize = 11.sp
                                         )
                                     }
                                 }
@@ -512,11 +512,11 @@ fun InterEnvelopeTransferSheet(
                                         horizontal = 8.dp,
                                         vertical = 2.dp
                                     ),
-                                    modifier = Modifier.height(28.dp)
+                                    modifier = Modifier.heightIn(min = 36.dp)
                                 ) {
                                     Text(
                                         "Max Balance",
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -544,7 +544,7 @@ fun InterEnvelopeTransferSheet(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .heightIn(min = 48.dp)
                         ) {
                             Text("Cancel", fontWeight = FontWeight.SemiBold)
                         }
