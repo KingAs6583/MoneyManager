@@ -35,7 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,7 +98,7 @@ fun TaxTemplateEditorScreen(
     var ltcgExemptionText by remember { mutableStateOf("0.0") }
     var equityHoldingDaysText by remember { mutableStateOf("365") }
     var otherAssetHoldingDaysText by remember { mutableStateOf("730") }
-    var advanceTaxThreshold by remember { mutableStateOf(0.0) }
+    var advanceTaxThreshold by remember { mutableDoubleStateOf(0.0) }
     var advanceTaxScheduleJson by remember { mutableStateOf("[]") }
 
     // Indirect and Withholding
@@ -121,8 +123,8 @@ fun TaxTemplateEditorScreen(
     // Multi-Row Brackets state (parallel stable IDs keep text fields from resetting on keystrokes)
     val bracketList = remember { mutableStateListOf<TaxBracketModel>() }
     val bracketRowIds = remember { mutableStateListOf<Long>() }
-    var nextBracketRowId by remember { mutableStateOf(0L) }
-    var bracketSyncVersion by remember { mutableStateOf(0) }
+    var nextBracketRowId by remember { mutableLongStateOf(0L) }
+    var bracketSyncVersion by remember { mutableIntStateOf(0) }
     var initialFormSnapshot by remember { mutableStateOf<String?>(null) }
 
     fun resetBracketRows(newRows: List<TaxBracketModel>) {

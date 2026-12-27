@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -195,7 +196,7 @@ internal fun DebtDetailRepaymentModalSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             var showPayoffConfirm by remember { mutableStateOf(false) }
-            var pendingPayoffAmount by remember { mutableStateOf(0.0) }
+            var pendingPayoffAmount by remember { mutableDoubleStateOf(0.0) }
             var pendingPayoffBankId by remember { mutableLongStateOf(0L) }
             var pendingPayoffNotes by remember { mutableStateOf("") }
             if (bankAccounts.isEmpty()) {

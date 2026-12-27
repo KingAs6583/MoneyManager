@@ -522,9 +522,9 @@ object DatabaseBackupEngine {
 
                     // Ensure restarted process skips onboarding immediately after a successful restore
                     context.getSharedPreferences("app_config_sync", Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean("onboarding_completed", true)
-                        .commit()
+                        .edit(commit = true) {
+                            putBoolean("onboarding_completed", true)
+                        }
 
                     onProgress?.invoke("Restore completed! Restarting application...", 1.0f)
                     restartApp(context, 750L)

@@ -10,7 +10,7 @@ SEEDER_FILES = [
     os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "DatabaseSeeder.kt"),
     os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "DefaultDataSeeder.kt"),
     os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "SeederSecondaryEntitiesHelper.kt"),
-    os.path.join(PROJECT_ROOT, "app", "src", "main", "java", "com", "fidluc", "moneymanager", "data", "database", "stresstest", "StressDataSeeder.kt")
+    os.path.join(PROJECT_ROOT, "app", "src", "debug", "java", "com", "fidluc", "moneymanager", "data", "database", "stresstest", "StressDataSeeder.kt")
 ]
 
 def check_file(path):
@@ -49,6 +49,7 @@ def main():
 
     if total_mismatches > 0:
         print(f"\n[FAILURE] Total SQL mismatches found: {total_mismatches}")
+        raise SystemExit(1)
     else:
         print("\n[SUCCESS] All database seeder INSERT queries have 100% column/value parity.")
 

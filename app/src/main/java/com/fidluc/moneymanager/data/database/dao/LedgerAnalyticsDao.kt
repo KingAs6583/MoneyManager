@@ -81,25 +81,17 @@ interface LedgerAnalyticsDao {
      */
     @Query(
         """
-        WITH buckets AS (
-            SELECT
-                (j.timestamp / 900000) AS ts_bucket,
-                strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
-                SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END) AS total
-            FROM journal_entries j
-            INNER JOIN ledger_entries l ON j.id = l.journal_id
-            INNER JOIN accounts a ON l.account_id = a.id
-            WHERE a.type = 'EXPENSE'
-              AND j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.timestamp >= :startTime AND j.timestamp <= :endTime
-            GROUP BY ts_bucket, monthKey
-        )
         SELECT
-            monthKey,
-            COALESCE(SUM(total), 0.0) AS total
-        FROM buckets
+            strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END), 0.0) AS total
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
+        WHERE a.type = 'EXPENSE'
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY monthKey
-        HAVING ABS(SUM(total)) > 0.0001
+        HAVING ABS(total) > 0.0001
         ORDER BY monthKey ASC
     """
     )
@@ -113,25 +105,17 @@ interface LedgerAnalyticsDao {
      */
     @Query(
         """
-        WITH buckets AS (
-            SELECT
-                (j.timestamp / 900000) AS ts_bucket,
-                strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
-                SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END) AS total
-            FROM journal_entries j
-            INNER JOIN ledger_entries l ON j.id = l.journal_id
-            INNER JOIN accounts a ON l.account_id = a.id
-            WHERE a.type = 'INCOME'
-              AND j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.timestamp >= :startTime AND j.timestamp <= :endTime
-            GROUP BY ts_bucket, monthKey
-        )
         SELECT
-            monthKey,
-            COALESCE(SUM(total), 0.0) AS total
-        FROM buckets
+            strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END), 0.0) AS total
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
+        WHERE a.type = 'INCOME'
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY monthKey
-        HAVING ABS(SUM(total)) > 0.0001
+        HAVING ABS(total) > 0.0001
         ORDER BY monthKey ASC
     """
     )
@@ -177,25 +161,16 @@ interface LedgerAnalyticsDao {
      */
     @Query(
         """
-        WITH buckets AS (
-            SELECT
-                a.id AS category_id,
-                (j.timestamp / 900000) AS ts_bucket,
-                strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
-                SUM(CASE WHEN l.entry_type = :entryType THEN l.amount ELSE -l.amount END) AS total
-            FROM accounts a
-            INNER JOIN ledger_entries l ON a.id = l.account_id
-            INNER JOIN journal_entries j ON l.journal_id = j.id
-            WHERE a.type = :accountType
-              AND j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.timestamp >= :startTime AND j.timestamp <= :endTime
-            GROUP BY a.id, ts_bucket, monthKey
-        )
         SELECT
-            category_id,
-            monthKey,
-            COALESCE(SUM(total), 0.0) AS total_amount
-        FROM buckets
+            a.id AS category_id,
+            strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
+            COALESCE(SUM(CASE WHEN l.entry_type = :entryType THEN l.amount ELSE -l.amount END), 0.0) AS total_amount
+        FROM accounts a
+        INNER JOIN ledger_entries l ON a.id = l.account_id
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        WHERE a.type = :accountType
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY category_id, monthKey
         HAVING ABS(total_amount) > 0.0001
         ORDER BY monthKey ASC
@@ -213,25 +188,16 @@ interface LedgerAnalyticsDao {
      */
     @Query(
         """
-        WITH buckets AS (
-            SELECT
-                a.id AS category_id,
-                (j.timestamp / 900000) AS ts_bucket,
-                strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
-                SUM(CASE WHEN l.entry_type = :entryType THEN l.amount ELSE -l.amount END) AS total
-            FROM accounts a
-            INNER JOIN ledger_entries l ON a.id = l.account_id
-            INNER JOIN journal_entries j ON l.journal_id = j.id
-            WHERE a.id = :categoryId
-              AND j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.timestamp >= :startTime AND j.timestamp <= :endTime
-            GROUP BY ts_bucket, monthKey
-        )
         SELECT
-            category_id,
-            monthKey,
-            COALESCE(SUM(total), 0.0) AS total_amount
-        FROM buckets
+            a.id AS category_id,
+            strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
+            COALESCE(SUM(CASE WHEN l.entry_type = :entryType THEN l.amount ELSE -l.amount END), 0.0) AS total_amount
+        FROM accounts a
+        INNER JOIN ledger_entries l ON a.id = l.account_id
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        WHERE a.id = :categoryId
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
         GROUP BY monthKey
         HAVING ABS(total_amount) > 0.0001
         ORDER BY monthKey ASC
@@ -398,25 +364,16 @@ interface LedgerAnalyticsDao {
      */
     @Query(
         """
-        WITH buckets AS (
-            SELECT
-                (j.timestamp / 900000) AS ts_bucket,
-                date(j.timestamp / 1000, 'unixepoch', 'localtime') AS date_key,
-                SUM(CASE WHEN a.type = 'INCOME' THEN CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END) AS inc,
-                SUM(CASE WHEN a.type = 'EXPENSE' THEN CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END) AS exp
-            FROM journal_entries j
-            INNER JOIN ledger_entries l ON j.id = l.journal_id
-            INNER JOIN accounts a ON l.account_id = a.id
-            WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.timestamp >= :startTime AND j.timestamp <= :endTime
-              AND a.type IN ('INCOME', 'EXPENSE')
-            GROUP BY ts_bucket, date_key
-        )
         SELECT
-            date_key,
-            COALESCE(SUM(inc), 0.0) AS income_amount,
-            COALESCE(SUM(exp), 0.0) AS expense_amount
-        FROM buckets
+            date(j.timestamp / 1000, 'unixepoch', 'localtime') AS date_key,
+            COALESCE(SUM(CASE WHEN a.type = 'INCOME' THEN CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END), 0.0) AS income_amount,
+            COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' THEN CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END ELSE 0.0 END), 0.0) AS expense_amount
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
+        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+          AND a.type IN ('INCOME', 'EXPENSE')
         GROUP BY date_key
         ORDER BY date_key ASC
     """

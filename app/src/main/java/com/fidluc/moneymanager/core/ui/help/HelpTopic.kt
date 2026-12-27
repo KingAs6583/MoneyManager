@@ -547,7 +547,7 @@ enum class HelpTopic(
         bullets = listOf(
             "Tap any category slice or row to drill down into the exact transactions.",
             "Toggle between Expense and Income views.",
-            "Use this to spot your top 2–3 areas for easy savings."
+            "Use this to spot your top 2-3 areas for easy savings."
         ),
         exampleBuilder = { f ->
             "If Rent is ${f.formatExact(18000.0)} out of ${f.formatExact(45000.0)} total spending, Housing accounts for 40% of your monthly outflow."
@@ -582,7 +582,7 @@ enum class HelpTopic(
             "All calculations run locally on your device."
         ),
         exampleBuilder = { f ->
-            "Set Fiscal Year to April–March and LTCG exemption to ${f.formatExact(100000.0)} -> gains below ${
+            "Set Fiscal Year to April-March and LTCG exemption to ${f.formatExact(100000.0)} -> gains below ${
                 f.formatExact(
                     100000.0
                 )
@@ -844,11 +844,11 @@ enum class HelpTopic(
     FINANCIAL_HEALTH_SCORE(
         category = HelpCategory.BASICS,
         title = "Financial Health Score & MTD",
-        summary = "Your 0–100 score and Grade (A+ to D) measure your overall financial resilience across savings, liquidity, debt, and net worth growth.",
+        summary = "Your 0-100 score and Grade (A+ to D) measure your overall financial resilience across savings, liquidity, debt, and net worth growth.",
         bullets = listOf(
             "MTD (Month-To-Date): Shows your current month's live income, spending, and savings rate from the 1st of the month up to today when last month has no full-month data.",
-            "Score & Grade: Combines Savings Rate, Emergency Cash Runway, Debt-to-Asset ratio, and Net Worth momentum into a single 0–100 grade.",
-            "Aim for 75+ (Grade B/A) by keeping at least 20% savings rate and 3–6 months of liquid cash runway."
+            "Score & Grade: Combines Savings Rate, Emergency Cash Runway, Debt-to-Asset ratio, and Net Worth momentum into a single 0-100 grade.",
+            "Aim for 75+ (Grade B/A) by keeping at least 20% savings rate and 3-6 months of liquid cash runway."
         ),
         exampleBuilder = { f ->
             "Earning ${f.formatExact(80000.0)} and spending ${f.formatExact(55000.0)} MTD gives a 31.3% savings rate, boosting your Health Score."

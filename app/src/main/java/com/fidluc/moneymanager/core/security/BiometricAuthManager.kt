@@ -60,7 +60,7 @@ class BiometricAuthManager(private val context: Context) {
     }
 
     /**
-     * Returns true on API 24–29 when a device PIN/pattern/password can be used to recover from
+     * Returns true on API 24-29 when a device PIN/pattern/password can be used to recover from
      * strong-biometric lockout (where [BiometricPrompt] forbids combining `CryptoObject` with
      * `setDeviceCredentialAllowed(true)`).
      */

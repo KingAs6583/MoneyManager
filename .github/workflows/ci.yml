@@ -36,9 +36,9 @@ jobs:
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
-      - name: Run Android Lint & Debug Unit Tests
+      - name: Run Android Lint & Unit Tests (uitest)
         id: gradle_checks
-        run: ./gradlew :app:lintDebug :app:testDebugUnitTest --no-configuration-cache --stacktrace
+        run: ./gradlew :app:lintDebug :app:testUitestUnitTest --no-configuration-cache --stacktrace
 
       - name: Run Seeder Schema & SQL Parity Audits
         run: |
@@ -79,7 +79,7 @@ jobs:
           lines = [
               "## Android Lint & Unit Test Summary",
               "",
-              f"- **Gradle Outcome (`lintDebug` + `testDebugUnitTest`):** `{outcome}`",
+              f"- **Gradle Outcome (`lintDebug` + `testUitestUnitTest`):** `{outcome}`",
               f"- **Lint Errors / Fatal:** `{errors}`",
               f"- **Lint Warnings:** `{warnings}`",
               f"- **Lint Info:** `{infos}`",
@@ -104,7 +104,7 @@ jobs:
           path: |
             app/build/reports/lint-results-debug.html
             app/build/reports/lint-results-debug.xml
-            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/tests/testUitestUnitTest/
           retention-days: 5
 
       - name: Prune Old Lint Artifacts (Keep Latest 2)

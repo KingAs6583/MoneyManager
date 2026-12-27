@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,14 +68,16 @@ internal fun QaGamificationLaunchpadTab(
     onNavigateToCreateAccount: () -> Unit,
     onNavigateToCreateDebtLoan: () -> Unit,
     onNavigateToCreateAsset: () -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToTaxAndPnl: () -> Unit = {},
     onNavigateToEnvelopes: () -> Unit = {},
-    onNavigateToSettings: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
+    val windowWidthDp =
+        with(density) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var pendingBadgeConfirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
@@ -236,7 +239,7 @@ internal fun QaGamificationLaunchpadTab(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Font Scale: ${"%.2f".format(density.fontScale)}x • Width: ${configuration.screenWidthDp}dp • ${configuration.densityDpi}dpi",
+                        text = "Font Scale: ${"%.2f".format(density.fontScale)}x • Width: ${windowWidthDp}dp • ${configuration.densityDpi}dpi",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )

@@ -74,8 +74,8 @@ fun SettingsGroup(
 @Composable
 fun SettingsNavigationItem(
     title: String,
-    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
     subtitle: String? = null,
     showArrow: Boolean = true,
     icon: ImageVector? = null,

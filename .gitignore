@@ -52,6 +52,7 @@ money_manager_stress*.db*
 
 .env*
 
-# Python bytecode cache
+# Python bytecode cache & script output artifacts
 __pycache__/
 *.pyc
+scripts/*_results.txt

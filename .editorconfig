@@ -1,0 +1,17 @@
+root = true
+
+# Disable Android Studio / IntelliJ formatter for non-source & virtual env folders
+[.venv/**]
+ij_formatter_enabled = false
+
+[brag-output*/**]
+ij_formatter_enabled = false
+
+[inspection_results/**]
+ij_formatter_enabled = false
+
+[perf-results/**]
+ij_formatter_enabled = false
+
+[__pycache__/**]
+ij_formatter_enabled = false

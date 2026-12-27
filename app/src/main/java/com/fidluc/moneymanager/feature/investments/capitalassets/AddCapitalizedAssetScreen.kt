@@ -631,7 +631,7 @@ fun AddCapitalizedAssetScreen(
                                     MoneyManagerTextField(
                                         value = loanPaymentDueDayText,
                                         onValueChange = { loanPaymentDueDayText = it },
-                                        label = "EMI Due Day (1–31)",
+                                        label = "EMI Due Day (1-31)",
                                         placeholder = "e.g. 5",
                                         modifier = Modifier.weight(1f)
                                     )

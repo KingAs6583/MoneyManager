@@ -152,10 +152,10 @@ internal fun SettingsPickerSheetDispatcher(
                         value = month,
                         title = month.displayName,
                         subtitle = when (month) {
-                            FiscalYearStartMonth.APRIL -> "April 1 – March 31 • Standard in India & UK"
-                            FiscalYearStartMonth.JANUARY -> "January 1 – December 31 • Calendar year"
-                            FiscalYearStartMonth.JULY -> "July 1 – June 30 • Common in Australia & NZ"
-                            FiscalYearStartMonth.OCTOBER -> "October 1 – September 30 • US Federal period"
+                            FiscalYearStartMonth.APRIL -> "April 1 - March 31 • Standard in India & UK"
+                            FiscalYearStartMonth.JANUARY -> "January 1 - December 31 • Calendar year"
+                            FiscalYearStartMonth.JULY -> "July 1 - June 30 • Common in Australia & NZ"
+                            FiscalYearStartMonth.OCTOBER -> "October 1 - September 30 • US Federal period"
                         }
                     )
                 },
