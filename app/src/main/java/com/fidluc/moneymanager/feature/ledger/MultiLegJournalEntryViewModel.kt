@@ -182,8 +182,11 @@ class MultiLegJournalEntryViewModel(
         return !isTaxReceivable
     }
 
+    private var initialLegEntryTypes: List<EntryType> = emptyList()
+
     init {
         initialTimestamp = _uiState.value.timestamp
+        initialLegEntryTypes = _uiState.value.legs.map { it.entryType }
         if (editJournalId != null) {
             loadExistingJournal(editJournalId)
         }
@@ -204,7 +207,9 @@ class MultiLegJournalEntryViewModel(
                     state.legs.map { it.notes } != initialLegNotes
         } else {
             state.description.isNotBlank() ||
+                    state.timestamp != initialTimestamp ||
                     state.legs.size > 2 ||
+                    state.legs.map { it.entryType } != initialLegEntryTypes ||
                     state.legs.any { it.accountId != null || it.amountText.isNotBlank() || it.notes.isNotBlank() }
         }
     }

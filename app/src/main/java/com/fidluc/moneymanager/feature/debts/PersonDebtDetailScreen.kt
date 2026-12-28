@@ -696,9 +696,7 @@ fun PersonDebtDetailScreen(
     if (showRecoverSheet && summary != null) {
         var recoverAmountText by remember { mutableStateOf("") }
         var recoverNote by remember { mutableStateOf("") }
-        var selectedBankId by remember(uiState.bankAccounts) {
-            mutableStateOf(uiState.bankAccounts.firstOrNull()?.id)
-        }
+        var selectedBankId by remember { mutableStateOf<Long?>(null) }
         MoneyManagerModalBottomSheet(
             onDismissRequest = { showRecoverSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -771,6 +769,19 @@ fun PersonDebtDetailScreen(
                                 label = { Text(acc.name, maxLines = 1, softWrap = false) }
                             )
                         }
+                    }
+                    if (uiState.bankAccounts.isEmpty()) {
+                        Text(
+                            text = "No active bank or cash account found. Add one first.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else if (selectedBankId == null) {
+                        Text(
+                            text = "Select a deposit account to enable recovery.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 MoneyManagerTextField(

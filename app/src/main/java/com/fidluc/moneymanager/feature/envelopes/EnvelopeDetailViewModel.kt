@@ -97,7 +97,7 @@ class EnvelopeDetailViewModel(
             val elapsedMonths =
                 ((now - windowStart).coerceAtLeast(0L) / (30.0 * 24.0 * 60.0 * 60.0 * 1000.0))
                     .coerceIn(1.0, 3.0)
-            envelopeRepository.getEnvelopeInflowSince(envelopeId, ninetyDaysAgo) / elapsedMonths
+            envelopeRepository.getEnvelopeInflowSince(envelopeId, windowStart) / elapsedMonths
         }
         .stateIn(
             scope = viewModelScope,
@@ -210,10 +210,15 @@ class EnvelopeDetailViewModel(
         viewModelScope.launch {
             try {
                 envelopeRepository.applyBackfill(envelopeId, preview.rowsToInsert)
-                _backfillPreview.value = null
-                val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
-                _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
-                onSuccess()
+                if (_backfillPreview.value === preview) {
+                    _backfillPreview.value = null
+                    val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
+                    _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
+                    onSuccess()
+                } else {
+                    val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
+                    _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
+                }
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Backfill failed")
             } finally {

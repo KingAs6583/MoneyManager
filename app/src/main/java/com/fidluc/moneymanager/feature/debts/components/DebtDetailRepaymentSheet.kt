@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,14 +56,8 @@ internal fun DebtDetailRepaymentModalSheet(
     var amountText by remember {
         mutableStateOf(if (isAdditionalPrincipal) "" else summary.currentBalance.toString())
     }
-    var selectedBankId by remember { mutableLongStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
+    var selectedBankId by remember { mutableLongStateOf(0L) }
     var notes by remember { mutableStateOf("") }
-
-    androidx.compose.runtime.LaunchedEffect(bankAccounts) {
-        if (bankAccounts.isNotEmpty() && bankAccounts.none { it.id == selectedBankId }) {
-            selectedBankId = bankAccounts.first().id
-        }
-    }
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -74,8 +66,6 @@ internal fun DebtDetailRepaymentModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
@@ -106,9 +96,7 @@ internal fun DebtDetailRepaymentModalSheet(
             val isAmountValid =
                 parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0
             val effectiveBankId =
-                bankAccounts.firstOrNull { it.id == selectedBankId }?.id
-                    ?: bankAccounts.firstOrNull()?.id
-                    ?: 0L
+                bankAccounts.firstOrNull { it.id == selectedBankId }?.id ?: 0L
             val isFormValid = isAmountValid && effectiveBankId > 0L
 
             OutlinedTextField(
@@ -170,8 +158,7 @@ internal fun DebtDetailRepaymentModalSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             if (bankAccounts.isNotEmpty()) {
-                val selectedAccount =
-                    bankAccounts.firstOrNull { it.id == selectedBankId } ?: bankAccounts.first()
+                val selectedAccount = bankAccounts.firstOrNull { it.id == selectedBankId }
                 SearchableBottomSheetSelector(
                     label = if (isLent) "Deposit Into Account" else "Pay From Account",
                     items = bankAccounts,
@@ -179,8 +166,17 @@ internal fun DebtDetailRepaymentModalSheet(
                     onSelect = { selectedBankId = it.id },
                     itemLabel = { it.name },
                     itemKey = { it.id },
-                    searchPlaceholder = "Search account..."
+                    searchPlaceholder = "Search account...",
+                    placeholder = "Select account"
                 )
+                if (selectedBankId == 0L) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isLent) "Select a deposit account to continue." else "Select a payment account to continue.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))

@@ -130,12 +130,6 @@ fun CreateDebtLoanScreen(
     val bankAccountsState by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
     var selectedBankId by rememberSaveable { mutableLongStateOf(0L) }
 
-    LaunchedEffect(bankAccountsState.bankAccounts) {
-        if (selectedBankId == 0L && bankAccountsState.bankAccounts.isNotEmpty()) {
-            selectedBankId = bankAccountsState.bankAccounts.first().id
-        }
-    }
-
     var startTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var dueTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     var lastAutoDueStartTimestamp by rememberSaveable(debtLoanId) { mutableStateOf<Long?>(null) }

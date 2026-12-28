@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -11,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -210,6 +213,8 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
         var existingAsset by remember { mutableStateOf<AssetHoldingEntity?>(null) }
         var canEditCost by remember { mutableStateOf(false) }
+        var canEditPurchaseDate by remember { mutableStateOf(false) }
+        var linkedLoanId by remember { mutableStateOf<Long?>(null) }
         LaunchedEffect(route.assetId) {
             if (route.assetId != null && route.assetId > 0L) {
                 val resolved = investmentsViewModel.getAssetById(route.assetId)
@@ -217,6 +222,9 @@ fun NavGraphBuilder.investmentsNavGraph(
                 existingAsset = resolved
                 canEditCost =
                     resolved != null && investmentsViewModel.canEditPurchaseCost(resolved.id)
+                canEditPurchaseDate =
+                    resolved != null && investmentsViewModel.canEditPurchaseDate(resolved.id)
+                linkedLoanId = resolved?.let { investmentsViewModel.getLinkedLoanIdForAsset(it.id) }
             }
         }
 
@@ -236,11 +244,16 @@ fun NavGraphBuilder.investmentsNavGraph(
             assetId = route.assetId,
             existingAsset = existingAsset,
             canEditCost = canEditCost,
+            canEditPurchaseDate = canEditPurchaseDate,
+            linkedLoanId = linkedLoanId,
+            onNavigateToEditLoan = { loanId ->
+                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = loanId))
+            },
             snackbarHostState = snackbarHostState,
             bankAccounts = auxState.bankAccounts,
             loanAccounts = auxState.loanAccounts,
             envelopes = auxState.envelopes,
-            onUpdate = { name, category, purchaseCost, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes ->
+            onUpdate = { name, category, purchaseCost, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes, purchaseDate ->
                 val targetId = existingAsset?.id ?: route.assetId
                 if (targetId != null) {
                     investmentsViewModel.updateCapitalizedAsset(
@@ -257,6 +270,7 @@ fun NavGraphBuilder.investmentsNavGraph(
                         includeInNetWorth = incInNetWorth,
                         reserveEnvelopeId = reserveEnvId,
                         notes = notes,
+                        purchaseDate = purchaseDate,
                         onSuccess = { navController.popBackStack() }
                     )
                 }
@@ -335,11 +349,32 @@ fun NavGraphBuilder.investmentsNavGraph(
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
         val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        val coroutineScope = rememberCoroutineScope()
+        var editingPosition by remember(route.editPositionId) {
+            mutableStateOf<InvestmentPositionEntity?>(null)
+        }
+        var isLoadingEdit by remember(route.editPositionId) {
+            mutableStateOf(route.editPositionId != null)
+        }
+        LaunchedEffect(route.editPositionId) {
+            if (route.editPositionId != null) {
+                editingPosition = app.investmentRepository.getPositionById(route.editPositionId)
+                isLoadingEdit = false
+            }
+        }
         LaunchedEffect(investmentsViewModel) {
             investmentsViewModel.userMessage.collect { msg ->
                 snackbarHostState.showSnackbar(msg)
             }
         }
+        if (isLoadingEdit) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        } else {
         AddSecurityPositionScreen(
             brokerageAccounts = auxState.brokerageAccounts,
             brokerBalances = auxState.brokerBalances,
@@ -353,6 +388,31 @@ fun NavGraphBuilder.investmentsNavGraph(
             initialSymbol = route.initialSymbol,
             initialCompanyName = route.initialCompanyName,
             initialPrice = route.initialPrice,
+            editingPosition = editingPosition,
+            onUpdateFixedIncome = { positionId, symbol, name, assetType, interestRate, startDate, maturityDate, compoundingFreq, isCumulative, faceValue, payoutBankAccId ->
+                coroutineScope.launch {
+                    try {
+                        app.investmentRepository.updateFixedIncomePositionDetails(
+                            positionId = positionId,
+                            newSymbol = symbol,
+                            newName = name,
+                            newAssetType = assetType,
+                            interestRate = interestRate,
+                            startDate = startDate,
+                            maturityDate = maturityDate,
+                            compoundingFrequency = compoundingFreq,
+                            isCumulative = isCumulative,
+                            faceValue = faceValue,
+                            payoutBankAccountId = payoutBankAccId
+                        )
+                        navController.popBackStack()
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar(
+                            e.message ?: "Failed to update fixed income position."
+                        )
+                    }
+                }
+            },
             onConfirm = { symbol, name, type, intent, qty, buyPrice, currPrice, brokerAccId, fee, taxes, isOpeningBalance, interestRate, maturityDate, startDate, compoundingFreq, isCumulative, faceValue, payoutBankAccId ->
                 investmentsViewModel.addSecurityPosition(
                     symbol = symbol,
@@ -378,6 +438,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             },
             onNavigateBack = { navController.popBackStack() }
         )
+        }
     }
 
     // 5a-2. Import Portfolio Holdings (CSV)
@@ -567,9 +628,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             val allAccounts by app.accountRepository.observeAllActiveAccounts()
                 .collectAsStateWithLifecycle(initialValue = emptyList())
             if (matchedPos != null) {
-                val coroutineScope = rememberCoroutineScope()
                 val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
-                var showEditHoldingSheet by remember(matchedPos.id) { mutableStateOf(false) }
                 val payoutBankName = matchedPos.payoutBankAccountId?.let { bankId ->
                     allAccounts.firstOrNull { it.id == bankId }?.name
                 }
@@ -577,45 +636,19 @@ fun NavGraphBuilder.investmentsNavGraph(
                     position = matchedPos,
                     payoutBankName = payoutBankName,
                     onNavigateBack = { navController.popBackStack() },
-                    onEditClick = { showEditHoldingSheet = true },
+                    onEditClick = {
+                        navController.navigate(
+                            AppRoutes.AddSecurityPositionRoute(
+                                initialAssetType = matchedPos.assetType,
+                                editPositionId = matchedPos.id
+                            )
+                        )
+                    },
                     onLiquidateClick = { posId ->
                         navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = posId))
                     },
                     snackbarHostState = snackbarHostState
                 )
-                if (showEditHoldingSheet) {
-                    com.fidluc.moneymanager.feature.investments.portfolio.EditHoldingBottomSheet(
-                        holding = matchedPos.toEditableHolding(),
-                        allowEditAvgBuy = false,
-                        onDismiss = { showEditHoldingSheet = false },
-                        onSave = { sym, name, type, curr, avg ->
-                            coroutineScope.launch {
-                                try {
-                                    pinnedPositionId = matchedPos.id
-                                    app.investmentRepository.updateHoldingDetails(
-                                        oldSymbol = matchedPos.symbol,
-                                        newSymbol = sym,
-                                        newName = name,
-                                        newAssetType = type,
-                                        newCurrentPrice = curr,
-                                        newAverageBuyPrice = avg,
-                                        originalAssetType = matchedPos.assetType
-                                    )
-                                    showEditHoldingSheet = false
-                                } catch (e: Exception) {
-                                    com.fidluc.moneymanager.core.utils.AppLogger.w(
-                                        "InvestmentsNavGraph",
-                                        "Failed to update holding details: ${e.message}"
-                                    )
-                                    snackbarHostState.showSnackbar(
-                                        e.message ?: "Failed to update position details."
-                                    )
-                                }
-                            }
-                            false
-                        }
-                    )
-                }
             } else {
                 MissingFixedIncomePositionState(
                     title = "Position Details",
@@ -685,6 +718,20 @@ fun NavGraphBuilder.investmentsNavGraph(
             },
             onNavigateToEditAsset = { assetId ->
                 navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
+            },
+            onNavigateToRepair = { assetId ->
+                navController.navigate(
+                    AppRoutes.AddTransactionRoute(
+                        transactionType = "EXPENSE",
+                        prefilledAssetId = assetId
+                    )
+                )
+            },
+            onNavigateToLiquidate = { assetId ->
+                navController.navigate(AppRoutes.LiquidateAssetRoute(assetId = assetId))
+            },
+            onNavigateToLinkedLoan = { loanId ->
+                navController.navigate(AppRoutes.LoanDetailRoute(debtLoanId = loanId))
             }
         )
     }
@@ -1019,9 +1066,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
         val pos = loadedPosition
         if (pos != null) {
-            val coroutineScope = rememberCoroutineScope()
             val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
-            var showEditHoldingSheet by remember(pos.id) { mutableStateOf(false) }
             val payoutBankName = pos.payoutBankAccountId?.let { bankId ->
                 allAccounts.firstOrNull { it.id == bankId }?.name
             }
@@ -1029,45 +1074,19 @@ fun NavGraphBuilder.investmentsNavGraph(
                 position = pos,
                 payoutBankName = payoutBankName,
                 onNavigateBack = { navController.popBackStack() },
-                onEditClick = { showEditHoldingSheet = true },
+                onEditClick = {
+                    navController.navigate(
+                        AppRoutes.AddSecurityPositionRoute(
+                            initialAssetType = pos.assetType,
+                            editPositionId = pos.id
+                        )
+                    )
+                },
                 onLiquidateClick = { posId ->
                     navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = posId))
                 },
                 snackbarHostState = snackbarHostState
             )
-            if (showEditHoldingSheet) {
-                com.fidluc.moneymanager.feature.investments.portfolio.EditHoldingBottomSheet(
-                    holding = pos.toEditableHolding(),
-                    allowEditAvgBuy = false,
-                    onDismiss = { showEditHoldingSheet = false },
-                    onSave = { sym, name, type, curr, avg ->
-                        coroutineScope.launch {
-                            try {
-                                app.investmentRepository.updateHoldingDetails(
-                                    oldSymbol = pos.symbol,
-                                    newSymbol = sym,
-                                    newName = name,
-                                    newAssetType = type,
-                                    newCurrentPrice = curr,
-                                    newAverageBuyPrice = avg,
-                                    originalAssetType = pos.assetType
-                                )
-                                loadedPosition = app.investmentRepository.getPositionById(pos.id)
-                                showEditHoldingSheet = false
-                            } catch (e: Exception) {
-                                com.fidluc.moneymanager.core.utils.AppLogger.w(
-                                    "InvestmentsNavGraph",
-                                    "Failed to update holding details: ${e.message}"
-                                )
-                                snackbarHostState.showSnackbar(
-                                    e.message ?: "Failed to update position details."
-                                )
-                            }
-                        }
-                        false
-                    }
-                )
-            }
         } else if (!isLoading) {
             MissingFixedIncomePositionState(
                 title = "Position Details",
@@ -1076,29 +1095,6 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
     }
 }
-
-private fun InvestmentPositionEntity.toEditableHolding() =
-    com.fidluc.moneymanager.data.database.model.AggregatedHolding(
-        symbol = symbol,
-        name = name,
-        assetType = assetType,
-        totalQuantity = quantity,
-        weightedAveragePrice = averageBuyPrice,
-        currentPrice = currentPrice,
-        totalInvestedAmount = quantity * averageBuyPrice,
-        currentMarketValue = quantity * currentPrice,
-        unrealizedPnl = quantity * (currentPrice - averageBuyPrice),
-        returnPercentage = if (averageBuyPrice > 0.0) ((currentPrice - averageBuyPrice) / averageBuyPrice) * 100.0 else 0.0,
-        brokerBadges = emptyList(),
-        isFixedIncome = true,
-        interestRate = interestRate,
-        maturityDate = maturityDate,
-        positionId = id,
-        isCumulative = isCumulative,
-        compoundingFrequency = compoundingFrequency,
-        payoutBankAccountId = payoutBankAccountId,
-        startDate = startDate
-    )
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @androidx.compose.runtime.Composable

@@ -86,6 +86,10 @@ fun InvestmentsDebtsTab(
     var selectedSegment by remember { mutableIntStateOf(0) } // 0: Institutional, 1: Personal IOUs
     var showSettledPersonal by remember { mutableStateOf(false) }
 
+    val isSearching = searchQuery.isNotBlank()
+    val showInstitutional = isSearching || selectedSegment == 0
+    val showPersonal = isSearching || selectedSegment == 1
+
     val hasAnyDebtOrAccount = state.creditCards.isNotEmpty() ||
             state.borrowedDebts.isNotEmpty() ||
             state.lentDebts.isNotEmpty() ||
@@ -206,7 +210,7 @@ fun InvestmentsDebtsTab(
         }
 
         // Segment 0: Institutional (Credit Cards & Bank Loans)
-        if (selectedSegment == 0) {
+        if (showInstitutional) {
             if (state.creditCards.isNotEmpty()) {
                 item {
                     CreditUtilizationCard(
@@ -239,7 +243,7 @@ fun InvestmentsDebtsTab(
                         onClick = { onNavigateToAccountDetail(account.accountId) }
                     )
                 }
-            } else if (hasAnyDebtOrAccount && state.creditCards.isEmpty()) {
+            } else if (!isSearching && hasAnyDebtOrAccount && state.creditCards.isEmpty()) {
                 item {
                     FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -253,8 +257,8 @@ fun InvestmentsDebtsTab(
         }
 
         // Segment 1: Personal IOUs (Money Borrowed & Money Lent / Settled)
-        if (selectedSegment == 1) {
-            if (state.settledDebts.isNotEmpty() || showSettledPersonal) {
+        if (showPersonal) {
+            if (!isSearching && (state.settledDebts.isNotEmpty() || showSettledPersonal)) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -279,8 +283,8 @@ fun InvestmentsDebtsTab(
                 }
             }
 
-            if (showSettledPersonal) {
-                if (state.settledDebts.isEmpty()) {
+            if (isSearching || showSettledPersonal) {
+                if (!isSearching && state.settledDebts.isEmpty()) {
                     item {
                         FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -290,7 +294,7 @@ fun InvestmentsDebtsTab(
                             )
                         }
                     }
-                } else {
+                } else if (state.settledDebts.isNotEmpty()) {
                     item {
                         SectionHeader(
                             title = "Settled IOUs",
@@ -310,7 +314,8 @@ fun InvestmentsDebtsTab(
                         )
                     }
                 }
-            } else {
+            }
+            if (isSearching || !showSettledPersonal) {
                 if (state.borrowedDebts.isNotEmpty()) {
                     item(key = "borrowed_header") {
                         SectionHeader(
@@ -361,7 +366,7 @@ fun InvestmentsDebtsTab(
                     }
                 }
 
-                if (hasAnyDebtOrAccount && state.borrowedDebts.isEmpty() && state.lentDebts.isEmpty()) {
+                if (!isSearching && hasAnyDebtOrAccount && state.borrowedDebts.isEmpty() && state.lentDebts.isEmpty()) {
                     item {
                         FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
                             Text(

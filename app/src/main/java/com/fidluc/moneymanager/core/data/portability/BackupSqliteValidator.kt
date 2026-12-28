@@ -59,7 +59,7 @@ internal object BackupSqliteValidator {
         ),
         "envelope_transactions" to setOf(
             "id", "envelope_id", "journal_entry_id", "amount", "transfer_to_envelope_id",
-            "timestamp", "notes"
+            "timestamp", "notes", "movement_source"
         ),
         "asset_holdings" to setOf(
             "id", "account_id", "asset_name", "category", "purchase_date", "purchase_cost",

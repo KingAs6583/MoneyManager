@@ -76,20 +76,10 @@ fun RecordCorporateActionScreen(
     var selectedMode by remember { mutableStateOf(CorporateActionMode.DIVIDEND) }
 
     // Demat Broker selection
-    var selectedBrokerId by remember { mutableStateOf(brokerAccounts.firstOrNull()?.id) }
-    LaunchedEffect(brokerAccounts) {
-        if (selectedBrokerId == null && brokerAccounts.isNotEmpty()) {
-            selectedBrokerId = brokerAccounts.first().id
-        }
-    }
+    var selectedBrokerId by remember { mutableStateOf<Long?>(null) }
 
     // Bank Account selection (for dividend)
-    var selectedBankId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id) }
-    LaunchedEffect(bankAccounts) {
-        if (selectedBankId == null && bankAccounts.isNotEmpty()) {
-            selectedBankId = bankAccounts.first().id
-        }
-    }
+    var selectedBankId by remember { mutableStateOf<Long?>(null) }
 
     // Dividend Form Fields
     var grossDividendInput by remember { mutableStateOf("") }

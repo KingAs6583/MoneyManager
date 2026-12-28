@@ -336,6 +336,71 @@ class InvestmentRepository(
         }
     }
 
+    suspend fun updateFixedIncomePositionDetails(
+        positionId: Long,
+        newSymbol: String,
+        newName: String,
+        newAssetType: String,
+        interestRate: Double,
+        startDate: Long,
+        maturityDate: Long?,
+        compoundingFrequency: String,
+        isCumulative: Boolean,
+        faceValue: Double,
+        payoutBankAccountId: Long?
+    ) = withContext(ioDispatcher) {
+        positionMutationMutex.withLock {
+            runInTransaction {
+                val existing = investmentDao.getPositionById(positionId)
+                    ?: throw IllegalArgumentException("Position not found: $positionId")
+                val cleanNew = newSymbol.trim().uppercase()
+                require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
+                require(interestRate.isFinite() && interestRate >= 0.0) {
+                    "Interest rate must be finite and non-negative."
+                }
+                require(faceValue.isFinite() && faceValue >= 0.0) {
+                    "Face value must be finite and non-negative."
+                }
+                require(maturityDate == null || maturityDate >= startDate) {
+                    "Maturity date cannot precede start date."
+                }
+                val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
+                val curr = existing.currentPrice
+                val pnl = FinancialMathUtils.roundFiat(
+                    (curr - existing.averageBuyPrice) * existing.quantity
+                )
+                val now = System.currentTimeMillis()
+
+                investmentDao.updatePosition(
+                    existing.copy(
+                        symbol = cleanNew,
+                        name = stdName,
+                        assetType = newAssetType,
+                        currentPrice = curr,
+                        unrealizedPnl = pnl,
+                        interestRate = interestRate,
+                        startDate = startDate,
+                        maturityDate = maturityDate,
+                        compoundingFrequency = compoundingFrequency,
+                        isCumulative = isCumulative,
+                        faceValue = faceValue,
+                        payoutBankAccountId = payoutBankAccountId,
+                        updatedAt = now
+                    )
+                )
+
+                val cleanOld = existing.symbol.trim().uppercase()
+                investmentTradeDao?.updateTradeMetadataForSymbol(
+                    oldSymbol = cleanOld,
+                    newSymbol = cleanNew,
+                    newName = stdName,
+                    newAssetType = newAssetType,
+                    originalAssetType = existing.assetType
+                )
+            }
+        }
+    }
+
     suspend fun updateHoldingDetails(
         oldSymbol: String,
         newSymbol: String,

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -184,11 +183,7 @@ internal fun BrokerCashTransferSheet(
     onConfirm: (targetBankId: Long, amount: Double, isDeposit: Boolean, notes: String) -> Unit
 ) {
     var isDeposit by remember { mutableStateOf(true) }
-    var selectedBankAccountId by remember {
-        mutableLongStateOf(
-            bankAccounts.firstOrNull()?.id ?: 0L
-        )
-    }
+    var selectedBankAccountId by remember { mutableLongStateOf(0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
@@ -196,7 +191,6 @@ internal fun BrokerCashTransferSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)

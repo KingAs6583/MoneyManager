@@ -5,6 +5,7 @@ import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.AssetStatus
 import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
@@ -129,6 +130,12 @@ internal class InvestmentsAssetDelegate(
     suspend fun canEditPurchaseCost(assetId: Long): Boolean =
         assetRepository.canEditPurchaseCost(assetId)
 
+    suspend fun canEditPurchaseDate(assetId: Long): Boolean =
+        assetRepository.canEditPurchaseDate(assetId)
+
+    suspend fun getLinkedLoanIdForAsset(assetId: Long): Long? =
+        assetRepository.getLinkedLoanIdForAsset(assetId)
+
     fun updateCapitalizedAsset(
         assetId: Long,
         name: String,
@@ -143,6 +150,7 @@ internal class InvestmentsAssetDelegate(
         includeInNetWorth: Boolean,
         reserveEnvelopeId: Long?,
         notes: String,
+        purchaseDate: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         if (!isUpdateAssetInFlight.compareAndSet(false, true)) return
@@ -182,7 +190,8 @@ internal class InvestmentsAssetDelegate(
                     purity = purity,
                     includeInNetWorth = includeInNetWorth,
                     reserveEnvelopeId = reserveEnvelopeId,
-                    notes = notes.trim()
+                    notes = notes.trim(),
+                    purchaseDate = purchaseDate ?: existing.purchaseDate
                 )
                 assetRepository.updateAsset(updated)
                 onMessage("Asset \"$name\" updated successfully.")
@@ -280,7 +289,7 @@ internal class InvestmentsAssetDelegate(
                     }
                 }
                 val suffix = if (reserveWarnings > 0) {
-                    " ($reserveWarnings sinking-fund reserve transfer(s) skipped due to insufficient unallocated cash.)"
+                    " ($reserveWarnings sinking-fund reserve transfer(s) failed to allocate.)"
                 } else {
                     ""
                 }
@@ -324,6 +333,9 @@ internal class InvestmentsAssetDelegate(
     ): Pair<String, String?>? {
         val asset = assetRepository.getAssetById(schedule.assetId)
             ?: throw IllegalArgumentException("Asset not found")
+        if (asset.status != AssetStatus.ACTIVE) {
+            throw IllegalStateException("Cannot post depreciation for disposed asset '${asset.assetName}'.")
+        }
 
         val description = "Monthly Depreciation: ${asset.assetName} (Month ${schedule.periodIndex})"
         var posted = false

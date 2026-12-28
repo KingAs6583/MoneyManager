@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -153,13 +154,33 @@ class Section04LedgerCalendarRecurringUiTest {
     ) {
         composeRule.onNodeWithText(triggerText).performScrollTo().performClick()
         composeRule.waitUntil(10_000L) {
-            composeRule.onAllNodes(
-                hasText(optionText, substring = true) and hasAnyAncestor(isDialog())
-            ).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodes(
-            hasText(optionText, substring = true) and hasAnyAncestor(isDialog())
-        ).onFirst().performClick()
+        composeRule.waitForIdle()
+        val optionMatcher = hasClickAction() and
+                hasText(optionText, substring = true) and
+                hasAnyAncestor(isDialog())
+        // If the option is off-screen inside a long SelectionSheet LazyColumn (e.g. "Rent"),
+        // scroll the dialog's list to it first before tapping.
+        if (composeRule.onAllNodes(optionMatcher).fetchSemanticsNodes().isEmpty()) {
+            val dialogScrollables = composeRule.onAllNodes(
+                verticalScrollable and hasAnyAncestor(isDialog())
+            )
+            if (dialogScrollables.fetchSemanticsNodes().isNotEmpty()) {
+                runCatching { dialogScrollables.onFirst().performScrollToNode(optionMatcher) }
+            }
+        }
+        composeRule.waitUntil(10_000L) {
+            composeRule.onAllNodes(optionMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(optionMatcher).onFirst().performClick()
+        // Wait for the sheet to finish dismissing before interacting with the screen underneath
+        // so subsequent clicks cannot land on a still-open/animating bottom sheet.
+        composeRule.waitUntil(10_000L) {
+            composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
     }
 
     private fun ensureAccount(name: String, type: AccountType, subType: AccountSubType): Long =
@@ -522,6 +543,8 @@ class Section04LedgerCalendarRecurringUiTest {
         // Toggle Auto-Post OFF
         composeRule.onNodeWithText("Auto-Post Transaction").performScrollTo().performClick()
         composeRule.onNodeWithText("Save Recurring Rule").performScrollTo().performClick()
+        // Wait to return to Scheduled Rules first so we don't match the Rule Title TextField.
+        composeRule.waitForText("Scheduled Rules", timeoutMillis = 10_000L)
         composeRule.waitForText("Monthly Rent", timeoutMillis = 10_000L)
 
         // Move due date to yesterday so it appears under Due for Confirmation

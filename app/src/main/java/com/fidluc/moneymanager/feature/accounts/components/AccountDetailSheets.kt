@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +37,7 @@ internal fun MoveToEnvelopeSheet(
     onDismiss: () -> Unit,
     onConfirm: (envelopeId: Long, amount: Double, notes: String) -> Unit
 ) {
-    var selectedEnvelopeId by remember { mutableLongStateOf(envelopes.firstOrNull()?.id ?: 0L) }
+    var selectedEnvelopeId by remember { mutableLongStateOf(0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
@@ -47,8 +45,6 @@ internal fun MoveToEnvelopeSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -115,10 +111,11 @@ internal fun MoveToEnvelopeSheet(
 @Composable
 internal fun TransferToAccountSheet(
     otherAccounts: List<AccountEntity>,
+    isCreditCardPayment: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (targetId: Long, amount: Double, notes: String) -> Unit
+    onConfirm: (accountId: Long, amount: Double, notes: String) -> Unit
 ) {
-    var selectedTargetId by remember { mutableLongStateOf(otherAccounts.firstOrNull()?.id ?: 0L) }
+    var selectedTargetId by remember { mutableLongStateOf(0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
@@ -126,35 +123,33 @@ internal fun TransferToAccountSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Transfer to Another Account",
+                text = if (isCreditCardPayment) "Pay Card Bill" else "Transfer to Another Account",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
 
             val selectedAcc = otherAccounts.firstOrNull { it.id == selectedTargetId }
             SearchableBottomSheetSelector(
-                label = "Destination Account",
+                label = if (isCreditCardPayment) "Pay From Account" else "Destination Account",
                 items = otherAccounts,
                 selectedItem = selectedAcc,
                 onSelect = { selectedTargetId = it.id },
                 itemLabel = { it.name },
                 itemSecondaryLabel = { it.currency },
                 itemKey = { it.id },
-                searchPlaceholder = "Search destination account...",
-                placeholder = "Select Destination Account"
+                searchPlaceholder = if (isCreditCardPayment) "Search bank or cash account..." else "Search destination account...",
+                placeholder = if (isCreditCardPayment) "Select Pay From Account" else "Select Destination Account"
             )
 
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
-                label = { Text("Transfer Amount") },
+                label = { Text(if (isCreditCardPayment) "Payment Amount" else "Transfer Amount") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -162,7 +157,7 @@ internal fun TransferToAccountSheet(
             OutlinedTextField(
                 value = notesText,
                 onValueChange = { notesText = it },
-                label = { Text("Transfer Memo (Optional)") },
+                label = { Text(if (isCreditCardPayment) "Payment Memo (Optional)" else "Transfer Memo (Optional)") },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -177,7 +172,10 @@ internal fun TransferToAccountSheet(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
-                Text("Execute Transfer", fontWeight = FontWeight.Bold)
+                Text(
+                    if (isCreditCardPayment) "Pay Bill" else "Execute Transfer",
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             Spacer(modifier = Modifier.height(20.dp))

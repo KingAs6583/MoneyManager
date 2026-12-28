@@ -78,6 +78,7 @@ internal fun CapitalizedAssetIdentityFields(
     onCostChange: (String) -> Unit,
     isEditMode: Boolean,
     canEditCost: Boolean,
+    canEditPurchaseDate: Boolean = true,
     purchaseTimestamp: Long,
     onOpenDatePicker: () -> Unit
 ) {
@@ -112,38 +113,47 @@ internal fun CapitalizedAssetIdentityFields(
         modifier = Modifier.fillMaxWidth()
     )
 
-    if (!isEditMode) {
-        OutlinedCard(
-            onClick = onOpenDatePicker,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
+    val isDateEditable = !isEditMode || canEditPurchaseDate
+    OutlinedCard(
+        onClick = { if (isDateEditable) onOpenDatePicker() },
+        enabled = isDateEditable,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isDateEditable) "Purchase Date" else "Purchase Date (Locked)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = DateUtils.formatDate(purchaseTimestamp, LocalDateFormat.current),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDateEditable) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!isDateEditable) {
                     Text(
-                        text = "Purchase Date",
+                        text = "Locked because depreciation entries have been posted",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = DateUtils.formatDate(purchaseTimestamp, LocalDateFormat.current),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
                 }
-                Icon(
-                    imageVector = Icons.Default.DateRange,
-                    contentDescription = "Select Purchase Date",
-                    tint = MaterialTheme.colorScheme.primary
-                )
             }
+            Icon(
+                imageVector = Icons.Default.DateRange,
+                contentDescription = if (isDateEditable) "Select Purchase Date" else "Purchase Date locked",
+                tint = if (isDateEditable) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            )
         }
     }
 }

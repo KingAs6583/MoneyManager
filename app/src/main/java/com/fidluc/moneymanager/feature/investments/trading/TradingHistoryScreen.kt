@@ -41,7 +41,6 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
@@ -73,18 +72,14 @@ fun TradingHistoryScreen(
     onNavigateToContractNote: (tradeId: Long) -> Unit = {}
 ) {
     val orderBookTrades by viewModel.orderBookState.collectAsStateWithLifecycle()
-    val swingTrades by viewModel.swingTradesState.collectAsStateWithLifecycle()
     val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
 
     var selectedTimeframe by remember { mutableStateOf(TradingTimeframe.ALL_TIME) }
     var selectedFilter by remember { mutableStateOf(TradeFilterMode.ALL) }
     var selectedBrokerId by remember { mutableStateOf<Long?>(null) }
 
-    val allTrades = remember(orderBookTrades, swingTrades) {
-        val tradeMap = mutableMapOf<Long, InvestmentTradeEntity>()
-        orderBookTrades.forEach { tradeMap[it.id] = it }
-        swingTrades.forEach { tradeMap[it.id] = it }
-        tradeMap.values.sortedByDescending { it.exitTimestamp ?: it.tradeTimestamp }
+    val allTrades = remember(orderBookTrades) {
+        orderBookTrades.sortedByDescending { it.exitTimestamp ?: it.tradeTimestamp }
     }
 
     val timeframeTrades by produceState(
@@ -132,7 +127,7 @@ fun TradingHistoryScreen(
         isStandalone = true,
         topBar = {
             DrilldownTopBar(
-                title = "Trading Journal & P&L",
+                title = "Trading History & P&L",
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {

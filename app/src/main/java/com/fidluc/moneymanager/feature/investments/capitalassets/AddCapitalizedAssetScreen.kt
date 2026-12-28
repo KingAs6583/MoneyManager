@@ -26,6 +26,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +82,9 @@ fun AddCapitalizedAssetScreen(
     assetId: Long? = null,
     existingAsset: AssetHoldingEntity? = null,
     canEditCost: Boolean = false,
+    canEditPurchaseDate: Boolean = false,
+    linkedLoanId: Long? = null,
+    onNavigateToEditLoan: (Long) -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
     onUpdate: ((
         name: String,
@@ -94,7 +98,8 @@ fun AddCapitalizedAssetScreen(
         purity: String,
         includeInNetWorth: Boolean,
         reserveEnvelopeId: Long?,
-        notes: String
+        notes: String,
+        purchaseDate: Long?
     ) -> Unit)? = null,
     onConfirm: (
         name: String,
@@ -179,12 +184,7 @@ fun AddCapitalizedAssetScreen(
         )
     }
     var selectedBankAccountId by remember { mutableStateOf<Long?>(null) }
-    var selectedLoanAccountId by remember {
-        mutableStateOf(
-            if (initialLoanCounterpartyName.isNotBlank() || initialPaymentOption != null) null
-            else loanAccounts.firstOrNull()?.id
-        )
-    }
+    var selectedLoanAccountId by remember { mutableStateOf<Long?>(null) }
     var newLoanName by remember { mutableStateOf(initialLoanCounterpartyName) }
     var downPaymentText by remember { mutableStateOf("") }
     var financedText by remember {
@@ -418,9 +418,43 @@ fun AddCapitalizedAssetScreen(
                 onCostChange = { costText = it },
                 isEditMode = isEditMode,
                 canEditCost = canEditCost,
+                canEditPurchaseDate = canEditPurchaseDate,
                 purchaseTimestamp = purchaseTimestamp,
                 onOpenDatePicker = { showDatePicker = true }
             )
+
+            if (isEditMode && linkedLoanId != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Financed via Linked Loan",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Edit interest rate, tenure, EMI due day, or notes on the loan screen.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { onNavigateToEditLoan(linkedLoanId) }) {
+                            Text("Edit Loan", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
 
             val currentCategory = selectedCategory
             if (currentCategory == AssetCategory.GOLD || currentCategory == AssetCategory.REAL_ESTATE) {
@@ -590,6 +624,27 @@ fun AddCapitalizedAssetScreen(
                             }
 
                             if (showOptionalLoanTerms) {
+                                val formatter =
+                                    com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter.current
+                                val principalPreview = when (paymentOption) {
+                                    "LOAN" -> (costText.toDoubleOrNull()
+                                        ?: 0.0) + (frictionalText.toDoubleOrNull() ?: 0.0)
+
+                                    "SPLIT" -> financedText.toDoubleOrNull() ?: 0.0
+                                    else -> 0.0
+                                }
+                                if (principalPreview > 0.0) {
+                                    Text(
+                                        text = "Financed Principal: ${
+                                            formatter.format(
+                                                principalPreview
+                                            )
+                                        }",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -599,6 +654,10 @@ fun AddCapitalizedAssetScreen(
                                         onValueChange = { loanInterestRateText = it },
                                         label = "Interest Rate (%)",
                                         placeholder = "e.g. 9.5",
+                                        singleLine = true,
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                        ),
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
@@ -606,6 +665,10 @@ fun AddCapitalizedAssetScreen(
                                         onValueChange = { loanTenureMonthsText = it },
                                         label = "Tenure (Months)",
                                         placeholder = "e.g. 60",
+                                        singleLine = true,
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                        ),
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -633,6 +696,10 @@ fun AddCapitalizedAssetScreen(
                                         onValueChange = { loanPaymentDueDayText = it },
                                         label = "EMI Due Day (1-31)",
                                         placeholder = "e.g. 5",
+                                        singleLine = true,
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                        ),
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
@@ -640,7 +707,37 @@ fun AddCapitalizedAssetScreen(
                                         onValueChange = { loanEmiAmountText = it },
                                         label = "EMI Amount (Opt.)",
                                         placeholder = "Auto / custom",
+                                        singleLine = true,
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                        ),
                                         modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                val rateVal = loanInterestRateText.toDoubleOrNull() ?: 0.0
+                                val tenureVal = loanTenureMonthsText.trim().toIntOrNull() ?: 0
+                                if (principalPreview > 0.0 && tenureVal > 0 && rateVal >= 0.0) {
+                                    val estEmi =
+                                        if (loanInterestTypeName == InterestCalculationType.FLAT.name) {
+                                            val totalInterest =
+                                                principalPreview * (rateVal / 100.0) * (tenureVal / 12.0)
+                                            (principalPreview + totalInterest) / tenureVal
+                                        } else {
+                                            val monthlyRate = (rateVal / 100.0) / 12.0
+                                            if (monthlyRate <= 0.0) principalPreview / tenureVal
+                                            else {
+                                                val factor = Math.pow(
+                                                    1.0 + monthlyRate,
+                                                    tenureVal.toDouble()
+                                                )
+                                                principalPreview * monthlyRate * factor / (factor - 1.0)
+                                            }
+                                        }
+                                    Text(
+                                        text = "Est. Monthly EMI: ${formatter.format(estEmi)} ($tenureVal mo)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -839,7 +936,8 @@ fun AddCapitalizedAssetScreen(
                                 effectiveUsefulLifeMonths,
                                 selectedDepreciationMethod,
                                 qty, unitText.ifBlank { "Units" }, purityText, includeInNetWorth,
-                                if (enableSinkingFund) selectedEnvelopeId else null, notes
+                                if (enableSinkingFund) selectedEnvelopeId else null, notes,
+                                if (canEditPurchaseDate) purchaseTimestamp else null
                             )
                         }
                         return@Button

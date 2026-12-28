@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -570,7 +571,26 @@ class StatsTabsDeepUiTest {
         // Return to Trends (remains scrolled on the expanded row) and exercise Custom Period A vs Period B
         composeRule.onNodeWithText("Trends").performClick()
         composeRule.waitForText("Top Expenses")
-        scrollToText("Custom A vs B")
+        // Scroll ComparePeriodsCard fully below the sticky tab bar so "Custom A vs B" is never
+        // clipped above the viewport when clicked (scrollToText skips scrolling if partially composed).
+        if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+            runCatching {
+                scrollables.onFirst().performScrollToNode(hasText("COMPARE PERIODS"))
+            }
+            composeRule.waitForIdle()
+            val tabBottom = composeRule.onNodeWithText("Trends")
+                .fetchSemanticsNode().boundsInRoot.bottom
+            repeat(3) {
+                val btnBounds = composeRule.onAllNodesWithText("Custom A vs B")
+                    .fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: return@repeat
+                if (btnBounds.top >= tabBottom + 8f) return@repeat
+                scrollables.onFirst().performTouchInput {
+                    swipeDown(startY = top + height * 0.30f, endY = top + height * 0.55f)
+                }
+                composeRule.waitForIdle()
+            }
+        }
+        composeRule.waitForText("Custom A vs B")
         composeRule.onNodeWithText("Custom A vs B").performClick()
 
         composeRule.waitForText("Select Period A")

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
@@ -92,6 +93,7 @@ data class AccountCategorySlicesTabUiState(
 data class AccountAuxiliaryPickersUiState(
     val activeEnvelopes: List<EnvelopeEntity> = emptyList(),
     val otherAccounts: List<AccountEntity> = emptyList(),
+    val payFromBankAccounts: List<AccountEntity> = emptyList(),
     val expenseCategories: List<AccountEntity> = emptyList()
 )
 
@@ -420,9 +422,23 @@ class AccountDetailViewModel(
         envelopeRepository.observeActiveEnvelopes(),
         accountRepository.observeAllActiveAccounts()
     ) { envelopes, allAccounts ->
+        val filteredOthers = allAccounts.filter { acc ->
+            acc.id != accountId &&
+                    !acc.isInternalSecurityAccount() &&
+                    (acc.type == AccountType.ASSET || acc.type == AccountType.LIABILITY) &&
+                    acc.subType != AccountSubType.RECEIVABLE &&
+                    acc.subType != AccountSubType.PAYABLE
+        }
+        val liquidBanks = allAccounts.filter { acc ->
+            acc.id != accountId &&
+                    !acc.isInternalSecurityAccount() &&
+                    acc.type == AccountType.ASSET &&
+                    (acc.subType == AccountSubType.BANK || acc.subType == AccountSubType.CASH)
+        }
         AccountAuxiliaryPickersUiState(
             activeEnvelopes = envelopes,
-            otherAccounts = allAccounts.filter { it.id != accountId && (it.type == AccountType.ASSET || it.type == AccountType.LIABILITY) },
+            otherAccounts = filteredOthers,
+            payFromBankAccounts = liquidBanks,
             expenseCategories = allAccounts.filter { it.type == AccountType.EXPENSE }
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -520,6 +536,29 @@ class AccountDetailViewModel(
                 _userMessage.trySend("Transfer completed successfully.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to complete transfer")
+            }
+        }
+    }
+
+    fun payCreditCardBill(
+        fromBankAccountId: Long,
+        amount: Double,
+        notes: String
+    ) {
+        viewModelScope.launch {
+            try {
+                require(fromBankAccountId > 0L) { "Please select a source bank or cash account." }
+                require(amount.isFinite() && amount > 0.0) { "Payment amount must be greater than zero." }
+                transactionRepository.recordTransfer(
+                    amount = amount,
+                    fromAccountId = fromBankAccountId,
+                    toAccountId = accountId,
+                    description = notes.ifBlank { "Credit Card Bill Payment" },
+                    notes = notes
+                )
+                _userMessage.trySend("Card bill payment recorded successfully.")
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to record card bill payment")
             }
         }
     }

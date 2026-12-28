@@ -314,18 +314,17 @@ fun TransactionDetailScreen(
             }
         } else {
             val (totalDebit, isIncome, isExpense) = remember(transaction, uiState.accountMap) {
-                var debit = 0.0
+                val displayAmount =
+                    com.fidluc.moneymanager.core.ui.components.JournalDisplayResolver
+                        .resolveDisplayAmount(legs = transaction.legs, viewingAccountId = null)
                 var inc = false
                 var exp = false
                 for (leg in transaction.legs) {
-                    if (leg.entryType == EntryType.DEBIT) {
-                        debit += leg.amount
-                    }
                     val type = uiState.accountMap[leg.accountId]?.type
                     if (type == AccountType.INCOME) inc = true
                     if (type == AccountType.EXPENSE) exp = true
                 }
-                Triple(debit, inc, exp)
+                Triple(displayAmount, inc, exp)
             }
             val (amountPrefix, amountColor) = when {
                 isIncome -> "+" to finColors.income
@@ -832,7 +831,7 @@ fun TransactionDetailScreen(
                                                 text = formatter.format(split.amount),
                                                 style = MaterialTheme.financialTypography.small,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = finColors.walletBlue
                                             )
                                         }
                                     }
@@ -860,7 +859,7 @@ fun TransactionDetailScreen(
                                                 text = formatter.format(split.amount),
                                                 style = MaterialTheme.financialTypography.small,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = finColors.walletBlue
                                             )
                                         }
                                     }
@@ -880,7 +879,8 @@ fun TransactionDetailScreen(
                 ) {
                     if (transaction.journal.sourceType == SourceType.STATEMENT_IMPORT &&
                         !transaction.journal.isVoided &&
-                        transaction.legs.size == 2
+                        transaction.legs.size == 2 &&
+                        transaction.journal.linkedAssetId == null
                     ) {
                         OutlinedButton(
                             onClick = { showEditRuleSheet = true },

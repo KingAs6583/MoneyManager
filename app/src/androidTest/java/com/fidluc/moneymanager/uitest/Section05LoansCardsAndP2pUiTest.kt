@@ -261,7 +261,11 @@ class Section05LoansCardsAndP2pUiTest {
         // Verify Collateral switch is present
         composeRule.onNodeWithText("COLLATERAL / SECURITY").performScrollTo().assertIsDisplayed()
 
-        // Select destination account HDFC Bank and save
+        // Select destination account HDFC Bank and save.
+        // Scroll the outer vertical container past the bank chip card first because
+        // performScrollTo() directly on a chip inside Row.horizontalScroll can stop at
+        // the inner horizontal scrollable while the chip is still off-screen vertically.
+        composeRule.onNodeWithText("LOAN DATES").performScrollTo()
         composeRule.onNodeWithText("HDFC Bank").performScrollTo().performClick()
         composeRule.onNodeWithText("Save Loan Setup").performClick()
 

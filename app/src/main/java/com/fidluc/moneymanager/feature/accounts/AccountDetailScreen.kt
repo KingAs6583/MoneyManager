@@ -382,14 +382,20 @@ fun AccountDetailScreen(
         )
     }
 
-    // Modal: Transfer to Another Account
+    // Modal: Transfer to Another Account / Pay Card Bill
     if (showAccountTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
+        val isCardPayment = headerState.isCreditCard
         TransferToAccountSheet(
-            otherAccounts = pickersState.otherAccounts,
+            otherAccounts = if (isCardPayment) pickersState.payFromBankAccounts else pickersState.otherAccounts,
+            isCreditCardPayment = isCardPayment,
             onDismiss = { showAccountTransferSheet = false },
             onConfirm = { targetId, amount, notes ->
-                viewModel.transferToAccount(targetId, amount, notes)
+                if (isCardPayment) {
+                    viewModel.payCreditCardBill(targetId, amount, notes)
+                } else {
+                    viewModel.transferToAccount(targetId, amount, notes)
+                }
                 showAccountTransferSheet = false
             }
         )

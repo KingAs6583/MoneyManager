@@ -80,9 +80,12 @@ interface AssetDao {
      */
     @Query(
         """
-        SELECT * FROM depreciation_schedules 
-        WHERE is_executed = 0 AND period_timestamp <= :upToTimestamp 
-        ORDER BY period_timestamp ASC
+        SELECT ds.* FROM depreciation_schedules ds
+        INNER JOIN asset_holdings a ON a.id = ds.asset_id
+        WHERE ds.is_executed = 0
+          AND ds.period_timestamp <= :upToTimestamp
+          AND a.status = 'ACTIVE'
+        ORDER BY ds.period_timestamp ASC
     """
     )
     fun observePendingSchedules(upToTimestamp: Long): Flow<List<DepreciationScheduleEntity>>

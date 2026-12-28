@@ -211,12 +211,12 @@ SECTIONS = [
                 "View modes: Day (default) | Month (shows SQLite carry-over balance) | All Time (person accounts only; initial cap = 200 rows)\n"
                 "Tabs: Transactions | Category Slices\n"
                 "Header actions: expandable card ('To Envelope', 'Transfer', 'Pay Card Bill' / 'Record Payment') | 3-dot ('Edit Account', 'Transfer to Account', 'Capitalize as Asset', 'Import Statement', 'Share Statement' for person accounts)",
-                "1. Open an account's Detail screen and confirm it opens in default 'Day' mode (with date picker dialog on tapping the period label).\n"
+                "1. Open a regular account's Detail screen and confirm it opens in default 'Day' mode (with date picker dialog on tapping the period label).\n"
                 "2. Switch to 'Month' mode and verify opening/carry-over balance matches prior-month ending balance.\n"
                 "3. Switch to 'Category Slices' sub-tab and verify category breakdown bars and '% of total account activity'.\n"
-                "4. On an account with > 200 transactions, verify 'Load More Transactions' button appears at the bottom when hasMore is true.\n"
-                "5. Expand AccountDetailHeaderCard to check quick actions ('To Envelope', 'Transfer', 'Pay Card Bill', 'Record Payment') and top-bar 3-dot menu options.\n"
-                "6. (Person account via Archived Items/direct route) Confirm 'All Time' chip renders only when isPersonAccount is true and hides carry-over header.\n"
+                "4. Expand AccountDetailHeaderCard to check quick actions ('To Envelope', 'Transfer', 'Pay Card Bill', 'Record Payment') and top-bar 3-dot menu options.\n"
+                "5. Open a person account with > 200 transactions (e.g., via Archived Items/direct route), confirm 'All Time' chip renders only when isPersonAccount is true and hides carry-over header.\n"
+                "6. Select 'All Time' on that person account and verify tapping 'Load More Transactions' loads additional rows when hasMore is true.\n"
                 "7. Verify compact period stepper pills in PeriodSummaryHeader and 34.dp circular chevron pills in CategoryDetailScreen.",
                 "Default 'Day' mode and 'Month' mode display accurate SQLite carry-over balance; 'Category Slices' reconciles cleanly; 'Load More Transactions' paginates when hasMore is true. 'All Time' is scoped to person accounts only. Period chevrons stay compact and aligned.",
                 "Medium",
@@ -1714,6 +1714,14 @@ LABEL_IGNORE_PATTERNS = (
     r"^DEFAULT_CHANNEL_ID$",
     r"^FORCE_(?:SAVED|UPLOADED|NOTIFIED)$",
     r"^Total Split: 100\.0%$",
+    r"^\+[0-9,]+$",
+    r"^\d+ matching transactions? \(\d+ skipped\)$",
+    r"^Apply Backfill \(\d+ entr(?:y|ies)\)$",
+    r"^Est\. interest saved: \.\.\.$",
+    r"^Underfunded by \.\.\.$",
+    r"^Skip transactions already linked\.\.\.$",
+    r"^Salary \(INCOME\)$",
+    r"^Safety Buffer$",
 )
 
 

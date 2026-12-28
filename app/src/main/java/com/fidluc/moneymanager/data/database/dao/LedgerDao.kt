@@ -46,6 +46,9 @@ interface LedgerDao {
     @Query("SELECT * FROM envelope_transactions WHERE journal_entry_id = :journalId")
     suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity>
 
+    @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId AND movement_source != 'BACKFILL'")
+    suspend fun deleteNonBackfillEnvelopeTransactionsByJournalId(journalId: Long)
+
     @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId")
     suspend fun deleteEnvelopeTransactionsByJournalId(journalId: Long)
 
@@ -450,7 +453,7 @@ interface LedgerDao {
         updateJournalEntry(journal.copy(id = journalId, updatedAt = System.currentTimeMillis()))
 
         deleteLedgerEntriesByJournalId(journalId)
-        deleteEnvelopeTransactionsByJournalId(journalId)
+        deleteNonBackfillEnvelopeTransactionsByJournalId(journalId)
 
         val legsWithId = ArrayList<LedgerEntryEntity>(legs.size)
         val notesBuilder = StringBuilder()

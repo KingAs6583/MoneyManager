@@ -22,14 +22,21 @@ fun TransferAccountSelectorCard(
     onToAccountSelected: (Long) -> Unit,
     onAddNewAccountClick: (field: String) -> Unit
 ) {
+    val selectedToAccount = transferAccounts.find { it.id == selectedToAccountId }
+    val isCardBillPayment = selectedToAccount?.subType == AccountSubType.CREDIT_CARD
+    val fromAccounts = if (isCardBillPayment) {
+        transferAccounts.filter { it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH }
+    } else {
+        transferAccounts
+    }
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TransactionBottomSheetSelector(
-            label = "From Account",
-            items = transferAccounts,
-            selectedItem = transferAccounts.find { it.id == selectedFromAccountId },
+            label = if (isCardBillPayment) "Pay From Account" else "From Account",
+            items = fromAccounts,
+            selectedItem = fromAccounts.find { it.id == selectedFromAccountId },
             onSelect = { onFromAccountSelected(it.id) },
             itemLabel = { it.name },
             itemKey = { it.id },

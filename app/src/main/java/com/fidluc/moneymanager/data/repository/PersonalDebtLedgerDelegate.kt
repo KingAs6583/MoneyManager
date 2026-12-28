@@ -140,7 +140,8 @@ internal class PersonalDebtLedgerDelegate(
                     accountId = debt.accountId,
                     amount = roundedAmount,
                     entryType = EntryType.DEBIT,
-                    notes = cleanNotes
+                    notes = cleanNotes,
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.BAD_DEBT_RECOVERY_REINSTATEMENT
                 ),
                 LedgerEntryEntity(
                     journalId = 0,
@@ -163,7 +164,8 @@ internal class PersonalDebtLedgerDelegate(
                     accountId = debt.accountId,
                     amount = roundedAmount,
                     entryType = EntryType.CREDIT,
-                    notes = cleanNotes
+                    notes = cleanNotes,
+                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.BAD_DEBT_RECOVERY_REINSTATEMENT
                 )
             )
 

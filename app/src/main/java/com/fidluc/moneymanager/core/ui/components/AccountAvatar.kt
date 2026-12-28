@@ -37,7 +37,12 @@ fun AccountAvatar(
         }
     }
     val initialColor = remember(backgroundColor) {
-        if (backgroundColor.luminance() > 0.179f) PetrolLightOnSurface else Color.White
+        val bgLum = backgroundColor.luminance()
+        val darkLum = PetrolLightOnSurface.luminance()
+        val whiteLum = 1.0f
+        val contrastWithDark = (maxOf(bgLum, darkLum) + 0.05f) / (minOf(bgLum, darkLum) + 0.05f)
+        val contrastWithWhite = (maxOf(bgLum, whiteLum) + 0.05f) / (minOf(bgLum, whiteLum) + 0.05f)
+        if (contrastWithDark >= contrastWithWhite) PetrolLightOnSurface else Color.White
     }
 
     Box(

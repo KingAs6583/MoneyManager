@@ -253,8 +253,22 @@ fun CreateEnvelopeScreen(
                                 val previousType = selectedEnvelopeType
                                 selectedEnvelopeType = type
                                 if (previousType != type) {
-                                    if (type != EnvelopeType.DEBT_PAYOFF && type != EnvelopeType.ASSET_RESERVE) {
-                                        linkedAccountId = null
+                                    when (type) {
+                                        EnvelopeType.DEBT_PAYOFF -> {
+                                            val valid = linkedAccountId?.let { id ->
+                                                allAccounts.any { it.id == id && it.type == AccountType.LIABILITY }
+                                            } ?: false
+                                            if (!valid) linkedAccountId = null
+                                        }
+
+                                        EnvelopeType.ASSET_RESERVE -> {
+                                            val valid = linkedAccountId?.let { id ->
+                                                allAccounts.any { it.id == id && it.subType == AccountSubType.PHYSICAL_ASSET }
+                                            } ?: false
+                                            if (!valid) linkedAccountId = null
+                                        }
+
+                                        else -> linkedAccountId = null
                                     }
                                     if (type != EnvelopeType.RESERVE) {
                                         floorText = ""

@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -139,9 +140,12 @@ fun RecordTradeScreen(
 
     var selectedSinkingFundAssetId by remember { mutableStateOf(initialSinkingFundAssetId) }
     var selectedBrokerId by remember {
-        mutableLongStateOf(
-            initialBrokerId ?: brokerAccounts.firstOrNull()?.id ?: 0L
-        )
+        mutableLongStateOf(initialBrokerId ?: 0L)
+    }
+    LaunchedEffect(initialBrokerId) {
+        if (initialBrokerId != null && initialBrokerId > 0L) {
+            selectedBrokerId = initialBrokerId
+        }
     }
 
     var symbol by remember(initialSymbol) {
@@ -510,7 +514,25 @@ fun RecordTradeScreen(
                         )
                         FilterChip(
                             selected = isNewScripMode,
-                            onClick = { isNewScripMode = true },
+                            onClick = {
+                                if (!isNewScripMode) {
+                                    isNewScripMode = true
+                                    symbol = ""
+                                    companyName = ""
+                                    assetType = "EQUITY"
+                                    priceText = ""
+                                    quantityText = ""
+                                    amountText = ""
+                                    exitPriceText = ""
+                                    notes = ""
+                                    customBrokerageText = ""
+                                    customSttText = ""
+                                    customStampDutyText = ""
+                                    customExchangeText = ""
+                                    customGstText = ""
+                                    customDpChargesText = ""
+                                }
+                            },
                             label = { Text("New Scrip / Ticker", fontSize = 11.sp) }
                         )
                     }
@@ -557,21 +579,44 @@ fun RecordTradeScreen(
                 searchPlaceholder = "Search demat account...",
                 placeholder = "Select Demat Account"
             )
+            val safeCharges = if (finalTotalCharges.isFinite()) finalTotalCharges else 0.0
+            val editOriginalOutflow = if (editingTrade != null &&
+                editingTrade.accountId == selectedBrokerId &&
+                editingTrade.tradeType != TradeType.SELL &&
+                editingTrade.tradeStatus != com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED
+            ) {
+                (editingTrade.quantity * editingTrade.entryPrice) + editingTrade.totalCharges
+            } else {
+                0.0
+            }
+            val effectiveBrokerBalance = selectedBrokerBalance + editOriginalOutflow
             val requiredBuyOutflow =
                 if (mode == TradeEntryMode.BUY_HOLDING || mode == TradeEntryMode.OPEN_SWING) {
-                    (qty * entryPrice) + finalTotalCharges
+                    (qty * entryPrice) + safeCharges
                 } else {
                     0.0
                 }
-            if (selectedBrokerId > 0L && requiredBuyOutflow > 0.0 && selectedBrokerBalance + 0.001 < requiredBuyOutflow) {
+            if (selectedBrokerId > 0L && requiredBuyOutflow > 0.0 && effectiveBrokerBalance + 0.001 < requiredBuyOutflow) {
+                val shortfall = (requiredBuyOutflow - effectiveBrokerBalance).coerceAtLeast(0.0)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = finColors.gold.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Insufficient broker balance (short by ${formatter.format(shortfall)}). Available: ${
+                            formatter.format(effectiveBrokerBalance)
+                        }, Needed: ${formatter.format(requiredBuyOutflow)}. Transfer funds from Bank first to avoid a negative wallet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = finColors.gold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            } else if (selectedBrokerId > 0L && requiredBuyOutflow <= 0.0 && effectiveBrokerBalance <= 0.001) {
                 Text(
-                    text = "Warning: Wallet balance (${formatter.format(selectedBrokerBalance)}) is lower than ${
-                        formatter.format(
-                            requiredBuyOutflow
-                        )
-                    }. Transfer funds from Bank first so this wallet doesn't go negative.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = finColors.gold
+                    text = "Broker cash balance is ${formatter.format(effectiveBrokerBalance)}. Add funds before placing a buy trade.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -735,6 +780,19 @@ fun RecordTradeScreen(
                     text = "Please enter valid non-negative numbers in the charges breakdown.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
+                )
+            }
+            if (brokerAccounts.isEmpty()) {
+                Text(
+                    text = "No demat / brokerage cash wallet found. Create one first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else if (selectedBrokerId <= 0L) {
+                Text(
+                    text = "Select a Demat Cash Wallet to enable saving this trade.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 

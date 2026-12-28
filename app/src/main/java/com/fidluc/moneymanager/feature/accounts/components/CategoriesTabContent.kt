@@ -50,7 +50,8 @@ fun CategoriesTabContent(
     var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: Expenses, 1: Income, -1: All
     var expandAllSignal by remember { mutableStateOf<Boolean?>(null) }
 
-    val activeNodes = when (categoryFilterIndex) {
+    val effectiveFilterIndex = if (searchQuery.isNotBlank()) -1 else categoryFilterIndex
+    val activeNodes = when (effectiveFilterIndex) {
         0 -> uiState.expenseCategoryNodes
         1 -> uiState.incomeCategoryNodes
         else -> uiState.expenseCategoryNodes + uiState.incomeCategoryNodes
@@ -195,7 +196,7 @@ fun CategoriesTabContent(
                     )
                 }
             }
-        } else if (categoryFilterIndex == -1) {
+        } else if (effectiveFilterIndex == -1) {
             if (uiState.expenseCategoryNodes.isNotEmpty()) {
                 item(key = "section_exp_header") {
                     SectionHeader(

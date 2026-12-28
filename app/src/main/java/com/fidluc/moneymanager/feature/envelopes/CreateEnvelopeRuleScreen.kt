@@ -217,8 +217,24 @@ fun CreateEnvelopeRuleScreen(
             }
 
             // Allocation Value Input
-            val excludeRuleId = existingRule?.id ?: 0L
-            val existingActivePctSum = remember(allRules, selectedCategory?.id, excludeRuleId) {
+            val excludeRuleId = remember(
+                existingRule?.id,
+                allRules,
+                selectedCategory?.id,
+                selectedTargetEnvelope?.id
+            ) {
+                existingRule?.id ?: allRules.firstOrNull {
+                    it.isActive &&
+                            it.incomeCategoryId == selectedCategory?.id &&
+                            it.envelopeId == selectedTargetEnvelope?.id
+                }?.id ?: 0L
+            }
+            val existingActivePctSum = remember(
+                allRules,
+                selectedCategory?.id,
+                selectedTargetEnvelope?.id,
+                excludeRuleId
+            ) {
                 val catId = selectedCategory?.id ?: return@remember 0.0
                 allRules
                     .filter {

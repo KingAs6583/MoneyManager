@@ -626,6 +626,7 @@ class DebtLoanRepository(
             val now = System.currentTimeMillis()
             val principal = kotlin.math.abs(debtLoanDao.getOutstandingBalance(accountId))
                 .takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val initialStatus = if (principal <= 0.005) DebtStatus.SETTLED else DebtStatus.ACTIVE
             val entity = DebtLoanEntity(
                 accountId = accountId,
                 counterpartyName = cleanCounterparty,
@@ -633,7 +634,7 @@ class DebtLoanRepository(
                 principalAmount = principal,
                 interestRate = 0.0,
                 startDate = now,
-                status = DebtStatus.ACTIVE,
+                status = initialStatus,
                 updatedAt = now
             )
             val newId = debtLoanDao.insertDebtLoan(entity)

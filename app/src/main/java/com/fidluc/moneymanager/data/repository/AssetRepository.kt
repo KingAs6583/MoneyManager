@@ -285,6 +285,24 @@ class AssetRepository(
         creditLegs.size == 1 && hasAssetDebit
     }
 
+    suspend fun canEditPurchaseDate(assetId: Long): Boolean = withContext(ioDispatcher) {
+        val asset = assetDao.getAssetById(assetId) ?: return@withContext false
+        asset.status == AssetStatus.ACTIVE && assetDao.getExecutedScheduleCount(assetId) == 0
+    }
+
+    suspend fun getLinkedLoanIdForAsset(assetId: Long): Long? = withContext(ioDispatcher) {
+        val dDao = debtLoanDao ?: return@withContext null
+        val asset = assetDao.getAssetById(assetId) ?: return@withContext null
+        val capJournal = ledgerDao?.getCapitalizationJournalForAccount(asset.accountId, assetId)
+        val creditLegs = capJournal?.legs?.filter { it.entryType == EntryType.CREDIT }
+            ?: return@withContext null
+        for (leg in creditLegs) {
+            val debt = dDao.getDebtLoanByAccountId(leg.accountId)
+            if (debt != null) return@withContext debt.id
+        }
+        null
+    }
+
     suspend fun updateAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
         runInTransaction {
             val existing = assetDao.getAssetById(asset.id)
@@ -293,43 +311,67 @@ class AssetRepository(
                 com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(asset.purchaseCost)
             val costChanged = existing != null &&
                     kotlin.math.abs(roundedNewCost - existing.purchaseCost) > 0.001
+            val purchaseDateChanged = existing != null &&
+                    existing.purchaseDate != asset.purchaseDate
 
             if (costChanged) {
                 require(canEditPurchaseCost(asset.id)) {
                     "Purchase cost is locked because depreciation, disposal, or split financing entries exist."
                 }
                 require(roundedNewCost > 0.0) { "Purchase cost must be positive" }
+            }
+            if (purchaseDateChanged) {
+                require(canEditPurchaseDate(asset.id)) {
+                    "Purchase date is locked because depreciation entries or disposal exist."
+                }
+            }
 
+            if ((costChanged || purchaseDateChanged) && ledgerDao != null) {
                 val capJournal =
-                    ledgerDao?.getCapitalizationJournalForAccount(existing.accountId, existing.id)
+                    ledgerDao.getCapitalizationJournalForAccount(existing.accountId, existing.id)
                 if (capJournal != null) {
-                    val otherDebits = capJournal.legs
-                        .filter { it.entryType == EntryType.DEBIT && it.accountId != existing.accountId }
-                        .sumOf { it.amount }
-                    val newCreditTotal =
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                            roundedNewCost + otherDebits
-                        )
-                    val updatedLegs = capJournal.legs.map { leg ->
-                        when {
-                            leg.entryType == EntryType.DEBIT && leg.accountId == existing.accountId ->
-                                leg.copy(amount = roundedNewCost)
-
-                            leg.entryType == EntryType.CREDIT ->
-                                leg.copy(amount = newCreditTotal)
-
-                            else -> leg
-                        }
-                    }
                     val existingCreditLegs = capJournal.legs.filter {
                         it.entryType == EntryType.CREDIT
                     }
+                    val updatedLegs = if (costChanged) {
+                        val otherDebits = capJournal.legs
+                            .filter { it.entryType == EntryType.DEBIT && it.accountId != existing.accountId }
+                            .sumOf { it.amount }
+                        val newCreditTotal =
+                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                roundedNewCost + otherDebits
+                            )
+                        capJournal.legs.map { leg ->
+                            when {
+                                leg.entryType == EntryType.DEBIT && leg.accountId == existing.accountId ->
+                                    leg.copy(amount = roundedNewCost)
+
+                                leg.entryType == EntryType.CREDIT ->
+                                    leg.copy(amount = newCreditTotal)
+
+                                else -> leg
+                            }
+                        }
+                    } else {
+                        capJournal.legs
+                    }
+                    val updatedJournal = capJournal.journal.copy(
+                        description = if (costChanged) "Acquisition & Capitalization: $stdName" else capJournal.journal.description,
+                        timestamp = if (purchaseDateChanged) asset.purchaseDate else capJournal.journal.timestamp
+                    )
                     ledgerDao.updateBalancedTransaction(
                         journalId = capJournal.journal.id,
-                        journal = capJournal.journal.copy(description = "Capitalized Asset: $stdName"),
+                        journal = updatedJournal,
                         legs = updatedLegs
                     )
-                    if (existingCreditLegs.isNotEmpty() && debtLoanDao != null) {
+                    if (costChanged && existingCreditLegs.isNotEmpty() && debtLoanDao != null) {
+                        val otherDebits = capJournal.legs
+                            .filter { it.entryType == EntryType.DEBIT && it.accountId != existing.accountId }
+                            .sumOf { it.amount }
+                        val newCreditTotal =
+                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                roundedNewCost + otherDebits
+                            )
                         for (oldLeg in existingCreditLegs) {
                             val delta =
                                 com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
@@ -362,6 +404,18 @@ class AssetRepository(
                             }
                         }
                     }
+                    if (purchaseDateChanged && existingCreditLegs.size == 1 && debtLoanDao != null) {
+                        val linkedDebt =
+                            debtLoanDao.getDebtLoanByAccountId(existingCreditLegs.first().accountId)
+                        if (linkedDebt != null && linkedDebt.startDate == existing.purchaseDate) {
+                            debtLoanDao.updateDebtLoan(
+                                linkedDebt.copy(
+                                    startDate = asset.purchaseDate,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
                 }
             }
 
@@ -379,12 +433,14 @@ class AssetRepository(
             )
             assetDao.updateAsset(finalAsset)
 
+            val canRegenSchedules = assetDao.getExecutedScheduleCount(asset.id) == 0
+
             if (costChanged ||
-                (existing != null && (
+                ((purchaseDateChanged || (existing != null && (
                         existing.salvageValue != finalAsset.salvageValue ||
                                 existing.usefulLifeMonths != finalAsset.usefulLifeMonths ||
                                 existing.depreciationMethod != finalAsset.depreciationMethod
-                        ) && assetDao.getExecutedScheduleCount(asset.id) == 0)
+                        ))) && canRegenSchedules)
             ) {
                 assetDao.deletePendingSchedulesByAssetId(asset.id)
                 val newSchedules = buildDepreciationSchedules(
@@ -934,6 +990,7 @@ class AssetRepository(
             } else {
                 AssetStatus.SOLD
             }
+            assetDao.deletePendingSchedulesByAssetId(assetId)
             assetDao.updateAsset(
                 asset.copy(
                     status = newStatus,

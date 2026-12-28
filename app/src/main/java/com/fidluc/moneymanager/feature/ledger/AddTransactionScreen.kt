@@ -118,6 +118,8 @@ fun AddTransactionScreen(
     var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedLinkedAssetId by rememberSaveable { mutableStateOf(prefilledAssetId) }
     var selectedExpenseCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedToAssetAccountId by rememberSaveable { mutableStateOf(prefilledToAccountId) }
+    var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
     var splitParticipants by rememberSaveable(
         stateSaver = androidx.compose.runtime.saveable.listSaver(
@@ -152,14 +154,12 @@ fun AddTransactionScreen(
         selectedTaxAccountId = null
         showAdditionalDetails = false
         selectedEnvelopeId = null
+        selectedToAssetAccountId = null
+        selectedIncomeCategoryId = null
+        selectedExpenseCategoryId = null
         if (newIndex != 1) {
             isSplitEnabled = false
             splitParticipants = emptyList()
-        }
-        if (newIndex == 1 && selectedExpenseCategoryId != null) {
-            selectedEnvelopeId = viewModel.getDefaultEnvelopeForExpenseCategory(
-                selectedExpenseCategoryId!!
-            )
         }
         if (newIndex != 1 && prefilledAssetId == null) {
             selectedLinkedAssetId = null
@@ -193,14 +193,18 @@ fun AddTransactionScreen(
 
     // Amount State - preserved across navigation/recomposition
     var amountText by rememberSaveable { mutableStateOf("") }
+    var lastAppliedCalculatorResult by rememberSaveable { mutableStateOf<Double?>(null) }
 
     LaunchedEffect(calculatorResult) {
-        if (calculatorResult != null && calculatorResult > 0.0) {
+        if (calculatorResult == null) {
+            lastAppliedCalculatorResult = null
+        } else if (calculatorResult > 0.0 && calculatorResult != lastAppliedCalculatorResult) {
             amountText = if (calculatorResult % 1.0 == 0.0) {
                 calculatorResult.toLong().toString()
             } else {
                 String.format(java.util.Locale.US, "%.2f", calculatorResult)
             }
+            lastAppliedCalculatorResult = calculatorResult
             onClearCalculatorResult()
         }
     }
@@ -218,8 +222,6 @@ fun AddTransactionScreen(
 
     // Account & Category selections (null by default - blank default requirement)
     var selectedAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var selectedToAssetAccountId by rememberSaveable { mutableStateOf(prefilledToAccountId) }
-    var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var incomeAllocationPreview by remember { mutableStateOf<IncomeAllocationPreview?>(null) }
 
     LaunchedEffect(
@@ -583,7 +585,19 @@ fun AddTransactionScreen(
                 selectedAssetAccountId = selectedAssetAccountId,
                 onSelectAssetAccount = { selectedAssetAccountId = it },
                 selectedToAssetAccountId = selectedToAssetAccountId,
-                onSelectToAssetAccount = { selectedToAssetAccountId = it },
+                onSelectToAssetAccount = { targetId ->
+                    selectedToAssetAccountId = targetId
+                    val target = transferAccounts.find { it.id == targetId }
+                    if (target?.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD) {
+                        val currentFrom = transferAccounts.find { it.id == selectedAssetAccountId }
+                        if (currentFrom != null &&
+                            currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.BANK &&
+                            currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.CASH
+                        ) {
+                            selectedAssetAccountId = null
+                        }
+                    }
+                },
                 selectedIncomeCategoryId = selectedIncomeCategoryId,
                 onSelectIncomeCategory = { selectedIncomeCategoryId = it },
                 selectedExpenseCategoryId = selectedExpenseCategoryId,

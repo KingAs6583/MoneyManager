@@ -84,12 +84,7 @@ fun LiquidateAssetScreen(
     var selectedType by remember { mutableStateOf("SOLD") } // "SOLD", "SCRAPPED", "DONATED"
     var grossPriceText by remember { mutableStateOf("") }
     var sellingFeeText by remember { mutableStateOf("") }
-    var selectedAccountId by remember { mutableStateOf(destinationAccounts.firstOrNull()?.id) }
-    LaunchedEffect(destinationAccounts) {
-        if (selectedAccountId == null && destinationAccounts.isNotEmpty()) {
-            selectedAccountId = destinationAccounts.first().id
-        }
-    }
+    var selectedAccountId by remember { mutableStateOf<Long?>(null) }
     var notesText by remember { mutableStateOf("") }
 
     val netBookValue = asset?.netBookValue ?: 0.0

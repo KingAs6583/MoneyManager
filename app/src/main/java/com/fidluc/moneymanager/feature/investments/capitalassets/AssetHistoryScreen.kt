@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Info
@@ -60,7 +62,10 @@ fun AssetHistoryScreen(
     viewModel: InvestmentsViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
-    onNavigateToEditAsset: (assetId: Long) -> Unit = {}
+    onNavigateToEditAsset: (assetId: Long) -> Unit = {},
+    onNavigateToRepair: (assetId: Long) -> Unit = {},
+    onNavigateToLiquidate: (assetId: Long) -> Unit = {},
+    onNavigateToLinkedLoan: (loanId: Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val dateFormatPattern = LocalDateFormat.current
@@ -89,24 +94,33 @@ fun AssetHistoryScreen(
     }
     val executedCount = remember(schedules) { schedules.count { it.isExecuted } }
     val now = remember { System.currentTimeMillis() }
-    val pendingDueSchedules = remember(schedules, now) {
-        schedules.filter { !it.isExecuted && it.periodTimestamp <= now }
+    val assetEntity = assetWithSchedules?.asset
+    val isDisposed =
+        assetEntity != null && assetEntity.status != com.fidluc.moneymanager.data.database.model.AssetStatus.ACTIVE
+    val pendingDueSchedules = remember(schedules, now, isDisposed) {
+        if (isDisposed) emptyList() else schedules.filter { !it.isExecuted && it.periodTimestamp <= now }
     }
 
-    val assetName = assetBookValue?.name ?: assetWithSchedules?.asset?.assetName ?: "Asset"
+    val assetName = assetBookValue?.name ?: assetEntity?.assetName ?: "Asset"
     val purchaseCost =
-        assetBookValue?.purchaseCost ?: assetWithSchedules?.asset?.purchaseCost ?: 0.0
+        assetBookValue?.purchaseCost ?: assetEntity?.purchaseCost ?: 0.0
     val accumulatedDeprec = remember(assetBookValue, schedules) {
         assetBookValue?.accumulatedDepreciation
             ?: schedules.filter { it.isExecuted }.sumOf { it.depreciationAmount }
     }
-    val netBookValue = assetBookValue?.netBookValue
-        ?: (purchaseCost - accumulatedDeprec).coerceAtLeast(0.0)
+    val netBookValue = when {
+        isDisposed -> 0.0
+        assetBookValue != null -> assetBookValue.netBookValue
+        else -> (purchaseCost - accumulatedDeprec).coerceAtLeast(0.0)
+    }
 
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showGoldInfoSheet by remember { mutableStateOf(false) }
     var showUpdateRateSheet by remember { mutableStateOf(false) }
-    val assetEntity = assetWithSchedules?.asset
+    var linkedLoanId by remember(assetId) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(assetId) {
+        linkedLoanId = viewModel.getLinkedLoanIdForAsset(assetId)
+    }
     val isGoldAsset = assetEntity?.category == AssetCategory.GOLD
     val isRealEstateAsset = assetEntity?.category == AssetCategory.REAL_ESTATE
     val isMarketValuedAsset = isGoldAsset || isRealEstateAsset
@@ -160,14 +174,42 @@ fun AssetHistoryScreen(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
-                            TopBarOverflowMenuItem(
-                                text = "Edit Asset",
-                                icon = Icons.Default.Edit,
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onNavigateToEditAsset(assetId)
-                                }
-                            )
+                            if (!isDisposed) {
+                                TopBarOverflowMenuItem(
+                                    text = "Edit Asset",
+                                    icon = Icons.Default.Edit,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToEditAsset(assetId)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Log Service / Repair",
+                                    icon = Icons.Default.Build,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToRepair(assetId)
+                                    }
+                                )
+                                TopBarOverflowMenuItem(
+                                    text = "Liquidate / Dispose",
+                                    icon = Icons.Default.Delete,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToLiquidate(assetId)
+                                    }
+                                )
+                            }
+                            linkedLoanId?.let { loanId ->
+                                TopBarOverflowMenuItem(
+                                    text = "View / Edit Linked Loan",
+                                    icon = Icons.Outlined.Info,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateToLinkedLoan(loanId)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -246,7 +288,11 @@ fun AssetHistoryScreen(
                         )
                     }
                     InfoIconButton(
-                        topic = HelpTopic.ASSET_DEPRECIATION_VS_REPAIR,
+                        topic = if (selectedTabIndex == 0) {
+                            HelpTopic.ASSET_REPLACEMENT_SINKING_FUND
+                        } else {
+                            HelpTopic.ASSET_DEPRECIATION_VS_REPAIR
+                        },
                         compact = true
                     )
                 }
@@ -262,6 +308,7 @@ fun AssetHistoryScreen(
                         accumulatedDeprec = accumulatedDeprec,
                         netBookValue = netBookValue,
                         dateFormatPattern = dateFormatPattern,
+                        isDisposed = isDisposed,
                         onApproveSingle = { viewModel.approveDepreciation(it) },
                         onApproveAll = { viewModel.approveAllPendingDepreciation(it) },
                         modifier = Modifier.weight(1f)

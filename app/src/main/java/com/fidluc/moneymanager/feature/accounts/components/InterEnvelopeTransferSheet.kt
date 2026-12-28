@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -130,19 +128,18 @@ fun InterEnvelopeTransferSheet(
                     } else {
                         envelopes
                     }
-                    if (pickerSearchQuery.isBlank()) candidates
+                    val trimmedPickerQuery = pickerSearchQuery.trim()
+                    if (trimmedPickerQuery.isEmpty()) candidates
                     else candidates.filter {
-                        it.envelopeName.contains(pickerSearchQuery, ignoreCase = true) ||
-                                it.envelopeType.name.contains(pickerSearchQuery, ignoreCase = true)
+                        it.envelopeName.contains(trimmedPickerQuery, ignoreCase = true) ||
+                                it.envelopeType.name.contains(trimmedPickerQuery, ignoreCase = true)
                     }
                 }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .navigationBarsPadding()
-                        .imePadding(),
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -208,7 +205,7 @@ fun InterEnvelopeTransferSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No envelopes match '$pickerSearchQuery'",
+                                text = "No envelopes match '${pickerSearchQuery.trim()}'",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -317,7 +314,6 @@ fun InterEnvelopeTransferSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .imePadding()
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {

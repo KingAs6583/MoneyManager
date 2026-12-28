@@ -57,6 +57,7 @@ internal fun AssetDepreciationScheduleTab(
     accumulatedDeprec: Double,
     netBookValue: Double,
     dateFormatPattern: String,
+    isDisposed: Boolean = false,
     onApproveSingle: (DepreciationScheduleEntity) -> Unit,
     onApproveAll: (List<DepreciationScheduleEntity>) -> Unit,
     modifier: Modifier = Modifier
@@ -138,7 +139,24 @@ internal fun AssetDepreciationScheduleTab(
             }
         }
 
-        if (pendingDueSchedules.size > 1) {
+        if (isDisposed) {
+            item(key = "disposed_notice") {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Asset disposed — depreciation schedule has stopped. No further entries can be posted.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
+        if (!isDisposed && pendingDueSchedules.size > 1) {
             item(key = "batch_depreciation_action") {
                 var showBatchConfirmDialog by remember { mutableStateOf(false) }
                 Button(
@@ -161,7 +179,7 @@ internal fun AssetDepreciationScheduleTab(
                 if (showBatchConfirmDialog) {
                     ConfirmationDialog(
                         title = "Post All Due Depreciation",
-                        message = "Post ${pendingDueSchedules.size} due depreciation entries to the ledger and allocate any linked sinking funds?",
+                        message = "Post ${pendingDueSchedules.size} due non-cash depreciation entries to the ledger? If a Replacement Sinking Fund envelope is linked, it will earmark virtual cash without moving bank money (even if unallocated pool cash goes negative).",
                         confirmButtonText = "Post All (${pendingDueSchedules.size})",
                         onConfirm = {
                             showBatchConfirmDialog = false
@@ -174,7 +192,7 @@ internal fun AssetDepreciationScheduleTab(
         }
 
         items(schedules, key = { it.id }) { schedule ->
-            val isDue = !schedule.isExecuted && schedule.periodTimestamp <= now
+            val isDue = !isDisposed && !schedule.isExecuted && schedule.periodTimestamp <= now
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = when {

@@ -84,9 +84,10 @@ class EnvelopeRepository(
             rolloverMode
         }
         try {
-            envelopeDao.createEnvelopeWithOpeningBalance(
+            val stdName = name.toStandardizedName()
+            val createdId = envelopeDao.createEnvelopeWithOpeningBalance(
                 envelope = EnvelopeEntity(
-                    name = name.toStandardizedName(),
+                    name = stdName,
                     colorHex = colorHex,
                     iconName = iconName,
                     targetMonthlyBudget = targetMonthlyBudget,
@@ -101,6 +102,10 @@ class EnvelopeRepository(
                 ),
                 initialBalance = initialBalance
             )
+            if (envelopeType == EnvelopeType.ASSET_RESERVE && linkedAccountId != null) {
+                envelopeDao.syncAssetReserveEnvelopeLink(createdId, linkedAccountId)
+            }
+            createdId
         } catch (_: SQLiteConstraintException) {
             throw IllegalArgumentException("An envelope with this name already exists.")
         }
@@ -117,12 +122,19 @@ class EnvelopeRepository(
             envelope.rolloverMode
         }
         try {
-            envelopeDao.updateEnvelope(
-                envelope.copy(
-                    name = envelope.name.toStandardizedName(),
-                    rolloverMode = enforcedRollover,
-                    updatedAt = System.currentTimeMillis()
-                )
+            val updated = envelope.copy(
+                name = envelope.name.toStandardizedName(),
+                rolloverMode = enforcedRollover,
+                updatedAt = System.currentTimeMillis()
+            )
+            envelopeDao.updateEnvelope(updated)
+            envelopeDao.syncAssetReserveEnvelopeLink(
+                envelopeId = updated.id,
+                linkedAssetAccountId = if (updated.envelopeType == EnvelopeType.ASSET_RESERVE) {
+                    updated.linkedAccountId
+                } else {
+                    null
+                }
             )
         } catch (_: SQLiteConstraintException) {
             throw IllegalArgumentException("An envelope with this name already exists.")
@@ -192,7 +204,8 @@ class EnvelopeRepository(
                     journalEntryId = journalId,
                     amount = rounded,
                     timestamp = timestamp,
-                    notes = notes
+                    notes = notes,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE
                 )
             } else {
                 null
@@ -289,33 +302,15 @@ class EnvelopeRepository(
     }
 
     suspend fun saveRule(rule: EnvelopeRuleEntity): Long = withContext(ioDispatcher) {
-        if (rule.id == 0L && rule.isActive) {
-            val existing = envelopeDao.getAllEnvelopeRules().firstOrNull {
-                it.isActive &&
-                        it.incomeCategoryId == rule.incomeCategoryId &&
-                        it.envelopeId == rule.envelopeId
-            }
-            if (existing != null) {
-                enforcePercentageLimitIfNeeded(rule, excludeRuleId = existing.id)
-                envelopeDao.updateEnvelopeRule(
-                    existing.copy(
-                        ruleType = rule.ruleType,
-                        allocationValue = rule.allocationValue,
-                        priority = rule.priority,
-                        spilloverEnvelopeId = rule.spilloverEnvelopeId,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                )
-                return@withContext existing.id
-            }
+        envelopeDao.saveRuleAtomic(rule) { r, excludeId ->
+            enforcePercentageLimitIfNeeded(r, excludeRuleId = excludeId)
         }
-        enforcePercentageLimitIfNeeded(rule, excludeRuleId = rule.id)
-        envelopeDao.insertEnvelopeRule(rule)
     }
 
     suspend fun updateRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {
-        enforcePercentageLimitIfNeeded(rule, excludeRuleId = rule.id)
-        envelopeDao.updateEnvelopeRule(rule.copy(updatedAt = System.currentTimeMillis()))
+        envelopeDao.saveRuleAtomic(rule) { r, excludeId ->
+            enforcePercentageLimitIfNeeded(r, excludeRuleId = excludeId)
+        }
     }
 
     suspend fun deleteRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {
@@ -404,7 +399,8 @@ class EnvelopeRepository(
                     journalEntryId = leg.journalId,
                     amount = signed,
                     timestamp = leg.timestamp,
-                    notes = note
+                    notes = note,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_BACKFILL
                 )
             )
         }

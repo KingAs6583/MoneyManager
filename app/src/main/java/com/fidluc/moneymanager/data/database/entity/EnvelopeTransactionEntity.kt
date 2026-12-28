@@ -65,5 +65,17 @@ data class EnvelopeTransactionEntity(
     val timestamp: Long,
 
     @ColumnInfo(name = "notes", defaultValue = "")
-    val notes: String = ""
-)
+    val notes: String = "",
+
+    @ColumnInfo(name = "movement_source", defaultValue = "SYSTEM")
+    val movementSource: String = SOURCE_MANUAL
+) {
+    companion object {
+        const val SOURCE_MANUAL = "MANUAL"
+        const val SOURCE_BACKFILL = "BACKFILL"
+        const val SOURCE_INCOME_RULE = "INCOME_RULE"
+        const val SOURCE_EXPENSE_LINK = "EXPENSE_LINK"
+        const val SOURCE_TRANSFER = "TRANSFER"
+        const val SOURCE_SYSTEM = "SYSTEM"
+    }
+}

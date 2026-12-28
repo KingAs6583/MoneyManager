@@ -158,7 +158,8 @@ internal class LedgerTransactionUpdateHelper(
                     journalEntryId = journalId,
                     amount = -grossTotal,
                     timestamp = timestamp,
-                    notes = sanitizedDesc
+                    notes = sanitizedDesc,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
                 )
             )
         } else {

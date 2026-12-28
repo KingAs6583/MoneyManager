@@ -142,7 +142,7 @@ interface EnvelopeDao {
     @Query("SELECT * FROM envelope_transactions WHERE journal_entry_id = :journalId")
     suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity>
 
-    @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId AND transfer_to_envelope_id IS NULL AND amount > 0.0")
+    @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId AND transfer_to_envelope_id IS NULL AND amount > 0.0 AND movement_source != 'BACKFILL'")
     suspend fun deleteIncomeAllocationsByJournalId(journalId: Long)
 
     /**
@@ -418,7 +418,8 @@ interface EnvelopeDao {
                     envelopeId = envelopeId,
                     amount = -roundedBalance,
                     timestamp = now,
-                    notes = if (balanceMinor > 0L) "Auto-released on archive" else "Auto-offset deficit on archive"
+                    notes = if (balanceMinor > 0L) "Auto-released on archive" else "Auto-offset deficit on archive",
+                    movementSource = EnvelopeTransactionEntity.SOURCE_SYSTEM
                 )
             )
         }
@@ -452,7 +453,8 @@ interface EnvelopeDao {
                 amount = -roundedAmount,
                 transferToEnvelopeId = toEnvelopeId,
                 timestamp = timestamp,
-                notes = notes
+                notes = notes,
+                movementSource = EnvelopeTransactionEntity.SOURCE_TRANSFER
             )
         )
 
@@ -462,7 +464,8 @@ interface EnvelopeDao {
                 amount = roundedAmount,
                 transferToEnvelopeId = fromEnvelopeId,
                 timestamp = timestamp,
-                notes = notes
+                notes = notes,
+                movementSource = EnvelopeTransactionEntity.SOURCE_TRANSFER
             )
         )
     }
@@ -473,8 +476,56 @@ interface EnvelopeDao {
     @Query("DELETE FROM envelopes WHERE id = :envelopeId AND is_archived = 1")
     suspend fun deleteArchivedEnvelopeById(envelopeId: Long): Int
 
-    @Query("DELETE FROM envelope_transactions WHERE id = :txId AND journal_entry_id IS NULL AND transfer_to_envelope_id IS NULL")
+    @Query("DELETE FROM envelope_transactions WHERE id = :txId AND movement_source = 'MANUAL' AND journal_entry_id IS NULL AND transfer_to_envelope_id IS NULL")
     suspend fun deleteManualEnvelopeTransactionById(txId: Long): Int
+
+    @Query("UPDATE asset_holdings SET reserve_envelope_id = NULL WHERE reserve_envelope_id = :envelopeId")
+    suspend fun clearAssetReserveEnvelopeLink(envelopeId: Long)
+
+    @Query("UPDATE asset_holdings SET reserve_envelope_id = :envelopeId WHERE account_id = :accountId")
+    suspend fun setAssetReserveEnvelopeLinkByAccountId(accountId: Long, envelopeId: Long)
+
+    @Transaction
+    suspend fun syncAssetReserveEnvelopeLink(envelopeId: Long, linkedAssetAccountId: Long?) {
+        clearAssetReserveEnvelopeLink(envelopeId)
+        if (linkedAssetAccountId != null) {
+            setAssetReserveEnvelopeLinkByAccountId(linkedAssetAccountId, envelopeId)
+        }
+    }
+
+    @Transaction
+    suspend fun saveRuleAtomic(
+        rule: EnvelopeRuleEntity,
+        enforceLimit: suspend (EnvelopeRuleEntity, Long) -> Unit
+    ): Long {
+        if (rule.id == 0L && rule.isActive) {
+            val existing = getAllEnvelopeRules().firstOrNull {
+                it.isActive &&
+                        it.incomeCategoryId == rule.incomeCategoryId &&
+                        it.envelopeId == rule.envelopeId
+            }
+            if (existing != null) {
+                enforceLimit(rule, existing.id)
+                updateEnvelopeRule(
+                    existing.copy(
+                        ruleType = rule.ruleType,
+                        allocationValue = rule.allocationValue,
+                        priority = rule.priority,
+                        spilloverEnvelopeId = rule.spilloverEnvelopeId,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                return existing.id
+            }
+        }
+        enforceLimit(rule, rule.id)
+        return if (rule.id == 0L) {
+            insertEnvelopeRule(rule)
+        } else {
+            updateEnvelopeRule(rule.copy(updatedAt = System.currentTimeMillis()))
+            rule.id
+        }
+    }
 
     @Query("SELECT * FROM envelopes ORDER BY order_index ASC, id ASC")
     suspend fun getAllEnvelopes(): List<EnvelopeEntity>

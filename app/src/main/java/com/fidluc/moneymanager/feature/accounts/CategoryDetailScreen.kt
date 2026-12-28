@@ -169,7 +169,8 @@ fun CategoryDetailScreen(
                         ) {
                             AccountAvatar(
                                 name = summaryState.category?.name ?: "Category",
-                                size = 42.dp
+                                size = 42.dp,
+                                customColor = if (summaryState.isIncome) finColors.income else finColors.expense
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -385,15 +386,15 @@ fun CategoryDetailScreen(
                     }
                 }
 
+                val palette = listOf(
+                    finColors.expense,
+                    finColors.income,
+                    finColors.walletBlue,
+                    finColors.gold,
+                    finColors.coral,
+                    finColors.transfer
+                )
                 item {
-                    val palette = listOf(
-                        finColors.expense,
-                        finColors.income,
-                        finColors.walletBlue,
-                        finColors.gold,
-                        finColors.coral,
-                        finColors.transfer
-                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -424,7 +425,8 @@ fun CategoryDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        summaryState.subcategories.forEach { sub ->
+                        summaryState.subcategories.forEachIndexed { idx, sub ->
+                            val segmentColor = palette[idx % palette.size]
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surface,
@@ -460,14 +462,31 @@ fun CategoryDetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        AccountAvatar(name = sub.name, size = 32.dp)
+                                        AccountAvatar(
+                                            name = sub.name,
+                                            size = 32.dp,
+                                            customColor = if (summaryState.isIncome) finColors.income else finColors.expense
+                                        )
                                         Column {
-                                            Text(
-                                                text = sub.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .background(
+                                                            segmentColor,
+                                                            androidx.compose.foundation.shape.CircleShape
+                                                        )
+                                                )
+                                                Text(
+                                                    text = sub.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
                                             Text(
                                                 text = "${
                                                     String.format(

@@ -212,6 +212,17 @@ internal object DatabaseMergeHelpers {
         return ids
     }
 
+    private fun hasColumn(reader: MergeDbReader, tableName: String, columnName: String): Boolean {
+        reader.query("PRAGMA table_info($tableName);").use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            if (nameIdx < 0) return false
+            while (c.moveToNext()) {
+                if (c.getString(nameIdx) == columnName) return true
+            }
+        }
+        return false
+    }
+
     fun readBackupEnvelopeTransactions(
         backupReader: MergeDbReader,
         journalIds: List<Long>,
@@ -223,8 +234,14 @@ internal object DatabaseMergeHelpers {
         val placeholders = journalIds.joinToString(",") { "?" }
         val args = journalIds.map { it.toString() }.toTypedArray()
         val result = mutableMapOf<Long, MutableList<EnvelopeTransactionEntity>>()
+        val hasMovementSource = hasColumn(backupReader, "envelope_transactions", "movement_source")
+        val selectCols = if (hasMovementSource) {
+            "envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes, movement_source"
+        } else {
+            "envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes"
+        }
         backupReader.query(
-            "SELECT envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes FROM envelope_transactions WHERE journal_entry_id IN ($placeholders);",
+            "SELECT $selectCols FROM envelope_transactions WHERE journal_entry_id IN ($placeholders);",
             args
         ).use { cursor ->
             val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
@@ -233,6 +250,7 @@ internal object DatabaseMergeHelpers {
             val transferIdx = cursor.getColumnIndexOrThrow("transfer_to_envelope_id")
             val tsIdx = cursor.getColumnIndexOrThrow("timestamp")
             val notesIdx = cursor.getColumnIndexOrThrow("notes")
+            val sourceIdx = if (hasMovementSource) cursor.getColumnIndex("movement_source") else -1
 
             while (cursor.moveToNext()) {
                 if (cursor.isNull(jIdIdx)) continue
@@ -252,7 +270,12 @@ internal object DatabaseMergeHelpers {
                         amount = cursor.getDouble(amtIdx),
                         transferToEnvelopeId = transferToId,
                         timestamp = cursor.getLong(tsIdx),
-                        notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
+                        notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else "",
+                        movementSource = if (sourceIdx >= 0 && !cursor.isNull(sourceIdx)) {
+                            cursor.getString(sourceIdx) ?: EnvelopeTransactionEntity.SOURCE_SYSTEM
+                        } else {
+                            EnvelopeTransactionEntity.SOURCE_SYSTEM
+                        }
                     )
                 )
             }

@@ -182,7 +182,8 @@ sealed interface AppRoutes {
         val initialAssetType: String = "EQUITY",
         val initialSymbol: String = "",
         val initialCompanyName: String = "",
-        val initialPrice: Double? = null
+        val initialPrice: Double? = null,
+        val editPositionId: Long? = null
     ) : AppRoutes
 
     @Serializable

@@ -178,14 +178,15 @@ internal object AccountHubMappers {
         nodes: List<AccountTreeNode>,
         query: String
     ): List<AccountTreeNode> {
-        if (query.isBlank()) return nodes
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) return nodes
         return nodes.mapNotNull { node ->
-            val parentMatches = node.name.contains(query, ignoreCase = true)
+            val parentMatches = node.name.contains(trimmedQuery, ignoreCase = true)
             if (parentMatches) {
                 node
             } else {
                 val matchingChildren =
-                    node.children.filter { it.name.contains(query, ignoreCase = true) }
+                    node.children.filter { it.name.contains(trimmedQuery, ignoreCase = true) }
                 if (matchingChildren.isNotEmpty()) {
                     node.copy(children = matchingChildren)
                 } else {

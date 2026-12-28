@@ -205,7 +205,16 @@ fun StandardTransactionCard(
         formatter.isStealthModeEnabled
     ) {
         val legs = transaction.legs
-        var totalDebit = 0.0
+        val totalDebit = JournalDisplayResolver.resolveDisplayAmount(
+            legs = legs,
+            viewingAccountId = viewingAccountId
+        )
+        val badDebtInfo = JournalDisplayResolver.resolveBadDebtRecoveryInfo(legs, accountMap)
+        val isP2pSplitView = JournalDisplayResolver.isP2pSplitLegView(
+            legs = legs,
+            accountMap = accountMap,
+            viewingAccountId = viewingAccountId
+        )
         var isIncome = false
         var isExpense = false
         var creditLegAccountId: Long? = null
@@ -218,7 +227,6 @@ fun StandardTransactionCard(
             val leg = legs[i]
             val account = accountMap[leg.accountId]
             if (leg.entryType == EntryType.DEBIT) {
-                totalDebit += leg.amount
                 if (debitLegAccountId == null) debitLegAccountId = leg.accountId
             } else if (leg.entryType == EntryType.CREDIT) {
                 if (creditLegAccountId == null) creditLegAccountId = leg.accountId
@@ -243,28 +251,63 @@ fun StandardTransactionCard(
             }
         }
 
-        val isTransfer = !isIncome && !isExpense
-        val sourceAccount = creditLegAccountId?.let { accountMap[it] }
-        val destAccount = debitLegAccountId?.let { accountMap[it] }
+        val effectiveDebitAccountId = when {
+            badDebtInfo != null -> badDebtInfo.depositAccountId ?: debitLegAccountId
+            isP2pSplitView && viewingAccountId != null &&
+                    JournalDisplayResolver.dominantEntryTypeForAccount(
+                        legs,
+                        viewingAccountId
+                    ) == EntryType.DEBIT ->
+                viewingAccountId
+
+            else -> debitLegAccountId
+        }
+        val effectiveCreditAccountId = when {
+            badDebtInfo != null -> badDebtInfo.incomeAccountId ?: creditLegAccountId
+            isP2pSplitView && viewingAccountId != null &&
+                    JournalDisplayResolver.dominantEntryTypeForAccount(
+                        legs,
+                        viewingAccountId
+                    ) == EntryType.CREDIT ->
+                viewingAccountId
+
+            else -> creditLegAccountId
+        }
+
+        val isTransfer = (!isIncome && !isExpense) || isP2pSplitView
+        val sourceAccount = effectiveCreditAccountId?.let { accountMap[it] }
+        val destAccount = effectiveDebitAccountId?.let { accountMap[it] }
         val sourceAcc = sourceAccount?.name ?: "Source"
         val destAcc = destAccount?.name ?: "Destination"
 
         val hasStealthIncome =
-            isIncome && incomeAccount != null && incomeAccount.displayPercentage < 100.0 && formatter.isStealthModeEnabled
+            isIncome && !isP2pSplitView && incomeAccount != null && incomeAccount.displayPercentage < 100.0 && formatter.isStealthModeEnabled
 
-        val presentation = resolveTransferPresentation(
-            isIncome = isIncome,
-            isExpense = isExpense,
-            isTransfer = isTransfer,
-            viewingAccountId = viewingAccountId,
-            debitAccountId = debitLegAccountId,
-            creditAccountId = creditLegAccountId,
-            sourceAcc = sourceAcc,
-            destAcc = destAcc,
-            viewingSubType = viewingAccountId?.let { accountMap[it]?.subType },
-            sourceSubType = sourceAccount?.subType,
-            destSubType = destAccount?.subType
-        )
+        val presentation = if (badDebtInfo != null) {
+            TransferPresentation(
+                prefix = "+",
+                colorRole = TransferColorRole.INCOME,
+                routingString = if (badDebtInfo.depositAccountId != null) {
+                    "Recovered into $destAcc"
+                } else {
+                    "Recovered"
+                }
+            )
+        } else {
+            resolveTransferPresentation(
+                isIncome = isIncome && !isP2pSplitView,
+                isExpense = isExpense && !isP2pSplitView,
+                isTransfer = isTransfer,
+                viewingAccountId = viewingAccountId,
+                debitAccountId = effectiveDebitAccountId,
+                creditAccountId = effectiveCreditAccountId,
+                sourceAcc = sourceAcc,
+                destAcc = destAcc,
+                viewingSubType = viewingAccountId?.let { accountMap[it]?.subType },
+                sourceSubType = sourceAccount?.subType,
+                destSubType = destAccount?.subType
+            )
+        }
         val effectivePrefix = presentation.prefix
         val amountColor = when (presentation.colorRole) {
             TransferColorRole.INCOME -> finColors.income
