@@ -34,7 +34,7 @@ interface LedgerAnalyticsDao {
         FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
         INNER JOIN accounts a ON l.account_id = a.id
-        LEFT JOIN envelopes e ON a.default_envelope_id = e.id
+        LEFT JOIN envelopes e ON a.default_envelope_id = e.id AND e.is_archived = 0
         WHERE a.type = 'EXPENSE' 
           AND j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
@@ -211,16 +211,57 @@ interface LedgerAnalyticsDao {
     ): Flow<List<CategoryMonthlyTuple>>
 
     /**
-     * Period cash disposition (capital deployed into investments + debt principal paid).
+     * Period cash disposition (gross cash-funded capital deployed into investments +
+     * cash-funded debt principal/card repayments). Excludes opening-balance EQUITY legs,
+     * depreciation journals, non-cash corporate actions, and credit-card refunds/cashbacks.
      */
     @Query(
         """
         SELECT
             COALESCE(SUM(CASE
-                WHEN a.type = 'ASSET' AND a.sub_type = 'SECURITY_HOLDING' AND l.entry_type = 'DEBIT'
+                WHEN a.type = 'ASSET'
+                 AND a.sub_type = 'SECURITY_HOLDING'
+                 AND l.entry_type = 'DEBIT'
+                 AND j.source_type != 'DEPRECIATION'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM ledger_entries le_eq
+                     INNER JOIN accounts a_eq ON a_eq.id = le_eq.account_id
+                     WHERE le_eq.journal_id = j.id AND a_eq.type = 'EQUITY'
+                 )
+                 AND EXISTS (
+                     SELECT 1 FROM ledger_entries le_fund
+                     INNER JOIN accounts a_fund ON a_fund.id = le_fund.account_id
+                     WHERE le_fund.journal_id = j.id
+                       AND a_fund.type = 'ASSET'
+                       AND a_fund.sub_type IN ('CASH', 'BANK', 'BROKERAGE')
+                       AND le_fund.entry_type = 'CREDIT'
+                 )
                 THEN l.amount ELSE 0.0 END), 0.0) AS invested_amount,
             COALESCE(SUM(CASE
-                WHEN a.type = 'LIABILITY' AND a.sub_type IN ('LOAN', 'CREDIT_CARD') AND l.entry_type = 'DEBIT'
+                WHEN a.type = 'LIABILITY'
+                 AND a.sub_type IN ('LOAN', 'CREDIT_CARD')
+                 AND l.entry_type = 'DEBIT'
+                 AND j.source_type != 'DEPRECIATION'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM ledger_entries le_eq
+                     INNER JOIN accounts a_eq ON a_eq.id = le_eq.account_id
+                     WHERE le_eq.journal_id = j.id AND a_eq.type = 'EQUITY'
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM ledger_entries le_exp
+                     INNER JOIN accounts a_exp ON a_exp.id = le_exp.account_id
+                     WHERE le_exp.journal_id = j.id
+                       AND a_exp.type = 'EXPENSE'
+                       AND le_exp.entry_type = 'CREDIT'
+                 )
+                 AND EXISTS (
+                     SELECT 1 FROM ledger_entries le_pay
+                     INNER JOIN accounts a_pay ON a_pay.id = le_pay.account_id
+                     WHERE le_pay.journal_id = j.id
+                       AND a_pay.type = 'ASSET'
+                       AND a_pay.sub_type IN ('CASH', 'BANK', 'BROKERAGE')
+                       AND le_pay.entry_type = 'CREDIT'
+                 )
                 THEN l.amount ELSE 0.0 END), 0.0) AS debt_paid_amount
         FROM accounts a
         INNER JOIN ledger_entries l ON a.id = l.account_id
@@ -233,6 +274,42 @@ interface LedgerAnalyticsDao {
         startTime: Long,
         endTime: Long
     ): Flow<CashDispositionTuple>
+
+    /**
+     * Monthly signed Net Worth delta (ASSET debits - credits, minus LIABILITY credits - debits)
+     * across active accounts included in net worth. Captures opening balances, equity adjustments,
+     * and asset revaluations strictly in the month they occur.
+     */
+    @Query(
+        """
+        SELECT
+            strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS monthKey,
+            COALESCE(SUM(
+                CASE
+                    WHEN a.type = 'ASSET' THEN
+                        CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                    WHEN a.type = 'LIABILITY' THEN
+                        CASE WHEN l.entry_type = 'CREDIT' THEN -l.amount ELSE l.amount END
+                    ELSE 0.0
+                END
+            ), 0.0) AS total
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
+        WHERE a.is_active = 1
+          AND a.include_in_net_worth = 1
+          AND a.type IN ('ASSET', 'LIABILITY')
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+        GROUP BY monthKey
+        HAVING ABS(total) > 0.0001
+        ORDER BY monthKey ASC
+        """
+    )
+    fun observeMonthlyNetWorthDeltaBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<MonthlyAggregationTuple>>
 
     /**
      * Largest single expense transaction in a period (spike driver for expanded Trends rows).

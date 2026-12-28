@@ -1199,4 +1199,187 @@ class DatabaseMergeEngineTest {
             liveDb.close()
         }
     }
+
+    @Test
+    fun merge_sameDevice_preservesValidSourceRuleId_andNullsDeletedRuleId() =
+        kotlinx.coroutines.runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val liveFile = tempFolder.newFile("live_rule_lineage.db")
+            val backupFile = tempFolder.newFile("backup_rule_lineage.db")
+
+            val liveDb = Room.databaseBuilder(
+                context,
+                MoneyManagerDatabase::class.java,
+                liveFile.absolutePath
+            ).build()
+            val backupDb = Room.databaseBuilder(
+                context,
+                MoneyManagerDatabase::class.java,
+                backupFile.absolutePath
+            ).build()
+            try {
+                val sharedDevice = "device-rule-test"
+                liveDb.exportMetadataDao().upsertMetadata(
+                    com.fidluc.moneymanager.data.database.entity.ExportMetadataEntity(
+                        id = 1,
+                        deviceId = sharedDevice,
+                        exportVersion = 1,
+                        exportedAt = 1000L,
+                        appVersionCode = 1
+                    )
+                )
+                backupDb.exportMetadataDao().upsertMetadata(
+                    com.fidluc.moneymanager.data.database.entity.ExportMetadataEntity(
+                        id = 1,
+                        deviceId = sharedDevice,
+                        exportVersion = 2,
+                        exportedAt = 2000L,
+                        appVersionCode = 1
+                    )
+                )
+
+                val lBank = liveDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK,
+                        updatedAt = 1000L
+                    )
+                )
+                val lIncome = liveDb.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Salary",
+                        type = AccountType.INCOME,
+                        subType = AccountSubType.INCOME_CATEGORY,
+                        updatedAt = 1000L
+                    )
+                )
+                val lEnv = liveDb.envelopeDao()
+                    .insertEnvelope(EnvelopeEntity(name = "Living", targetMonthlyBudget = 1000.0))
+                val lValidRule = liveDb.envelopeDao().insertEnvelopeRule(
+                    com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity(
+                        incomeCategoryId = lIncome,
+                        envelopeId = lEnv,
+                        ruleType = com.fidluc.moneymanager.data.database.model.RuleType.PERCENTAGE,
+                        allocationValue = 50.0
+                    )
+                )
+
+                val bBank = backupDb.accountDao().insertAccount(
+                    AccountEntity(
+                        id = lBank,
+                        name = "Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK,
+                        updatedAt = 1000L
+                    )
+                )
+                val bIncome = backupDb.accountDao().insertAccount(
+                    AccountEntity(
+                        id = lIncome,
+                        name = "Salary",
+                        type = AccountType.INCOME,
+                        subType = AccountSubType.INCOME_CATEGORY,
+                        updatedAt = 1000L
+                    )
+                )
+                val bEnv = backupDb.envelopeDao().insertEnvelope(
+                    EnvelopeEntity(
+                        id = lEnv,
+                        name = "Living",
+                        targetMonthlyBudget = 1000.0
+                    )
+                )
+                val bValidRule = backupDb.envelopeDao().insertEnvelopeRule(
+                    com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity(
+                        id = lValidRule,
+                        incomeCategoryId = bIncome,
+                        envelopeId = bEnv,
+                        ruleType = com.fidluc.moneymanager.data.database.model.RuleType.PERCENTAGE,
+                        allocationValue = 50.0
+                    )
+                )
+                val bDeletedRule = backupDb.envelopeDao().insertEnvelopeRule(
+                    com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity(
+                        id = 999L,
+                        incomeCategoryId = bIncome,
+                        envelopeId = bEnv,
+                        ruleType = com.fidluc.moneymanager.data.database.model.RuleType.PERCENTAGE,
+                        allocationValue = 10.0
+                    )
+                )
+
+                val jId = backupDb.ledgerDao().insertBalancedTransaction(
+                    JournalEntryEntity(
+                        timestamp = 5000L,
+                        description = "Paycheck",
+                        createdAt = 2000L,
+                        updatedAt = 2000L
+                    ),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bBank,
+                            amount = 1000.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bIncome,
+                            amount = 1000.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                backupDb.ledgerDao().insertEnvelopeTransactions(
+                    listOf(
+                        EnvelopeTransactionEntity(
+                            envelopeId = bEnv,
+                            journalEntryId = jId,
+                            amount = 500.0,
+                            sourceRuleId = bValidRule,
+                            timestamp = 5000L,
+                            notes = "Valid rule",
+                            movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE
+                        ),
+                        EnvelopeTransactionEntity(
+                            envelopeId = bEnv,
+                            journalEntryId = jId,
+                            amount = 100.0,
+                            sourceRuleId = bDeletedRule,
+                            timestamp = 5000L,
+                            notes = "Deleted rule",
+                            movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE
+                        )
+                    )
+                )
+                DatabaseBackupEngine.checkpointWal(backupDb)
+                backupDb.close()
+
+                val result = FileInputStream(backupFile).use { stream ->
+                    DatabaseMergeEngine.mergeDatabaseFromStream(context, liveDb, stream)
+                }
+                assertTrue(result.isSuccess)
+                val mergedEnvTxs = liveDb.openHelper.readableDatabase.query(
+                    "SELECT notes, source_rule_id FROM envelope_transactions WHERE envelope_id = ?",
+                    arrayOf<Any>(lEnv)
+                ).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            add(
+                                cursor.getString(0) to if (cursor.isNull(1)) null else cursor.getLong(
+                                    1
+                                )
+                            )
+                        }
+                    }
+                }
+                val validTx = mergedEnvTxs.first { it.first == "Valid rule" }
+                val deletedTx = mergedEnvTxs.first { it.first == "Deleted rule" }
+                assertEquals(lValidRule, validTx.second)
+                assertNull("Expected deleted rule ID to be nulled on merge", deletedTx.second)
+            } finally {
+                liveDb.close()
+            }
+        }
 }

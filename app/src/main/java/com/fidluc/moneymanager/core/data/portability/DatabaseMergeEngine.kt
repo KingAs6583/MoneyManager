@@ -16,6 +16,7 @@ import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readBa
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readJournalColumns
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readLedgerLegs
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readLiveEnvelopeIds
+import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.readLiveEnvelopeRuleIds
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.secureDeleteSessionFile
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeHelpers.tableExists
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
@@ -819,6 +820,7 @@ internal object DatabaseMergeEngine {
         var updatedCount = 0
         var skippedUnresolvedCount = 0
         val liveEnvelopeIds = readLiveEnvelopeIds(liveReader)
+        val liveEnvelopeRuleIds = readLiveEnvelopeRuleIds(liveReader)
         val hasPostingTag = hasLedgerPostingTag(backupReader)
         for (chunk in modifiedRows.chunked(MERGE_BATCH_SIZE)) {
             val chunkIds = chunk.map { it.id }
@@ -833,7 +835,8 @@ internal object DatabaseMergeEngine {
             val chunkEnvelopes = readBackupEnvelopeTransactions(
                 backupReader = backupReader,
                 journalIds = chunkIds,
-                liveEnvelopeIds = liveEnvelopeIds
+                liveEnvelopeIds = liveEnvelopeIds,
+                liveEnvelopeRuleIds = liveEnvelopeRuleIds
             )
             val unresolvedEnvelopeJournalIds = findJournalsWithUnresolvedEnvelopes(
                 backupReader = backupReader,
@@ -1047,6 +1050,8 @@ internal object DatabaseMergeEngine {
         var transactionsImported = 0
         var skippedLinkedCount = 0
         val liveEnvelopeIds = if (isSameDevice) readLiveEnvelopeIds(liveReader) else emptySet()
+        val liveEnvelopeRuleIds =
+            if (isSameDevice) readLiveEnvelopeRuleIds(liveReader) else emptySet()
         val hasPostingTag = hasLedgerPostingTag(backupReader)
         val backupJournalColumns = readJournalColumns(backupReader)
         val splitGrossTaxExpr = if ("split_gross_tax_amount" in backupJournalColumns) {
@@ -1155,7 +1160,8 @@ internal object DatabaseMergeEngine {
                 readBackupEnvelopeTransactions(
                     backupReader = backupReader,
                     journalIds = chunk,
-                    liveEnvelopeIds = liveEnvelopeIds
+                    liveEnvelopeIds = liveEnvelopeIds,
+                    liveEnvelopeRuleIds = liveEnvelopeRuleIds
                 )
             } else {
                 emptyMap()

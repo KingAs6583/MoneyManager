@@ -284,4 +284,44 @@ class StatsViewModelTest : BaseDatabaseTest() {
         val cleared = trendsViewModel.trendsUiState.first { it.customPeriodComparison == null }
         assertNull(cleared.customPeriodComparison)
     }
+
+    @Test
+    fun healthViewModel_refundOnlyActivity_setsHasFinancialActivityTrue() = runTest {
+        val bankId = accountRepository.createAccount(
+            name = "Refund Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val shoppingId = accountRepository.createAccount(
+            name = "Shopping",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        // Only a refund (CREDIT expense, DEBIT bank) in last month -> net expense -500, bank +500
+        ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = monthMidTimestamp(-1, 10),
+                description = "Store Refund"
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 500.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = shoppingId,
+                    amount = 500.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+
+        val state =
+            healthViewModel.overviewUiState.first { !it.isLoading && it.digestExpenses < 0.0 }
+        assertTrue(state.scoreBreakdown.hasFinancialActivity)
+        assertEquals(-500.0, state.digestExpenses, 0.01)
+    }
 }

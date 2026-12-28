@@ -483,6 +483,24 @@ object FiscalYearArchiveEngine {
             }
             db.execSQL(
                 """
+                DELETE FROM envelope_transactions
+                WHERE journal_entry_id IN (
+                    SELECT id FROM journal_entries
+                    WHERE (timestamp < ? OR timestamp > ?)
+                      AND NOT (
+                          is_voided = 1
+                          AND id IN (
+                              SELECT reversal_of_id FROM journal_entries
+                              WHERE timestamp BETWEEN ? AND ?
+                                AND reversal_of_id IS NOT NULL
+                          )
+                      )
+                );
+                """.trimIndent(),
+                arrayOf<Any>(fyStartMillis, fyEndMillis, fyStartMillis, fyEndMillis)
+            )
+            db.execSQL(
+                """
                 DELETE FROM ledger_entries
                 WHERE journal_id IN (
                     SELECT id FROM journal_entries

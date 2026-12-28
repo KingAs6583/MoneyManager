@@ -323,7 +323,12 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     Spacer(modifier = Modifier.height(2.dp))
                     val holdingStr = when {
                         !analytics.hasMeasuredHoldingDuration -> "N/A"
-                        analytics.avgHoldingDays < 1.0 -> "Intraday"
+                        analytics.avgHoldingDays <= 0.0 -> "Intraday"
+                        analytics.avgHoldingDays < 1.0 -> String.format(
+                            Locale.US,
+                            "%.1f Hrs",
+                            analytics.avgHoldingDays * 24.0
+                        )
                         else -> String.format(
                             Locale.US,
                             "%.1f Days",

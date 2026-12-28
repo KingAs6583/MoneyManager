@@ -110,13 +110,15 @@ interface InvestmentDao {
     @Query(
         """
         SELECT 
-            COALESCE(SUM(quantity * average_buy_price), 0.0) AS totalCostBasis,
-            COALESCE(SUM(quantity * current_price), 0.0) AS totalCurrentValue,
-            MIN(start_date) AS earliestBuyDate,
+            COALESCE(SUM(ip.quantity * ip.average_buy_price), 0.0) AS totalCostBasis,
+            COALESCE(SUM(ip.quantity * ip.current_price), 0.0) AS totalCurrentValue,
+            MIN(ip.start_date) AS earliestBuyDate,
             COUNT(*) AS holdingCount
-        FROM investment_positions
-        WHERE intent_tag = 'LONG_TERM'
-        AND quantity > 0
+        FROM investment_positions ip
+        INNER JOIN accounts a ON a.id = ip.account_id
+        WHERE a.is_active = 1
+          AND ip.intent_tag = 'LONG_TERM'
+          AND ip.quantity > 0
     """
     )
     fun observeLongTermHoldingsSummary(): Flow<LongTermSummaryTuple>

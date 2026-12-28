@@ -528,4 +528,78 @@ class ExcelWorkbookGeneratorTest {
                 db.close()
             }
         }
+
+    @Test
+    fun generateFiscalYearWorkbook_includesEquityRowsInBalanceSheet_andPreservesNetWorthFormula() =
+        runBlocking {
+            val dbFile = tempFolder.newFile("fy_equity_bs.db")
+            val db = Room.databaseBuilder(
+                androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+                MoneyManagerDatabase::class.java,
+                dbFile.absolutePath
+            ).build()
+            try {
+                val fyStart = 1_711_929_600_000L
+                val fyEnd = fyStart + 365L * 86_400_000L - 1L
+                val bankId = db.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Main Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
+                )
+                val eqId = db.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Opening Balances Equity",
+                        type = AccountType.EQUITY,
+                        subType = AccountSubType.CAPITAL
+                    )
+                )
+                db.ledgerDao().insertBalancedTransaction(
+                    JournalEntryEntity(timestamp = fyStart + 1_000L, description = "Opening"),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bankId,
+                            amount = 50_000.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = eqId,
+                            amount = 50_000.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+
+                val outFile = tempFolder.newFile("fy_equity_bs.xlsx")
+                FileOutputStream(outFile).use { out ->
+                    ExcelWorkbookGenerator.generateFiscalYearWorkbook(
+                        database = db,
+                        startTime = fyStart,
+                        endTime = fyEnd,
+                        outputStream = out
+                    )
+                }
+
+                outFile.readSpreadsheet {
+                    val rows = mutableListOf<List<String?>>()
+                    sheet("Balance_Sheet") {
+                        forEachRow { row -> rows.add(row.toList()) }
+                    }
+                    val equityRow =
+                        rows.firstOrNull { it.getOrNull(0) == "Opening Balances Equity" }
+                    assertEquals("EQUITY", equityRow?.getOrNull(1))
+                    assertEquals(50_000.0, equityRow?.getOrNull(2)?.toDoubleOrNull() ?: 0.0, 0.01)
+                    val totalEquityRow = rows.firstOrNull { it.getOrNull(0) == "Total Equity" }
+                    assertTrue("Expected Total Equity row", totalEquityRow != null)
+                    val netWorthRow =
+                        rows.firstOrNull { it.getOrNull(0) == "Net Worth (Assets - Liabilities)" }
+                    assertTrue("Expected Net Worth row", netWorthRow != null)
+                }
+            } finally {
+                db.close()
+            }
+        }
 }

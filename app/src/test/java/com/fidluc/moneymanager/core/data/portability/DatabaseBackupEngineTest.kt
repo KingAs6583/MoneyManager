@@ -315,4 +315,48 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                 stats.journalEntriesCount
             )
         }
+
+    @Test
+    fun verifyDatabaseIntegrity_rejectsMissingEnvelopeV1Columns() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tempDbFile = File.createTempFile("validator_missing_col_", ".db", context.cacheDir)
+        try {
+            val fileDb = androidx.room.Room.databaseBuilder(
+                context,
+                com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
+                tempDbFile.absolutePath
+            ).build()
+            fileDb.openHelper.writableDatabase.query("SELECT 1").close()
+            fileDb.close()
+
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                tempDbFile.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+            ).use { sqlite ->
+                sqlite.execSQL("PRAGMA foreign_keys = OFF")
+                sqlite.execSQL("CREATE TABLE envelopes_legacy AS SELECT id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at FROM envelopes")
+                sqlite.execSQL("DROP TABLE envelopes")
+                sqlite.execSQL("ALTER TABLE envelopes_legacy RENAME TO envelopes")
+
+                sqlite.execSQL("CREATE TABLE envelope_transactions_legacy AS SELECT id, envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes, movement_source FROM envelope_transactions")
+                sqlite.execSQL("DROP TABLE envelope_transactions")
+                sqlite.execSQL("ALTER TABLE envelope_transactions_legacy RENAME TO envelope_transactions")
+            }
+
+            val (valid, reason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                file = tempDbFile,
+                requireExportMetadata = false
+            )
+            assertFalse("Expected validator to reject missing v1 columns", valid)
+            assertTrue(
+                "Expected error message to mention missing columns, got: $reason",
+                reason.contains("floor_amount") || reason.contains("source_rule_id")
+            )
+        } finally {
+            tempDbFile.delete()
+            File("${tempDbFile.absolutePath}-wal").delete()
+            File("${tempDbFile.absolutePath}-shm").delete()
+        }
+    }
 }

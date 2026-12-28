@@ -153,9 +153,19 @@ fun AddSecurityPositionScreen(
     var isCumulative by remember(editingPosition?.id) {
         mutableStateOf(editingPosition?.isCumulative ?: true)
     }
+    var tenureMonthsEdited by remember(editingPosition?.id) {
+        mutableStateOf(false)
+    }
+    var startDateEdited by remember(editingPosition?.id) {
+        mutableStateOf(false)
+    }
     var faceValueText by remember(editingPosition?.id) {
         mutableStateOf(
-            editingPosition?.faceValue?.takeIf { it > 0.0 }?.toString() ?: "1000"
+            if (editingPosition != null) {
+                if (editingPosition.faceValue == 0.0) "0" else editingPosition.faceValue.toString()
+            } else {
+                "1000"
+            }
         )
     }
     var selectedPayoutBankAccountId by remember(editingPosition?.id) {
@@ -205,7 +215,9 @@ fun AddSecurityPositionScreen(
         val tenureValid = !isFixedIncome || tenureMonthsText.isBlank() ||
                 (tenureMonthsText.trim().toIntOrNull()?.let { it > 0 } == true)
         val faceValueValid = !isBond || faceValueText.isBlank() ||
-                (faceValueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true)
+                (faceValueText.toDoubleOrNull()?.let {
+                    it.isFinite() && (it > 0.0 || (isEditMode && it == 0.0 && editingPosition.faceValue == 0.0))
+                } == true)
         val feeValid = isOpeningBalance || isFixedIncome || brokerageFeeText.isBlank() ||
                 (brokerageFeeText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
         val taxValid = isOpeningBalance || isFixedIncome || taxesText.isBlank() ||
@@ -286,7 +298,10 @@ fun AddSecurityPositionScreen(
                     interestRateText = interestRateText,
                     onInterestRateChange = { interestRateText = it },
                     tenureMonthsText = tenureMonthsText,
-                    onTenureMonthsChange = { tenureMonthsText = it },
+                    onTenureMonthsChange = {
+                        tenureMonthsText = it
+                        tenureMonthsEdited = true
+                    },
                     compoundingFrequency = compoundingFrequency,
                     onCompoundingFrequencyChange = { compoundingFrequency = it },
                     compoundingOptions = compoundingOptions,
@@ -294,7 +309,8 @@ fun AddSecurityPositionScreen(
                     onIsCumulativeChange = { isCumulative = it },
                     bankAccounts = bankAccounts,
                     selectedPayoutBankAccountId = selectedPayoutBankAccountId,
-                    onSelectPayoutBankAccount = { selectedPayoutBankAccountId = it }
+                    onSelectPayoutBankAccount = { selectedPayoutBankAccountId = it },
+                    isEditMode = isEditMode
                 )
 
                 isBond -> BondFieldsSection(
@@ -307,7 +323,11 @@ fun AddSecurityPositionScreen(
                     buyPriceText = buyPriceText,
                     onBuyPriceChange = { buyPriceText = it },
                     tenureMonthsText = tenureMonthsText,
-                    onTenureMonthsChange = { tenureMonthsText = it }
+                    onTenureMonthsChange = {
+                        tenureMonthsText = it
+                        tenureMonthsEdited = true
+                    },
+                    isEditMode = isEditMode
                 )
 
                 else -> SecurityEquityFieldsSection(
@@ -381,6 +401,11 @@ fun AddSecurityPositionScreen(
                             ?: return@Button)
 
                     if (editingPosition != null) {
+                        val effectiveMaturityDate = if (!tenureMonthsEdited && !startDateEdited) {
+                            editingPosition.maturityDate
+                        } else {
+                            maturityDate
+                        }
                         val faceVal =
                             faceValueText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
                                 ?: editingPosition.faceValue
@@ -392,7 +417,7 @@ fun AddSecurityPositionScreen(
                                 selectedAssetType,
                                 rate,
                                 startTimestamp,
-                                maturityDate,
+                                effectiveMaturityDate,
                                 compoundingFrequency,
                                 isCumulative,
                                 faceVal,
@@ -522,7 +547,12 @@ fun AddSecurityPositionScreen(
             state = datePickerState,
             onDismissRequest = { showDatePicker = false },
             onConfirm = {
-                datePickerState.selectedDateMillis?.let { startTimestamp = it }
+                datePickerState.selectedDateMillis?.let { picked ->
+                    if (picked != startTimestamp) {
+                        startTimestamp = picked
+                        startDateEdited = true
+                    }
+                }
                 showDatePicker = false
             }
         )

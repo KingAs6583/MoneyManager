@@ -147,7 +147,7 @@ fun AccountDetailScreen(
                                     )
                                 }
                                 TopBarOverflowMenuItem(
-                                    text = "Transfer to Account",
+                                    text = if (headerState.isCreditCard) "Pay Card Bill" else "Transfer to Account",
                                     icon = Icons.Filled.SwapHoriz,
                                     onClick = {
                                         showOverflowMenu = false

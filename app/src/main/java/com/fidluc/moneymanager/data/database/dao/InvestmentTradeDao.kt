@@ -38,6 +38,26 @@ interface InvestmentTradeDao {
         originalAssetType: String? = null
     )
 
+    @Query(
+        """
+        UPDATE investment_trades
+        SET symbol = :newSymbol, company_name = :newName, asset_type = :newAssetType
+        WHERE account_id = :accountId
+          AND UPPER(TRIM(intent_tag)) = UPPER(TRIM(:intentTag))
+          AND UPPER(TRIM(symbol)) = UPPER(TRIM(:oldSymbol))
+          AND (:originalAssetType IS NULL OR TRIM(:originalAssetType) = '' OR UPPER(TRIM(asset_type)) = UPPER(TRIM(:originalAssetType)))
+        """
+    )
+    suspend fun updateTradeMetadataForPosition(
+        accountId: Long,
+        intentTag: String,
+        oldSymbol: String,
+        newSymbol: String,
+        newName: String,
+        newAssetType: String,
+        originalAssetType: String? = null
+    )
+
     @Delete
     suspend fun deleteTrade(trade: InvestmentTradeEntity)
 
@@ -104,8 +124,9 @@ interface InvestmentTradeDao {
 
     @Query(
         """
-        SELECT COALESCE(SUM(net_pnl), 0.0) FROM investment_trades 
-        WHERE intent_tag = 'TRADING' AND trade_status = 'CLOSED'
+        SELECT COALESCE(SUM(t.net_pnl), 0.0) FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.intent_tag = 'TRADING' AND t.trade_status = 'CLOSED'
     """
     )
     fun observeTotalRealizedNetPnl(): Flow<Double>
@@ -130,17 +151,41 @@ interface InvestmentTradeDao {
     @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING'")
     fun observeTradingChargesPaidByAccount(accountId: Long): Flow<Double>
 
-    @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl > 0.005")
+    @Query(
+        """
+        SELECT COUNT(*) FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.intent_tag = 'TRADING' AND t.trade_status = 'CLOSED' AND t.net_pnl > 0.005
+        """
+    )
     fun observeWinningTradesCount(): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl > 0.005")
     fun observeWinningTradesCountByAccount(accountId: Long): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl < -0.005")
+    @Query(
+        """
+        SELECT COUNT(*) FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.intent_tag = 'TRADING' AND t.trade_status = 'CLOSED' AND t.net_pnl < -0.005
+        """
+    )
     fun observeLosingTradesCount(): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING' AND trade_status = 'CLOSED' AND net_pnl < -0.005")
     fun observeLosingTradesCountByAccount(accountId: Long): Flow<Int>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.intent_tag = 'TRADING' AND t.trade_status = 'CLOSED'
+        """
+    )
+    fun observeClosedSwingTradesCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING' AND trade_status = 'CLOSED'")
+    fun observeClosedSwingTradesCountByAccount(accountId: Long): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM investment_trades WHERE intent_tag = 'TRADING' AND trade_status = 'OPEN'")
     fun observeOpenSwingTradesCount(): Flow<Int>

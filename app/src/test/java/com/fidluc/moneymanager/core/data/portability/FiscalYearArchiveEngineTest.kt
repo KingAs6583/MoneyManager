@@ -767,4 +767,130 @@ class FiscalYearArchiveEngineTest {
             assertEquals(-4200.0, bankBalAfter, 0.01) // -5000 - 400 + 1200
             assertEquals(2000.0, receivableBalAfter, 0.01) // +5000 - 3000
         }
+
+    @Test
+    fun closeFyArchive_deletesOrphanedEnvelopeTransactionsForPrunedJournals() = runTest {
+        val bankId = fileDb.accountDao().insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val expId = fileDb.accountDao().insertAccount(
+            AccountEntity(
+                name = "Groceries",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val envId = fileDb.envelopeDao().insertEnvelope(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeEntity(
+                name = "Food",
+                targetMonthlyBudget = 5000.0
+            )
+        )
+        val fyStart = 1_700_000_000_000L
+        val fyEnd = fyStart + 10_000L
+
+        val oldJournalId = fileDb.ledgerDao().insertBalancedTransaction(
+            JournalEntryEntity(timestamp = fyStart - 500L, description = "Old year grocery"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expId,
+                    amount = 100.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 100.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        fileDb.ledgerDao().insertEnvelopeTransactions(
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                    envelopeId = envId,
+                    journalEntryId = oldJournalId,
+                    amount = -100.0,
+                    timestamp = fyStart - 500L,
+                    notes = "Old grocery",
+                    movementSource = com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
+                )
+            )
+        )
+
+        val inYearJournalId = fileDb.ledgerDao().insertBalancedTransaction(
+            JournalEntryEntity(timestamp = fyStart + 500L, description = "In-year grocery"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expId,
+                    amount = 200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        fileDb.ledgerDao().insertEnvelopeTransactions(
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                    envelopeId = envId,
+                    journalEntryId = inYearJournalId,
+                    amount = -200.0,
+                    timestamp = fyStart + 500L,
+                    notes = "In-year grocery",
+                    movementSource = com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
+                )
+            )
+        )
+
+        val outBytes = ByteArrayOutputStream()
+        FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+            context = context,
+            database = fileDb,
+            fiscalYearLabel = "2024-25",
+            fyStartMillis = fyStart,
+            fyEndMillis = fyEnd,
+            exportOutputStream = outBytes,
+            password = null,
+            pruneAfterExport = false
+        )
+
+        val archiveFile = File.createTempFile("fy_orphan_check_", ".db", context.cacheDir)
+        try {
+            archiveFile.writeBytes(outBytes.toByteArray())
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                archiveFile.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+            ).use { sqlite ->
+                val orphanCount = sqlite.rawQuery(
+                    """
+                    SELECT COUNT(*) FROM envelope_transactions
+                    WHERE journal_entry_id IS NOT NULL
+                      AND journal_entry_id NOT IN (SELECT id FROM journal_entries)
+                    """.trimIndent(),
+                    null
+                ).use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertEquals(
+                    "Expected zero orphaned envelope_transactions in FY archive",
+                    0,
+                    orphanCount
+                )
+
+                val keptCount = sqlite.rawQuery(
+                    "SELECT COUNT(*) FROM envelope_transactions WHERE journal_entry_id = ?",
+                    arrayOf(inYearJournalId.toString())
+                ).use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertEquals("Expected in-year envelope_transaction to remain", 1, keptCount)
+            }
+        } finally {
+            archiveFile.delete()
+        }
+    }
 }

@@ -45,13 +45,16 @@ fun CreditUtilizationCard(
     val finColors = MaterialTheme.financialColors
 
     val configuredCards = remember(cards) { cards.filter { it.creditLimit > 0.0 } }
+    val unconfiguredCards = remember(cards) { cards.filter { it.creditLimit <= 0.0 } }
+    val hasConfiguredLimits = configuredCards.isNotEmpty()
     val totalLimit = remember(configuredCards) { configuredCards.sumOf { it.creditLimit } }
     val configuredBalance = remember(configuredCards) {
         configuredCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
     }
-    val totalUsedBalance = remember(cards) {
-        cards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
+    val unconfiguredBalance = remember(unconfiguredCards) {
+        unconfiguredCards.sumOf { it.currentBalance.coerceAtLeast(0.0) }
     }
+    val totalUsedBalance = configuredBalance
     val overallPercentage = remember(totalLimit, configuredBalance) {
         if (totalLimit > 0.0) {
             ((configuredBalance / totalLimit) * 100.0).coerceAtLeast(0.0)
@@ -59,23 +62,27 @@ fun CreditUtilizationCard(
     }
 
     val overallColor = when {
+        !hasConfiguredLimits -> MaterialTheme.colorScheme.onSurfaceVariant
         overallPercentage < 30.0 -> finColors.income
         overallPercentage <= 50.0 -> finColors.gold
         else -> finColors.expense
     }
 
     val overallContainerColor = when {
+        !hasConfiguredLimits -> MaterialTheme.colorScheme.surfaceVariant
         overallPercentage < 30.0 -> finColors.incomeContainer
         overallPercentage <= 50.0 -> finColors.goldContainer
         else -> finColors.expenseContainer
     }
     val overallOnContainerColor = when {
+        !hasConfiguredLimits -> MaterialTheme.colorScheme.onSurfaceVariant
         overallPercentage < 30.0 -> finColors.onIncomeContainer
         overallPercentage <= 50.0 -> finColors.onGoldContainer
         else -> finColors.onExpenseContainer
     }
 
     val statusLabel = when {
+        !hasConfiguredLimits -> "Set card limits to track"
         overallPercentage < 30.0 -> "Healthy (<30%)"
         overallPercentage <= 50.0 -> "Caution (30-50%)"
         else -> "High Risk (>50%)"
@@ -114,7 +121,7 @@ fun CreditUtilizationCard(
                     color = overallContainerColor
                 ) {
                     Text(
-                        text = "${overallPercentage.toInt()}%",
+                        text = if (hasConfiguredLimits) "${overallPercentage.toInt()}%" else "No Limit",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = overallOnContainerColor,
@@ -164,20 +171,33 @@ fun CreditUtilizationCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatter.format(totalLimit),
+                        text = if (hasConfiguredLimits) formatter.format(totalLimit) else "Not set",
                         style = MaterialTheme.financialTypography.medium,
-                        color = finColors.income,
+                        color = if (hasConfiguredLimits) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
+            if (unconfiguredBalance > 0.0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "+ ${formatter.format(unconfiguredBalance)} on cards without limit",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
             if (cards.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 cards.forEach { card ->
+                    val cardHasLimit = card.creditLimit > 0.0
                     val cardPercent = card.utilizationPercentage
                     val cardColor = when {
+                        !cardHasLimit -> MaterialTheme.colorScheme.onSurfaceVariant
                         cardPercent < 30.0 -> finColors.income
                         cardPercent <= 50.0 -> finColors.gold
                         else -> finColors.expense
@@ -251,7 +271,11 @@ fun CreditUtilizationCard(
                                     )
                                 }
                                 Text(
-                                    text = "${cardPercent.toInt()}% Utilized${if (onCardClick != null) " ›" else ""}",
+                                    text = if (cardHasLimit) {
+                                        "${cardPercent.toInt()}% Utilized${if (onCardClick != null) " ›" else ""}"
+                                    } else {
+                                        "No limit${if (onCardClick != null) " ›" else ""}"
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = cardColor,

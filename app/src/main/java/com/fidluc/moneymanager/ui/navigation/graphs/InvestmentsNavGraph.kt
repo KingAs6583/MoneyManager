@@ -514,10 +514,27 @@ fun NavGraphBuilder.investmentsNavGraph(
         var editingTrade by remember(route.editTradeId) {
             mutableStateOf<InvestmentTradeEntity?>(null)
         }
+        var editOriginalBrokerOutflow by remember(route.editTradeId) {
+            mutableStateOf<Double?>(null)
+        }
         LaunchedEffect(route.editTradeId) {
             val id = route.editTradeId
             if (id != null) {
-                editingTrade = investmentsViewModel.getTradeById(id)
+                val trade = investmentsViewModel.getTradeById(id)
+                editingTrade = trade
+                val journalId = trade?.journalId
+                editOriginalBrokerOutflow = if (trade != null && journalId != null) {
+                    val tx = app.transactionRepository.getTransactionById(journalId)
+                    tx?.legs
+                        ?.filter {
+                            it.accountId == trade.accountId &&
+                                    it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                        }
+                        ?.sumOf { it.amount }
+                        ?: 0.0
+                } else {
+                    0.0
+                }
             }
         }
 
@@ -536,6 +553,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             initialPrice = route.initialPrice,
             initialSinkingFundAssetId = route.initialSinkingFundAssetId,
             editingTrade = editingTrade,
+            editOriginalBrokerOutflow = editOriginalBrokerOutflow,
             snackbarHostState = snackbarHostState,
             onVoidTrade = { tradeId ->
                 investmentsViewModel.voidTrade(tradeId) {

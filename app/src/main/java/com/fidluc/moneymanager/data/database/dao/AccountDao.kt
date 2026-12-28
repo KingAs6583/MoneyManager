@@ -236,7 +236,7 @@ interface AccountDao {
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
         LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
-        WHERE a.is_active = 1 AND a.sub_type = 'CREDIT_CARD'
+        WHERE a.is_active = 1 AND a.sub_type = 'CREDIT_CARD' AND a.include_in_net_worth = 1
         GROUP BY a.id, a.name, a.credit_limit, a.billing_cycle_day, a.payment_due_day
         ORDER BY a.name ASC
     """

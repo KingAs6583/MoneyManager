@@ -139,7 +139,19 @@ object CsvReportGenerator {
         sb.appendLine("TOTAL LIABILITIES,,\"${formatAmount(totalLiabilities)}\"")
         sb.appendLine()
 
-        sb.appendLine("3. EQUITY & NET WORTH")
+        sb.appendLine("3. EQUITY (Opening Balances & Capital)")
+        sb.appendLine("Account / Equity Name,Sub-Type,Balance ($currencySymbol)")
+        var totalEquity = 0.0
+        for (acc in accounts) {
+            if (acc.type != AccountType.EQUITY) continue
+            val bal = balanceMap[acc.id]?.currentBalance ?: 0.0
+            sb.appendLine("\"${escapeCsv(acc.name)}\",${acc.subType},${formatAmount(bal)}")
+            totalEquity += bal
+        }
+        sb.appendLine("TOTAL EQUITY,,\"${formatAmount(totalEquity)}\"")
+        sb.appendLine()
+
+        sb.appendLine("4. SUMMARY & NET WORTH (Assets - Liabilities)")
         sb.appendLine("Total Real Worth (Assets - Liabilities),,\"${formatAmount(totalAssets - totalLiabilities)}\"")
         return sb.toString()
     }
@@ -154,7 +166,7 @@ object CsvReportGenerator {
         val tFmt = timeFormat.get()!!
         val reusableDate = Date()
 
-        sb.appendLine("Transaction ID,Date,Time,Description,Transaction Type,Debit Account (Receiver/Expense),Credit Account (Giver/Funding),Amount ($currencySymbol),Tax Amount,Frictional Cost,Reference No,Linked Asset ID,Notes")
+        sb.appendLine("Transaction ID,Date,Time,Description,Transaction Type,Debit Account (Receiver/Expense),Credit Account (Giver/Funding),Amount ($currencySymbol),Tax Amount,Frictional Cost,Reference No,Linked Asset ID,Notes,Voided")
 
         for (tx in transactions) {
             val journal = tx.journal
@@ -189,7 +201,8 @@ object CsvReportGenerator {
             sb.append(formatAmount(journal.frictionalCost)).append(',')
             sb.append('"').append(escapeCsv(journal.referenceNo)).append("\",")
             sb.append(journal.linkedAssetId ?: "").append(',')
-            sb.append('"').append(escapeCsv(notes)).append('"')
+            sb.append('"').append(escapeCsv(notes)).append("\",")
+            sb.append(journal.isVoided)
             sb.appendLine()
         }
 

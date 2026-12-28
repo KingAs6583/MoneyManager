@@ -573,31 +573,46 @@ internal fun OverviewKpiRowThree(
         )
 
         if (state.creditCards.isNotEmpty()) {
-            val cu = state.creditUtilizationPct
-            val cuStatus = when {
-                cu < 30.0 -> HealthStatus.HEALTHY
-                cu <= 60.0 -> HealthStatus.WARNING
-                else -> HealthStatus.CRITICAL
+            val hasConfiguredLimit = state.creditCards.any { it.creditLimit > 0.0 }
+            if (!hasConfiguredLimit) {
+                HealthKpiCard(
+                    title = "Credit Usage",
+                    value = "No Limit",
+                    trendText = "Set card limit to track",
+                    trendPositive = null,
+                    healthStatus = HealthStatus.NEUTRAL,
+                    healthLabel = "Set Limit",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            } else {
+                val cu = state.creditUtilizationPct
+                val cuStatus = when {
+                    cu < 30.0 -> HealthStatus.HEALTHY
+                    cu <= 60.0 -> HealthStatus.WARNING
+                    else -> HealthStatus.CRITICAL
+                }
+                HealthKpiCard(
+                    title = "Credit Usage",
+                    value = String.format(Locale.US, "%.1f%%", cu),
+                    trendText = when {
+                        cu < 30.0 -> "Optimal (<30%)"
+                        cu <= 60.0 -> "Moderate (<60%)"
+                        else -> "Elevated utilization"
+                    },
+                    trendPositive = cu < 30.0,
+                    healthStatus = cuStatus,
+                    healthLabel = when (cuStatus) {
+                        HealthStatus.HEALTHY -> "Low"
+                        HealthStatus.WARNING -> "Moderate"
+                        else -> "High"
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
             }
-            HealthKpiCard(
-                title = "Credit Usage",
-                value = String.format(Locale.US, "%.1f%%", cu),
-                trendText = when {
-                    cu < 30.0 -> "Optimal (<30%)"
-                    cu <= 60.0 -> "Moderate (<60%)"
-                    else -> "Elevated utilization"
-                },
-                trendPositive = cu < 30.0,
-                healthStatus = cuStatus,
-                healthLabel = when (cuStatus) {
-                    HealthStatus.HEALTHY -> "Low"
-                    HealthStatus.WARNING -> "Moderate"
-                    else -> "High"
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            )
         } else {
             HealthKpiCard(
                 title = "Liquid Cash",

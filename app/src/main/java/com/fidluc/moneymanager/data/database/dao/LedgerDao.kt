@@ -466,11 +466,16 @@ interface LedgerDao {
         insertLedgerEntries(legsWithId)
 
         if (envelopeAllocations.isNotEmpty()) {
-            val envWithId = ArrayList<EnvelopeTransactionEntity>(envelopeAllocations.size)
-            for (env in envelopeAllocations) {
-                envWithId.add(env.copy(journalEntryId = journalId))
+            val replaceableAllocations = envelopeAllocations.filter {
+                it.movementSource != EnvelopeTransactionEntity.SOURCE_BACKFILL
             }
-            insertEnvelopeTransactions(envWithId)
+            if (replaceableAllocations.isNotEmpty()) {
+                val envWithId = ArrayList<EnvelopeTransactionEntity>(replaceableAllocations.size)
+                for (env in replaceableAllocations) {
+                    envWithId.add(env.copy(journalEntryId = journalId))
+                }
+                insertEnvelopeTransactions(envWithId)
+            }
         }
 
         insertFtsIndex(

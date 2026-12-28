@@ -404,16 +404,20 @@ class AssetRepository(
                             }
                         }
                     }
-                    if (purchaseDateChanged && existingCreditLegs.size == 1 && debtLoanDao != null) {
-                        val linkedDebt =
-                            debtLoanDao.getDebtLoanByAccountId(existingCreditLegs.first().accountId)
-                        if (linkedDebt != null && linkedDebt.startDate == existing.purchaseDate) {
-                            debtLoanDao.updateDebtLoan(
-                                linkedDebt.copy(
-                                    startDate = asset.purchaseDate,
-                                    updatedAt = System.currentTimeMillis()
+                    if (purchaseDateChanged && debtLoanDao != null) {
+                        for (oldLeg in existingCreditLegs) {
+                            val linkedDebt = debtLoanDao.getDebtLoanByAccountId(oldLeg.accountId)
+                            if (linkedDebt != null &&
+                                linkedDebt.assetId == asset.id &&
+                                linkedDebt.startDate == existing.purchaseDate
+                            ) {
+                                debtLoanDao.updateDebtLoan(
+                                    linkedDebt.copy(
+                                        startDate = asset.purchaseDate,
+                                        updatedAt = System.currentTimeMillis()
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }

@@ -102,6 +102,7 @@ fun RecordTradeScreen(
     initialPrice: Double? = null,
     initialSinkingFundAssetId: Long? = null,
     editingTrade: InvestmentTradeEntity? = null,
+    editOriginalBrokerOutflow: Double? = null,
     snackbarHostState: SnackbarHostState? = null,
     onVoidTrade: ((Long) -> Unit)? = null,
     onSaveTrade: (
@@ -581,11 +582,9 @@ fun RecordTradeScreen(
             )
             val safeCharges = if (finalTotalCharges.isFinite()) finalTotalCharges else 0.0
             val editOriginalOutflow = if (editingTrade != null &&
-                editingTrade.accountId == selectedBrokerId &&
-                editingTrade.tradeType != TradeType.SELL &&
-                editingTrade.tradeStatus != com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED
+                editingTrade.accountId == selectedBrokerId
             ) {
-                (editingTrade.quantity * editingTrade.entryPrice) + editingTrade.totalCharges
+                editOriginalBrokerOutflow ?: 0.0
             } else {
                 0.0
             }

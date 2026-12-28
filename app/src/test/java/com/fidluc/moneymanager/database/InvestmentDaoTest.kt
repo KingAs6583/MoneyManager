@@ -293,4 +293,94 @@ class InvestmentDaoTest : BaseDatabaseTest() {
         assertEquals(2.5, bond.interestRate, 0.001)
         assertEquals(1000.0, bond.faceValue, 0.001)
     }
+
+    @Test
+    fun investmentIntelQueries_excludeArchivedBrokers_andCountBreakevenSwingTrades() = runTest {
+        val activeBroker = accountDao.insertAccount(
+            AccountEntity(
+                name = "Active Broker",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE,
+                isActive = true
+            )
+        )
+        val archivedBroker = accountDao.insertAccount(
+            AccountEntity(
+                name = "Archived Broker",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE,
+                isActive = false
+            )
+        )
+        val now = System.currentTimeMillis()
+        investmentDao.insertPosition(
+            InvestmentPositionEntity(
+                accountId = activeBroker,
+                symbol = "TCS",
+                name = "TCS",
+                assetType = "EQUITY",
+                intentTag = IntentTag.LONG_TERM,
+                quantity = 2.0,
+                averageBuyPrice = 3000.0,
+                currentPrice = 3500.0
+            )
+        )
+        investmentDao.insertPosition(
+            InvestmentPositionEntity(
+                accountId = archivedBroker,
+                symbol = "OLDCO",
+                name = "Old Co",
+                assetType = "EQUITY",
+                intentTag = IntentTag.LONG_TERM,
+                quantity = 5.0,
+                averageBuyPrice = 100.0,
+                currentPrice = 200.0
+            )
+        )
+
+        val ltSummary = investmentDao.observeLongTermHoldingsSummary().first()
+        assertEquals(1, ltSummary.holdingCount)
+        assertEquals(6000.0, ltSummary.totalCostBasis, 0.001)
+        assertEquals(7000.0, ltSummary.totalCurrentValue, 0.001)
+
+        // Closed breakeven swing trade on active broker (netPnl = 0.0)
+        investmentTradeDao.insertTrade(
+            com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity(
+                accountId = activeBroker,
+                symbol = "SBIN",
+                companyName = "SBI",
+                assetType = "EQUITY",
+                intentTag = IntentTag.TRADING,
+                tradeStatus = com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED,
+                tradeType = com.fidluc.moneymanager.data.database.model.TradeType.BUY,
+                quantity = 10.0,
+                entryPrice = 500.0,
+                exitPrice = 500.0,
+                tradeTimestamp = now - 86_400_000L,
+                exitTimestamp = now,
+                netPnl = 0.0
+            )
+        )
+        // Closed winning swing trade on archived broker (must be excluded)
+        investmentTradeDao.insertTrade(
+            com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity(
+                accountId = archivedBroker,
+                symbol = "OLD",
+                companyName = "Old",
+                assetType = "EQUITY",
+                intentTag = IntentTag.TRADING,
+                tradeStatus = com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED,
+                tradeType = com.fidluc.moneymanager.data.database.model.TradeType.BUY,
+                quantity = 10.0,
+                entryPrice = 100.0,
+                exitPrice = 200.0,
+                tradeTimestamp = now - 86_400_000L,
+                exitTimestamp = now,
+                netPnl = 1000.0
+            )
+        )
+
+        assertEquals(1, investmentTradeDao.observeClosedSwingTradesCount().first())
+        assertEquals(0.0, investmentTradeDao.observeTotalRealizedNetPnl().first(), 0.001)
+    }
 }

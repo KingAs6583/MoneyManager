@@ -57,7 +57,7 @@ fun <T> SelectionSheet(
     onAddNewClick: (() -> Unit)? = null,
     onAddNewWithQuery: ((String) -> Unit)? = null,
     addNewLabel: String? = null,
-    sheetState: SheetState = rememberModalBottomSheetState()
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     var searchQuery by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }

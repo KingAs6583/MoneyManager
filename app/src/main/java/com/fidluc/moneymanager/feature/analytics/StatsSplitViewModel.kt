@@ -193,6 +193,17 @@ class StatsSplitViewModel(
                     boundary.endTime
                 )
             }
+            val prevTotalFlow = if (isExpense) {
+                transactionRepository.observeTotalExpenseBetween(
+                    boundary.prevStartTime,
+                    boundary.prevEndTime
+                )
+            } else {
+                transactionRepository.observeTotalIncomeBetween(
+                    boundary.prevStartTime,
+                    boundary.prevEndTime
+                )
+            }
             val baseStreamsFlow = combine(
                 activeCurrentFlow,
                 activePrevFlow,
@@ -201,15 +212,27 @@ class StatsSplitViewModel(
             ) { currentList, prevList, inactiveTotal, sparklineRows ->
                 QuadrupleSplit(currentList, prevList, inactiveTotal, sparklineRows)
             }
+            val periodTotalsFlow = combine(
+                dispositionFlow,
+                sameDayPrevTotalFlow,
+                activeTotalFlow,
+                prevTotalFlow
+            ) { disposition, sameDayPrevTotal, periodNetActiveTotal, periodNetPrevTotal ->
+                QuadrupleSplit(
+                    disposition,
+                    sameDayPrevTotal,
+                    periodNetActiveTotal,
+                    periodNetPrevTotal
+                )
+            }
 
             combine(
                 baseStreamsFlow,
-                dispositionFlow,
-                sameDayPrevTotalFlow,
-                activeTotalFlow
-            ) { (currentList, prevList, inactiveTotal, sparklineRows), disposition, sameDayPrevTotal, periodNetActiveTotal ->
-                val activeTotal = currentList.sumOf { it.totalAmount }
-                val prevTotal = prevList.sumOf { it.totalAmount }
+                periodTotalsFlow
+            ) { (currentList, prevList, inactiveTotal, sparklineRows),
+                (disposition, sameDayPrevTotal, periodNetActiveTotal, periodNetPrevTotal) ->
+                val activeTotal = periodNetActiveTotal
+                val prevTotal = periodNetPrevTotal
                 val monthlyExpenses = if (isExpense) periodNetActiveTotal else inactiveTotal
                 val monthlyIncome = if (isExpense) inactiveTotal else periodNetActiveTotal
 

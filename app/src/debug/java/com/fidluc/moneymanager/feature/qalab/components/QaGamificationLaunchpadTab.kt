@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
@@ -54,6 +55,7 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @Composable
 internal fun QaGamificationLaunchpadTab(
     gamification: QaGamificationUiState,
+    bottomPadding: Dp = 0.dp,
     onSetStreakDays: (Int) -> Unit,
     onUnlockAllBadges: () -> Unit,
     onResetAllMilestones: () -> Unit,
@@ -96,7 +98,12 @@ internal fun QaGamificationLaunchpadTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = bottomPadding + 24.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier.fillMaxSize()
     ) {

@@ -120,7 +120,8 @@ interface EnvelopeDao {
             et.timestamp AS timestamp,
             et.notes AS notes,
             j.description AS journal_description,
-            j.source_type AS journal_source_type
+            j.source_type AS journal_source_type,
+            et.movement_source AS movement_source
         FROM envelope_transactions et
         LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
         LEFT JOIN envelopes target_env ON et.transfer_to_envelope_id = target_env.id

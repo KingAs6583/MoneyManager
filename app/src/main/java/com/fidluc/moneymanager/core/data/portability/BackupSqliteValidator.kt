@@ -50,6 +50,7 @@ internal object BackupSqliteValidator {
         ),
         "envelopes" to setOf(
             "id", "name", "color_hex", "icon_name", "target_monthly_budget", "cap_amount",
+            "floor_amount", "linked_account_id", "target_date",
             "rollover_mode", "envelope_type", "is_protected", "order_index", "is_archived",
             "created_at", "updated_at"
         ),
@@ -59,7 +60,7 @@ internal object BackupSqliteValidator {
         ),
         "envelope_transactions" to setOf(
             "id", "envelope_id", "journal_entry_id", "amount", "transfer_to_envelope_id",
-            "timestamp", "notes", "movement_source"
+            "source_rule_id", "timestamp", "notes", "movement_source"
         ),
         "asset_holdings" to setOf(
             "id", "account_id", "asset_name", "category", "purchase_date", "purchase_cost",
@@ -181,10 +182,31 @@ internal object BackupSqliteValidator {
         }
     }
 
+    fun ensureLegacyMovementSourceColumn(file: File) {
+        try {
+            val db = SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READWRITE
+            )
+            db.use {
+                val cols = readTableColumns(it, "envelope_transactions")
+                if ("movement_source" !in cols) {
+                    it.execSQL(
+                        "ALTER TABLE `envelope_transactions` ADD COLUMN `movement_source` TEXT NOT NULL DEFAULT 'SYSTEM'"
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Failed to add legacy movement_source column: ${e.message}")
+        }
+    }
+
     fun verifyDatabaseIntegrity(
         file: File,
         requireExportMetadata: Boolean = true,
-        allowLegacyMissingPostingTag: Boolean = false
+        allowLegacyMissingPostingTag: Boolean = false,
+        allowLegacyMissingMovementSource: Boolean = allowLegacyMissingPostingTag
     ): Pair<Boolean, String> {
         return try {
             // Must use OPEN_READWRITE so SQLite can initialize companion -shm/-wal in cacheDir for WAL-mode files
@@ -220,9 +242,14 @@ internal object BackupSqliteValidator {
                 } else {
                     REQUIRED_TABLE_COLUMNS - "export_metadata"
                 }
-                val requiredSchema = if (allowLegacyMissingPostingTag) {
+                val requiredSchema =
+                    if (allowLegacyMissingPostingTag || allowLegacyMissingMovementSource) {
                     baseSchema.mapValues { (table, cols) ->
-                        if (table == "ledger_entries") cols - "posting_tag" else cols
+                        when {
+                            table == "ledger_entries" && allowLegacyMissingPostingTag -> cols - "posting_tag"
+                            table == "envelope_transactions" && allowLegacyMissingMovementSource -> cols - "movement_source"
+                            else -> cols
+                        }
                     }
                 } else {
                     baseSchema

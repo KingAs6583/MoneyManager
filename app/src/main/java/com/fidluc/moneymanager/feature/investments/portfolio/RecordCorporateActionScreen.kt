@@ -76,7 +76,9 @@ fun RecordCorporateActionScreen(
     var selectedMode by remember { mutableStateOf(CorporateActionMode.DIVIDEND) }
 
     // Demat Broker selection
-    var selectedBrokerId by remember { mutableStateOf<Long?>(null) }
+    var selectedBrokerId by remember(brokerAccounts) {
+        mutableStateOf(if (brokerAccounts.size == 1) brokerAccounts.first().id else null)
+    }
 
     // Bank Account selection (for dividend)
     var selectedBankId by remember { mutableStateOf<Long?>(null) }

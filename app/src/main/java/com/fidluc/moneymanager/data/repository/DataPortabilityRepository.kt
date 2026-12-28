@@ -13,6 +13,8 @@ import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
@@ -64,14 +66,13 @@ class DataPortabilityRepository(
     }
 
     /**
-     * Generates a formal Balance Sheet CSV snapshot.
+     * Generates a formal Balance Sheet CSV snapshot strictly as of [asOfTimestamp].
      */
     suspend fun generateBalanceSheetReport(
         asOfTimestamp: Long,
         currencySymbol: String
     ): String = withContext(ioDispatcher) {
-        val accounts = database.accountDao().getAllAccounts()
-        val balances = database.accountDao().observeAllAccountBalances().first()
+        val (accounts, balances) = computeAccountBalancesAsOf(asOfTimestamp)
 
         CsvReportGenerator.generateBalanceSheetCsv(
             asOfTimestamp = asOfTimestamp,
@@ -79,6 +80,51 @@ class DataPortabilityRepository(
             accounts = accounts,
             balances = balances
         )
+    }
+
+    private suspend fun computeAccountBalancesAsOf(
+        asOfTimestamp: Long
+    ): Pair<List<AccountEntity>, List<AccountBalanceTuple>> {
+        val allAccounts = database.accountDao().getAllAccounts()
+        val flows = database.ledgerDao()
+            .getAccountPeriodFlowsBetween(0L, asOfTimestamp)
+            .associateBy { it.accountId }
+
+        val eligibleAccounts = ArrayList<AccountEntity>(allAccounts.size)
+        val balances = ArrayList<AccountBalanceTuple>(allAccounts.size)
+        for (acc in allAccounts) {
+            if (acc.type != AccountType.ASSET &&
+                acc.type != AccountType.LIABILITY &&
+                acc.type != AccountType.EQUITY
+            ) {
+                continue
+            }
+            val flow = flows[acc.id]
+            val debit = flow?.totalDebit ?: 0.0
+            val credit = flow?.totalCredit ?: 0.0
+            val bal = when (acc.type) {
+                AccountType.ASSET -> debit - credit
+                AccountType.LIABILITY, AccountType.EQUITY -> credit - debit
+                AccountType.INCOME, AccountType.EXPENSE -> 0.0
+            }
+            if (acc.isActive || abs(bal) >= 0.01) {
+                eligibleAccounts.add(acc)
+                balances.add(
+                    AccountBalanceTuple(
+                        accountId = acc.id,
+                        accountName = acc.name,
+                        accountType = acc.type,
+                        accountSubType = acc.subType,
+                        currentBalance = bal,
+                        totalDebit = debit,
+                        totalCredit = credit,
+                        includeInNetWorth = acc.includeInNetWorth,
+                        displayPercentage = acc.displayPercentage
+                    )
+                )
+            }
+        }
+        return eligibleAccounts to balances
     }
 
     /**
@@ -190,7 +236,7 @@ class DataPortabilityRepository(
             }
 
             ReportType.BALANCE_SHEET -> {
-                val balances = database.accountDao().observeAllAccountBalances().first()
+                val (_, balances) = computeAccountBalancesAsOf(endTime)
                 val totalAssets = balances.filter { it.accountType == AccountType.ASSET }
                     .sumOf { it.currentBalance }
                 val totalLiabilities = balances.filter { it.accountType == AccountType.LIABILITY }

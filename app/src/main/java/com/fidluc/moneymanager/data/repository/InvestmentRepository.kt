@@ -145,6 +145,11 @@ class InvestmentRepository(
         else investmentTradeDao?.observeLosingTradesCountByAccount(accountId) ?: flowOf(0))
             .distinctUntilChanged()
 
+    fun observeClosedSwingTradesCount(accountId: Long? = null): Flow<Int> =
+        (if (accountId == null) investmentTradeDao?.observeClosedSwingTradesCount() ?: flowOf(0)
+        else investmentTradeDao?.observeClosedSwingTradesCountByAccount(accountId) ?: flowOf(0))
+            .distinctUntilChanged()
+
     fun observeOpenSwingTradesCount(accountId: Long? = null): Flow<Int> =
         (if (accountId == null) investmentTradeDao?.observeOpenSwingTradesCount() ?: flowOf(0)
         else investmentTradeDao?.observeOpenSwingTradesCountByAccount(accountId) ?: flowOf(0))
@@ -390,13 +395,36 @@ class InvestmentRepository(
                 )
 
                 val cleanOld = existing.symbol.trim().uppercase()
-                investmentTradeDao?.updateTradeMetadataForSymbol(
+                investmentTradeDao?.updateTradeMetadataForPosition(
+                    accountId = existing.accountId,
+                    intentTag = existing.intentTag.name,
                     oldSymbol = cleanOld,
                     newSymbol = cleanNew,
                     newName = stdName,
                     newAssetType = newAssetType,
                     originalAssetType = existing.assetType
                 )
+
+                if (cleanNew != cleanOld && accountDao != null) {
+                    val remainingOldPositions = investmentDao.getPositionsBySymbol(cleanOld)
+                    val oldAcc = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanOld",
+                        AccountType.ASSET
+                    )
+                    if (remainingOldPositions.isEmpty() && oldAcc != null &&
+                        accountDao.getAccountByNameAndTypeIncludingArchived(
+                            "Portfolio: $cleanNew",
+                            AccountType.ASSET
+                        ) == null
+                    ) {
+                        accountDao.updateAccount(
+                            oldAcc.copy(
+                                name = "Portfolio: $cleanNew",
+                                updatedAt = now
+                            )
+                        )
+                    }
+                }
             }
         }
     }

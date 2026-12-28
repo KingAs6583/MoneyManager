@@ -770,19 +770,19 @@ fun PersonDebtDetailScreen(
                             )
                         }
                     }
-                    if (uiState.bankAccounts.isEmpty()) {
-                        Text(
-                            text = "No active bank or cash account found. Add one first.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    } else if (selectedBankId == null) {
+                    if (selectedBankId == null) {
                         Text(
                             text = "Select a deposit account to enable recovery.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                } else {
+                    Text(
+                        text = "No active bank or cash account found. Add one first.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
                 MoneyManagerTextField(
                     value = recoverNote,

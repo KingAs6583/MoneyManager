@@ -192,11 +192,18 @@ class MultiLegJournalEntryViewModel(
         }
     }
 
+    private fun isSameCalendarDay(tsA: Long, tsB: Long): Boolean {
+        val calA = java.util.Calendar.getInstance().apply { timeInMillis = tsA }
+        val calB = java.util.Calendar.getInstance().apply { timeInMillis = tsB }
+        return calA.get(java.util.Calendar.YEAR) == calB.get(java.util.Calendar.YEAR) &&
+                calA.get(java.util.Calendar.DAY_OF_YEAR) == calB.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+
     private fun computeIsDirty(state: MultiLegJournalUiState): Boolean {
         if (state.isEditBlocked || state.isLoading) return false
         return if (state.editJournalId != null) {
             state.description != initialDescription ||
-                    state.timestamp != initialTimestamp ||
+                    !isSameCalendarDay(state.timestamp, initialTimestamp) ||
                     state.legs.map {
                         Triple(
                             it.accountId,
@@ -207,7 +214,7 @@ class MultiLegJournalEntryViewModel(
                     state.legs.map { it.notes } != initialLegNotes
         } else {
             state.description.isNotBlank() ||
-                    state.timestamp != initialTimestamp ||
+                    !isSameCalendarDay(state.timestamp, initialTimestamp) ||
                     state.legs.size > 2 ||
                     state.legs.map { it.entryType } != initialLegEntryTypes ||
                     state.legs.any { it.accountId != null || it.amountText.isNotBlank() || it.notes.isNotBlank() }

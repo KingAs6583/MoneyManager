@@ -730,7 +730,12 @@ fun AddCapitalizedAssetScreen(
                                                     1.0 + monthlyRate,
                                                     tenureVal.toDouble()
                                                 )
-                                                principalPreview * monthlyRate * factor / (factor - 1.0)
+                                                val denom = factor - 1.0
+                                                if (denom <= 0.0 || !factor.isFinite()) {
+                                                    principalPreview / tenureVal
+                                                } else {
+                                                    principalPreview * monthlyRate * factor / denom
+                                                }
                                             }
                                         }
                                     Text(

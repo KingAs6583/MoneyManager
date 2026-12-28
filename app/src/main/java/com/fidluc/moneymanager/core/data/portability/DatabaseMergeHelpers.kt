@@ -212,6 +212,17 @@ internal object DatabaseMergeHelpers {
         return ids
     }
 
+    fun readLiveEnvelopeRuleIds(liveReader: MergeDbReader): Set<Long> {
+        if (!tableExists(liveReader, "envelope_rules")) return emptySet()
+        val ids = HashSet<Long>()
+        liveReader.query("SELECT id FROM envelope_rules;").use { cursor ->
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getLong(0))
+            }
+        }
+        return ids
+    }
+
     private fun hasColumn(reader: MergeDbReader, tableName: String, columnName: String): Boolean {
         reader.query("PRAGMA table_info($tableName);").use { c ->
             val nameIdx = c.getColumnIndex("name")
@@ -226,7 +237,8 @@ internal object DatabaseMergeHelpers {
     fun readBackupEnvelopeTransactions(
         backupReader: MergeDbReader,
         journalIds: List<Long>,
-        liveEnvelopeIds: Set<Long>
+        liveEnvelopeIds: Set<Long>,
+        liveEnvelopeRuleIds: Set<Long> = emptySet()
     ): Map<Long, MutableList<EnvelopeTransactionEntity>> {
         if (journalIds.isEmpty() || liveEnvelopeIds.isEmpty()) return emptyMap()
         if (!tableExists(backupReader, "envelope_transactions")) return emptyMap()
@@ -235,10 +247,11 @@ internal object DatabaseMergeHelpers {
         val args = journalIds.map { it.toString() }.toTypedArray()
         val result = mutableMapOf<Long, MutableList<EnvelopeTransactionEntity>>()
         val hasMovementSource = hasColumn(backupReader, "envelope_transactions", "movement_source")
-        val selectCols = if (hasMovementSource) {
-            "envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes, movement_source"
-        } else {
-            "envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes"
+        val hasSourceRuleId = hasColumn(backupReader, "envelope_transactions", "source_rule_id")
+        val selectCols = buildString {
+            append("envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes")
+            if (hasSourceRuleId) append(", source_rule_id")
+            if (hasMovementSource) append(", movement_source")
         }
         backupReader.query(
             "SELECT $selectCols FROM envelope_transactions WHERE journal_entry_id IN ($placeholders);",
@@ -250,6 +263,7 @@ internal object DatabaseMergeHelpers {
             val transferIdx = cursor.getColumnIndexOrThrow("transfer_to_envelope_id")
             val tsIdx = cursor.getColumnIndexOrThrow("timestamp")
             val notesIdx = cursor.getColumnIndexOrThrow("notes")
+            val sourceRuleIdx = if (hasSourceRuleId) cursor.getColumnIndex("source_rule_id") else -1
             val sourceIdx = if (hasMovementSource) cursor.getColumnIndex("movement_source") else -1
 
             while (cursor.moveToNext()) {
@@ -261,6 +275,13 @@ internal object DatabaseMergeHelpers {
                 val rawTransferTo =
                     if (!cursor.isNull(transferIdx)) cursor.getLong(transferIdx) else null
                 val transferToId = rawTransferTo?.takeIf { it in liveEnvelopeIds }
+                val rawSourceRuleId =
+                    if (sourceRuleIdx >= 0 && !cursor.isNull(sourceRuleIdx)) {
+                        cursor.getLong(sourceRuleIdx)
+                    } else {
+                        null
+                    }
+                val resolvedSourceRuleId = rawSourceRuleId?.takeIf { it in liveEnvelopeRuleIds }
 
                 result.getOrPut(jId) { mutableListOf() }.add(
                     EnvelopeTransactionEntity(
@@ -269,6 +290,7 @@ internal object DatabaseMergeHelpers {
                         journalEntryId = null,
                         amount = cursor.getDouble(amtIdx),
                         transferToEnvelopeId = transferToId,
+                        sourceRuleId = resolvedSourceRuleId,
                         timestamp = cursor.getLong(tsIdx),
                         notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else "",
                         movementSource = if (sourceIdx >= 0 && !cursor.isNull(sourceIdx)) {

@@ -591,7 +591,9 @@ fun EnvelopeDetailScreen(
                         contentType = { "envelope_movement" }
                     ) { tx ->
                         val journalId = tx.journalEntryId
-                        val isManualOnly = journalId == null && tx.transferToEnvelopeId == null
+                        val isManualOnly = journalId == null &&
+                                tx.transferToEnvelopeId == null &&
+                                tx.movementSource == com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity.SOURCE_MANUAL
                         EnvelopeMovementItem(
                             transaction = tx,
                             onClick = if (journalId != null) {

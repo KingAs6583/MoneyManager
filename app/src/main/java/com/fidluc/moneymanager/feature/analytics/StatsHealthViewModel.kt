@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlin.math.abs
 
 /**
  * Focused ViewModel for Stats -> Health tab.
@@ -160,13 +161,12 @@ class StatsHealthViewModel(
 
     private val tradingIntelFlow: Flow<TradingIntelSnapshot> = combine(
         investmentRepository.observeSwingRealizedNetPnl(),
-        investmentRepository.observeWinningTradesCount(),
-        investmentRepository.observeLosingTradesCount(),
+        investmentRepository.observeClosedSwingTradesCount(),
         investmentRepository.observeLongTermHoldingsSummary()
-    ) { swingPnl, winningCount, losingCount, ltSummary ->
+    ) { swingPnl, closedTradeCount, ltSummary ->
         TradingIntelSnapshot(
             swingRealizedPnl = swingPnl,
-            swingClosedTradeCount = winningCount + losingCount,
+            swingClosedTradeCount = closedTradeCount,
             longTermSummary = ltSummary
         )
     }.flowOn(Dispatchers.Default)
@@ -206,22 +206,17 @@ class StatsHealthViewModel(
             )
             combine(
                 accountRepository.observeNetWorth(),
-                transactionRepository.observeMonthlyIncomeBetween(
-                    schedule.startTime,
-                    schedule.endTime
-                ),
-                transactionRepository.observeMonthlySpendingBetween(
+                transactionRepository.observeMonthlyNetWorthDeltaBetween(
                     schedule.startTime,
                     schedule.endTime
                 )
-            ) { currentNetWorth, incomeTuples, spendingTuples ->
+            ) { currentNetWorth, deltaTuples ->
                 TrajectoryResult(
                     timeframe = timeframe,
-                    trajectory = StatsHealthCalculator.computeNetWorthTrajectory(
+                    trajectory = StatsHealthCalculator.computeNetWorthTrajectoryFromDeltas(
                         currentNetWorth = currentNetWorth,
                         schedule = schedule,
-                        incomeTuples = incomeTuples,
-                        spendingTuples = spendingTuples
+                        deltaTuples = deltaTuples
                     )
                 )
             }
@@ -263,10 +258,10 @@ class StatsHealthViewModel(
             0.0
         }
 
-        val hasActivity = nwSnapshot.totalAssets > 0.0 ||
-                nwSnapshot.totalLiabilities > 0.0 ||
-                monthComp.lastMonthIncome > 0.0 ||
-                monthComp.lastMonthExpenses > 0.0
+        val hasActivity = abs(nwSnapshot.totalAssets) > 0.0001 ||
+                abs(nwSnapshot.totalLiabilities) > 0.0001 ||
+                abs(monthComp.lastMonthIncome) > 0.0001 ||
+                abs(monthComp.lastMonthExpenses) > 0.0001
 
         val lt = trading.longTermSummary
         val cagrResult = StatsHealthCalculator.computeLongTermReturn(lt)

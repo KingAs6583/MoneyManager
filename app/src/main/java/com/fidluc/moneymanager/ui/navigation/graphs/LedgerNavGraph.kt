@@ -294,8 +294,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                                     ) { launchSingleTop = true }
 
                                     hasUnsupportedPersonalFundingAccount -> navController.navigate(
-                                        AppRoutes.AddTransactionRoute(
-                                            prefillJournalId = journalId
+                                        AppRoutes.MultiLegJournalEntryRoute(
+                                            editJournalId = journalId
                                         )
                                     ) { launchSingleTop = true }
 
@@ -309,8 +309,8 @@ fun NavGraphBuilder.ledgerNavGraph(
                                 }
                             } else {
                                 navController.navigate(
-                                    AppRoutes.AddTransactionRoute(
-                                        prefillJournalId = journalId
+                                    AppRoutes.MultiLegJournalEntryRoute(
+                                        editJournalId = journalId
                                     )
                                 ) {
                                     launchSingleTop = true

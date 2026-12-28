@@ -257,4 +257,33 @@ class StatsHealthCalculatorTest {
         assertTrue(incomeChargebackState.hasData)
         assertEquals(-120.0, incomeChargebackState.netSixMonthSurplus, 0.001)
     }
+
+    @Test
+    fun computeNetWorthTrajectoryFromDeltas_openingBalanceDoesNotLeakBackwards() {
+        val nov15 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.NOVEMBER, 15, 12, 0, 0)
+        }.timeInMillis
+        val schedule = StatsDateHelper.computeTrendsSchedule(
+            timeframe = TrendsTimeframe.SIX_M,
+            nowMillis = nov15
+        )
+        val latestKey = schedule.windows.last().key
+        val trajectory = StatsHealthCalculator.computeNetWorthTrajectoryFromDeltas(
+            currentNetWorth = 50_000.0,
+            schedule = schedule,
+            deltaTuples = listOf(
+                com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple(
+                    monthKey = latestKey,
+                    total = 50_000.0
+                )
+            )
+        )
+
+        assertEquals(6, trajectory.values.size)
+        assertEquals(0.0, trajectory.values[0], 0.001)
+        assertEquals(0.0, trajectory.values[4], 0.001)
+        assertEquals(50_000.0, trajectory.values[5], 0.001)
+        assertEquals(50_000.0, trajectory.delta6M, 0.001)
+    }
 }

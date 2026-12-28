@@ -452,12 +452,14 @@ object DatabaseBackupEngine {
         }
 
         val (isIntegrityValid, integrityReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
-            workingSqliteFile
+            file = workingSqliteFile,
+            allowLegacyMissingMovementSource = true
         )
         if (!isIntegrityValid) {
             secureWipeAndDelete(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed: $integrityReason")
         }
+        BackupSqliteValidator.ensureLegacyMovementSourceColumn(workingSqliteFile)
 
         val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
         if (archiveFy != null) {

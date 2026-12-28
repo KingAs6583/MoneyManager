@@ -122,20 +122,26 @@ class EnvelopeRepository(
             envelope.rolloverMode
         }
         try {
+            val existing = envelopeDao.getEnvelopeById(envelope.id)
             val updated = envelope.copy(
                 name = envelope.name.toStandardizedName(),
                 rolloverMode = enforcedRollover,
                 updatedAt = System.currentTimeMillis()
             )
             envelopeDao.updateEnvelope(updated)
-            envelopeDao.syncAssetReserveEnvelopeLink(
-                envelopeId = updated.id,
-                linkedAssetAccountId = if (updated.envelopeType == EnvelopeType.ASSET_RESERVE) {
-                    updated.linkedAccountId
-                } else {
-                    null
-                }
-            )
+            val linkChanged = existing == null ||
+                    existing.envelopeType != updated.envelopeType ||
+                    existing.linkedAccountId != updated.linkedAccountId
+            if (linkChanged) {
+                envelopeDao.syncAssetReserveEnvelopeLink(
+                    envelopeId = updated.id,
+                    linkedAssetAccountId = if (updated.envelopeType == EnvelopeType.ASSET_RESERVE) {
+                        updated.linkedAccountId
+                    } else {
+                        null
+                    }
+                )
+            }
         } catch (_: SQLiteConstraintException) {
             throw IllegalArgumentException("An envelope with this name already exists.")
         }

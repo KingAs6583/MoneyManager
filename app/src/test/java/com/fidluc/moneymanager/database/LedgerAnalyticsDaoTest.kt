@@ -410,4 +410,272 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
         assertTrue(monthlyInc.any { it.monthKey == "2026-07" })
         assertEquals(-75.0, monthlyInc.first { it.monthKey == "2026-07" }.total, 0.001)
     }
+
+    @Test
+    fun observeCashDispositionBetween_excludesEquityOpeningAndCardRefunds() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val equityId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
+        val securityId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Portfolio: INFY",
+                type = AccountType.ASSET,
+                subType = AccountSubType.SECURITY_HOLDING
+            )
+        )
+        val cardId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Visa Card",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD
+            )
+        )
+        val expenseId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Shopping",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        val ts = localTime(2026, Calendar.AUGUST, 10, 12, 0)
+        val start = localTime(2026, Calendar.AUGUST, 1, 0, 0)
+        val end = localTime(2026, Calendar.AUGUST, 31, 23, 59)
+
+        // 1. Opening balance security debit (MUST be excluded)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Opening INFY"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = securityId,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equityId,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // 2. Cash-funded security buy (MUST be included: 2000)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts + 1000, description = "Buy INFY"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = securityId,
+                    amount = 2000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 2000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // 3. Credit card refund offsetting expense (MUST be excluded)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts + 2000, description = "Amazon refund"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = cardId,
+                    amount = 450.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expenseId,
+                    amount = 450.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // 4. Cash-funded credit card bill payment (MUST be included: 1200)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts + 3000, description = "Pay Visa bill"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = cardId,
+                    amount = 1200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 1200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val disposition = ledgerAnalyticsDao.observeCashDispositionBetween(start, end).first()
+        assertEquals(2000.0, disposition.investedAmount, 0.001)
+        assertEquals(1200.0, disposition.debtPaidAmount, 0.001)
+    }
+
+    @Test
+    fun observeCategorySpendingBetween_ignoresArchivedEnvelopeBudgetTarget() = runTest {
+        val archivedEnvId = envelopeDao.insertEnvelope(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeEntity(
+                name = "Old Dining Budget",
+                targetMonthlyBudget = 8000.0,
+                isArchived = true
+            )
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val diningId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Dining Out",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                defaultEnvelopeId = archivedEnvId
+            )
+        )
+        val ts = localTime(2026, Calendar.SEPTEMBER, 5, 19, 0)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Dinner"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = diningId,
+                    amount = 500.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 500.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val rows = ledgerAnalyticsDao.observeCategorySpendingBetween(
+            localTime(2026, Calendar.SEPTEMBER, 1, 0, 0),
+            localTime(2026, Calendar.SEPTEMBER, 30, 23, 59)
+        ).first()
+        assertEquals(1, rows.size)
+        assertEquals(500.0, rows[0].totalAmount, 0.001)
+        assertEquals(0.0, rows[0].budgetTargetMonthly, 0.001)
+    }
+
+    @Test
+    fun observeMonthlyNetWorthDeltaBetween_capturesEquityOpeningBalanceInEntryMonth() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Primary Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK,
+                includeInNetWorth = true
+            )
+        )
+        val equityId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
+        val cardId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Card",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD,
+                includeInNetWorth = true
+            )
+        )
+        val excludedCardId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Excluded Card",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD,
+                includeInNetWorth = false
+            )
+        )
+
+        val octTs = localTime(2026, Calendar.OCTOBER, 5, 10, 0)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = octTs, description = "Opening Bank"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 10000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equityId,
+                    amount = 10000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = octTs + 1000, description = "Opening Card"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equityId,
+                    amount = 1500.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = cardId,
+                    amount = 1500.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = octTs + 2000, description = "Excluded Card Opening"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equityId,
+                    amount = 900.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = excludedCardId,
+                    amount = 900.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val deltas = ledgerAnalyticsDao.observeMonthlyNetWorthDeltaBetween(
+            localTime(2026, Calendar.SEPTEMBER, 1, 0, 0),
+            localTime(2026, Calendar.OCTOBER, 31, 23, 59)
+        ).first()
+        assertEquals(1, deltas.size)
+        assertEquals("2026-10", deltas[0].monthKey)
+        assertEquals(8500.0, deltas[0].total, 0.001)
+    }
 }

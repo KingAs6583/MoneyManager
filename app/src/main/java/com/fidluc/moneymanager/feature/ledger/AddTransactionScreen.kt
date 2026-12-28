@@ -594,7 +594,11 @@ fun AddTransactionScreen(
                             currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.BANK &&
                             currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.CASH
                         ) {
-                            selectedAssetAccountId = null
+                            selectedAssetAccountId = transferAccounts.firstOrNull {
+                                it.id != targetId &&
+                                        (it.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.BANK ||
+                                                it.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CASH)
+                            }?.id
                         }
                     }
                 },
@@ -719,9 +723,30 @@ fun AddTransactionScreen(
             coroutineScope.launch {
                 val createdId = viewModel.createInlineAccount(name, type, subType, initialBalance)
                 if (createdId != null) {
-                    if (inlineAccountTargetField == "TRANSFER_TO") selectedToAssetAccountId =
-                        createdId
-                    else selectedAssetAccountId = createdId
+                    if (inlineAccountTargetField == "TRANSFER_TO") {
+                        selectedToAssetAccountId = createdId
+                        if (subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD) {
+                            val currentFrom =
+                                transferAccounts.find { it.id == selectedAssetAccountId }
+                            if (currentFrom != null &&
+                                currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.BANK &&
+                                currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.CASH
+                            ) {
+                                selectedAssetAccountId = null
+                            }
+                        }
+                    } else {
+                        val target = transferAccounts.find { it.id == selectedToAssetAccountId }
+                        val isCardBillTarget =
+                            pagerState.currentPage == 2 &&
+                                    target?.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD
+                        val isEligibleSource =
+                            subType == com.fidluc.moneymanager.data.database.model.AccountSubType.BANK ||
+                                    subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CASH
+                        if (!isCardBillTarget || isEligibleSource) {
+                            selectedAssetAccountId = createdId
+                        }
+                    }
                 }
                 showInlineAccountSheet = false
             }

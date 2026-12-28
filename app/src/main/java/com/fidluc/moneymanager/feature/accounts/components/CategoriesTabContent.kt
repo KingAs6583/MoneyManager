@@ -51,6 +51,8 @@ fun CategoriesTabContent(
     var expandAllSignal by remember { mutableStateOf<Boolean?>(null) }
 
     val effectiveFilterIndex = if (searchQuery.isNotBlank()) -1 else categoryFilterIndex
+    val isSearching = searchQuery.isNotBlank()
+    val trimmedSearchQuery = searchQuery.trim()
     val activeNodes = when (effectiveFilterIndex) {
         0 -> uiState.expenseCategoryNodes
         1 -> uiState.incomeCategoryNodes
@@ -71,7 +73,8 @@ fun CategoriesTabContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
-                    selected = categoryFilterIndex == 0,
+                    selected = effectiveFilterIndex == 0,
+                    enabled = !isSearching,
                     onClick = {
                         categoryFilterIndex = if (categoryFilterIndex == 0) -1 else 0
                         expandAllSignal = null
@@ -84,7 +87,7 @@ fun CategoriesTabContent(
                             Text(
                                 "Expenses (${uiState.expenseCategoryNodes.size})",
                                 fontSize = 12.sp,
-                                fontWeight = if (categoryFilterIndex == 0) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (effectiveFilterIndex == 0) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     },
@@ -96,7 +99,8 @@ fun CategoriesTabContent(
                 )
 
                 FilterChip(
-                    selected = categoryFilterIndex == 1,
+                    selected = effectiveFilterIndex == 1,
+                    enabled = !isSearching,
                     onClick = {
                         categoryFilterIndex = if (categoryFilterIndex == 1) -1 else 1
                         expandAllSignal = null
@@ -109,7 +113,7 @@ fun CategoriesTabContent(
                             Text(
                                 "Income (${uiState.incomeCategoryNodes.size})",
                                 fontSize = 12.sp,
-                                fontWeight = if (categoryFilterIndex == 1) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (effectiveFilterIndex == 1) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     },
@@ -133,13 +137,13 @@ fun CategoriesTabContent(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     SectionHeader(
-                        title = when (categoryFilterIndex) {
+                        title = when (effectiveFilterIndex) {
                             0 -> "Expense Categories"
                             1 -> "Income Categories"
                             else -> "All Categories"
                         },
-                        badgeText = if (categoryFilterIndex == -1) null else "${activeNodes.size}",
-                        badgeColor = when (categoryFilterIndex) {
+                        badgeText = if (effectiveFilterIndex == -1) null else "${activeNodes.size}",
+                        badgeColor = when (effectiveFilterIndex) {
                             0 -> finColors.expense
                             1 -> finColors.income
                             else -> MaterialTheme.colorScheme.primary
@@ -212,7 +216,7 @@ fun CategoriesTabContent(
                 ) { node ->
                     CollapsibleCategoryCard(
                         node = node,
-                        searchQuery = searchQuery,
+                        searchQuery = trimmedSearchQuery,
                         expandAllSignal = expandAllSignal,
                         onAddChild = { onNavigateToCreateCategory(node.accountId) },
                         onNodeClick = { onNavigateToCategoryDetail(it) },
@@ -236,7 +240,7 @@ fun CategoriesTabContent(
                 ) { node ->
                     CollapsibleCategoryCard(
                         node = node,
-                        searchQuery = searchQuery,
+                        searchQuery = trimmedSearchQuery,
                         expandAllSignal = expandAllSignal,
                         onAddChild = { onNavigateToCreateCategory(node.accountId) },
                         onNodeClick = { onNavigateToCategoryDetail(it) },

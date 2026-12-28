@@ -179,6 +179,9 @@ object PortfolioHoldingsCsvParser {
         val cleaned = raw
             .replace("₹", "")
             .replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("¥", "")
             .replace(",", "")
             .replace("%", "")
             .trim()
@@ -191,6 +194,7 @@ object PortfolioHoldingsCsvParser {
         return when {
             v.contains("ETF") -> "ETF"
             v.contains("MUTUAL") || v == "MF" -> "MUTUAL_FUND"
+            v.contains("FIXED DEPOSIT") || v.contains("FIXED_DEPOSIT") || v == "FD" -> "FIXED_DEPOSIT"
             v.contains("CRYPTO") -> "CRYPTO"
             v.contains("BOND") || v.contains("SGB") -> "BOND"
             v.contains("EQ") || v.contains("STOCK") -> "EQUITY"

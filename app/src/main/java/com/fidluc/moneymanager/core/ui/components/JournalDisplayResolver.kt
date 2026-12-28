@@ -102,8 +102,16 @@ object JournalDisplayResolver {
         viewingAccountId: Long?
     ): Boolean {
         if (viewingAccountId == null || viewingAccountId <= 0L || legs.size <= 2) return false
-        val viewingSubType = accountMap[viewingAccountId]?.subType ?: return false
-        return viewingSubType == AccountSubType.RECEIVABLE || viewingSubType == AccountSubType.PAYABLE
+        val viewingAccount = accountMap[viewingAccountId] ?: return false
+        val viewingSubType = viewingAccount.subType
+        if (viewingSubType != AccountSubType.RECEIVABLE && viewingSubType != AccountSubType.PAYABLE) {
+            return false
+        }
+        val isTaxWithholdingAccount = viewingSubType == AccountSubType.RECEIVABLE &&
+                (viewingAccount.name.equals("Tax Withholding", ignoreCase = true) ||
+                        viewingAccount.name.equals("Advance Tax", ignoreCase = true) ||
+                        viewingAccount.name.contains("TDS", ignoreCase = true))
+        return !isTaxWithholdingAccount
     }
 
     fun dominantEntryTypeForAccount(

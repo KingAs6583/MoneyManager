@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
@@ -56,6 +57,7 @@ internal fun QaPerformanceTab(
     isStrictModeEnabled: Boolean,
     storageMemory: StorageMemorySnapshot,
     queryBenchmarks: List<QueryBenchmarkResult>,
+    bottomPadding: Dp = 0.dp,
     onToggleStrictMode: (Boolean) -> Unit,
     onRefreshSnapshot: (triggerGc: Boolean) -> Unit,
     onRunQueryBenchmarks: () -> Unit,
@@ -103,7 +105,12 @@ internal fun QaPerformanceTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = bottomPadding + 24.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier.fillMaxSize()
     ) {

@@ -210,15 +210,10 @@ class EnvelopeDetailViewModel(
         viewModelScope.launch {
             try {
                 envelopeRepository.applyBackfill(envelopeId, preview.rowsToInsert)
-                if (_backfillPreview.value === preview) {
-                    _backfillPreview.value = null
-                    val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
-                    _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
-                    onSuccess()
-                } else {
-                    val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
-                    _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
-                }
+                val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
+                _backfillPreview.value = null
+                _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
+                onSuccess()
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Backfill failed")
             } finally {

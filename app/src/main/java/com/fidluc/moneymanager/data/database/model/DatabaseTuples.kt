@@ -68,7 +68,8 @@ data class EnvelopeMovementLedgerItem(
     @ColumnInfo(name = "timestamp") val timestamp: Long,
     @ColumnInfo(name = "notes") val notes: String = "",
     @ColumnInfo(name = "journal_description") val journalDescription: String? = null,
-    @ColumnInfo(name = "journal_source_type") val journalSourceType: String? = null
+    @ColumnInfo(name = "journal_source_type") val journalSourceType: String? = null,
+    @ColumnInfo(name = "movement_source") val movementSource: String = "SYSTEM"
 )
 
 /**

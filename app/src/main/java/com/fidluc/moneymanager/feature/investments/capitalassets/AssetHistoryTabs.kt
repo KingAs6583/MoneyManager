@@ -67,8 +67,12 @@ internal fun AssetDepreciationScheduleTab(
 
     if (schedules.isEmpty()) {
         AssetEmptyTabState(
-            title = "No Depreciation Schedule",
-            message = "This asset has no amortization schedule (e.g., Bullion/Gold, land, or non-depreciating assets).",
+            title = if (isDisposed) "Asset Disposed" else "No Depreciation Schedule",
+            message = if (isDisposed) {
+                "Asset disposed — depreciation schedule has stopped. No further entries can be posted."
+            } else {
+                "This asset has no amortization schedule (e.g., Bullion/Gold, land, or non-depreciating assets)."
+            },
             modifier = modifier
         )
         return

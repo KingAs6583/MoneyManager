@@ -158,7 +158,26 @@ object ExcelWorkbookGenerator {
                     if (amount != 0.0) expenseRows.add(acc.name to amount)
                 }
 
-                AccountType.EQUITY -> Unit
+                AccountType.EQUITY -> {
+                    val opening = round2(openCredit - openDebit)
+                    val inflows = round2(periodCredit)
+                    val outflows = round2(periodDebit)
+                    val netChange = round2(inflows - outflows)
+                    val closing = round2(opening + netChange)
+                    if (acc.isActive || kotlin.math.abs(closing) >= 0.01 || inflows != 0.0 || outflows != 0.0) {
+                        balanceSheetSummaries.add(
+                            AccountSummaryRow(
+                                acc.name,
+                                acc.type,
+                                opening,
+                                inflows,
+                                outflows,
+                                netChange,
+                                closing
+                            )
+                        )
+                    }
+                }
             }
         }
 
@@ -335,6 +354,7 @@ object ExcelWorkbookGenerator {
                     val assets = balanceSheetSummaries.filter { it.type == AccountType.ASSET }
                     val liabilities =
                         balanceSheetSummaries.filter { it.type == AccountType.LIABILITY }
+                    val equities = balanceSheetSummaries.filter { it.type == AccountType.EQUITY }
 
                     val assetStart = currentRow + 1
                     for (a in assets) {
@@ -374,6 +394,27 @@ object ExcelWorkbookGenerator {
                         cell("", PredefinedStyle.BOLD)
                         if (liabilities.isNotEmpty()) {
                             formula("SUM(C$liabStart:C$liabEnd)", PredefinedStyle.BOLD)
+                        } else {
+                            cell(0.0, PredefinedStyle.BOLD)
+                        }
+                    }
+                    currentRow++
+
+                    val equityStart = currentRow + 1
+                    for (e in equities) {
+                        row {
+                            cell(e.name)
+                            cell("EQUITY")
+                            cell(e.closingBalance, PredefinedStyle.CURRENCY)
+                        }
+                        currentRow++
+                    }
+                    val equityEnd = currentRow
+                    row {
+                        cell("Total Equity", PredefinedStyle.BOLD)
+                        cell("", PredefinedStyle.BOLD)
+                        if (equities.isNotEmpty()) {
+                            formula("SUM(C$equityStart:C$equityEnd)", PredefinedStyle.BOLD)
                         } else {
                             cell(0.0, PredefinedStyle.BOLD)
                         }

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
@@ -54,6 +55,7 @@ internal fun QaAutomationWorkersTab(
     taxWorkerStatus: WorkerStatusUi,
     workerRunLog: List<WorkerRunLogEntry>,
     hasNotificationPermission: Boolean,
+    bottomPadding: Dp = 0.dp,
     onSimulateTimeJump: (days: Int, runCatchUp: Boolean) -> Unit,
     onRunCatchUp: () -> Unit,
     onRunWorker: (target: QaWorkerTarget, forceTest: Boolean, bypassConstraints: Boolean, simulateFailure: Boolean) -> Unit,
@@ -89,7 +91,12 @@ internal fun QaAutomationWorkersTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = bottomPadding + 24.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier.fillMaxSize()
     ) {

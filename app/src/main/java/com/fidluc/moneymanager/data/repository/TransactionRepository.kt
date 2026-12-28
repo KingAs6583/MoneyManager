@@ -169,6 +169,12 @@ class TransactionRepository(
     ): Flow<List<MonthlyAggregationTuple>> =
         analyticsDao.observeMonthlyIncomeBetween(startTime, endTime).distinctUntilChanged()
 
+    fun observeMonthlyNetWorthDeltaBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<MonthlyAggregationTuple>> =
+        analyticsDao.observeMonthlyNetWorthDeltaBetween(startTime, endTime).distinctUntilChanged()
+
     fun observeTotalExpenseBetween(startTime: Long, endTime: Long): Flow<Double> =
         analyticsDao.observeTotalExpenseBetween(startTime, endTime).distinctUntilChanged()
 

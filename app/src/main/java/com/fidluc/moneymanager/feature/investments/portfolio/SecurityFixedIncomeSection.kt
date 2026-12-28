@@ -59,14 +59,16 @@ internal fun FixedDepositFieldsSection(
     onIsCumulativeChange: (Boolean) -> Unit,
     bankAccounts: List<AccountEntity>,
     selectedPayoutBankAccountId: Long?,
-    onSelectPayoutBankAccount: (Long) -> Unit
+    onSelectPayoutBankAccount: (Long) -> Unit,
+    isEditMode: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     MoneyManagerTextField(
         value = buyPriceText,
-        onValueChange = onBuyPriceChange,
+        onValueChange = { if (!isEditMode) onBuyPriceChange(it) },
+        readOnly = isEditMode,
         label = "Principal Amount (${formatter.currencySymbol})",
         placeholder = "e.g. 100000",
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -276,7 +278,8 @@ internal fun BondFieldsSection(
     buyPriceText: String,
     onBuyPriceChange: (String) -> Unit,
     tenureMonthsText: String,
-    onTenureMonthsChange: (String) -> Unit
+    onTenureMonthsChange: (String) -> Unit,
+    isEditMode: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -305,7 +308,8 @@ internal fun BondFieldsSection(
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MoneyManagerTextField(
             value = quantityText,
-            onValueChange = onQuantityChange,
+            onValueChange = { if (!isEditMode) onQuantityChange(it) },
+            readOnly = isEditMode,
             label = "Quantity / Units",
             placeholder = "e.g. 10",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -314,7 +318,8 @@ internal fun BondFieldsSection(
         )
         MoneyManagerTextField(
             value = buyPriceText,
-            onValueChange = onBuyPriceChange,
+            onValueChange = { if (!isEditMode) onBuyPriceChange(it) },
+            readOnly = isEditMode,
             label = "Purchase Price (${formatter.currencySymbol})",
             placeholder = "e.g. 1000",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

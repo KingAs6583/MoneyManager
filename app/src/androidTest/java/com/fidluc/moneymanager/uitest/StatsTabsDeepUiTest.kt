@@ -344,6 +344,8 @@ class StatsTabsDeepUiTest {
 
         scrollToText("Credit Usage", ignoreCase = true)
         composeRule.onNodeWithText("Credit Usage", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("No Limit", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Set card limit to track", ignoreCase = true).assertIsDisplayed()
 
         // Trading & Investment Intel shortcut card (TradingIntelTile uppercases titles)
         scrollToText("TRADING & INVESTMENT INTEL", ignoreCase = true)
