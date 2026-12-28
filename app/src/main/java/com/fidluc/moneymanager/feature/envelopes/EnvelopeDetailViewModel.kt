@@ -12,14 +12,19 @@ import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -33,8 +38,15 @@ class EnvelopeDetailViewModel(
     val envelopeId: Long,
     private val envelopeRepository: EnvelopeRepository,
     private val assetRepository: AssetRepository? = null,
-    private val accountRepository: AccountRepository? = null
+    private val accountRepository: AccountRepository? = null,
+    private val debtLoanRepository: DebtLoanRepository? = null
 ) : ViewModel() {
+
+    data class LinkedDebtInfo(
+        val remainingPrincipal: Double,
+        val annualInterestRatePct: Double,
+        val emiAmount: Double?
+    )
 
     val envelopeBalance: StateFlow<EnvelopeBalanceTuple?> = envelopeRepository
         .observeEnvelopeBalance(envelopeId)
@@ -60,6 +72,64 @@ class EnvelopeDetailViewModel(
                 initialValue = null
             )
 
+    val assetAccumulatedDepreciation: StateFlow<Double> =
+        (assetRepository?.observeAssetWithSchedulesByReserveEnvelopeId(envelopeId)
+            ?.map { withSchedules ->
+                withSchedules?.schedules
+                    ?.filter { it.isExecuted }
+                    ?.sumOf { it.depreciationAmount }
+                    ?: 0.0
+            } ?: flowOf(0.0))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = 0.0
+            )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val avgMonthlyInflow: StateFlow<Double> = transactions
+        .mapLatest {
+            val now = System.currentTimeMillis()
+            val ninetyDaysAgo = now - 90L * 24L * 60L * 60L * 1000L
+            val envelope = envelopeRepository.getEnvelopeById(envelopeId)
+            val createdAt = envelope?.createdAt ?: ninetyDaysAgo
+            val windowStart = maxOf(ninetyDaysAgo, createdAt)
+            val elapsedMonths =
+                ((now - windowStart).coerceAtLeast(0L) / (30.0 * 24.0 * 60.0 * 60.0 * 1000.0))
+                    .coerceIn(1.0, 3.0)
+            envelopeRepository.getEnvelopeInflowSince(envelopeId, ninetyDaysAgo) / elapsedMonths
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 0.0
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val linkedDebtInfo: StateFlow<LinkedDebtInfo?> = envelopeBalance
+        .map { it?.linkedAccountId }
+        .distinctUntilChanged()
+        .flatMapLatest { accountId ->
+            val repo = debtLoanRepository
+            if (accountId == null || repo == null) {
+                flowOf(null)
+            } else {
+                repo.observeOutstandingBalance(accountId).map { balance ->
+                    val loan = repo.getDebtLoanByAccountId(accountId)
+                    LinkedDebtInfo(
+                        remainingPrincipal = balance.coerceAtLeast(0.0),
+                        annualInterestRatePct = loan?.interestRate ?: 0.0,
+                        emiAmount = loan?.emiAmount
+                    )
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
     val feederRules: StateFlow<List<EnvelopeRuleEntity>> = envelopeRepository
         .observeRulesForEnvelope(envelopeId)
         .stateIn(
@@ -76,6 +146,82 @@ class EnvelopeDetailViewModel(
                 started = SharingStarted.WhileSubscribed(5000L),
                 initialValue = emptyMap()
             )
+
+    val allAccounts: StateFlow<List<com.fidluc.moneymanager.data.database.entity.AccountEntity>> =
+        (accountRepository?.observeAllActiveAccounts() ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
+
+    private val _backfillPreview =
+        kotlinx.coroutines.flow.MutableStateFlow<EnvelopeRepository.BackfillPreview?>(null)
+    val backfillPreview: StateFlow<EnvelopeRepository.BackfillPreview?> = _backfillPreview
+    private var previewJob: kotlinx.coroutines.Job? = null
+
+    fun clearBackfillPreview() {
+        previewJob?.cancel()
+        previewJob = null
+        _backfillPreview.value = null
+    }
+
+    fun computeBackfillPreview(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long,
+        isFill: Boolean,
+        isFixedAmount: Boolean,
+        value: Double,
+        skipExistingLinked: Boolean
+    ) {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            try {
+                _backfillPreview.value = envelopeRepository.computeBackfillPreview(
+                    envelopeId = envelopeId,
+                    accountId = accountId,
+                    startTime = startTime,
+                    endTime = endTime,
+                    isFill = isFill,
+                    isFixedAmount = isFixedAmount,
+                    value = value,
+                    skipExistingLinked = skipExistingLinked
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _backfillPreview.value = null
+                _userMessage.trySend(e.message ?: "Failed to compute backfill preview")
+            }
+        }
+    }
+
+    fun applyBackfillPreview(onSuccess: () -> Unit = {}): Boolean {
+        val preview = _backfillPreview.value ?: return false
+        if (preview.rowsToInsert.isEmpty()) {
+            _userMessage.trySend("No matching transactions to apply")
+            return false
+        }
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
+        viewModelScope.launch {
+            try {
+                envelopeRepository.applyBackfill(envelopeId, preview.rowsToInsert)
+                _backfillPreview.value = null
+                val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
+                _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
+                onSuccess()
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Backfill failed")
+            } finally {
+                isMutationInFlight.set(false)
+            }
+        }
+        return true
+    }
 
     val allEnvelopes: StateFlow<List<EnvelopeBalanceTuple>> = envelopeRepository
         .observeEnvelopeBalances()
@@ -194,6 +340,28 @@ class EnvelopeDetailViewModel(
         return true
     }
 
+    fun deleteManualMovement(txId: Long): Boolean {
+        if (!isMutationInFlight.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
+        }
+        viewModelScope.launch {
+            try {
+                val deleted = envelopeRepository.deleteManualEnvelopeTransaction(txId)
+                if (deleted) {
+                    _userMessage.trySend("Manual movement deleted")
+                } else {
+                    _userMessage.trySend("Only manual non-transfer movements can be deleted here.")
+                }
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to delete movement")
+            } finally {
+                isMutationInFlight.set(false)
+            }
+        }
+        return true
+    }
+
     fun archiveEnvelope(onSuccess: () -> Unit): Boolean {
         if (!isMutationInFlight.compareAndSet(false, true)) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
@@ -221,14 +389,16 @@ class EnvelopeDetailViewModel(
             envelopeId: Long,
             envelopeRepository: EnvelopeRepository,
             assetRepository: AssetRepository? = null,
-            accountRepository: AccountRepository? = null
+            accountRepository: AccountRepository? = null,
+            debtLoanRepository: DebtLoanRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EnvelopeDetailViewModel(
                     envelopeId = envelopeId,
                     envelopeRepository = envelopeRepository,
                     assetRepository = assetRepository,
-                    accountRepository = accountRepository
+                    accountRepository = accountRepository,
+                    debtLoanRepository = debtLoanRepository
                 )
             }
         }

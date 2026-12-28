@@ -412,8 +412,8 @@ class BankStatementParserTest {
     fun parseStatementSource_preservesDistinctFingerprintsForDifferentReferencesAfterTabNormalization() {
         val csv = """
             Date,Particulars,Debit,Credit
-            10/08/2024,SHOP${'\t'}PURCHASE/111111,500.00,
-            10/08/2024,SHOP PURCHASE/222222,500.00,
+            10/08/2024,UPI/SHOP${'\t'}PURCHASE/111111,500.00,
+            10/08/2024,UPI/SHOP PURCHASE/222222,500.00,
         """.trimIndent()
         val bytes = csv.toByteArray(Charsets.UTF_8)
         val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
@@ -425,8 +425,10 @@ class BankStatementParserTest {
         )
         assertEquals(2, preview.validRows.size)
         assertEquals(0, preview.duplicateCount)
-        assertEquals("SHOP PURCHASE", preview.validRows[0].description)
-        assertEquals("SHOP PURCHASE", preview.validRows[1].description)
+        assertEquals("UPI-SHOP PURCHASE", preview.validRows[0].description)
+        assertEquals("UPI-SHOP PURCHASE", preview.validRows[1].description)
+        assertEquals("111111", preview.validRows[0].extractedReference)
+        assertEquals("222222", preview.validRows[1].extractedReference)
         org.junit.Assert.assertNotEquals(
             preview.validRows[0].fingerprint,
             preview.validRows[1].fingerprint

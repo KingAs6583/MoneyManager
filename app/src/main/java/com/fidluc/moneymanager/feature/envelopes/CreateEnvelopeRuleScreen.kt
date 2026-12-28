@@ -57,6 +57,7 @@ fun CreateEnvelopeRuleScreen(
 ) {
     val incomeCategories by viewModel.incomeCategories.collectAsStateWithLifecycle()
     val envelopes by viewModel.envelopes.collectAsStateWithLifecycle()
+    val allRules by viewModel.allRules.collectAsStateWithLifecycle()
     val existingRule by viewModel.existingRule.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
 
@@ -216,11 +217,53 @@ fun CreateEnvelopeRuleScreen(
             }
 
             // Allocation Value Input
+            val excludeRuleId = existingRule?.id ?: 0L
+            val existingActivePctSum = remember(allRules, selectedCategory?.id, excludeRuleId) {
+                val catId = selectedCategory?.id ?: return@remember 0.0
+                allRules
+                    .filter {
+                        it.isActive &&
+                                it.ruleType == RuleType.PERCENTAGE &&
+                                it.incomeCategoryId == catId &&
+                                it.id != excludeRuleId
+                    }
+                    .sumOf { it.allocationValue }
+            }
+            val remainingPct = (100.0 - existingActivePctSum).coerceAtLeast(0.0)
+            val parsedValue = valueText.toDoubleOrNull()
+            val ruleWillBeActive = existingRule?.isActive ?: true
+            val isPctOverLimit = selectedRuleType == RuleType.PERCENTAGE &&
+                    ruleWillBeActive &&
+                    selectedCategory != null &&
+                    parsedValue != null &&
+                    parsedValue.isFinite() &&
+                    (existingActivePctSum + parsedValue > 100.0 + 1e-6)
+            val formattedRemaining = String.format(java.util.Locale.US, "%.2f", remainingPct)
+                .trimEnd('0').trimEnd('.')
+
             MoneyManagerTextField(
                 value = valueText,
                 onValueChange = { valueText = it },
                 label = if (selectedRuleType == RuleType.FIXED_AMOUNT) "Fixed Deduction Amount (${formatter.currencySymbol})" else "Allocation Percentage (%)",
                 placeholder = if (selectedRuleType == RuleType.FIXED_AMOUNT) "e.g. 5000" else "e.g. 30",
+                isError = isPctOverLimit,
+                supportingText = if (selectedRuleType == RuleType.PERCENTAGE && selectedCategory != null) {
+                    {
+                        Text(
+                            text = if (isPctOverLimit) {
+                                "Exceeds 100% total. Remaining available: $formattedRemaining%"
+                            } else {
+                                "Remaining available: $formattedRemaining%"
+                            },
+                            color = if (isPctOverLimit) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -318,6 +361,7 @@ fun CreateEnvelopeRuleScreen(
                 enabled = !isSaving &&
                         selectedCategory != null &&
                         selectedTargetEnvelope != null &&
+                        !isPctOverLimit &&
                         (valueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true) &&
                         (priorityText.isBlank() || (priorityText.trim().toIntOrNull()
                             ?.let { it >= 1 } == true)),

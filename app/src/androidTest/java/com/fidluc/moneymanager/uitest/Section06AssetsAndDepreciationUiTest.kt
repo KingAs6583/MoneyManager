@@ -730,9 +730,13 @@ class Section06AssetsAndDepreciationUiTest {
         composeRule.onNodeWithText("Work Laptop").performScrollTo().performClick()
         composeRule.waitForText("Approve")
 
-        // Tap Approve -> depreciation executes with warning snackbar
+        // Tap Approve -> depreciation executes and force-funds reserve even when Free Buffer < 2000
         composeRule.onNodeWithText("Approve").performClick()
-        composeRule.waitForText("Warning:", substring = true, timeoutMillis = 8_000)
+        composeRule.waitForText(
+            "Depreciation posted for Work Laptop",
+            substring = true,
+            timeoutMillis = 8_000
+        )
 
         runBlocking {
             val executedCount = TestStateResetter.app.database.assetDao()
@@ -741,7 +745,7 @@ class Section06AssetsAndDepreciationUiTest {
             val envBalance = TestStateResetter.app.envelopeRepository
                 .observeEnvelopeBalances().first()
                 .first { it.envelopeId == envId }.currentBalance
-            assertEquals(0.0, envBalance, 0.01)
+            assertEquals(2000.0, envBalance, 0.01)
             LedgerInvariantAsserter.assertLedgerBalanced()
         }
     }

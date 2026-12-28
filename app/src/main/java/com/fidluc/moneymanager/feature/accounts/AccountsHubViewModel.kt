@@ -166,6 +166,14 @@ class AccountCategoryHubViewModel(
         initialValue = AccountsTabUiState()
     )
 
+    val allAccounts: StateFlow<List<AccountEntity>> = accountRepository
+        .observeAllActiveAccounts()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
     // 2. Decoupled Categories State Flow (Changes to banks/envelopes NEVER trigger this flow)
     val categoriesUiState: StateFlow<CategoriesTabUiState> = _categoryPeriodFilter
         .flatMapLatest { period ->
@@ -660,6 +668,9 @@ class AccountCategoryHubViewModel(
         name: String,
         targetAmount: Double,
         capAmount: Double = 0.0,
+        targetDate: Long? = null,
+        floorAmount: Double = 0.0,
+        linkedAccountId: Long? = null,
         rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
         envelopeType: EnvelopeType = EnvelopeType.SPENDING,
         isProtected: Boolean = false,
@@ -700,6 +711,9 @@ class AccountCategoryHubViewModel(
                     iconName = "Wallet",
                     targetMonthlyBudget = targetAmount,
                     capAmount = capAmount,
+                    targetDate = targetDate,
+                    floorAmount = floorAmount,
+                    linkedAccountId = linkedAccountId,
                     rolloverMode = rolloverMode,
                     envelopeType = envelopeType,
                     isProtected = isProtected,
@@ -720,6 +734,9 @@ class AccountCategoryHubViewModel(
         name: String,
         targetAmount: Double,
         capAmount: Double = 0.0,
+        targetDate: Long? = null,
+        floorAmount: Double = 0.0,
+        linkedAccountId: Long? = null,
         rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
         envelopeType: EnvelopeType = EnvelopeType.SPENDING,
         isProtected: Boolean = false,
@@ -744,6 +761,9 @@ class AccountCategoryHubViewModel(
                             name = standardizedName,
                             targetMonthlyBudget = targetAmount,
                             capAmount = capAmount,
+                            targetDate = targetDate,
+                            floorAmount = floorAmount,
+                            linkedAccountId = linkedAccountId,
                             rolloverMode = rolloverMode,
                             envelopeType = envelopeType,
                             isProtected = isProtected

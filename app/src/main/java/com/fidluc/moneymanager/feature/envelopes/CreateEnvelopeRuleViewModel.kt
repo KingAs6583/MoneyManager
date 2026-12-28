@@ -49,6 +49,14 @@ class CreateEnvelopeRuleViewModel(
     private val _existingRule = MutableStateFlow<EnvelopeRuleEntity?>(null)
     val existingRule: StateFlow<EnvelopeRuleEntity?> = _existingRule.asStateFlow()
 
+    val allRules: StateFlow<List<EnvelopeRuleEntity>> = envelopeRepository
+        .observeAllRules()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 

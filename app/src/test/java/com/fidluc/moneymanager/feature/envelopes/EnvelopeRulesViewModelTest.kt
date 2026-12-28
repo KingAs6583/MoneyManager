@@ -86,7 +86,9 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
     fun toggleAndDeleteRule_updateDatabaseAndEmitMessage() = runTest {
         val rule = envelopeRepo.getRuleById(ruleId)!!
         viewModel.toggleRuleActive(rule)
-        assertFalse(envelopeRepo.getRuleById(ruleId)!!.isActive)
+        val toggled = envelopeRepo.observeAllRules()
+            .first { rules -> rules.firstOrNull { it.id == ruleId }?.isActive == false }
+        assertFalse(toggled.first { it.id == ruleId }.isActive)
 
         viewModel.deleteRule(envelopeRepo.getRuleById(ruleId)!!)
         assertTrue(viewModel.userMessage.first { it.contains("deleted", ignoreCase = true) }
@@ -111,7 +113,8 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
                 isActive = true
             )
         )
-        envelopeRepo.saveRule(
+        // Seed legacy >100% row directly in DAO (repository hard-blocks new saves above 100%)
+        envelopeDao.insertEnvelopeRule(
             EnvelopeRuleEntity(
                 incomeCategoryId = salaryId,
                 envelopeId = envB,

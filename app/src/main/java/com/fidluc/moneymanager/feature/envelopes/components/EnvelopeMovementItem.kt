@@ -1,7 +1,11 @@
 package com.fidluc.moneymanager.feature.envelopes.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -40,10 +45,13 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
 /**
  * Rich Cash Movement Item in the Envelope Audit Ledger.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EnvelopeMovementItem(
     modifier: Modifier = Modifier,
-    transaction: EnvelopeMovementLedgerItem
+    transaction: EnvelopeMovementLedgerItem,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -87,11 +95,42 @@ fun EnvelopeMovementItem(
         else -> "OUTFLOW"
     }
 
+    val sourceBadgeText = when {
+        isTransfer -> "Transfer"
+        transaction.journalEntryId == null -> "Manual"
+        else -> when (transaction.journalSourceType?.uppercase()) {
+            "DEPRECIATION" -> "Asset Depr."
+            "STATEMENT_IMPORT" -> "Import"
+            "RECURRING_RULE" -> "Recurring"
+            "MANUAL" -> "Ledger"
+            null, "" -> "Ledger"
+            else -> transaction.journalSourceType.replace("_", " ")
+                .lowercase()
+                .replaceFirstChar { it.titlecase() }
+        }
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val indication = if (onClick != null) LocalIndication.current else null
+
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null || onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = indication,
+                        onClick = { onClick?.invoke() },
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -144,6 +183,20 @@ fun EnvelopeMovementItem(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = movementColor,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        ) {
+                            Text(
+                                text = sourceBadgeText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }

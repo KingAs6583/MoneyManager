@@ -354,11 +354,12 @@ internal class InvestmentsAssetDelegate(
                 envelopeRepository.allocateFunds(
                     envelopeId = asset.reserveEnvelopeId,
                     amount = schedule.depreciationAmount,
-                    notes = "Depreciation Sinking Fund: ${asset.assetName}"
+                    notes = "Depreciation Sinking Fund: ${asset.assetName}",
+                    enforcePoolLimit = false
                 )
             } catch (e: Exception) {
                 reserveWarning =
-                    "Sinking-fund reserve transfer skipped (${e.message ?: "insufficient unallocated cash"})."
+                    "Sinking-fund reserve transfer failed (${e.message ?: "unexpected error"})."
             }
         }
         return asset.assetName to reserveWarning

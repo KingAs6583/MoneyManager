@@ -158,7 +158,8 @@ enum class EnvelopeType {
     SPENDING,
     SAVINGS_GOAL,
     ASSET_RESERVE,
-    DEBT_PAYOFF
+    DEBT_PAYOFF,
+    RESERVE
 }
 
 /**

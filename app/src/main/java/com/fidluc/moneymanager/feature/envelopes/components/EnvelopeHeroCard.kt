@@ -315,6 +315,7 @@ fun EnvelopeHeroCard(
 
                 OutlinedButton(
                     onClick = onTransferClick,
+                    enabled = !envelope.isProtected,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)

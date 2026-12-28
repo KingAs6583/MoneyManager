@@ -119,7 +119,8 @@ interface EnvelopeDao {
             target_env.name AS transfer_envelope_name,
             et.timestamp AS timestamp,
             et.notes AS notes,
-            j.description AS journal_description
+            j.description AS journal_description,
+            j.source_type AS journal_source_type
         FROM envelope_transactions et
         LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
         LEFT JOIN envelopes target_env ON et.transfer_to_envelope_id = target_env.id
@@ -158,6 +159,9 @@ interface EnvelopeDao {
             e.icon_name AS icon_name,
             e.target_monthly_budget AS monthly_target,
             e.cap_amount AS cap_amount,
+            e.target_date AS target_date,
+            e.floor_amount AS floor_amount,
+            e.linked_account_id AS linked_account_id,
             e.rollover_mode AS rollover_mode,
             e.envelope_type AS envelope_type,
             e.is_protected AS is_protected,
@@ -184,6 +188,9 @@ interface EnvelopeDao {
             e.icon_name AS icon_name,
             e.target_monthly_budget AS monthly_target,
             e.cap_amount AS cap_amount,
+            e.target_date AS target_date,
+            e.floor_amount AS floor_amount,
+            e.linked_account_id AS linked_account_id,
             e.rollover_mode AS rollover_mode,
             e.envelope_type AS envelope_type,
             e.is_protected AS is_protected,
@@ -213,6 +220,9 @@ interface EnvelopeDao {
             e.icon_name AS icon_name,
             e.target_monthly_budget AS monthly_target,
             e.cap_amount AS cap_amount,
+            e.target_date AS target_date,
+            e.floor_amount AS floor_amount,
+            e.linked_account_id AS linked_account_id,
             e.rollover_mode AS rollover_mode,
             e.envelope_type AS envelope_type,
             e.is_protected AS is_protected,
@@ -320,6 +330,10 @@ interface EnvelopeDao {
         timestamp: Long = System.currentTimeMillis()
     ) {
         require(amount.isFinite() && amount > 0.0) { "Release amount must be positive: $amount" }
+        val sourceEnvelope = getEnvelopeById(envelopeId)
+        if (sourceEnvelope?.isProtected == true) {
+            throw IllegalStateException("Cannot release funds out of protected envelope '${sourceEnvelope.name}'.")
+        }
         val currentBalance = getEnvelopeBalanceSync(envelopeId)
         val roundedAmount = FinancialMathUtils.roundFiat(amount)
         val requestedMinor = (roundedAmount * 100.0).roundToLong()
@@ -453,6 +467,15 @@ interface EnvelopeDao {
         )
     }
 
+    @Query("SELECT COALESCE(SUM(allocation_value), 0.0) FROM envelope_rules WHERE income_category_id = :categoryId AND is_active = 1 AND rule_type = 'PERCENTAGE' AND id != :excludeRuleId")
+    suspend fun getActivePercentageSumExcluding(categoryId: Long, excludeRuleId: Long): Double
+
+    @Query("DELETE FROM envelopes WHERE id = :envelopeId AND is_archived = 1")
+    suspend fun deleteArchivedEnvelopeById(envelopeId: Long): Int
+
+    @Query("DELETE FROM envelope_transactions WHERE id = :txId AND journal_entry_id IS NULL AND transfer_to_envelope_id IS NULL")
+    suspend fun deleteManualEnvelopeTransactionById(txId: Long): Int
+
     @Query("SELECT * FROM envelopes ORDER BY order_index ASC, id ASC")
     suspend fun getAllEnvelopes(): List<EnvelopeEntity>
 
@@ -467,6 +490,110 @@ interface EnvelopeDao {
 
     @Query("DELETE FROM envelopes")
     suspend fun deleteAllEnvelopes()
+
+    @Query(
+        """
+        SELECT j.id AS journalId,
+               j.timestamp AS timestamp,
+               l.amount AS amount,
+               j.description AS description,
+               l.entry_type AS entryType,
+               a.type AS accountType
+        FROM ledger_entries l
+        INNER JOIN journal_entries j ON l.journal_id = j.id
+        INNER JOIN accounts a ON a.id = l.account_id
+        WHERE l.account_id = :accountId
+          AND j.timestamp >= :startTime
+          AND j.timestamp <= :endTime
+          AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+        ORDER BY j.timestamp ASC, j.id ASC
+    """
+    )
+    suspend fun getBackfillCandidateLegs(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): List<BackfillCandidateLegTuple>
+
+    @Query(
+        """
+        SELECT DISTINCT journal_entry_id
+        FROM envelope_transactions
+        WHERE envelope_id = :envelopeId
+          AND journal_entry_id IS NOT NULL
+    """
+    )
+    suspend fun getExistingEnvelopeJournalIds(envelopeId: Long): List<Long>
+
+    @Transaction
+    suspend fun applyBackfillRows(
+        rows: List<EnvelopeTransactionEntity>,
+        enforcePoolLimit: Boolean = true
+    ) {
+        if (rows.isEmpty()) return
+        val groupedByEnvelope = rows.groupBy { it.envelopeId }
+        for ((envId, envRows) in groupedByEnvelope) {
+            val envelope = getEnvelopeById(envId)
+                ?: throw IllegalStateException("Cannot apply backfill: envelope not found.")
+            if (envelope.isArchived) {
+                throw IllegalStateException(
+                    "Cannot apply backfill to archived envelope '${envelope.name}'."
+                )
+            }
+            val hasDebit = envRows.any { it.amount < 0.0 }
+            if (hasDebit && envelope.isProtected) {
+                throw IllegalStateException(
+                    "Cannot apply debit backfill to protected envelope '${envelope.name}'. Disable protection first."
+                )
+            }
+            val envDelta = FinancialMathUtils.roundFiat(envRows.sumOf { it.amount })
+            val envDeltaMinor = (envDelta * 100.0).roundToLong()
+            if (envDeltaMinor < 0L) {
+                val currentBalance = getEnvelopeBalanceSync(envId)
+                val currentMinor =
+                    (FinancialMathUtils.roundFiat(currentBalance) * 100.0).roundToLong()
+                if (currentMinor + envDeltaMinor < 0L) {
+                    throw IllegalStateException(
+                        "Backfill debit exceeds envelope balance (available: $currentBalance, requested: ${
+                            kotlin.math.abs(
+                                envDelta
+                            )
+                        })"
+                    )
+                }
+            }
+        }
+        if (enforcePoolLimit) {
+            val totalDelta = FinancialMathUtils.roundFiat(rows.sumOf { it.amount })
+            val totalDeltaMinor = (totalDelta * 100.0).roundToLong()
+            if (totalDeltaMinor > 0L) {
+                val liquidCash = getLiquidCashTotalSync()
+                val allocatedCash = getTotalEnvelopeAllocatedCashSync()
+                val availablePool = liquidCash - allocatedCash
+                val availableMinor =
+                    (FinancialMathUtils.roundFiat(availablePool) * 100.0).roundToLong()
+                if (totalDeltaMinor > availableMinor) {
+                    throw IllegalStateException(
+                        "Backfill exceeds available unallocated cash (available: $availablePool, requested: $totalDelta)"
+                    )
+                }
+            }
+        }
+        insertEnvelopeTransactions(rows)
+    }
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(CASE WHEN et.amount > 0 THEN et.amount ELSE 0.0 END), 0.0)
+        FROM envelope_transactions et
+        LEFT JOIN journal_entries j ON et.journal_entry_id = j.id
+        WHERE et.envelope_id = :envelopeId
+          AND et.timestamp >= :startTime
+          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
+    """
+    )
+    suspend fun getEnvelopeInflowSince(envelopeId: Long, startTime: Long): Double
 
     @Query(
         """
@@ -491,4 +618,13 @@ data class EnvelopePeriodFlowTuple(
     val envelopeId: Long,
     val totalAllocated: Double,
     val totalSpent: Double
+)
+
+data class BackfillCandidateLegTuple(
+    val journalId: Long,
+    val timestamp: Long,
+    val amount: Double,
+    val description: String,
+    val entryType: String = "",
+    val accountType: String = ""
 )

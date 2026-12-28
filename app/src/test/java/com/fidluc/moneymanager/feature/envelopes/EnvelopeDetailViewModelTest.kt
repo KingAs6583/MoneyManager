@@ -143,4 +143,64 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
         assertTrue(succeeded)
         assertTrue(envelopeRepo.observeActiveEnvelopes().first().none { it.id == envId })
     }
+
+    @Test
+    fun backfillPreview_clearAndApplyStateFlowCleanly() = runTest {
+        viewModel.computeBackfillPreview(
+            accountId = 9999L,
+            startTime = 0L,
+            endTime = Long.MAX_VALUE,
+            isFill = true,
+            isFixedAmount = true,
+            value = 500.0,
+            skipExistingLinked = true
+        )
+        val preview = viewModel.backfillPreview.first { it != null }
+        assertEquals(0, preview!!.matchedCount)
+
+        viewModel.clearBackfillPreview()
+        assertEquals(null, viewModel.backfillPreview.value)
+    }
+
+    @Test
+    fun avgMonthlyInflow_updatesReactivelyAfterFunding() = runTest {
+        val before = viewModel.avgMonthlyInflow.first { it > 0.0 }
+        envelopeRepo.allocateFunds(envId, 900.0, "Reactive inflow test")
+        val after = viewModel.avgMonthlyInflow.first { it > before }
+        // New envelope (< 1 month old) divides by elapsed months clamped to 1.0
+        assertEquals(before + 900.0, after, 0.01)
+    }
+
+    @Test
+    fun deleteManualMovement_deletesManualAndRejectsLinked() = runTest {
+        val manualId = envelopeDao.insertEnvelopeTransaction(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                envelopeId = envId,
+                amount = 250.0,
+                timestamp = 2_000L,
+                notes = "Manual top-up"
+            )
+        )
+        val journalId = ledgerDao.insertJournalEntry(
+            JournalEntryEntity(description = "Linked ledger", timestamp = 3_000L)
+        )
+        val linkedId = envelopeDao.insertEnvelopeTransaction(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                envelopeId = envId,
+                journalEntryId = journalId,
+                amount = 500.0,
+                timestamp = 3_000L,
+                notes = "Linked allocation"
+            )
+        )
+
+        viewModel.deleteManualMovement(linkedId)
+        assertTrue(viewModel.userMessage.first().contains("Only manual", ignoreCase = true))
+
+        viewModel.deleteManualMovement(manualId)
+        assertTrue(viewModel.userMessage.first().contains("deleted", ignoreCase = true))
+        val txns = envelopeDao.observeEnvelopeTransactions(envId).first()
+        assertTrue(txns.none { it.id == manualId })
+        assertTrue(txns.any { it.id == linkedId })
+    }
 }

@@ -134,4 +134,64 @@ object DateUtils {
             daysRemainingThisMonth + targetDay
         }
     }
+
+    /**
+     * Converts a UTC-midnight timestamp returned by Material3 DatePicker
+     * to local timezone start-of-day (00:00:00.000).
+     */
+    fun utcPickerMillisToLocalStartOfDay(utcMillis: Long): Long {
+        val utc = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+        }
+        return java.util.Calendar.getInstance().apply {
+            clear()
+            set(
+                utc.get(java.util.Calendar.YEAR),
+                utc.get(java.util.Calendar.MONTH),
+                utc.get(java.util.Calendar.DAY_OF_MONTH),
+                0, 0, 0
+            )
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    /**
+     * Converts a UTC-midnight timestamp returned by Material3 DatePicker
+     * to local timezone end-of-day (23:59:59.999).
+     */
+    fun utcPickerMillisToLocalEndOfDay(utcMillis: Long): Long {
+        val utc = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+        }
+        return java.util.Calendar.getInstance().apply {
+            clear()
+            set(
+                utc.get(java.util.Calendar.YEAR),
+                utc.get(java.util.Calendar.MONTH),
+                utc.get(java.util.Calendar.DAY_OF_MONTH),
+                23, 59, 59
+            )
+            set(java.util.Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    /**
+     * Converts a local timestamp to UTC-midnight epoch millis for Material3 DatePicker
+     * so the picker highlights the exact local calendar day in any timezone.
+     */
+    fun localMillisToUtcPickerMillis(localMillis: Long): Long {
+        val local = java.util.Calendar.getInstance().apply {
+            timeInMillis = localMillis
+        }
+        return java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(
+                local.get(java.util.Calendar.YEAR),
+                local.get(java.util.Calendar.MONTH),
+                local.get(java.util.Calendar.DAY_OF_MONTH),
+                0, 0, 0
+            )
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
 }

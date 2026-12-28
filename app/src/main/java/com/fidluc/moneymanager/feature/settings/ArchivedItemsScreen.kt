@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
@@ -63,6 +65,11 @@ fun ArchivedItemsScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Accounts, 1: Categories, 2: Envelopes
     var searchQuery by remember { mutableStateOf("") }
+    var pendingDeleteEnvelope by remember {
+        mutableStateOf<com.fidluc.moneymanager.data.database.entity.EnvelopeEntity?>(
+            null
+        )
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
@@ -232,13 +239,28 @@ fun ArchivedItemsScreen(
                                 title = envelope.name,
                                 subtitle = envelope.envelopeType.name.replace("_", " "),
                                 onClick = { onNavigateToEnvelopeDetail(envelope.id) },
-                                onRestore = { viewModel.restoreEnvelope(envelope) }
+                                onRestore = { viewModel.restoreEnvelope(envelope) },
+                                onDelete = { pendingDeleteEnvelope = envelope }
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    pendingDeleteEnvelope?.let { envelope ->
+        ConfirmationDialog(
+            title = "Delete Envelope Permanently?",
+            message = "Deleting \"${envelope.name}\" permanently removes this archived envelope, its rules, and its virtual movement history. Physical bank and ledger transactions remain untouched.",
+            confirmButtonText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteArchivedEnvelope(envelope)
+                pendingDeleteEnvelope = null
+            },
+            onDismiss = { pendingDeleteEnvelope = null }
+        )
     }
 }
 
@@ -248,6 +270,7 @@ private fun ArchivedEntryCard(
     subtitle: String,
     onClick: () -> Unit,
     onRestore: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     subtitleColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     val formatter = com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter.current
@@ -282,11 +305,25 @@ private fun ArchivedEntryCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            OutlinedButton(
-                onClick = onRestore,
-                shape = RoundedCornerShape(10.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete permanently",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onRestore,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

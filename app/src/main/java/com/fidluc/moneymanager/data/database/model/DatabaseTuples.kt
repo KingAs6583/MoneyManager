@@ -37,6 +37,9 @@ data class EnvelopeBalanceTuple(
     @ColumnInfo(name = "icon_name", defaultValue = "Envelope") val iconName: String = "Envelope",
     @ColumnInfo(name = "monthly_target") val monthlyTarget: Double = 0.0,
     @ColumnInfo(name = "cap_amount", defaultValue = "0.0") val capAmount: Double = 0.0,
+    @ColumnInfo(name = "target_date") val targetDate: Long? = null,
+    @ColumnInfo(name = "floor_amount", defaultValue = "0.0") val floorAmount: Double = 0.0,
+    @ColumnInfo(name = "linked_account_id") val linkedAccountId: Long? = null,
     @ColumnInfo(
         name = "rollover_mode",
         defaultValue = "'ACCUMULATE'"
@@ -64,7 +67,8 @@ data class EnvelopeMovementLedgerItem(
     @ColumnInfo(name = "transfer_envelope_name") val transferEnvelopeName: String? = null,
     @ColumnInfo(name = "timestamp") val timestamp: Long,
     @ColumnInfo(name = "notes") val notes: String = "",
-    @ColumnInfo(name = "journal_description") val journalDescription: String? = null
+    @ColumnInfo(name = "journal_description") val journalDescription: String? = null,
+    @ColumnInfo(name = "journal_source_type") val journalSourceType: String? = null
 )
 
 /**

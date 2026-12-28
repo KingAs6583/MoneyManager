@@ -156,10 +156,10 @@ def build_base_accounts(now_ms: int):
 
 def build_envelopes(now_ms: int):
     return [
-        (1, "Emergency Fund", "#FFB74D", "emergency", 0.0, 0.0, 0, 0, now_ms, "SAVINGS_GOAL", "ACCUMULATE", 1, now_ms),
-        (2, "General Reserve", "#E57373", "policy", 10000.0, 100000.0, 1, 0, now_ms, "ASSET_RESERVE", "ACCUMULATE", 0, now_ms),
-        (3, "Living Essentials", "#4CAF50", "shopping_bag", 25000.0, 0.0, 2, 0, now_ms, "SPENDING", "SWEEP_TO_POOL", 0, now_ms),
-        (4, "Groceries & Dining", "#10B981", "Shopping", 18000.0, 25000.0, 3, 0, now_ms, "SPENDING", "SWEEP_TO_POOL", 0, now_ms),
+        (1, "Emergency Fund", "#FFB74D", "emergency", 0.0, 0.0, None, 0.0, None, 0, 0, now_ms, "SAVINGS_GOAL", "ACCUMULATE", 1, now_ms),
+        (2, "General Reserve", "#E57373", "policy", 10000.0, 100000.0, None, 50000.0, None, 1, 0, now_ms, "RESERVE", "ACCUMULATE", 1, now_ms),
+        (3, "Living Essentials", "#4CAF50", "shopping_bag", 25000.0, 0.0, None, 0.0, None, 2, 0, now_ms, "SPENDING", "SWEEP_TO_POOL", 0, now_ms),
+        (4, "Groceries & Dining", "#10B981", "Shopping", 18000.0, 25000.0, None, 0.0, None, 3, 0, now_ms, "SPENDING", "SWEEP_TO_POOL", 0, now_ms),
     ]
 
 
@@ -632,7 +632,7 @@ def generate_stress_database(out_path: str, target_count: int, staged_count: int
         base_accounts,
     )
     cur.executemany(
-        "INSERT INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, order_index, is_archived, created_at, envelope_type, rollover_mode, is_protected, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, order_index, is_archived, created_at, envelope_type, rollover_mode, is_protected, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         build_envelopes(now_ms),
     )
 

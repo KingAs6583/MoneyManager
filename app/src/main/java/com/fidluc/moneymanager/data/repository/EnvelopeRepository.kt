@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
 import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.dao.BackfillCandidateLegTuple
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
@@ -10,6 +11,7 @@ import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
+import com.fidluc.moneymanager.data.database.model.RuleType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +66,9 @@ class EnvelopeRepository(
         iconName: String,
         targetMonthlyBudget: Double = 0.0,
         capAmount: Double = 0.0,
+        targetDate: Long? = null,
+        floorAmount: Double = 0.0,
+        linkedAccountId: Long? = null,
         rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
         envelopeType: EnvelopeType = EnvelopeType.SPENDING,
         isProtected: Boolean = false,
@@ -73,6 +78,11 @@ class EnvelopeRepository(
         require(initialBalance.isFinite() && initialBalance >= 0.0) {
             "Initial balance must be finite and non-negative: $initialBalance"
         }
+        val enforcedRollover = if (envelopeType == EnvelopeType.RESERVE) {
+            RolloverMode.ACCUMULATE
+        } else {
+            rolloverMode
+        }
         try {
             envelopeDao.createEnvelopeWithOpeningBalance(
                 envelope = EnvelopeEntity(
@@ -81,7 +91,10 @@ class EnvelopeRepository(
                     iconName = iconName,
                     targetMonthlyBudget = targetMonthlyBudget,
                     capAmount = capAmount,
-                    rolloverMode = rolloverMode,
+                    targetDate = targetDate,
+                    floorAmount = floorAmount,
+                    linkedAccountId = linkedAccountId,
+                    rolloverMode = enforcedRollover,
                     envelopeType = envelopeType,
                     isProtected = isProtected,
                     orderIndex = orderIndex
@@ -98,10 +111,16 @@ class EnvelopeRepository(
     }
 
     suspend fun updateEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
+        val enforcedRollover = if (envelope.envelopeType == EnvelopeType.RESERVE) {
+            RolloverMode.ACCUMULATE
+        } else {
+            envelope.rolloverMode
+        }
         try {
             envelopeDao.updateEnvelope(
                 envelope.copy(
                     name = envelope.name.toStandardizedName(),
+                    rolloverMode = enforcedRollover,
                     updatedAt = System.currentTimeMillis()
                 )
             )
@@ -235,6 +254,40 @@ class EnvelopeRepository(
         envelopeDao.getRuleById(id)
     }
 
+    suspend fun getActivePercentageSumExcluding(
+        incomeCategoryId: Long,
+        excludeRuleId: Long = 0L
+    ): Double = withContext(ioDispatcher) {
+        envelopeDao.getActivePercentageSumExcluding(incomeCategoryId, excludeRuleId)
+    }
+
+    suspend fun deleteArchivedEnvelope(envelopeId: Long): Boolean = withContext(ioDispatcher) {
+        envelopeDao.deleteArchivedEnvelopeById(envelopeId) > 0
+    }
+
+    suspend fun deleteManualEnvelopeTransaction(txId: Long): Boolean = withContext(ioDispatcher) {
+        envelopeDao.deleteManualEnvelopeTransactionById(txId) > 0
+    }
+
+    private suspend fun enforcePercentageLimitIfNeeded(
+        rule: EnvelopeRuleEntity,
+        excludeRuleId: Long
+    ) {
+        if (!rule.isActive || rule.ruleType != RuleType.PERCENTAGE) return
+        val existingSum = envelopeDao.getActivePercentageSumExcluding(
+            categoryId = rule.incomeCategoryId,
+            excludeRuleId = excludeRuleId
+        )
+        val remaining = (100.0 - existingSum).coerceAtLeast(0.0)
+        if (existingSum + rule.allocationValue > 100.0 + 1e-6) {
+            val formattedRemaining = String.format(java.util.Locale.US, "%.2f%%", remaining)
+            val formattedExisting = String.format(java.util.Locale.US, "%.2f%%", existingSum)
+            throw IllegalStateException(
+                "Total allocation exceeds 100% (already allocated: $formattedExisting, remaining: $formattedRemaining)."
+            )
+        }
+    }
+
     suspend fun saveRule(rule: EnvelopeRuleEntity): Long = withContext(ioDispatcher) {
         if (rule.id == 0L && rule.isActive) {
             val existing = envelopeDao.getAllEnvelopeRules().firstOrNull {
@@ -243,6 +296,7 @@ class EnvelopeRepository(
                         it.envelopeId == rule.envelopeId
             }
             if (existing != null) {
+                enforcePercentageLimitIfNeeded(rule, excludeRuleId = existing.id)
                 envelopeDao.updateEnvelopeRule(
                     existing.copy(
                         ruleType = rule.ruleType,
@@ -255,14 +309,125 @@ class EnvelopeRepository(
                 return@withContext existing.id
             }
         }
+        enforcePercentageLimitIfNeeded(rule, excludeRuleId = rule.id)
         envelopeDao.insertEnvelopeRule(rule)
     }
 
     suspend fun updateRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {
+        enforcePercentageLimitIfNeeded(rule, excludeRuleId = rule.id)
         envelopeDao.updateEnvelopeRule(rule.copy(updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun deleteRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {
         envelopeDao.deleteEnvelopeRule(rule)
+    }
+
+    suspend fun getEnvelopeInflowSince(envelopeId: Long, startTime: Long): Double =
+        withContext(ioDispatcher) {
+            envelopeDao.getEnvelopeInflowSince(envelopeId, startTime)
+        }
+
+    data class BackfillPreview(
+        val matchedCount: Int,
+        val skippedCount: Int,
+        val totalDelta: Double,
+        val rowsToInsert: List<EnvelopeTransactionEntity>
+    )
+
+    /**
+     * Pure preview calculation for one-time historical envelope backfill.
+     * Uses run-time parameters only — persists zero rule configuration columns.
+     */
+    suspend fun computeBackfillPreview(
+        envelopeId: Long,
+        accountId: Long,
+        startTime: Long,
+        endTime: Long,
+        isFill: Boolean,
+        isFixedAmount: Boolean,
+        value: Double,
+        skipExistingLinked: Boolean
+    ): BackfillPreview = withContext(ioDispatcher) {
+        require(value.isFinite() && value > 0.0) { "Amount / percentage must be positive." }
+        val candidates = envelopeDao.getBackfillCandidateLegs(accountId, startTime, endTime)
+            .filter { leg ->
+                when (leg.accountType) {
+                    "INCOME" -> leg.entryType == "CREDIT"
+                    "EXPENSE" -> leg.entryType == "DEBIT"
+                    "ASSET" -> if (isFill) leg.entryType == "DEBIT" else leg.entryType == "CREDIT"
+                    "LIABILITY" -> if (isFill) leg.entryType == "CREDIT" else leg.entryType == "DEBIT"
+                    else -> true
+                }
+            }
+            .groupBy { it.journalId }
+            .values
+            .map { legs ->
+                val first = legs.first()
+                BackfillCandidateLegTuple(
+                    journalId = first.journalId,
+                    timestamp = first.timestamp,
+                    amount = legs.sumOf { kotlin.math.abs(it.amount) },
+                    description = first.description
+                )
+            }
+            .sortedWith(compareBy({ it.timestamp }, { it.journalId }))
+        val existingIds = if (skipExistingLinked) {
+            envelopeDao.getExistingEnvelopeJournalIds(envelopeId).toSet()
+        } else {
+            emptySet()
+        }
+        var skipped = 0
+        val rows = mutableListOf<EnvelopeTransactionEntity>()
+        var totalDelta = 0.0
+        val sign = if (isFill) 1.0 else -1.0
+
+        for (leg in candidates) {
+            if (skipExistingLinked && leg.journalId in existingIds) {
+                skipped++
+                continue
+            }
+            val raw = if (isFixedAmount) {
+                value
+            } else {
+                kotlin.math.abs(leg.amount) * (value / 100.0)
+            }
+            val rounded = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(raw)
+            if (rounded <= 0.0) continue
+            val signed = rounded * sign
+            totalDelta =
+                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(totalDelta + signed)
+            val label = if (isFill) "Backfill credit" else "Backfill debit"
+            val note = if (leg.description.isNotBlank()) "$label: ${leg.description}" else label
+            rows.add(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    journalEntryId = leg.journalId,
+                    amount = signed,
+                    timestamp = leg.timestamp,
+                    notes = note
+                )
+            )
+        }
+
+        BackfillPreview(
+            matchedCount = rows.size,
+            skippedCount = skipped,
+            totalDelta = totalDelta,
+            rowsToInsert = rows
+        )
+    }
+
+    suspend fun applyBackfill(
+        envelopeId: Long,
+        rows: List<EnvelopeTransactionEntity>
+    ) = withContext(ioDispatcher) {
+        if (rows.isEmpty()) return@withContext
+        val envelope = envelopeDao.getEnvelopeById(envelopeId)
+            ?: throw IllegalArgumentException("Envelope not found.")
+        val hasDebit = rows.any { it.amount < 0.0 }
+        if (hasDebit && envelope.isProtected) {
+            throw IllegalStateException("Cannot apply debit backfill to protected envelope '${envelope.name}'. Disable protection first.")
+        }
+        envelopeDao.applyBackfillRows(rows, enforcePoolLimit = true)
     }
 }

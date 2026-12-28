@@ -196,11 +196,12 @@ SECTIONS = [
                 "Period chips: Month | This FY | All Time\n"
                 "Conditional sections: SPEND SHARE (Expense only when > 0% spend share) | Subcategories (parent w/ children) | Direct Transactions (parent w/ direct tx) vs Transactions (leaf) | Envelope Allocation Rules (clickable card)",
                 "1. Open Category Detail for 'Monthly Salary' (Income) and switch 'Month', 'This FY', 'All Time'.\n"
-                "2. Confirm 'SPEND SHARE' is NOT rendered for Income categories (nor for Expense categories with 0% spend share).\n"
-                "3. Tap the 'Envelope Allocation Rules' card (no separate add button).\n"
-                "4. Confirm 'EnvelopeRulesScreen' opens with 'Monthly Salary' expanded and scrolled into view while all other categories remain visible.\n"
-                "5. Repeat Detail check on 'Dining' (Expense parent with spend > 0%) to confirm 'SPEND SHARE', 'Subcategories', and 'Direct Transactions' appear. Test top-bar 3-dot ('Edit Category', 'Add Subcategory'), '+ Subcategory' button, and tapping a subcategory row to drill down while preserving period/offset.",
-                "Conditional sections match category type (Income vs Expense, Parent vs Leaf). Tapping 'Envelope Allocation Rules' expands 'Monthly Salary' and scrolls it into view without filtering out other categories.",
+                "2. Confirm 'SPEND SHARE' is NOT rendered for Income categories (nor for Expense categories with 0 transactions / 0% spend share).\n"
+                "3. Log at least one Expense transaction on 'Dining' (e.g. ₹500) before checking 'SPEND SHARE'.\n"
+                "4. Tap the 'Envelope Allocation Rules' card (no separate add button).\n"
+                "5. Confirm 'EnvelopeRulesScreen' opens with 'Monthly Salary' expanded and scrolled into view while all other categories remain visible.\n"
+                "6. Repeat Detail check on 'Dining' (Expense parent with spend > 0%) to confirm 'SPEND SHARE' (4dp bar in finColors.expense), 'Subcategories' (stacked bar cycles [expense, income, walletBlue, gold, coral, transfer]), and 'Direct Transactions' appear. Test top-bar 3-dot ('Edit Category', 'Add Subcategory'), 'Subcategory' button (with '+' icon), and tapping a subcategory row to drill down while preserving period/offset.",
+                "Conditional sections match category type (Income vs Expense, Parent vs Leaf). 'SPEND SHARE' is hidden for Income and for 0-spend Expense categories, and appears once at least one Expense transaction is logged. Tapping 'Envelope Allocation Rules' expands 'Monthly Salary' and scrolls it into view without filtering out other categories.",
                 "Medium",
             ),
             (
@@ -229,9 +230,9 @@ SECTIONS = [
                 "Expected Save state: disabled until async prefill completes (prefilledCategoryId == categoryId)",
                 "1. Open 'Categories' -> edit 'Monthly Salary' (an Income category).\n"
                 "2. Verify type does NOT flash/default to 'Expense' and 'Save Changes' remains disabled until prefill finishes (loading the real Income type and default asset link).\n"
-                "3. Attempt to create a new subcategory specifying a level-2 subcategory as parent (or verify the parent picker excludes child categories).\n"
-                "4. Also verify 'AccountCategoryHubViewModel.createCategory' rejects any parent whose parentId != null with 'A subcategory cannot become a parent category (max 2 levels).'.\n"
-                "5. Verify editing a parent category with existing children disables switching it into a subcategory.",
+                "3. Attempt to create a new subcategory specifying a level-2 subcategory as parent (verify the parent picker excludes child categories).\n"
+                "4. (Unit check) Confirm max 2-level nesting is rejected with 'A subcategory cannot become a parent category (max 2 levels).'.\n"
+                "5. Verify editing a parent category with existing children disables the 'Subcategory' chip ('Categories with subcategories cannot become subcategories.').",
                 "Edit mode leaves type unresolved and Save disabled until prefill completes (no accidental Expense overwrite). Only top-level categories can be chosen as parents; 3-level nesting is blocked in both UI and ViewModel.",
                 "High",
             ),
@@ -258,35 +259,38 @@ SECTIONS = [
                 "TC-03-01", "Section 3", "Create Virtual Envelopes (Normal & Protected)",
                 "Bottom Bar -> Accounts -> 'Envelopes' tab -> FAB (+)",
                 "Accounts -> Envelopes tab open.",
-                "Purpose / Classification (4): Spending / Expense | Savings Goal | Asset Reserve | Debt Payoff\n"
+                "Purpose / Classification (5): Spending / Expense | Savings Goal | Asset Reserve | Debt Payoff | Reserve\n"
                 "Month-End Handling: Accumulate / Retain (default) | Sweep to Pool\n"
                 "Normal: Groceries | Purpose: Spending / Expense | Monthly Budget Target (₹): 8000 | Cap Amount: 10000 | Starting Balance: 0 | Month-End: Sweep to Pool | Protected: OFF\n"
-                "Protected: Emergency Fund | Cap: 0 | Month-End: Accumulate / Retain | Protected: ON",
+                "Protected: Safety Buffer | Cap: 0 | Month-End: Accumulate / Retain | Protected: ON\n"
+                "(Avoid colliding with pre-seeded defaults: Emergency Fund, General Reserve, Living Essentials.)",
                 "1. Open 'Accounts' -> 'Envelopes' tab -> tap FAB (+) -> 'Create Budget Envelope'.\n"
-                "2. Verify all 4 'Envelope Purpose / Classification' options: 'Spending / Expense', 'Savings Goal', 'Asset Reserve', and 'Debt Payoff'.\n"
-                "3. Confirm 'Month-End Handling' defaults to 'Accumulate / Retain'.\n"
+                "2. Verify all 5 'Envelope Purpose / Classification' options: 'Spending / Expense', 'Savings Goal', 'Asset Reserve', 'Debt Payoff', and 'Reserve'.\n"
+                "3. Confirm 'Month-End Handling' defaults to 'Accumulate / Retain', that selecting 'Spending / Expense' auto-switches it to 'Sweep to Pool', and that Purpose vs Month-End info icons show two distinct help topics.\n"
                 "4. Create 'Groceries' ('Spending / Expense', 'Monthly Budget Target (₹)' = 8000, 'Cap Amount / Max Allocation Limit (₹) (Optional)' = 10000, 'Starting Balance Allocation (₹) (Optional)' = 0, 'Sweep to Pool') -> 'Create Envelope'.\n"
-                "5. Create 'Emergency Fund' with 'Protected Reserve Envelope' ON and 'Accumulate / Retain'.\n"
+                "5. Create 'Safety Buffer' with 'Protected Reserve Envelope' ON and 'Accumulate / Retain'.\n"
                 "6. Validation check: try negative target budget or cap limit (triggers snackbar on save), and try negative/excess opening allocation exceeding available unallocated cash (disables 'Create Envelope' with inline supporting text 'Exceeds available unallocated cash'). Also verify card 'Fund' button opens FundEnvelopeBottomSheet ('Max' quick-fill).",
-                "Both envelopes save atomically (including optional starting balance). 'Emergency Fund' displays gold text pill 'PROTECTED' with FlowRow wrapping ('SINKING FUND' / 'MONTHLY RESET', no word-crumble or lock icon). Negative target/cap trigger snackbars; negative/excess opening allocations disable 'Create Envelope' with inline error text.",
+                "Both envelopes save atomically (including optional starting balance). 'Safety Buffer' displays compact pills ('RETAIN' / 'RESET', 'PROTECTED', 'GOAL' / 'ASSET' / 'DEBT' / 'RESERVE') with FlowRow wrapping and no verbose text clutter. Negative target/cap trigger snackbars; negative/excess opening allocations disable 'Create Envelope' with inline error text.",
                 "High",
             ),
             (
                 "TC-03-02", "Section 3", "Create Savings Goal Envelope & Cap Progress",
                 "Bottom Bar -> Accounts -> 'Envelopes' tab -> FAB (+)",
                 "Envelopes tab open (Goals created via CreateEnvelopeRoute).",
-                "Envelope Name: Vacation Fund\n"
+                "Envelope Name: Vacation Goal\n"
                 "Envelope Purpose / Classification: Savings Goal\n"
+                "Target Date (Optional): Asset-style OutlinedCard date picker (+6 months)\n"
                 "Monthly Budget Target (₹): blank (0 -> progress falls back to capAmount)\n"
                 "Cap Amount / Max Allocation Limit (₹) (Optional): 50000\n"
                 "Starting Balance Allocation (₹) (Optional): 10000\n"
                 "Month-End Handling: Accumulate / Retain",
                 "1. Open 'Accounts' -> 'Envelopes' tab -> tap FAB (+) -> 'Create Budget Envelope'.\n"
-                "2. Enter 'Envelope Name' = Vacation Fund and pick 'Savings Goal'.\n"
-                "3. Leave 'Monthly Budget Target (₹)' blank; set 'Cap Amount / Max Allocation Limit (₹) (Optional)' = 50000 and 'Starting Balance Allocation (₹) (Optional)' = 10000.\n"
-                "4. Tap 'Create Envelope' and inspect card on Envelopes tab.\n"
-                "5. (Variant) Edit to set a non-zero Monthly Budget Target and confirm progress bar switches basis.",
-                "Vacation Fund displays 'GOAL' badge, '₹10,000' Available balance, 'Cap: ₹50,000', and '20%' progress bar falling back cleanly to capAmount when Monthly Budget Target is 0/blank, with no double-counting.",
+                "2. Enter 'Envelope Name' = Vacation Goal and pick 'Savings Goal'.\n"
+                "3. Tap 'Target Date (Optional)' OutlinedCard, pick a date via the calendar dialog, and verify inline Clear icon works.\n"
+                "4. Leave 'Monthly Budget Target (₹)' blank; set 'Cap Amount / Max Allocation Limit (₹) (Optional)' = 50000 and 'Starting Balance Allocation (₹) (Optional)' = 10000.\n"
+                "5. Tap 'Create Envelope' and inspect card on Envelopes tab.\n"
+                "6. (Variant) Edit to set a non-zero Monthly Budget Target and confirm progress bar switches basis.",
+                "Vacation Goal displays 'GOAL' pill, '₹10,000' Available balance, 'Cap: ₹50,000', and '20%' progress bar falling back cleanly to capAmount when Monthly Budget Target is 0/blank, with no double-counting.",
                 "Medium",
             ),
             (
@@ -307,19 +311,20 @@ SECTIONS = [
             (
                 "TC-03-04", "Section 3", "Create Income Allocation Rules (% Split, Fixed, Priority)",
                 "Settings -> Automation & Rules -> 'Envelope Allocation Rules' (or Envelopes -> 'Auto-Rules ›' / 'Income Rules ›' / Accounts 3-dot -> 'Envelope Rules')",
-                "Income category 'Monthly Salary' and envelopes Bills, Wants, Emergency Fund exist.",
+                "Income category 'Monthly Salary' and envelopes Bills, Wants, Safety Buffer exist (created in TC-03-01).",
                 "Modes: Percentage Split (%) | Fixed Amount (₹)\n"
                 "Rule 1: Monthly Salary -> Bills | 50% | Priority: 1\n"
                 "Rule 2: Monthly Salary -> Wants | 30% | Priority: 2\n"
-                "Rule 3: Monthly Salary -> Emergency Fund | 20% | Priority: 3 | Cap Spillover Overflow Envelope (Optional): Wants\n"
-                "Validation checks: Priority = 0 (rejected) | Self-spillover (target == spillover, rejected)",
+                "Rule 3: Monthly Salary -> Safety Buffer | 20% | Priority: 3 | Cap Spillover Overflow Envelope (Optional): Wants\n"
+                "Validation checks: Priority = 0 (rejected) | Self-spillover (rejected) | Active % sum > 100% (HARD-BLOCKED with remaining % error)",
                 "1. Open 'Envelope Allocation Rules' and tap 'New Rule'.\n"
-                "2. Test validation: try 'Rule Priority (1 = Highest / Evaluated First)' = 0 (disables 'Create Rule' button) and confirm Target Envelope is excluded from 'Cap Spillover Overflow Envelope (Optional)' (changing Target later to match Spillover triggers ViewModel snackbar).\n"
-                "3. Verify 'Allocation Mode' supports both 'Percentage Split (%)' and 'Fixed Amount (₹)' (labels switch between 'Allocation Percentage (%)' and 'Fixed Deduction Amount (₹)').\n"
-                "4. Create Rules 1–3 via 'Create Rule'.\n"
-                "5. On EnvelopeRulesScreen, test per-category 'Add Rule for <Category>' button, tapping a rule row to edit, active/inactive Switch toggle, and delete icon -> 'Delete Allocation Rule' dialog.\n"
-                "6. Open Envelope Detail -> '+ Add Rule' and confirm the envelope is pre-selected (not forced to first income category), and inspect archived-spillover edit preservation on an existing rule.",
-                "All valid rules save and header shows 'Total Split: 100.0%' with '#1/#2/#3' priorities. Priority < 1 and self-spillover are blocked. Launching from Envelope Detail pre-selects that envelope. Edit screen saves via 'Save Rule Changes'.",
+                "2. Test validation: try 'Rule Priority (1 = Highest / Evaluated First)' = 0 (disables 'Create Rule' button), confirm Target Envelope is excluded from 'Cap Spillover Overflow Envelope (Optional)', and verify 'Remaining available: X%' supporting text updates under percentage input.\n"
+                "3. Verify 'Allocation Mode' supports both 'Percentage Split (%)' and 'Fixed Amount (₹)'.\n"
+                "4. Create Rules 1–3 via 'Create Rule' (total = 100%).\n"
+                "5. Try adding a 4th active rule with 10% -> confirm inline error 'Exceeds 100% total. Remaining available: 0%' disables Save.\n"
+                "6. On EnvelopeRulesScreen, verify the explicit 'Edit Rule' icon button on each rule card (alongside Delete and active Switch), test editing a rule ('Edit Allocation Rule' -> 'Save Rule Changes'), toggling active/inactive, and deleting via 'Delete Allocation Rule' dialog.\n"
+                "7. Open Envelope Detail -> '+ Add Rule' and confirm the envelope is pre-selected, and inspect archived-spillover edit preservation on an existing rule.",
+                "All valid rules save and header shows 'Total Split: 100.0%' with '#1/#2/#3' priorities. Active percentage sums > 100% are hard-blocked (Save disabled with remaining % error; disabling/deleting stays allowed). Edit icon is clearly visible on each rule row.",
                 "High",
             ),
             (
@@ -353,29 +358,30 @@ SECTIONS = [
             (
                 "TC-03-07", "Section 3", "Envelope Detail Drill-Down & Purpose / Rollover Variants",
                 "Accounts -> 'Envelopes' tab -> Tap an envelope card ('Envelope Details' / 'Budget Movements')",
-                "At least one envelope exists (plus test creating all 4 EnvelopeType values).",
-                "Envelope Purpose / Classification (4): Spending / Expense | Savings Goal | Asset Reserve | Debt Payoff\n"
+                "At least one envelope exists (plus test creating all 5 EnvelopeType values).",
+                "Envelope Purpose / Classification (5): Spending / Expense | Savings Goal | Asset Reserve | Debt Payoff | Reserve\n"
                 "Rollover modes (2): Accumulate / Retain | Sweep to Pool\n"
-                "Overflow menu: Edit Envelope | Fund Envelope | Transfer | Release to Unallocated Pool | Archive Envelope",
+                "Overflow menu: Edit Envelope | Fund Envelope | Transfer | Release to Unallocated Pool (hidden if protected) | Backfill from History | Archive Envelope\n"
+                "Movement traceability: source pill ('Asset Depr.', 'Auto-Rule', 'Ledger', 'Transfer', 'Manual'), tap journal row -> Transaction Detail, long-press manual non-transfer row -> Delete",
                 "1. Open 'Envelope Details' (subtitle 'Budget Movements') from an envelope card.\n"
-                "2. Verify budget movement history renders accurately with correct signed amounts (and for Asset Reserve envelopes, verify linked asset 'Pre-Funded' summary chip).\n"
-                "3. Tap top-bar overflow menu and verify 'Edit Envelope', 'Fund Envelope', 'Transfer', 'Release to Unallocated Pool' ('Max' + 'Release'), and 'Archive Envelope' ('Archive Envelope?' dialog) work cleanly.\n"
-                "4. Edit the envelope to cycle through 'Spending / Expense', 'Savings Goal', 'Asset Reserve', and 'Debt Payoff' and toggle 'Accumulate / Retain' vs 'Sweep to Pool'.\n"
-                "5. Verify helper captions update for each purpose and rollover mode and save cleanly.\n"
-                "6. Confirm standalone Goals feature is absent (no legacy Goals tab/route); savings goals live strictly inside 'Create Budget Envelope' as 'Savings Goal'.",
-                "Envelope Detail accurately audits all movements; Edit/Transfer overflow actions function smoothly. All 4 EnvelopePurpose types and both rollover modes persist and reflect in badges.",
+                "2. Verify budget movement history renders accurately with compact source pills, signed amounts, and (for Asset Reserve envelopes) linked asset 'Pre-Funded' summary chip and Accumulated Depreciation vs Reserve Balance status.\n"
+                "3. Tap a journal-linked movement row -> confirm it opens 'Transaction Detail'. Long-press a manual non-transfer movement row -> confirm 'Delete Manual Movement?' dialog deletes it cleanly (while journal-linked and transfer rows do NOT trigger delete).\n"
+                "4. Tap top-bar overflow menu and verify 'Edit Envelope', 'Fund Envelope', 'Transfer', 'Release to Unallocated Pool' ('Max' + 'Release', hidden when protected), 'Backfill from History', and 'Archive Envelope' ('Archive Envelope?' dialog) work cleanly.\n"
+                "5. Archive an envelope, go to Settings -> 'Archived Accounts & Envelopes' (or Accounts -> 'Archived Items') -> 'Envelopes (X)' tab -> tap 'Delete permanently' icon -> confirm 'Delete Envelope Permanently?' ('Delete') removes the envelope while leaving physical ledger transactions intact.\n"
+                "6. Edit an envelope to cycle through all 5 types ('Spending / Expense', 'Savings Goal', 'Asset Reserve', 'Debt Payoff', 'Reserve') and toggle 'Accumulate / Retain' vs 'Sweep to Pool' ('Reserve' locks rollover to 'Accumulate / Retain').",
+                "Envelope Detail audits all movements with source pills, tap-to-open ledger detail, and manual-only long-press delete. Archived envelopes support permanent delete without affecting physical ledger transactions. All 5 types and both rollover modes persist cleanly.",
                 "Medium",
             ),
             (
-                "TC-03-08", "Section 3", "Envelope Rules Unrounded >100.0% Warning",
+                "TC-03-08", "Section 3", "Envelope Rules >100.0% Hard-Block & Legacy Warning Banner",
                 "Settings -> 'Envelope Allocation Rules' (or Envelopes -> 'Auto-Rules ›')",
-                "One income category and 2 active envelopes exist (or seed 'QA-REG:' fixtures in Debug QA Lab).",
-                "Rule A: 50.004% | Rule B: 50.004%\nRaw sum: 100.008% (> 100.0%)\nExpected: warning banner triggered even if rounded text looks like 100.0%",
-                "1. Create or seed two active percentage rules summing just above 100.0% (e.g. 50.004% + 50.004% = 100.008%).\n"
-                "2. Inspect the category header on 'EnvelopeRulesScreen'.\n"
+                "One income category and 2 active envelopes exist (or seed pre-existing >100% 'QA-REG:' fixtures in Debug QA Lab).",
+                "Rule A: 50.004% | Rule B: 50.004%\nRaw sum: 100.008% (> 100.0%)\nExpected: NEW/EDITED rules summing >100% are HARD-BLOCKED; pre-existing legacy DB rows still display the warning banner",
+                "1. Create Rule A = 60% and try creating Rule B = 45% (or editing an existing 70% rule alongside a 20% rule up to 95%) -> confirm 'Create Rule' / 'Save Rule Changes' is hard-blocked with 'Exceeds 100% total. Remaining available: X%'.\n"
+                "2. Using Debug QA Lab / seeded legacy DB rows summing just above 100.0% (e.g. 50.004% + 50.004% = 100.008%), inspect the category header on 'EnvelopeRulesScreen'.\n"
                 "3. Verify the warning banner renders using the raw unrounded total while displayed percentage stays cleanly rounded.\n"
-                "4. Disable one rule and confirm the warning clears immediately.",
-                "Raw active percentage sum drives the >100.0% warning check (no false negative from rounding). Displayed percentage stays readable and capped allocation behavior is preserved.",
+                "4. Disable one rule and confirm the warning clears immediately; re-enabling it is blocked until total <= 100.0%.",
+                "New/edited/re-enabled percentage rules exceeding 100.0% are hard-blocked at both UI and repository layers. Legacy >100% rows still surface the unrounded warning banner so users can resolve them safely.",
                 "High",
             ),
             (
@@ -390,6 +396,51 @@ SECTIONS = [
                 "4. Verify rejected conflicting action keeps the delete confirmation open and shows the busy message.",
                 "Shared mutation guards return false on busy rejection; callers never silently dismiss sheets/dialogs or discard input, and retries work once the in-flight operation completes.",
                 "High",
+            ),
+            (
+                "TC-03-10", "Section 3", "Reserve (RESERVE), Floor Buffer & Protection Guards",
+                "Accounts -> 'Envelopes' -> Create/Edit Envelope -> 'Envelope Details'",
+                "At least 50,000 unallocated cash available in liquid pool.",
+                "Type: 'Reserve' (RESERVE)\n"
+                "Default rollover: 'Accumulate / Retain' (Sweep to Pool locked/disabled)\n"
+                "Default protection: isProtected = true | Minimum Floor Buffer: 40,000 | Opening Balance: 50,000",
+                "1. Create a new envelope with type 'Reserve' and verify rollover defaults to 'Accumulate / Retain' ('Sweep to Pool' disabled) and Protection defaults ON.\n"
+                "2. Enter Minimum Floor Buffer = 40,000 and Opening Balance = 50,000 and save.\n"
+                "3. Open 'Envelope Details' -> confirm 'RESERVE' badge, 'ABOVE FLOOR' status chip (+10,000 buffer), and that 'Move' button is disabled while 'Release to Unallocated Pool' is hidden in overflow menu.\n"
+                "4. Verify programmatic/repository creation with SWEEP_TO_POOL is overridden to ACCUMULATE for RESERVE.\n"
+                "5. Temporarily disable protection and reduce balance below 40,000 -> verify card flips to 'BELOW FLOOR' with negative delta.",
+                "RESERVE enforces ACCUMULATE rollover on create/update, protects funds consistently across Hero ('Move' disabled), overflow ('Release' hidden), and Backfill ('Drain' disabled), and accurately shows ABOVE/BELOW FLOOR status.",
+                "High",
+            ),
+            (
+                "TC-03-11", "Section 3", "Backfill from History Sheet (Preview, Guards & Skip Existing)",
+                "Envelope Details -> Overflow ('More Options') -> 'Backfill from History'",
+                "An unprotected envelope exists; at least one 'Salary' income transaction (10,000 CREDIT) AND one outgoing/debit reversal (1,000 DEBIT) on 'Salary' exist within the date range.",
+                "Category: 'Salary (INCOME)' | Effect: Fill (+) / Drain (-)\n"
+                "Direction rule: INCOME = CREDIT legs only (ignores DEBIT outgoing legs); EXPENSE = DEBIT legs only (ignores CREDIT refunds)\n"
+                "Calculation: Fixed (e.g. 2,000) or % of Tx (multi-leg journals summed per journalId)\n"
+                "Checkbox: 'Skip transactions already linked to this envelope' ON",
+                "1. Open 'Envelope Details' -> 'More Options' -> 'Backfill from History'.\n"
+                "2. Open 'Select Category / Account', search 'Salary', pick 'Salary (INCOME)', enter 10% (or fixed '2000'), keep 'Skip transactions already linked...' checked, and tap 'Preview Matches'.\n"
+                "3. Verify live preview matches ONLY the CREDIT inflow (ignores the 1,000 DEBIT outgoing leg on the Income category), shows '1 matching transaction (0 skipped)', net delta '+1,000' (or '+2,000'), and projected balance; tap 'Apply Backfill (1 entry)' and verify snackbar and updated balance.\n"
+                "4. Reopen 'Backfill from History', repeat the same search/amount, tap 'Preview Matches' -> verify '0 matching transactions (1 skipped)' and Apply button disabled.\n"
+                "5. Guard checks: Fill (+) exceeding Unallocated Pool disables Apply with red error; Drain (-) exceeding current envelope balance disables Apply with overdraft error; on a protected envelope, Drain (-) chip is disabled (and DAO blocks direct debit backfill).",
+                "One-time backfill computes exact matches using local-timezone start/end-of-day bounds, filters INCOME to CREDIT inflows only and EXPENSE to DEBIT outflows only, groups multi-leg journals, skips already-linked rows, and blocks pool overflow, debit overdraft, and protected-envelope debits.",
+                "High",
+            ),
+            (
+                "TC-03-12", "Section 3", "Type-Specific Goal & Health Cards (Savings Goal, Asset Reserve, Live Debt Payoff)",
+                "Accounts -> 'Envelopes' -> 'Envelope Details'",
+                "Envelopes exist for: (a) SAVINGS_GOAL with cap + target date, (b) ASSET_RESERVE linked to a depreciating asset, (c) DEBT_PAYOFF linked to an active formal loan.",
+                "SAVINGS_GOAL: capAmount + targetDate + reactive trailing-90-day avgMonthlyInflow (excludes voided/reversal journals)\n"
+                "ASSET_RESERVE: reserveBalance vs executed accumulated depreciation\n"
+                "DEBT_PAYOFF: live DebtLoanRepository outstanding balance, interestRate, emiAmount (fallback to capAmount when unlinked)",
+                "1. Open a 'SAVINGS_GOAL' envelope with Cap Amount and Target Date set -> verify remaining gap, required monthly pace, and estimated completion date render.\n"
+                "2. Fund the goal envelope (without leaving/recreating the screen) -> verify trailing-90-day avgMonthlyInflow and ETA update reactively. Void a funded journal entry -> verify inflow excludes the voided entry.\n"
+                "3. Open an 'ASSET_RESERVE' linked to a depreciating asset -> verify 'Accum. Depr.' line shows 'Underfunded by ...' when reserve < executed depreciation, or 'Fully Covered' otherwise.\n"
+                "4. Open a 'DEBT_PAYOFF' envelope linked to a loan with interest rate > 0% -> verify coverage %, remaining principal (from live ledger balance), and 'Est. interest saved: ...' render cleanly.",
+                "All three type-specific health cards compute accurately from live data, update reactively on mutations, exclude voided/reversal entries, and surface interest savings for linked loans.",
+                "Medium",
             ),
         ],
     ),
@@ -651,6 +702,7 @@ SECTIONS = [
                 "HDFC Bank exists.",
                 "Step 1 buttons: I Lent | I Borrowed | Bank Loan\n"
                 "Bank / Institution Name: Car Loan | Step 3 Origination: New (Updates Bank) | Existing (Opening)\n"
+                "Pre-existing (Opening) Loan example: Home Loan | Remaining Balance Today: 2500000 | Rate (% p.a.): 8.5 | Remaining Months: 180 | Due Day: 5 (no bank inflow posted)\n"
                 "Principal: 500000 | Rate (% p.a.): 9.5 | Tenure chips: 1 Yr–20 Yrs (60 mo) | Due Day of Month\n"
                 "Method chips: Reducing Balance | Flat Rate (shows 'Effective Reducing APR: ~X.XX% p.a.')\n"
                 "EMI override: editable 'Monthly EMI (₹)' + 'Use Auto' | Optional 'COLLATERAL / SECURITY' switch\n"
@@ -753,7 +805,8 @@ SECTIONS = [
                 "Wealth -> 'Assets' -> FAB (+) ('Capitalize Physical Asset') | Debts -> FAB (+) ('Bank Loan')",
                 "HDFC Bank exists.",
                 "Modes: Full Cash | Full Loan | Down Payment + Loan (Split) | Pre-Owned (Opening Balance)\n"
-                "Naming: 'Loan: Apex Bank - Sedan', second loan from same lender: 'Loan: Apex Bank - Sedan (2)'\n"
+                "Example: Honda City | Cost: 1200000 | Down Payment: 200000 (HDFC Bank) | Financed: 1000000 | Lender: Apex Bank | Rate: 9.0% | Tenure: 60 mo\n"
+                "Naming: 'Loan: Apex Bank - Honda City', second loan from same lender: 'Loan: Apex Bank - Honda City (2)'\n"
                 "Direct-to-seller check: NO fake bank loan disbursement entry",
                 "1. In 'Capitalize Physical Asset', select '100% Loan / Debt' -> verify lender name (or existing loan) is REQUIRED before Save enables.\n"
                 "2. Tap the inline 'Switch to Split (Down Payment + Loan)' banner -> enter down payment + financed amount + bank/lender -> save.\n"
@@ -783,6 +836,7 @@ SECTIONS = [
                 "On Wealth -> Debts tab.",
                 "Toggle: 'BUYING AN ASSET (DIRECT TO SELLER)' ON\n"
                 "CTA button: 'Continue to Asset Screen'\n"
+                "Handoff example: Honda City | Cost: 1200000 | Down Payment: 200000 (HDFC Bank) | Financed: 1000000 | Lender: Apex Bank | Rate: 9.0% | Tenure: 60 mo\n"
                 "Destination: AddCapitalizedAssetScreen ('Asset Category' visible, zero fake bank disbursement)",
                 "1. Open 'Wealth' -> 'Debts' -> tap FAB ('Add Debt / Loan') -> '+ Bank Loan' (opens 'Record Bank Loan' directly).\n"
                 "2. Scroll to 'BUYING AN ASSET (DIRECT TO SELLER)' and toggle it ON.\n"
@@ -906,18 +960,18 @@ SECTIONS = [
                 "Medium",
             ),
             (
-                "TC-06-05", "Section 6", "Depreciation Reserve Transfer & Insufficient-Cash Warning",
+                "TC-06-05", "Section 6", "Depreciation Reserve Force-Funding & Error Warning",
                 "Wealth -> 'Assets' -> Capitalize Asset ('Replacement Sinking Fund' ON) -> AssetHistoryScreen -> 'Approve' / 'Post All Due Periods (N)'",
                 "Depreciating asset linked to a Target Replacement Envelope; test with BOTH sufficient and insufficient 'Free Buffer'.",
                 "Toggle: 'Replacement Sinking Fund' ON | 'Target Replacement Envelope' selected\n"
                 "Actions: 'Approve' (single period) | 'Post All Due Periods (N)' (batch)\n"
-                "Cases: Free Buffer >= reserve (transfers cleanly) | Free Buffer < reserve (posts depreciation + warning)",
+                "Cases: Free Buffer >= reserve (transfers cleanly) | Free Buffer < reserve (force-funds reserve with enforcePoolLimit = false)",
                 "1. Create/edit a depreciating asset with 'Replacement Sinking Fund' ON and pick a 'Target Replacement Envelope'.\n"
                 "2. Ensure 'Free Buffer' < due reserve amount; open 'AssetHistoryScreen' -> 'Depreciation' tab.\n"
-                "3. Tap 'Approve' (or 'Post All Due Periods (N)') and check result message + envelope balance + depreciation schedule.\n"
+                "3. Tap 'Approve' -> verify snackbar reads 'Depreciation posted for <Asset Name>.', schedule is marked executed, AND the linked reserve envelope is credited with the depreciation amount (enforcePoolLimit = false).\n"
                 "4. Double-tap guard check: verify repeated taps cannot double-post the same period.\n"
-                "5. Repeat with sufficient 'Free Buffer' to verify envelope reserve transfer succeeds.",
-                "When Free Buffer is insufficient, non-cash depreciation STILL posts atomically (schedule marked executed) while showing warning 'Warning: Sinking-fund reserve transfer skipped (...)' (or batch warning count). Atomic guard prevents duplicate posts.",
+                "5. Repeat with sufficient 'Free Buffer' to verify envelope reserve transfer succeeds identically.",
+                "Non-cash depreciation posts atomically and force-funds the linked reserve envelope even when Free Buffer < due amount (enforcePoolLimit = false). If an unexpected reserve error occurs, depreciation still commits with warning 'Sinking-fund reserve transfer failed (...)'.",
                 "High",
             ),
             (
@@ -954,7 +1008,8 @@ SECTIONS = [
                 "An active asset bought via 100% existing loan (single credit leg tagged ASSET_FINANCED_LOAN_PRINCIPAL) with zero executed depreciation.",
                 "Original cost & financed amount: 50000 -> Edit cost to 55000 (+5000 delta)\n"
                 "Expected loan principal delta: +5000\n"
-                "Follow-up void/delete: reverses 55000 and restores exact original loan principal",
+                "Follow-up void/delete: reverses 55000 and restores exact original loan principal\n"
+                "NOTE (QA-06-07): Current app behavior for editing existing-loan-financed asset cost is flagged for re-verification on the Assets branch.",
                 "1. Note the linked loan's current principalAmount before editing.\n"
                 "2. Open the asset -> 'Edit Asset' -> update purchase cost from 50000 to 55000 -> Save.\n"
                 "3. Open the linked Loan Detail screen and verify principalAmount increased by +5000 (matching the updated credit leg).\n"
@@ -993,7 +1048,9 @@ SECTIONS = [
                 "Trade Execution Mode (4): Buy Holding | Sell Holding | Open Swing | Past Swing\n"
                 "Asset Class: Equity | ETF | Mutual Fund\n"
                 "Portfolio Target (when existing holdings > 0): Existing Holding (N) | New Scrip / Ticker\n"
-                "Extras: bidirectional Total Amount | Auto-Calculated Taxes & Fees (Brokerage, STT, Stamp Duty, Exchange+SEBI, GST 18%, DP) | Earmark for Sinking Fund Replacement (Optional) | Notes & Trade Rationale | Low-balance warning",
+                "Extras: bidirectional Total Amount | Auto-Calculated Taxes & Fees (Brokerage, STT, Stamp Duty, Exchange+SEBI, GST 18%, DP) | Earmark for Sinking Fund Replacement (Optional) | Notes & Trade Rationale | Low-balance warning\n"
+                "ETF example: NIFTYBEES | Class: ETF | Qty: 20 | Price: 260 | Broker: Zerodha\n"
+                "Mutual Fund example: PPFC-FLEXI | Class: Mutual Fund | Qty: 100 | Price: 80 | Broker: Zerodha",
                 "1. Open 'Wealth' -> 'Invest' -> FAB (+) -> 'Buy / Sell Trade'.\n"
                 "2. Verify dynamic top-bar title, all 4 modes, and 'Mutual Fund' chip label.\n"
                 "3. Pick 'Buy Holding', 'Equity', 'New Scrip / Ticker', Zerodha, Symbol = TCS, Company = Tata Consultancy Services, Qty = 10, Price = 3500.\n"
@@ -1007,9 +1064,9 @@ SECTIONS = [
                 "Wealth -> 'Invest' -> 'Fixed Income' sub-tab -> FAB (+) -> '+ Add Holding / FD'",
                 "HDFC Bank exists (FDs live under Investments -> Fixed Income, NOT Debts).",
                 "Asset chips (5, defaults to EQUITY -> switch to FIXED DEPOSIT or BOND): EQUITY | MUTUAL FUND | FIXED DEPOSIT | BOND | ETF\n"
-                "FD Required: Deposit Identifier / Symbol | Optional: Bank / Institution Name | Start / Issue Date\n"
+                "FD Required: Deposit Identifier / Symbol = HDFC-FD-01 | Bank / Institution Name = HDFC Bank | Start / Issue Date = Today\n"
                 "Principal: 100000 | Rate: 7.0% | Tenure: 12 mo | Compounding: QUARTERLY | Earnings Mode: Cumulative | Periodic Payout\n"
-                "Bond: switch chip to BOND | Face Value | Coupon Rate % | Units | Maturity Date\n"
+                "Bond example: Identifier = GOI-2030 | Issuer = RBI | Face Value: 1000 | Coupon Rate: 7.1% | Units: 10 | Maturity: +5 yrs\n"
                 "Pre-Existing Position / Opening Balance: ON/OFF ('Deduct Principal From Bank / Cash Account' when OFF)",
                 "1. Open 'Wealth' -> 'Invest' -> 'Fixed Income' -> FAB (+) -> '+ Add Holding / FD'.\n"
                 "2. Switch default 'EQUITY' chip to 'FIXED DEPOSIT'.\n"

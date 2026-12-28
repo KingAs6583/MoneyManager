@@ -365,6 +365,23 @@ class SettingsViewModel(
         }
     }
 
+    fun deleteArchivedEnvelope(envelope: EnvelopeEntity) {
+        viewModelScope.launch {
+            try {
+                val deleted = envelopeRepository?.deleteArchivedEnvelope(envelope.id) == true
+                if (deleted) {
+                    _userMessage.trySend("Permanently deleted envelope \"${envelope.name}\"")
+                } else {
+                    _userMessage.trySend("Only archived envelopes can be permanently deleted.")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to delete envelope")
+            }
+        }
+    }
+
     fun resetAllDataToDefaults() {
         if (!activeDbOperation.compareAndSet(false, true)) return
         _isDbMaintenanceBusy.value = true

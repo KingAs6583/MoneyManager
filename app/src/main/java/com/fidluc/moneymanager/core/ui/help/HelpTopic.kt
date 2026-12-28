@@ -791,6 +791,43 @@ enum class HelpTopic(
         }
     ),
 
+    ENVELOPE_PURPOSE(
+        category = HelpCategory.ACCOUNTS_ENVELOPES,
+        title = "Envelope Purpose & Classification",
+        summary = "Choose what this virtual bucket is meant for so the app picks sensible defaults and tracks the right metrics.",
+        bullets = listOf(
+            "Spending / Expense: Everyday monthly budgets like Groceries, Dining, or Utilities.",
+            "Savings Goal: Multi-month targets with an optional target date and required monthly pace.",
+            "Asset Reserve: Cash earmarked alongside depreciating physical assets for future replacement.",
+            "Debt Payoff: Dedicated buffer linked to a loan or liability payoff plan.",
+            "Reserve: General-purpose ring-fenced contingency reserve (always retains balance, optionally protected)."
+        ),
+        exampleBuilder = { f ->
+            "Create a Savings Goal for ${f.formatExact(60000.0)} due in 12 months -> tracks a ${
+                f.formatExact(
+                    5000.0
+                )
+            }/month pace."
+        }
+    ),
+
+    ENVELOPE_ROLLOVER(
+        category = HelpCategory.ACCOUNTS_ENVELOPES,
+        title = "Month-End Rollover Policy",
+        summary = "Decide what happens to unspent balance inside this envelope when the month rolls over.",
+        bullets = listOf(
+            "Accumulate / Retain: Unspent balance carries forward into next month (best for Goals, Reserves & Sinking Funds).",
+            "Sweep Unspent to Pool: Leftover cash returns to your Unallocated Pool at month-end so you start the new month fresh."
+        ),
+        exampleBuilder = { f ->
+            "Monthly target ${f.formatExact(5000.0)} with ${f.formatExact(4200.0)} spent -> Retain keeps ${
+                f.formatExact(
+                    800.0
+                )
+            } for next month; Reset returns ${f.formatExact(800.0)} to Unallocated."
+        }
+    ),
+
     ENVELOPE_PURPOSE_AND_ROLLOVER(
         category = HelpCategory.ACCOUNTS_ENVELOPES,
         title = "Envelope Purpose & Rollover Policy",

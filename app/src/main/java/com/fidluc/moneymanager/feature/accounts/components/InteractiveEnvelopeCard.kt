@@ -110,7 +110,7 @@ fun InteractiveEnvelopeCard(
                                 }
                             ) {
                                 Text(
-                                    text = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) "SINKING FUND" else "MONTHLY RESET",
+                                    text = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) "RETAIN" else "RESET",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -151,8 +151,9 @@ fun InteractiveEnvelopeCard(
                                     Text(
                                         text = when (envelope.envelopeType) {
                                             EnvelopeType.SAVINGS_GOAL -> "GOAL"
-                                            EnvelopeType.ASSET_RESERVE -> "RESERVE"
+                                            EnvelopeType.ASSET_RESERVE -> "ASSET"
                                             EnvelopeType.DEBT_PAYOFF -> "DEBT"
+                                            EnvelopeType.RESERVE -> "RESERVE"
                                             EnvelopeType.SPENDING -> ""
                                         },
                                         fontSize = 10.sp,

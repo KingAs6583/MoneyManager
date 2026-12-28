@@ -98,4 +98,70 @@ class CreateEnvelopeRuleViewModelTest : BaseDatabaseTest() {
         assertEquals(40.0, rule.allocationValue, 0.001)
         assertEquals(reserveId, rule.spilloverEnvelopeId)
     }
+
+    @Test
+    fun saveRule_blocksWhenActivePercentageSumExceeds100() = runTest {
+        envelopeRepo.saveRule(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = billsId,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 70.0,
+                priority = 1,
+                spilloverEnvelopeId = null
+            )
+        )
+
+        var succeeded = false
+        viewModel.saveRule(salaryId, reserveId, RuleType.PERCENTAGE, 40.0, 2, null) {
+            succeeded = true
+        }
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("exceeds 100%", ignoreCase = true))
+        assertTrue(msg.contains("30.00%"))
+        assertFalse(succeeded)
+    }
+
+    @Test
+    fun updateRule_excludesCurrentRuleFromPercentageLimit() = runTest {
+        val ruleId = envelopeRepo.saveRule(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = billsId,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 60.0,
+                priority = 1,
+                spilloverEnvelopeId = null
+            )
+        )
+        envelopeRepo.saveRule(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = reserveId,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 20.0,
+                priority = 2,
+                spilloverEnvelopeId = null
+            )
+        )
+
+        val editVm = CreateEnvelopeRuleViewModel(
+            initialCategoryId = salaryId,
+            initialRuleId = ruleId,
+            envelopeRepository = envelopeRepo,
+            accountRepository = accountRepo
+        )
+        try {
+            editVm.existingRule.first { it?.id == ruleId }
+            var succeeded = false
+            editVm.saveRule(salaryId, billsId, RuleType.PERCENTAGE, 80.0, 1, null) {
+                succeeded = true
+            }
+            assertTrue(editVm.userMessage.first().contains("updated", ignoreCase = true))
+            assertTrue(succeeded)
+            assertEquals(80.0, envelopeRepo.getRuleById(ruleId)!!.allocationValue, 0.001)
+        } finally {
+            editVm.viewModelScope.cancel()
+        }
+    }
 }

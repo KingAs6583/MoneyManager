@@ -237,4 +237,429 @@ class EnvelopeRepositoryTest : BaseDatabaseTest() {
         assertNull(envelopeRepository.getRuleById(ruleId))
         assertTrue(envelopeRepository.observeActiveRules().first().isEmpty())
     }
+
+    @Test
+    fun reserveEnvelope_forcesAccumulateRolloverModeOnCreateAndUpdate() = runTest {
+        val envId = envelopeRepository.createEnvelope(
+            name = "Contingency Reserve",
+            colorHex = "#6366F1",
+            iconName = "shield",
+            floorAmount = 50_000.0,
+            rolloverMode = com.fidluc.moneymanager.data.database.model.RolloverMode.SWEEP_TO_POOL,
+            envelopeType = com.fidluc.moneymanager.data.database.model.EnvelopeType.RESERVE,
+            isProtected = true
+        )
+
+        val created = envelopeRepository.getEnvelopeById(envId)!!
+        assertEquals(
+            com.fidluc.moneymanager.data.database.model.RolloverMode.ACCUMULATE,
+            created.rolloverMode
+        )
+
+        envelopeRepository.updateEnvelope(
+            created.copy(rolloverMode = com.fidluc.moneymanager.data.database.model.RolloverMode.SWEEP_TO_POOL)
+        )
+        val updated = envelopeRepository.getEnvelopeById(envId)!!
+        assertEquals(
+            com.fidluc.moneymanager.data.database.model.RolloverMode.ACCUMULATE,
+            updated.rolloverMode
+        )
+    }
+
+    @Test
+    fun computeAndApplyBackfill_sumsMultiLegSkipsExistingAndGuardsProtectedDebit() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Test Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK,
+                includeInNetWorth = true
+            )
+        )
+        val salaryId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        // Two legs on same account in one balanced journal (600 + 400 = 1000)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1_000L, description = "Split Salary"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 1000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = salaryId,
+                    amount = 600.0,
+                    entryType = EntryType.CREDIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = salaryId,
+                    amount = 400.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val envId = envelopeRepository.createEnvelope(
+            name = "Protected Reserve",
+            colorHex = "#6366F1",
+            iconName = "shield",
+            envelopeType = com.fidluc.moneymanager.data.database.model.EnvelopeType.RESERVE,
+            isProtected = true
+        )
+
+        // Percentage backfill sums both legs (10% of 1000 = 100)
+        val preview = envelopeRepository.computeBackfillPreview(
+            envelopeId = envId,
+            accountId = salaryId,
+            startTime = 0L,
+            endTime = 2_000L,
+            isFill = true,
+            isFixedAmount = false,
+            value = 10.0,
+            skipExistingLinked = true
+        )
+        assertEquals(1, preview.matchedCount)
+        assertEquals(100.0, preview.totalDelta, 0.001)
+
+        envelopeRepository.applyBackfill(envId, preview.rowsToInsert)
+
+        // Re-running with skipExistingLinked skips already-linked journal
+        val rerun = envelopeRepository.computeBackfillPreview(
+            envelopeId = envId,
+            accountId = salaryId,
+            startTime = 0L,
+            endTime = 2_000L,
+            isFill = true,
+            isFixedAmount = false,
+            value = 10.0,
+            skipExistingLinked = true
+        )
+        assertEquals(0, rerun.matchedCount)
+        assertEquals(1, rerun.skippedCount)
+
+        // Debit backfill on protected envelope is hard-blocked
+        val debitPreview = envelopeRepository.computeBackfillPreview(
+            envelopeId = envId,
+            accountId = salaryId,
+            startTime = 0L,
+            endTime = 2_000L,
+            isFill = false,
+            isFixedAmount = true,
+            value = 50.0,
+            skipExistingLinked = false
+        )
+        var threw = false
+        try {
+            envelopeRepository.applyBackfill(envId, debitPreview.rowsToInsert)
+        } catch (_: IllegalStateException) {
+            threw = true
+        }
+        assertTrue("Expected IllegalStateException for debit backfill on protected envelope", threw)
+    }
+
+    @Test
+    fun computeBackfillPreview_incomeIgnoresDebitAndExpenseIgnoresCredit() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "HDFC", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val salaryId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val foodId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Groceries",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        // Income inflow (CREDIT 5000) and outgoing reversal on income category (DEBIT 1000)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1_000L, description = "Monthly Salary"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 5_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = salaryId,
+                    amount = 5_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1_500L, description = "Salary Clawback"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = salaryId,
+                    amount = 1_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 1_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // Expense outflow (DEBIT 800) and refund on expense category (CREDIT 200)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2_000L, description = "Market Run"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = foodId,
+                    amount = 800.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 800.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2_500L, description = "Store Refund"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = foodId,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val envId = envelopeRepository.createEnvelope("Backfill Test", "#10B981", "wallet")
+
+        val incomePreview = envelopeRepository.computeBackfillPreview(
+            envelopeId = envId, accountId = salaryId, startTime = 0L, endTime = 5_000L,
+            isFill = true, isFixedAmount = false, value = 10.0, skipExistingLinked = true
+        )
+        assertEquals(1, incomePreview.matchedCount)
+        assertEquals(500.0, incomePreview.totalDelta, 0.001)
+
+        val expensePreview = envelopeRepository.computeBackfillPreview(
+            envelopeId = envId, accountId = foodId, startTime = 0L, endTime = 5_000L,
+            isFill = false, isFixedAmount = false, value = 100.0, skipExistingLinked = true
+        )
+        assertEquals(1, expensePreview.matchedCount)
+        assertEquals(-800.0, expensePreview.totalDelta, 0.001)
+    }
+
+    @Test
+    fun saveAndUpdateRule_hardBlocksPercentageSumAbove100() = runTest {
+        val incomeCatId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bonus",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val envA = envelopeRepository.createEnvelope("Env A", "#10B981", "wallet")
+        val envB = envelopeRepository.createEnvelope("Env B", "#3B82F6", "wallet")
+
+        val ruleAId = envelopeRepository.saveRule(
+            EnvelopeRuleEntity(
+                incomeCategoryId = incomeCatId,
+                envelopeId = envA,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 70.0,
+                priority = 1,
+                isActive = true
+            )
+        )
+
+        var threwOnSave = false
+        try {
+            envelopeRepository.saveRule(
+                EnvelopeRuleEntity(
+                    incomeCategoryId = incomeCatId,
+                    envelopeId = envB,
+                    ruleType = RuleType.PERCENTAGE,
+                    allocationValue = 40.0,
+                    priority = 2,
+                    isActive = true
+                )
+            )
+        } catch (_: IllegalStateException) {
+            threwOnSave = true
+        }
+        assertTrue("Expected saveRule to block > 100% total", threwOnSave)
+
+        // Disabling rule A allows saving rule B at 40%
+        val ruleA = envelopeRepository.getRuleById(ruleAId)!!
+        envelopeRepository.updateRule(ruleA.copy(isActive = false))
+        val ruleBId = envelopeRepository.saveRule(
+            EnvelopeRuleEntity(
+                incomeCategoryId = incomeCatId,
+                envelopeId = envB,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 40.0,
+                priority = 2,
+                isActive = true
+            )
+        )
+        assertTrue(ruleBId > 0L)
+    }
+
+    @Test
+    fun deleteArchivedEnvelope_deletesOnlyArchivedAndPreservesLedger() = runTest {
+        val (_, journalId) = seedLiquidCash(10_000.0)
+        val envId = envelopeRepository.createEnvelope(
+            "Temp Vault",
+            "#6366F1",
+            "wallet",
+            initialBalance = 2_000.0
+        )
+
+        // Active envelope must NOT be deleted permanently
+        assertEquals(false, envelopeRepository.deleteArchivedEnvelope(envId))
+        assertNotNull(envelopeRepository.getEnvelopeById(envId))
+
+        // Archive then permanently delete
+        envelopeRepository.archiveEnvelope(envelopeRepository.getEnvelopeById(envId)!!)
+        assertEquals(true, envelopeRepository.deleteArchivedEnvelope(envId))
+        assertNull(envelopeRepository.getEnvelopeById(envId))
+
+        // Physical ledger journal remains intact
+        assertNotNull(ledgerDao.getJournalEntryById(journalId))
+    }
+
+    @Test
+    fun deleteManualEnvelopeTransaction_deletesOnlyManualNonTransferRows() = runTest {
+        val (_, journalId) = seedLiquidCash(10_000.0)
+        val envA = envelopeRepository.createEnvelope("Bucket A", "#10B981", "wallet")
+        val envB = envelopeRepository.createEnvelope("Bucket B", "#3B82F6", "wallet")
+
+        // Manual allocation
+        envelopeRepository.allocateFunds(envA, 1_000.0, notes = "Manual fill")
+        // Transfer row
+        envelopeRepository.transferBetweenEnvelopes(envA, envB, 200.0, notes = "Shift")
+        // Journal-linked row
+        envelopeRepository.replaceIncomeAllocationsForJournal(
+            journalId,
+            listOf(envA to 500.0),
+            timestamp = 2_000L
+        )
+
+        val rows = envelopeRepository.observeEnvelopeMovementLedger(envA).first()
+        val manualRow = rows.first { it.journalEntryId == null && it.transferToEnvelopeId == null }
+        val transferRow = rows.first { it.transferToEnvelopeId != null }
+        val journalRow = rows.first { it.journalEntryId != null }
+
+        assertEquals(false, envelopeRepository.deleteManualEnvelopeTransaction(transferRow.id))
+        assertEquals(false, envelopeRepository.deleteManualEnvelopeTransaction(journalRow.id))
+        assertEquals(true, envelopeRepository.deleteManualEnvelopeTransaction(manualRow.id))
+    }
+
+    @Test
+    fun computeBackfillPreview_assetFiltersByDirection() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "HDFC", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val salaryId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val foodId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Groceries",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        // Deposit into bank (DEBIT 4000)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1_000L, description = "Deposit"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 4_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = salaryId,
+                    amount = 4_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // Withdrawal from bank (CREDIT 750)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2_000L, description = "Spend"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = foodId,
+                    amount = 750.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 750.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        val envId = envelopeRepository.createEnvelope("Buffer", "#3B82F6", "wallet")
+
+        val fillPreview = envelopeRepository.computeBackfillPreview(
+            envelopeId = envId,
+            accountId = bankId,
+            startTime = 0L,
+            endTime = 5_000L,
+            isFill = true,
+            isFixedAmount = false,
+            value = 100.0,
+            skipExistingLinked = false
+        )
+        assertEquals(1, fillPreview.matchedCount)
+        assertEquals(4_000.0, fillPreview.totalDelta, 0.001)
+
+        val drainPreview = envelopeRepository.computeBackfillPreview(
+            envelopeId = envId,
+            accountId = bankId,
+            startTime = 0L,
+            endTime = 5_000L,
+            isFill = false,
+            isFixedAmount = false,
+            value = 100.0,
+            skipExistingLinked = false
+        )
+        assertEquals(1, drainPreview.matchedCount)
+        assertEquals(-750.0, drainPreview.totalDelta, 0.001)
+    }
 }

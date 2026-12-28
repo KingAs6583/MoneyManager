@@ -60,7 +60,8 @@ fun NavGraphBuilder.envelopesNavGraph(
                 envelopeId = route.envelopeId,
                 envelopeRepository = app.envelopeRepository,
                 assetRepository = app.assetRepository,
-                accountRepository = app.accountRepository
+                accountRepository = app.accountRepository,
+                debtLoanRepository = app.debtLoanRepository
             )
         )
         EnvelopeDetailScreen(
@@ -73,6 +74,9 @@ fun NavGraphBuilder.envelopesNavGraph(
                 navController.navigate(
                     AppRoutes.CreateEnvelopeRuleRoute(envelopeId = route.envelopeId)
                 )
+            },
+            onNavigateToTransactionDetail = { journalId ->
+                navController.navigate(AppRoutes.TransactionDetailRoute(journalId = journalId))
             }
         )
     }

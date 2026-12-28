@@ -199,7 +199,7 @@ class DatabaseSeederTest : BaseDatabaseTest() {
         debtStatusCursor.close()
         assertEquals(setOf("ACTIVE", "SETTLED", "DEFAULTED"), debtStatuses)
 
-        // 6. Verify Envelope Types (All 4 covered)
+        // 6. Verify Envelope Types (All 5 covered)
         val envCursor = sqliteDb.query("SELECT DISTINCT envelope_type FROM envelopes")
         val envTypes = mutableSetOf<String>()
         while (envCursor.moveToNext()) {
@@ -212,7 +212,8 @@ class DatabaseSeederTest : BaseDatabaseTest() {
                     "SPENDING",
                     "SAVINGS_GOAL",
                     "ASSET_RESERVE",
-                    "DEBT_PAYOFF"
+                    "DEBT_PAYOFF",
+                    "RESERVE"
                 )
             )
         )
