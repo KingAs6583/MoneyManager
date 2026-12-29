@@ -99,17 +99,22 @@ fun App(
         ThemeMode.DARK -> true
     }
 
+    val defaultCurrencySymbol = remember { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
+    val defaultNumberScaleSystem = remember { LocaleCurrencyHelper.getDefaultNumberScaleSystem() }
+    val defaultFiscalYearStartMonth =
+        remember { LocaleCurrencyHelper.getDefaultFiscalYearStartMonth() }
+
     val privacyMode by app.appSettingsDataStore.privacyModeFlow
         .collectAsStateWithLifecycle(initialValue = PrivacyScalerMode.NORMAL)
 
     val currencySymbol by app.appSettingsDataStore.currencySymbolFlow
-        .collectAsStateWithLifecycle(initialValue = LocaleCurrencyHelper.getDefaultCurrencySymbol())
+        .collectAsStateWithLifecycle(initialValue = defaultCurrencySymbol)
 
     val dateFormat by app.appSettingsDataStore.dateFormatFlow
         .collectAsStateWithLifecycle(initialValue = "EEE, dd MMM yyyy")
 
     val numberScaleSystem by app.appSettingsDataStore.numberScaleSystemFlow
-        .collectAsStateWithLifecycle(initialValue = LocaleCurrencyHelper.getDefaultNumberScaleSystem())
+        .collectAsStateWithLifecycle(initialValue = defaultNumberScaleSystem)
 
     val compactCardNumbers by app.appSettingsDataStore.compactCardNumbersFlow
         .collectAsStateWithLifecycle(initialValue = true)
@@ -121,7 +126,7 @@ fun App(
         .collectAsStateWithLifecycle(initialValue = true)
 
     val fiscalYearStartMonth by app.appSettingsDataStore.fiscalYearStartMonthEnumFlow
-        .collectAsStateWithLifecycle(initialValue = LocaleCurrencyHelper.getDefaultFiscalYearStartMonth())
+        .collectAsStateWithLifecycle(initialValue = defaultFiscalYearStartMonth)
 
     val pendingCelebration by app.achievementEngine.pendingCelebrationState
         .collectAsStateWithLifecycle()

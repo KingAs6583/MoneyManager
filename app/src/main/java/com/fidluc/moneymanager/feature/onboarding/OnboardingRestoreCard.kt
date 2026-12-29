@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -22,10 +24,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,9 +46,12 @@ import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Compact fresh-install restore card allowing users to restore from Google Drive
@@ -55,35 +62,64 @@ fun OnboardingRestoreCard(
     onNavigateToDriveRestore: () -> Unit,
     onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit,
     modifier: Modifier = Modifier,
+    isRestoring: Boolean = false,
     restoreErrorMessage: String? = null,
     onDismissRestoreError: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val finColors = MaterialTheme.financialColors
     val dateFormatPattern = LocalDateFormat.current
     val formatter = LocalFinancialPrivacyFormatter.current
 
-    var pickedTreeUri by remember { mutableStateOf<Uri?>(null) }
+    var pickedTreeUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var scanNonce by rememberSaveable { mutableIntStateOf(0) }
+    val pickedTreeUri = remember(pickedTreeUriString) { pickedTreeUriString?.let(Uri::parse) }
     var detectedBackups by remember { mutableStateOf<List<UserFolderBackupItem>>(emptyList()) }
     var isScanning by remember { mutableStateOf(false) }
+    var scanErrorMessage by remember { mutableStateOf<String?>(null) }
     var passwordPromptItem by remember { mutableStateOf<UserFolderBackupItem?>(null) }
     var passwordInput by remember { mutableStateOf("") }
+
+    suspend fun scanFolder(uri: Uri) {
+        isScanning = true
+        scanErrorMessage = null
+        try {
+            withContext(Dispatchers.IO) {
+                UserWorkspaceFolders.persistTreePermission(context, uri)
+            }
+            detectedBackups = UserFolderBackupHelper.listDetectedBackups(context, uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.w("OnboardingRestoreCard", "Folder scan failed: ${e.message}")
+            detectedBackups = emptyList()
+            scanErrorMessage = e.message?.ifBlank { null }
+                ?: "Unable to read backups from the selected folder."
+        } finally {
+            isScanning = false
+        }
+    }
+
+    LaunchedEffect(pickedTreeUriString, scanNonce) {
+        val uri = pickedTreeUri ?: return@LaunchedEffect
+        if (detectedBackups.isEmpty() && scanErrorMessage == null) {
+            scanFolder(uri)
+        }
+    }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = OpenFolderWithHintContract()
     ) { uri ->
         context.securityManager.clearAutoLockSuppression()
         if (uri != null) {
-            pickedTreeUri = uri
-            isScanning = true
-            scope.launch {
-                UserWorkspaceFolders.persistTreePermission(context, uri)
-                detectedBackups = UserFolderBackupHelper.listDetectedBackups(context, uri)
-                isScanning = false
-            }
+            pickedTreeUriString = uri.toString()
+            detectedBackups = emptyList()
+            scanErrorMessage = null
+            scanNonce++
         }
     }
+
+    val isBusy = isRestoring || isScanning
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -112,7 +148,10 @@ fun OnboardingRestoreCard(
             ) {
                 OutlinedButton(
                     onClick = onNavigateToDriveRestore,
-                    modifier = Modifier.weight(1f)
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                 ) {
                     Text("Google Drive", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -123,9 +162,13 @@ fun OnboardingRestoreCard(
                             folderPickerLauncher.launch(null)
                         } catch (_: ActivityNotFoundException) {
                             context.securityManager.clearAutoLockSuppression()
+                            scanErrorMessage = "No folder picker app is available on this device."
                         }
                     },
-                    modifier = Modifier.weight(1f)
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                 ) {
                     Text("Local Folder", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -136,12 +179,24 @@ fun OnboardingRestoreCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
                         "Scanning folder for backups...",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
+            } else if (!scanErrorMessage.isNullOrBlank()) {
+                InlineDismissibleErrorRow(
+                    message = scanErrorMessage.orEmpty(),
+                    maxLines = 2,
+                    onDismiss = { scanErrorMessage = null }
+                )
             } else if (pickedTreeUri != null && detectedBackups.isEmpty()) {
                 Text(
                     text = "No .db or .enc backups found in the selected folder.",
@@ -182,6 +237,8 @@ fun OnboardingRestoreCard(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Button(
+                        enabled = !isBusy,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             onDismissRestoreError()
                             if (latest.isEncrypted) {
@@ -194,27 +251,17 @@ fun OnboardingRestoreCard(
                             }
                         }
                     ) {
-                        Text("Restore")
+                        Text("Restore", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
 
             if (!restoreErrorMessage.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = restoreErrorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onDismissRestoreError) {
-                        Text("Dismiss")
-                    }
-                }
+                InlineDismissibleErrorRow(
+                    message = restoreErrorMessage,
+                    maxLines = 3,
+                    onDismiss = onDismissRestoreError
+                )
             }
         }
     }
@@ -222,12 +269,25 @@ fun OnboardingRestoreCard(
     passwordPromptItem?.let { item ->
         MoneyManagerAlertDialog(
             onDismissRequest = { passwordPromptItem = null },
-            title = { Text("Enter Backup Password") },
+            title = {
+                Text(
+                    "Enter Backup Password",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = passwordInput,
                     onValueChange = { passwordInput = it },
-                    label = { Text("Password for ${item.fileName}") },
+                    label = {
+                        Text(
+                            "Password for ${item.fileName}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    placeholder = { Text("Backup password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
@@ -235,6 +295,7 @@ fun OnboardingRestoreCard(
             },
             confirmButton = {
                 TextButton(
+                    enabled = passwordInput.isNotBlank() && !isRestoring,
                     onClick = {
                         val tree = pickedTreeUri
                         val pass = passwordInput
@@ -244,14 +305,42 @@ fun OnboardingRestoreCard(
                         }
                     }
                 ) {
-                    Text("Restore")
+                    Text("Restore", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { passwordPromptItem = null }) {
-                    Text("Cancel")
+                    Text("Cancel", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun InlineDismissibleErrorRow(
+    message: String,
+    maxLines: Int,
+    onDismiss: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+            Text("Dismiss", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

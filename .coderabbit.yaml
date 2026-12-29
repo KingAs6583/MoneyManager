@@ -30,11 +30,11 @@ reviews:
     - "!**/*Chart*.kt"
     - "!**/*Vico*.kt"
 
-    # Test files
-    - "!**/src/test/**"
-    - "!**/src/androidTest/**"
-    - "!**/*Test.kt"
-    - "!**/*Tests.kt"
+    # Test files (enabled for CodeRabbit review)
+    # - "!**/src/test/**"
+    # - "!**/src/androidTest/**"
+    # - "!**/*Test.kt"
+    # - "!**/*Tests.kt"
 
     # Binary/data exports and lockfiles
     - "!**/*.xlsx"

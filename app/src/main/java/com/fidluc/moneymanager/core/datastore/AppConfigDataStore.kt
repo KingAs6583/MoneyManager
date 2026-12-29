@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -23,8 +24,6 @@ class AppConfigDataStore(context: Context) {
         get() = syncPrefs.getBoolean("onboarding_completed", false)
 
     companion object {
-        private val LAST_SEEN_VERSION_KEY = intPreferencesKey("last_seen_version")
-        private val PRIVACY_POLICY_VERSION_KEY = intPreferencesKey("privacy_policy_version")
         private val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
         private val LAST_CATCH_UP_TIMESTAMP_KEY = longPreferencesKey("last_catch_up_timestamp")
 
@@ -75,6 +74,20 @@ class AppConfigDataStore(context: Context) {
         }
         dataStore.edit { prefs ->
             prefs[ONBOARDING_COMPLETED_KEY] = completed
+        }
+    }
+
+    /**
+     * Reconciles the synchronous post-restore `app_config_sync` flag into DataStore
+     * when a backup restore restarted the process before DataStore flushed.
+     */
+    suspend fun reconcileOnboardingFlagFromSyncPrefs() {
+        if (!isOnboardingCompletedSync) return
+        val inDataStore = dataStore.data.map { it[ONBOARDING_COMPLETED_KEY] ?: false }.first()
+        if (!inDataStore) {
+            dataStore.edit { prefs ->
+                prefs[ONBOARDING_COMPLETED_KEY] = true
+            }
         }
     }
 

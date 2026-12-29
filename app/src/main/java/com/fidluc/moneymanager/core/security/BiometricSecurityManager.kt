@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -170,5 +171,5 @@ class BiometricSecurityManager(
  * Convenience accessor for the application-wide BiometricSecurityManager.
  */
 val Context.securityManager: BiometricSecurityManager
-    get() = (applicationContext as com.fidluc.moneymanager.MoneyManagerApplication).biometricSecurityManager
+    get() = (applicationContext as MoneyManagerApplication).biometricSecurityManager
 

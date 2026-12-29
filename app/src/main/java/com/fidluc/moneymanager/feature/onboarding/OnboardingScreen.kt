@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.onboarding
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -61,8 +64,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.security.BiometricStatus
 import com.fidluc.moneymanager.core.ui.icons.Envelope
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
@@ -81,10 +86,26 @@ data class OnboardingStep(
     val accentColor: Color
 )
 
+/**
+ * Parses an optional opening balance entered during onboarding.
+ * Blank input returns 0.0; commas, underscores, and whitespace are stripped.
+ * Returns null for negative, non-finite (NaN/Infinity), or unparseable values.
+ */
+internal fun parseOptionalOpeningBalance(raw: String): Double? {
+    val cleaned = raw.replace(",", "").replace("_", "").trim()
+    if (cleaned.isEmpty()) return 0.0
+    val value = cleaned.toDoubleOrNull() ?: return null
+    if (!value.isFinite() || value < 0.0) return null
+    return if (value == 0.0) 0.0 else value
+}
+
 @Composable
 fun OnboardingScreen(
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
+    isSubmitting: Boolean = false,
+    isRestoring: Boolean = false,
+    biometricStatus: BiometricStatus = BiometricStatus.AVAILABLE,
     onNavigateToDriveRestore: () -> Unit = {},
     onRestoreLocalBackup: (treeUri: Uri, backupUri: Uri, password: String?) -> Unit = { _, _, _ -> },
     restoreErrorMessage: String? = null,
@@ -98,37 +119,44 @@ fun OnboardingScreen(
     ) -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
+    val primaryColor = MaterialTheme.colorScheme.primary
     var currentStage by rememberSaveable { mutableIntStateOf(0) } // 0 = Showcase Pager, 1 = Quick Setup
 
-    val steps = listOf(
-        OnboardingStep(
-            title = "Track Every Spend & Income",
-            subtitle = "Simple Daily Money Flow",
-            description = "Log daily expenses, salary, and account transfers in seconds-and see exactly where your money goes with clear monthly charts.",
-            badge = "Daily Tracking",
-            takeaway = "Tip: Moving money between your own bank and cash is a Transfer-not an expense.",
-            icon = Icons.Outlined.ReceiptLong,
-            accentColor = finColors.income
-        ),
-        OnboardingStep(
-            title = "Plan with Virtual Envelopes",
-            subtitle = "Smart Budget Buckets",
-            description = "Set aside money for Rent, Groceries, or Savings right inside your existing bank balance-no extra bank accounts needed.",
-            badge = "Budgeting",
-            takeaway = "Tip: Split salary automatically with 50/30/20 rules: 50% Bills, 30% Wants & 20% Emergency Fund.",
-            icon = Icons.Filled.Envelope,
-            accentColor = finColors.transfer
-        ),
-        OnboardingStep(
-            title = "Offline-First & Private",
-            subtitle = "Your Data Stays Yours",
-            description = "All records stay on your device with optional fingerprint lock and encrypted backups you control-zero ads, zero tracking.",
-            badge = "Privacy First",
-            takeaway = "Optional: Back up your encrypted data locally or to your own cloud drive.",
-            icon = Icons.Default.Lock,
-            accentColor = MaterialTheme.colorScheme.primary
+    BackHandler(enabled = currentStage == 1 && !isSubmitting && !isRestoring) {
+        currentStage = 0
+    }
+
+    val steps = remember(finColors, primaryColor) {
+        listOf(
+            OnboardingStep(
+                title = "Track Every Spend & Income",
+                subtitle = "Simple Daily Money Flow",
+                description = "Log daily expenses, salary, and account transfers in seconds-and see exactly where your money goes with clear monthly charts.",
+                badge = "Daily Tracking",
+                takeaway = "Tip: Moving money between your own bank and cash is a Transfer-not an expense.",
+                icon = Icons.Outlined.ReceiptLong,
+                accentColor = finColors.income
+            ),
+            OnboardingStep(
+                title = "Plan with Virtual Envelopes",
+                subtitle = "Smart Budget Buckets",
+                description = "Set aside money for Rent, Groceries, or Savings right inside your existing bank balance-no extra bank accounts needed.",
+                badge = "Budgeting",
+                takeaway = "Tip: Split salary automatically with 50/30/20 rules: 50% Bills, 30% Wants & 20% Emergency Fund.",
+                icon = Icons.Filled.Envelope,
+                accentColor = finColors.transfer
+            ),
+            OnboardingStep(
+                title = "Offline-First & Private",
+                subtitle = "Your Data Stays Yours",
+                description = "All records stay on your device with optional fingerprint lock and encrypted backups you control-zero ads, zero tracking.",
+                badge = "Privacy First",
+                takeaway = "Optional: Back up your encrypted data locally or to your own cloud drive.",
+                icon = Icons.Default.Lock,
+                accentColor = primaryColor
+            )
         )
-    )
+    }
 
     val pagerState = rememberPagerState(pageCount = { steps.size })
     val scope = rememberCoroutineScope()
@@ -154,15 +182,24 @@ fun OnboardingScreen(
                         text = "Money Manager",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
 
-                    TextButton(onClick = onFinish) {
+                    TextButton(
+                        onClick = onFinish,
+                        enabled = !isSubmitting,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(
                             text = "Skip",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -223,11 +260,15 @@ fun OnboardingScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp),
+                            .heightIn(min = 52.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = activeStep.accentColor,
-                            contentColor = if (activeStep.accentColor == finColors.gold) Color.Black else Color.White
+                            contentColor = if (activeStep.accentColor == primaryColor) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                Color.White
+                            }
                         )
                     ) {
                         Row(
@@ -237,7 +278,9 @@ fun OnboardingScreen(
                             Text(
                                 text = if (isLastPage) "Quick Setup" else "Continue",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -251,6 +294,9 @@ fun OnboardingScreen(
         } else {
             // Stage 1: Quick Setup Screen
             QuickSetupContent(
+                isSubmitting = isSubmitting,
+                isRestoring = isRestoring,
+                biometricStatus = biometricStatus,
                 onBack = { currentStage = 0 },
                 onSkip = onFinish,
                 onNavigateToDriveRestore = onNavigateToDriveRestore,
@@ -271,6 +317,9 @@ fun OnboardingScreen(
 
 @Composable
 private fun QuickSetupContent(
+    isSubmitting: Boolean,
+    isRestoring: Boolean,
+    biometricStatus: BiometricStatus,
     onBack: () -> Unit,
     onSkip: () -> Unit,
     onNavigateToDriveRestore: () -> Unit,
@@ -279,9 +328,11 @@ private fun QuickSetupContent(
     onDismissRestoreError: () -> Unit,
     onComplete: (currencySymbol: String, bankAccountName: String, bankBalance: Double, cashBalance: Double, enableBiometrics: Boolean) -> Unit
 ) {
+    val isBusy = isSubmitting || isRestoring
+    val isBiometricAvailable = biometricStatus == BiometricStatus.AVAILABLE
     val detectedSymbol = remember { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
     val commonCurrencies = remember(detectedSymbol) {
-        val baseList = listOf("₹", "$", "€", "£", "¥", "C$", "A$", "CHF", "¤")
+        val baseList = listOf("₹", "$", "€", "£", "¥", "C$", "A$", "CHF")
         val result = LinkedHashSet<String>()
         if (detectedSymbol.isNotBlank()) {
             result.add(detectedSymbol)
@@ -295,7 +346,9 @@ private fun QuickSetupContent(
     }
     var bankNameText by rememberSaveable { mutableStateOf("") }
     var bankBalanceText by rememberSaveable { mutableStateOf("") }
+    var bankBalanceError by rememberSaveable { mutableStateOf<String?>(null) }
     var cashBalanceText by rememberSaveable { mutableStateOf("") }
+    var cashBalanceError by rememberSaveable { mutableStateOf<String?>(null) }
     var enableBiometrics by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -312,7 +365,7 @@ private fun QuickSetupContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, enabled = !isBusy) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
@@ -320,12 +373,18 @@ private fun QuickSetupContent(
                 )
             }
 
-            TextButton(onClick = onSkip) {
+            TextButton(
+                onClick = onSkip,
+                enabled = !isBusy,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text(
                     text = "Skip",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -355,6 +414,7 @@ private fun QuickSetupContent(
             OnboardingRestoreCard(
                 onNavigateToDriveRestore = onNavigateToDriveRestore,
                 onRestoreLocalBackup = onRestoreLocalBackup,
+                isRestoring = isRestoring || isSubmitting,
                 restoreErrorMessage = restoreErrorMessage,
                 onDismissRestoreError = onDismissRestoreError
             )
@@ -379,7 +439,9 @@ private fun QuickSetupContent(
                             label = {
                                 Text(
                                     symbol,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
@@ -411,10 +473,15 @@ private fun QuickSetupContent(
                 )
                 OutlinedTextField(
                     value = bankBalanceText,
-                    onValueChange = { bankBalanceText = it },
+                    onValueChange = {
+                        bankBalanceText = it
+                        bankBalanceError = null
+                    },
                     label = { Text("Opening Bank Balance") },
                     placeholder = { Text("0.00") },
                     prefix = { Text("$selectedCurrency ") },
+                    isError = bankBalanceError != null,
+                    supportingText = bankBalanceError?.let { err -> { Text(err) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
@@ -432,10 +499,15 @@ private fun QuickSetupContent(
                 )
                 OutlinedTextField(
                     value = cashBalanceText,
-                    onValueChange = { cashBalanceText = it },
+                    onValueChange = {
+                        cashBalanceText = it
+                        cashBalanceError = null
+                    },
                     label = { Text("Physical Cash Amount") },
                     placeholder = { Text("0.00") },
                     prefix = { Text("$selectedCurrency ") },
+                    isError = cashBalanceError != null,
+                    supportingText = cashBalanceError?.let { err -> { Text(err) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
@@ -457,7 +529,7 @@ private fun QuickSetupContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -468,14 +540,23 @@ private fun QuickSetupContent(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Enforce fingerprint / face unlock",
+                            text = when (biometricStatus) {
+                                BiometricStatus.AVAILABLE -> "Enforce fingerprint / face unlock"
+                                BiometricStatus.NONE_ENROLLED ->
+                                    "No fingerprint, face, or device PIN set up yet. Enable later in Settings."
+
+                                BiometricStatus.NO_HARDWARE,
+                                BiometricStatus.UNSUPPORTED ->
+                                    "Biometric lock isn't available on this device."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = enableBiometrics,
+                        checked = isBiometricAvailable && enableBiometrics,
                         onCheckedChange = { enableBiometrics = it },
+                        enabled = isBiometricAvailable && !isBusy,
                         modifier = Modifier.testTag("onboarding_biometric_switch")
                     )
                 }
@@ -487,21 +568,27 @@ private fun QuickSetupContent(
         // Get Started Action Button
         Button(
             onClick = {
-                val bankBal = bankBalanceText.toDoubleOrNull() ?: 0.0
-                val cashBal = cashBalanceText.toDoubleOrNull() ?: 0.0
+                val bankBal = parseOptionalOpeningBalance(bankBalanceText)
+                val cashBal = parseOptionalOpeningBalance(cashBalanceText)
+                bankBalanceError =
+                    if (bankBal == null) "Enter a valid amount (0 or higher)" else null
+                cashBalanceError =
+                    if (cashBal == null) "Enter a valid amount (0 or higher)" else null
+                if (bankBal == null || cashBal == null) return@Button
                 val finalBankName = bankNameText.trim()
                 onComplete(
-                    selectedCurrency.ifBlank { "$" },
+                    selectedCurrency.ifBlank { detectedSymbol.ifBlank { "$" } },
                     finalBankName,
                     bankBal,
                     cashBal,
-                    enableBiometrics
+                    isBiometricAvailable && enableBiometrics
                 )
             },
+            enabled = !isBusy,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 16.dp)
-                .height(52.dp),
+                .heightIn(min = 52.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -512,16 +599,26 @@ private fun QuickSetupContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "Get Started",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Text(
+                        text = "Get Started",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
@@ -534,7 +631,8 @@ private fun OnboardingPageContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

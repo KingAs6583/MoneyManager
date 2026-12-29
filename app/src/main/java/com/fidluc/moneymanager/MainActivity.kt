@@ -93,6 +93,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun shouldOfferDisableLockRecovery(errorCode: Int): Boolean =
+        errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL ||
+                (errorCode == BiometricPrompt.ERROR_NO_BIOMETRICS &&
+                        !authManager.canFallbackToLegacyDeviceCredential())
+
     private fun promptLegacyDevicePinUnlock() {
         lockErrorMessage = null
         canUseDevicePinToRecover = false
@@ -111,8 +116,7 @@ class MainActivity : FragmentActivity() {
             onError = { errorCode, errString ->
                 lockErrorMessage = errString.toString()
                     .ifBlank { "Unable to verify your device credential. Please try again." }
-                canDisableLockToRecover =
-                    errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL
+                canDisableLockToRecover = shouldOfferDisableLockRecovery(errorCode)
             },
             onCancel = {
                 canUseDevicePinToRecover = authManager.canFallbackToLegacyDeviceCredential()
@@ -139,8 +143,7 @@ class MainActivity : FragmentActivity() {
             onError = { errorCode, errString ->
                 lockErrorMessage = errString.toString()
                     .ifBlank { "Unable to verify your identity. Please try again." }
-                canDisableLockToRecover =
-                    errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL
+                canDisableLockToRecover = shouldOfferDisableLockRecovery(errorCode)
                 canUseDevicePinToRecover =
                     (errorCode == BiometricPrompt.ERROR_LOCKOUT ||
                             errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT) &&
