@@ -26,6 +26,9 @@ interface AccountFiscalSnapshotDao {
     @Query("SELECT * FROM account_fiscal_snapshots WHERE account_id = :accountId ORDER BY fy_end_timestamp DESC")
     fun observeSnapshotsForAccount(accountId: Long): Flow<List<AccountFiscalSnapshotEntity>>
 
+    @Query("SELECT * FROM account_fiscal_snapshots WHERE is_closed = 1 ORDER BY fy_end_timestamp DESC")
+    suspend fun getAllClosedSnapshots(): List<AccountFiscalSnapshotEntity>
+
     @Query("SELECT * FROM account_fiscal_snapshots WHERE account_id = :accountId AND is_closed = 1 ORDER BY fy_end_timestamp DESC LIMIT 1")
     suspend fun getLatestClosedSnapshot(accountId: Long): AccountFiscalSnapshotEntity?
 

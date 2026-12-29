@@ -70,6 +70,7 @@ fun AddTransactionScreen(
     prefilledTimestamp: Long? = null,
     prefillJournalId: Long? = null,
     prefilledToAccountId: Long? = null,
+    prefilledAmount: Double? = null,
     viewModel: AddTransactionViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
@@ -193,18 +194,26 @@ fun AddTransactionScreen(
 
     // Amount State - preserved across navigation/recomposition
     var amountText by rememberSaveable { mutableStateOf("") }
-    var lastAppliedCalculatorResult by rememberSaveable { mutableStateOf<Double?>(null) }
+    var hasAppliedPrefilledAmount by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(prefilledAmount) {
+        if (!isEditMode && !hasAppliedPrefilledAmount && prefilledAmount != null && prefilledAmount > 0.0 && amountText.isBlank()) {
+            amountText = if (prefilledAmount % 1.0 == 0.0) {
+                prefilledAmount.toLong().toString()
+            } else {
+                String.format(java.util.Locale.US, "%.2f", prefilledAmount)
+            }
+            hasAppliedPrefilledAmount = true
+        }
+    }
 
     LaunchedEffect(calculatorResult) {
-        if (calculatorResult == null) {
-            lastAppliedCalculatorResult = null
-        } else if (calculatorResult > 0.0 && calculatorResult != lastAppliedCalculatorResult) {
+        if (calculatorResult != null && calculatorResult > 0.0) {
             amountText = if (calculatorResult % 1.0 == 0.0) {
                 calculatorResult.toLong().toString()
             } else {
                 String.format(java.util.Locale.US, "%.2f", calculatorResult)
             }
-            lastAppliedCalculatorResult = calculatorResult
             onClearCalculatorResult()
         }
     }

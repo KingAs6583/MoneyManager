@@ -218,56 +218,44 @@ interface LedgerAnalyticsDao {
     @Query(
         """
         SELECT
-            COALESCE(SUM(CASE
-                WHEN a.type = 'ASSET'
-                 AND a.sub_type = 'SECURITY_HOLDING'
-                 AND l.entry_type = 'DEBIT'
-                 AND j.source_type != 'DEPRECIATION'
-                 AND NOT EXISTS (
-                     SELECT 1 FROM ledger_entries le_eq
-                     INNER JOIN accounts a_eq ON a_eq.id = le_eq.account_id
-                     WHERE le_eq.journal_id = j.id AND a_eq.type = 'EQUITY'
-                 )
-                 AND EXISTS (
-                     SELECT 1 FROM ledger_entries le_fund
-                     INNER JOIN accounts a_fund ON a_fund.id = le_fund.account_id
-                     WHERE le_fund.journal_id = j.id
-                       AND a_fund.type = 'ASSET'
-                       AND a_fund.sub_type IN ('CASH', 'BANK', 'BROKERAGE')
-                       AND le_fund.entry_type = 'CREDIT'
-                 )
-                THEN l.amount ELSE 0.0 END), 0.0) AS invested_amount,
-            COALESCE(SUM(CASE
-                WHEN a.type = 'LIABILITY'
-                 AND a.sub_type IN ('LOAN', 'CREDIT_CARD')
-                 AND l.entry_type = 'DEBIT'
-                 AND j.source_type != 'DEPRECIATION'
-                 AND NOT EXISTS (
-                     SELECT 1 FROM ledger_entries le_eq
-                     INNER JOIN accounts a_eq ON a_eq.id = le_eq.account_id
-                     WHERE le_eq.journal_id = j.id AND a_eq.type = 'EQUITY'
-                 )
-                 AND NOT EXISTS (
-                     SELECT 1 FROM ledger_entries le_exp
-                     INNER JOIN accounts a_exp ON a_exp.id = le_exp.account_id
-                     WHERE le_exp.journal_id = j.id
-                       AND a_exp.type = 'EXPENSE'
-                       AND le_exp.entry_type = 'CREDIT'
-                 )
-                 AND EXISTS (
-                     SELECT 1 FROM ledger_entries le_pay
-                     INNER JOIN accounts a_pay ON a_pay.id = le_pay.account_id
-                     WHERE le_pay.journal_id = j.id
-                       AND a_pay.type = 'ASSET'
-                       AND a_pay.sub_type IN ('CASH', 'BANK', 'BROKERAGE')
-                       AND le_pay.entry_type = 'CREDIT'
-                 )
-                THEN l.amount ELSE 0.0 END), 0.0) AS debt_paid_amount
-        FROM accounts a
-        INNER JOIN ledger_entries l ON a.id = l.account_id
-        INNER JOIN journal_entries j ON l.journal_id = j.id
-        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
-          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+            COALESCE(SUM(
+                CASE WHEN has_equity = 0 AND funding_credit_j > 0.0
+                     THEN invested_j
+                     ELSE 0.0 END
+            ), 0.0) AS invested_amount,
+            COALESCE(SUM(
+                CASE WHEN has_equity = 0 AND debt_debit_j > 0.0 AND funding_credit_j > 0.0
+                     THEN MIN(debt_debit_j, funding_credit_j)
+                     ELSE 0.0 END
+            ), 0.0) AS debt_paid_amount
+        FROM (
+            SELECT
+                j.id AS journal_id,
+                MAX(CASE WHEN a.type = 'EQUITY' THEN 1 ELSE 0 END) AS has_equity,
+                COALESCE(SUM(CASE
+                    WHEN a.type = 'ASSET'
+                     AND a.sub_type = 'SECURITY_HOLDING'
+                     AND l.entry_type = 'DEBIT'
+                     AND j.source_type != 'DEPRECIATION'
+                    THEN l.amount ELSE 0.0 END), 0.0) AS invested_j,
+                COALESCE(SUM(CASE
+                    WHEN a.type = 'LIABILITY'
+                     AND a.sub_type IN ('LOAN', 'CREDIT_CARD')
+                     AND l.entry_type = 'DEBIT'
+                     AND j.source_type != 'DEPRECIATION'
+                    THEN l.amount ELSE 0.0 END), 0.0) AS debt_debit_j,
+                COALESCE(SUM(CASE
+                    WHEN a.type = 'ASSET'
+                     AND a.sub_type IN ('CASH', 'BANK', 'BROKERAGE')
+                     AND l.entry_type = 'CREDIT'
+                    THEN l.amount ELSE 0.0 END), 0.0) AS funding_credit_j
+            FROM journal_entries j
+            INNER JOIN ledger_entries l ON l.journal_id = j.id
+            INNER JOIN accounts a ON a.id = l.account_id
+            WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+              AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+            GROUP BY j.id
+        )
     """
     )
     fun observeCashDispositionBetween(

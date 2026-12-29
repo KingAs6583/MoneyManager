@@ -275,7 +275,7 @@ internal object SeederSecondaryEntitiesHelper {
         db: SupportSQLiteDatabase,
         t: DatabaseSeeder.SeederTimeline
     ) {
-        db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (1, 'STARBUCKS', 35, 1, 5, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (1, 'LOCAL ROASTERS', 35, 1, 5, ${t.now})")
         db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (2, 'SWIGGY', 34, 1, 12, ${t.now})")
         db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (3, 'UBER', 40, 1, 8, ${t.now})")
         db.execSQL("INSERT OR REPLACE INTO merchant_rules (id, normalized_pattern, category_id, is_expense, hit_count, updated_at) VALUES (4, 'SHELL PETROL', 38, 1, 3, ${t.now})")
@@ -288,7 +288,7 @@ internal object SeederSecondaryEntitiesHelper {
     ) {
         db.execSQL(
             "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, linked_asset_id, is_selected_for_move, status, created_at, updated_at) " +
-                    "VALUES (1, 1, 10, ${t.twoDaysAgo}, 'Starbucks Coffee Reserve', 350.0, 0.0, 248500.0, 'stg_fp_01', 'NONE', NULL, NULL, 35, 'Coffee & Snacks', NULL, 1, 'PENDING', ${t.twoDaysAgo}, ${t.twoDaysAgo})"
+                    "VALUES (1, 1, 10, ${t.twoDaysAgo}, 'Local Coffee Roasters', 350.0, 0.0, 248500.0, 'stg_fp_01', 'NONE', NULL, NULL, 35, 'Coffee & Snacks', NULL, 1, 'PENDING', ${t.twoDaysAgo}, ${t.twoDaysAgo})"
         )
         db.execSQL(
             "INSERT OR REPLACE INTO staged_transactions (id, batch_id, target_account_id, timestamp, description, debit_amount, credit_amount, balance, fingerprint, duplicate_status, matched_journal_id, matched_description, suggested_category_id, suggested_category_name, linked_asset_id, is_selected_for_move, status, created_at, updated_at) " +

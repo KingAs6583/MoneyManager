@@ -839,6 +839,13 @@ interface LedgerDao {
     @Query("UPDATE recurring_transactions SET last_executed_date = :now, next_due_date = :nextDue, updated_at = :now WHERE is_active = 1 AND next_due_date <= :now")
     suspend fun advanceRecurringDueDatesPast(now: Long, nextDue: Long)
 
+    @Query("UPDATE ledger_entries SET account_id = :newAccountId WHERE account_id = :oldAccountId AND journal_id IN (:journalIds)")
+    suspend fun reassignLedgerEntryAccountForJournals(
+        oldAccountId: Long,
+        newAccountId: Long,
+        journalIds: List<Long>
+    ): Int
+
     @Query("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild')")
     suspend fun rebuildFtsIndex()
 

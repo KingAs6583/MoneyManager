@@ -11,6 +11,7 @@ import java.io.FileInputStream
 internal object BackupSqliteValidator {
 
     private const val TAG = "BackupSqliteValidator"
+    const val CURRENT_SCHEMA_IDENTITY_HASH = "f3195e2fb0c428c80dd6f528d211fb8f"
     private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     /**
@@ -182,23 +183,113 @@ internal object BackupSqliteValidator {
         }
     }
 
-    fun ensureLegacyMovementSourceColumn(file: File) {
+    private fun readRoomIdentityHash(db: SQLiteDatabase): String? {
+        val hasMasterTable = db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='room_master_table';",
+            null
+        ).use { it.moveToFirst() }
+        if (!hasMasterTable) return null
+        return db.rawQuery(
+            "SELECT identity_hash FROM room_master_table WHERE id = 42 LIMIT 1;",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)
+                ?.takeIf { it.isNotBlank() } else null
+        }
+    }
+
+    fun readRoomIdentityHash(file: File): String? {
+        return try {
+            SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            ).use { db ->
+                readRoomIdentityHash(db)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun ensureLegacyMovementSourceColumn(
+        file: File,
+        targetIdentityHash: String? = CURRENT_SCHEMA_IDENTITY_HASH
+    ) {
+        val resolvedHash = targetIdentityHash?.takeIf { it.isNotBlank() }
         try {
             val db = SQLiteDatabase.openDatabase(
                 file.absolutePath,
                 null,
                 SQLiteDatabase.OPEN_READWRITE
             )
-            db.use {
-                val cols = readTableColumns(it, "envelope_transactions")
+            db.use { sqlite ->
+                val cols = readTableColumns(sqlite, "envelope_transactions")
                 if ("movement_source" !in cols) {
-                    it.execSQL(
-                        "ALTER TABLE `envelope_transactions` ADD COLUMN `movement_source` TEXT NOT NULL DEFAULT 'SYSTEM'"
-                    )
+                    sqlite.beginTransaction()
+                    try {
+                        sqlite.execSQL(
+                            "ALTER TABLE `envelope_transactions` ADD COLUMN `movement_source` TEXT NOT NULL DEFAULT 'SYSTEM'"
+                        )
+                        // Set-based classification in SQL (zero Kotlin row loops / heap allocations)
+                        sqlite.execSQL(
+                            "UPDATE envelope_transactions SET movement_source = 'TRANSFER' " +
+                                    "WHERE transfer_to_envelope_id IS NOT NULL"
+                        )
+                        sqlite.execSQL(
+                            "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
+                                    "WHERE source_rule_id IS NOT NULL AND transfer_to_envelope_id IS NULL"
+                        )
+                        sqlite.execSQL(
+                            "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
+                                    "WHERE journal_entry_id IS NOT NULL AND transfer_to_envelope_id IS NULL " +
+                                    "AND source_rule_id IS NULL AND amount > 0"
+                        )
+                        sqlite.execSQL(
+                            "UPDATE envelope_transactions SET movement_source = 'EXPENSE_LINK' " +
+                                    "WHERE journal_entry_id IS NOT NULL AND transfer_to_envelope_id IS NULL " +
+                                    "AND source_rule_id IS NULL AND amount <= 0"
+                        )
+                        sqlite.execSQL(
+                            "UPDATE envelope_transactions SET movement_source = 'MANUAL' " +
+                                    "WHERE journal_entry_id IS NULL AND transfer_to_envelope_id IS NULL " +
+                                    "AND source_rule_id IS NULL " +
+                                    "AND COALESCE(notes, '') NOT LIKE 'Auto-released on archive%' " +
+                                    "AND COALESCE(notes, '') NOT LIKE 'Auto-offset deficit on archive%' " +
+                                    "AND COALESCE(notes, '') NOT LIKE 'Backfill%' " +
+                                    "AND COALESCE(notes, '') NOT LIKE 'Depreciation%' " +
+                                    "AND COALESCE(notes, '') NOT LIKE 'Sinking%' " +
+                                    "AND COALESCE(notes, '') NOT LIKE 'System%'"
+                        )
+                        if (resolvedHash != null) {
+                            sqlite.execSQL(
+                                "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)"
+                            )
+                            sqlite.execSQL(
+                                "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, ?)",
+                                arrayOf(resolvedHash)
+                            )
+                        }
+                        sqlite.setTransactionSuccessful()
+                    } finally {
+                        sqlite.endTransaction()
+                    }
+                    if (resolvedHash != null) {
+                        val updatedHash = readRoomIdentityHash(sqlite)
+                        if (updatedHash != resolvedHash) {
+                            throw IllegalStateException(
+                                "Room identity hash mismatch after legacy upgrade ($updatedHash != $resolvedHash)"
+                            )
+                        }
+                    }
                 }
             }
         } catch (e: Exception) {
             AppLogger.w(TAG, "Failed to add legacy movement_source column: ${e.message}")
+            throw IllegalStateException(
+                "Failed to upgrade legacy envelope_transactions schema: ${e.message}",
+                e
+            )
         }
     }
 

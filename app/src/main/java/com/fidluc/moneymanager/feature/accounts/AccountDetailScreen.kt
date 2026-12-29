@@ -79,6 +79,7 @@ fun AccountDetailScreen(
 
     var showEnvelopeTransferSheet by remember { mutableStateOf(false) }
     var showAccountTransferSheet by remember { mutableStateOf(false) }
+    var showPayCardBillSheet by remember { mutableStateOf(false) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
 
     val tabs = listOf("Transactions", "Category Slices")
@@ -146,14 +147,33 @@ fun AccountDetailScreen(
                                         }
                                     )
                                 }
-                                TopBarOverflowMenuItem(
-                                    text = if (headerState.isCreditCard) "Pay Card Bill" else "Transfer to Account",
-                                    icon = Icons.Filled.SwapHoriz,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showAccountTransferSheet = true
-                                    }
-                                )
+                                if (headerState.isCreditCard) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Pay Card Bill",
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showPayCardBillSheet = true
+                                        }
+                                    )
+                                    TopBarOverflowMenuItem(
+                                        text = "Transfer from Card",
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showAccountTransferSheet = true
+                                        }
+                                    )
+                                } else {
+                                    TopBarOverflowMenuItem(
+                                        text = "Transfer to Account",
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showAccountTransferSheet = true
+                                        }
+                                    )
+                                }
                                 if (account.type == AccountType.ASSET && account.subType != AccountSubType.PHYSICAL_ASSET) {
                                     TopBarOverflowMenuItem(
                                         text = "Capitalize as Asset",
@@ -207,7 +227,10 @@ fun AccountDetailScreen(
                 AccountDetailHeaderCard(
                     headerState = headerState,
                     onOpenEnvelopeTransfer = { showEnvelopeTransferSheet = true },
-                    onOpenAccountTransfer = { showAccountTransferSheet = true }
+                    onOpenAccountTransfer = {
+                        if (headerState.isCreditCard) showPayCardBillSheet = true
+                        else showAccountTransferSheet = true
+                    }
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -382,20 +405,29 @@ fun AccountDetailScreen(
         )
     }
 
-    // Modal: Transfer to Another Account / Pay Card Bill
+    // Modal: Pay Card Bill (Bank -> Credit Card)
+    if (showPayCardBillSheet) {
+        val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
+        TransferToAccountSheet(
+            otherAccounts = pickersState.payFromBankAccounts,
+            isCreditCardPayment = true,
+            onDismiss = { showPayCardBillSheet = false },
+            onConfirm = { targetId, amount, notes ->
+                viewModel.payCreditCardBill(targetId, amount, notes)
+                showPayCardBillSheet = false
+            }
+        )
+    }
+
+    // Modal: Transfer to Another Account (Outgoing from current account)
     if (showAccountTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
-        val isCardPayment = headerState.isCreditCard
         TransferToAccountSheet(
-            otherAccounts = if (isCardPayment) pickersState.payFromBankAccounts else pickersState.otherAccounts,
-            isCreditCardPayment = isCardPayment,
+            otherAccounts = pickersState.otherAccounts,
+            isCreditCardPayment = false,
             onDismiss = { showAccountTransferSheet = false },
             onConfirm = { targetId, amount, notes ->
-                if (isCardPayment) {
-                    viewModel.payCreditCardBill(targetId, amount, notes)
-                } else {
-                    viewModel.transferToAccount(targetId, amount, notes)
-                }
+                viewModel.transferToAccount(targetId, amount, notes)
                 showAccountTransferSheet = false
             }
         )

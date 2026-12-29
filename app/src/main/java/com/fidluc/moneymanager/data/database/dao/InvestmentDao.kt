@@ -54,6 +54,22 @@ interface InvestmentDao {
         intentTag: IntentTag
     ): InvestmentPositionEntity?
 
+    @Query(
+        """
+        SELECT COUNT(*) FROM investment_positions
+        WHERE account_id = :accountId
+          AND intent_tag = :intentTag
+          AND UPPER(TRIM(symbol)) = UPPER(TRIM(:symbol))
+          AND UPPER(TRIM(asset_type)) = UPPER(TRIM(:assetType))
+        """
+    )
+    suspend fun countPositionsByAccountIntentSymbolAndType(
+        accountId: Long,
+        intentTag: IntentTag,
+        symbol: String,
+        assetType: String
+    ): Int
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCorporateAction(action: CorporateActionEntity): Long
 

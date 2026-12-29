@@ -374,6 +374,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             ) {
                 androidx.compose.material3.CircularProgressIndicator()
             }
+        } else if (route.editPositionId != null && editingPosition == null) {
+            MissingFixedIncomePositionState(
+                onNavigateBack = { navController.popBackStack() },
+                title = "Edit Position",
+                message = "This fixed-income position is no longer available."
+            )
         } else {
         AddSecurityPositionScreen(
             brokerageAccounts = auxState.brokerageAccounts,

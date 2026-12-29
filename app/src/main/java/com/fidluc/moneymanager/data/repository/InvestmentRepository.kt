@@ -369,6 +369,20 @@ class InvestmentRepository(
                 require(maturityDate == null || maturityDate >= startDate) {
                     "Maturity date cannot precede start date."
                 }
+                val cleanOld = existing.symbol.trim().uppercase()
+                if (cleanNew != cleanOld) {
+                    val matchingLotCount = investmentDao.countPositionsByAccountIntentSymbolAndType(
+                        accountId = existing.accountId,
+                        intentTag = existing.intentTag,
+                        symbol = cleanOld,
+                        assetType = existing.assetType
+                    )
+                    if (matchingLotCount > 1) {
+                        throw IllegalStateException(
+                            "Cannot rename symbol '$cleanOld' because multiple lots share the same broker account, intent, and asset type."
+                        )
+                    }
+                }
                 val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
                 val curr = existing.currentPrice
                 val pnl = FinancialMathUtils.roundFiat(
@@ -394,7 +408,6 @@ class InvestmentRepository(
                     )
                 )
 
-                val cleanOld = existing.symbol.trim().uppercase()
                 investmentTradeDao?.updateTradeMetadataForPosition(
                     accountId = existing.accountId,
                     intentTag = existing.intentTag.name,
@@ -411,18 +424,43 @@ class InvestmentRepository(
                         "Portfolio: $cleanOld",
                         AccountType.ASSET
                     )
-                    if (remainingOldPositions.isEmpty() && oldAcc != null &&
-                        accountDao.getAccountByNameAndTypeIncludingArchived(
-                            "Portfolio: $cleanNew",
-                            AccountType.ASSET
-                        ) == null
-                    ) {
+                    val existingNewAcc = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanNew",
+                        AccountType.ASSET
+                    )
+                    if (remainingOldPositions.isEmpty() && oldAcc != null && existingNewAcc == null) {
                         accountDao.updateAccount(
                             oldAcc.copy(
                                 name = "Portfolio: $cleanNew",
                                 updatedAt = now
                             )
                         )
+                    } else if (oldAcc != null && ledgerDao != null) {
+                        val journalIds = investmentTradeDao?.getJournalIdsForPosition(
+                            accountId = existing.accountId,
+                            intentTag = existing.intentTag.name,
+                            symbol = cleanNew,
+                            assetType = newAssetType
+                        ).orEmpty()
+                        if (journalIds.isNotEmpty()) {
+                            val targetAccId = existingNewAcc?.id ?: accountDao.insertAccount(
+                                com.fidluc.moneymanager.data.database.entity.AccountEntity(
+                                    name = "Portfolio: $cleanNew",
+                                    type = AccountType.ASSET,
+                                    subType = com.fidluc.moneymanager.data.database.model.AccountSubType.SECURITY_HOLDING,
+                                    currency = oldAcc.currency,
+                                    includeInNetWorth = oldAcc.includeInNetWorth,
+                                    isActive = true,
+                                    createdAt = now,
+                                    updatedAt = now
+                                )
+                            )
+                            ledgerDao.reassignLedgerEntryAccountForJournals(
+                                oldAccountId = oldAcc.id,
+                                newAccountId = targetAccId,
+                                journalIds = journalIds
+                            )
+                        }
                     }
                 }
             }

@@ -425,7 +425,7 @@ SECTIONS = [
                 "3. Verify live preview matches ONLY the CREDIT inflow (ignores the 1,000 DEBIT outgoing leg on the Income category), shows '1 matching transaction (0 skipped)', net delta '+1,000' (or '+2,000'), and projected balance; tap 'Apply Backfill (1 entry)' and verify snackbar and updated balance.\n"
                 "4. Reopen 'Backfill from History', repeat the same search/amount, tap 'Preview Matches' -> verify '0 matching transactions (1 skipped)' and Apply button disabled.\n"
                 "5. Guard checks: Fill (+) exceeding Unallocated Pool disables Apply with red error; Drain (-) exceeding current envelope balance disables Apply with overdraft error; on a protected envelope, Drain (-) chip is disabled (and DAO blocks direct debit backfill).",
-                "One-time backfill computes exact matches using local-timezone start/end-of-day bounds, filters INCOME to CREDIT inflows only and EXPENSE to DEBIT outflows only, groups multi-leg journals, skips already-linked rows, and blocks pool overflow, debit overdraft, and protected-envelope debits.",
+                "One-time backfill computes exact matches using local-timezone start/end-of-day bounds, filters INCOME to CREDIT inflows only and EXPENSE to DEBIT outflows only, groups multi-leg journals, skips already-linked rows, excludes positive BACKFILL rows from income-edit previousAllocations cap checks, and blocks pool overflow, debit overdraft, and protected-envelope debits.",
                 "High",
             ),
             (
@@ -591,8 +591,9 @@ SECTIONS = [
                 "2. Enter 100000, HDFC Bank, 'Monthly Salary' -> check Fixture A in 'Auto-Allocation Preview'.\n"
                 "3. Switch to child subcategory -> verify 'Inherited (<Parent>)'.\n"
                 "4. Test Fixture B (capped envelope -> spillover) and Fixture C (sum < 100% -> residual).\n"
-                "5. Tap 'Save Income' on desired fixture.",
-                "Fixture A shows ONLY Bills ₹50k, Wants ₹30k, Emergency ₹20k (no spillover/Free Cash rows). Fixture B shows '  ↳ Spillover: <name>' only on overflow. Fixture C shows 'Free Cash (Unallocated)' only when unallocated funds remain. Child shows inherited preview.",
+                "5. Tap 'Save Income' on desired fixture.\n"
+                "6. Edit an existing income journal with retained BACKFILL rows -> verify previousAllocations excludes BACKFILL; test Calculator returning the same value twice -> verify amount updates each time; confirm prefilledAmount does NOT overwrite amountText when isEditMode is true.",
+                "Fixture A shows ONLY Bills ₹50k, Wants ₹30k, Emergency ₹20k (no spillover/Free Cash rows). Fixture B shows '  ↳ Spillover: <name>' only on overflow. Fixture C shows 'Free Cash (Unallocated)' only when unallocated funds remain. Child shows inherited preview. Income edits preserve BACKFILL rows and calculator events always apply without overwriting edit mode.",
                 "High",
             ),
             (
@@ -796,8 +797,9 @@ SECTIONS = [
                 "1. Open 'Accounts' tab and scroll to 'Credit Cards'.\n"
                 "2. Tap card 3-dot menu on HDFC Regalia -> 'Pay Bill' and confirm destination + due amount prefill.\n"
                 "3. Go back and test section header 'Pay Bill' (1 card = prefilled; 2+ cards = blank Transfer screen).\n"
-                "4. Verify Cash & Banks 3-dot menus do NOT contain 'Pay Bill'.",
-                "Card 3-dot always prefills HDFC Regalia and due amount; header 'Pay Bill' prefills only for single card; Cash & Banks omit 'Pay Bill'.",
+                "4. Verify Cash & Banks 3-dot menus do NOT contain 'Pay Bill'.\n"
+                "5. On HDFC Regalia 3-dot menu, confirm 'Transfer from Card' (outgoing cash advance transfer) remains available alongside 'Pay Bill'.",
+                "Card 3-dot always prefills HDFC Regalia and due amount while preserving 'Transfer from Card' for outgoing card transfers; header 'Pay Bill' prefills only for single card; Cash & Banks omit 'Pay Bill'.",
                 "High",
             ),
             (
@@ -956,7 +958,7 @@ SECTIONS = [
                 "2. Check all 3 'Disposal Type' chips and 'Commission / Selling Fees (₹) (Optional)'.\n"
                 "3. Select 'Sold / Sold to Buyer', Gross = 55000, HDFC Bank, note, and tap 'Confirm Sale' -> confirm dialog.\n"
                 "4. Verify Ledger entry and tap disposed Laptop card to open 'AssetHistoryScreen'.",
-                "HDFC Bank increases by net proceeds; disposal loss posts to 'Loss on Asset Disposal' with rounded balanced legs. Disposed asset opens 'AssetHistoryScreen' (NOTE: overflow menu currently still exposes 'Edit Asset' and Gold/RE 'Update Rate').",
+                "HDFC Bank increases by net proceeds; disposal loss posts to 'Loss on Asset Disposal' with rounded balanced legs. Disposed asset opens 'AssetHistoryScreen', where legacy unexecuted depreciation schedules show a 'Stopped' badge with Approve disabled.",
                 "Medium",
             ),
             (
@@ -1138,8 +1140,9 @@ SECTIONS = [
                 "2. Verify Avg Buy / cost basis cannot silently desync from its purchase journal (either ledger-aware adjustment or guarded on trade-backed positions).\n"
                 "3. Confirm 'Liquidate / Settle' flow remains intact.\n"
                 "4. Open another investment position -> edit its symbol/name and save -> verify the detail screen stays populated (does not go blank/not-found).\n"
-                "5. Reclassify a position's asset type (e.g. to EQUITY) -> verify detail routing switches to the matching screen and stops exposing fixed-income settlement actions.",
-                "Cost-basis edits preserve ledger consistency. Pinned-ID navigation survives renames and switches UI/actions cleanly when asset type changes.",
+                "5. Reclassify a position's asset type (e.g. to EQUITY) -> verify detail routing switches to the matching screen and stops exposing fixed-income settlement actions.\n"
+                "6. Navigate to Fixed Income edit with a deleted/missing editPositionId -> verify MissingFixedIncomePositionState displays (does not fall back to Add mode). Attempt to rename a symbol shared by multiple sibling lots -> verify rename is blocked.",
+                "Cost-basis edits preserve ledger consistency. Pinned-ID navigation survives renames, switches UI/actions cleanly when asset type changes, shows MissingFixedIncomePositionState for missing edit targets, and guards sibling-lot symbol renames.",
                 "High",
             ),
             (
@@ -1355,8 +1358,9 @@ SECTIONS = [
                 "1. Inspect 'Stats' -> 'Split' and 'Trends' for a period containing only refunds/credits in an Expense category.\n"
                 "2. Verify the negative category and month remain visible (not dropped by positive-only HAVING filters).\n"
                 "3. Open 'Health' -> 'CreditUtilizationCard' with both a zero-limit card (balance 3000) and a 50000-limit card (balance 10000).\n"
-                "4. Verify 'Total Used' equals 13,000 while utilization % equals 20% (10,000 / 50,000).",
-                "Signed refund-only ranges remain visible in Split & Trends. 'Total Used' includes zero-limit cards while utilization % remains scoped to configured cards.",
+                "4. Verify 'Total Used' equals 13,000 while utilization % equals 20% (10,000 / 50,000).\n"
+                "5. Mark a credit card include_in_net_worth = false -> verify it stays visible on Debts/card management but is excluded from personal Health utilization totals. Archive a broker -> verify observeTradingChargesPaid excludes its fees from portfolio summary.",
+                "Signed refund-only ranges remain visible in Split & Trends. 'Total Used' includes zero-limit cards while utilization % remains scoped to configured cards; personal utilization excludes net-worth-excluded cards and trading charges exclude archived brokers.",
                 "High",
             ),
             (
@@ -1531,8 +1535,9 @@ SECTIONS = [
                 "2. Choose 'Smart Merge & Append Records' and inspect 'Compare & Merge Preview': version banner, 'New accounts', 'Updated / renamed accounts', 'New transactions', 'Updated transactions', 'Duplicates skipped'.\n"
                 "3. (Guard test) With modified linked-asset journal (blockingLinkedAssetCount > 0), verify message '<N> modified linked-asset journal(s) cannot be merged safely. Use Full Restore instead.' and disabled 'Blocked (Use Restore)'.\n"
                 "4. Run normal merge ('Merge Changes') -> confirm hot update with NO restart.\n"
-                "5. Test 'Full Restore (Wipe & Replace)' -> confirm app restarts and lands on 'Trans'.",
-                "Smart Merge previews exact diffs, blocks unsafe linked-asset merges, preserves parent/reversal/account-hierarchy links via two-pass repair, and applies hot with zero restart. Full Restore wipes cleanly and restarts.",
+                "5. Test 'Full Restore (Wipe & Replace)' -> confirm app restarts and lands on 'Trans'.\n"
+                "6. (Legacy schema test) Restore a pre-movement_source backup -> verify set-based SQL classification assigns TRANSFER / INCOME_RULE / EXPENSE_LINK / MANUAL (incl. NULL notes) / SYSTEM, syncs room_master_table identity_hash on the same handle, and discards/wipes the candidate on upgrade or hash failure.",
+                "Smart Merge previews exact diffs, blocks unsafe linked-asset merges, preserves parent/reversal/account-hierarchy links via two-pass repair, and applies hot with zero restart. Full Restore wipes cleanly, upgrades legacy movement_source rows safely with verified identity hash, and restarts.",
                 "High",
             ),
             (
@@ -1545,8 +1550,9 @@ SECTIONS = [
                 "1. In 'Backup & Cloud Sync' -> 'Local & Export', tap 'Archive <FY> Snapshot (.db)' with Password Protection OFF (.db), then ON (.enc).\n"
                 "2. Verify saved snapshot file name and readability (note: no standalone FY archive viewer exists here).\n"
                 "3. Navigate to 'Tax & Profit/Loss' -> 'P&L & Flows' tab.\n"
-                "4. Inspect 'FISCAL YEAR CATEGORY FLOWS' ('Operating Revenue Streams' and 'Operating Expenses').",
-                "Snapshot exports as .db (unencrypted) or .enc (encrypted) matching active Password Protection toggle. 'P&L & Flows' displays balanced operating revenue and expense flows without corrupting active ledger.",
+                "4. Inspect 'FISCAL YEAR CATEGORY FLOWS' ('Operating Revenue Streams' and 'Operating Expenses').\n"
+                "5. Verify Balance Sheet historical date lookups use closed FY snapshots when matching the calendar day (YEAR, DAY_OF_YEAR) and reject unreconstructable dates preceding the latest closed FY.",
+                "Snapshot exports as .db (unencrypted) or .enc (encrypted) matching active Password Protection toggle. 'P&L & Flows' displays balanced operating revenue and expense flows without corrupting active ledger. Historical Balance Sheet lookups match closed FY snapshots accurately and reject unreconstructable dates.",
                 "Medium",
             ),
             (

@@ -198,4 +198,44 @@ class JournalDisplayResolverTest {
         )
         assertFalse(JournalDisplayResolver.isP2pSplitLegView(legs, accountMap, bank.id))
     }
+
+    @Test
+    fun `contact receivable containing TDS stays P2P split view while exact TDS account is excluded`() {
+        val tdsConsulting = AccountEntity(
+            id = 50L,
+            name = "Lent: TDS Consulting",
+            type = AccountType.ASSET,
+            subType = AccountSubType.RECEIVABLE
+        )
+        val tdsTax = AccountEntity(
+            id = 51L,
+            name = "TDS Receivable",
+            type = AccountType.ASSET,
+            subType = AccountSubType.RECEIVABLE
+        )
+        val map = accountMap + (tdsConsulting.id to tdsConsulting) + (tdsTax.id to tdsTax)
+        val legs = listOf(
+            LedgerEntryEntity(
+                journalId = 9,
+                accountId = food.id,
+                amount = 400.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 9,
+                accountId = tdsConsulting.id,
+                amount = 800.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                journalId = 9,
+                accountId = bank.id,
+                amount = 1200.0,
+                entryType = EntryType.CREDIT
+            )
+        )
+
+        assertTrue(JournalDisplayResolver.isP2pSplitLegView(legs, map, tdsConsulting.id))
+        assertFalse(JournalDisplayResolver.isP2pSplitLegView(legs, map, tdsTax.id))
+    }
 }

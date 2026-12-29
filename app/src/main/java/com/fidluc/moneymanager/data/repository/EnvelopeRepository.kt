@@ -85,7 +85,7 @@ class EnvelopeRepository(
         }
         try {
             val stdName = name.toStandardizedName()
-            val createdId = envelopeDao.createEnvelopeWithOpeningBalance(
+            envelopeDao.createEnvelopeAndSyncAssetLink(
                 envelope = EnvelopeEntity(
                     name = stdName,
                     colorHex = colorHex,
@@ -102,10 +102,6 @@ class EnvelopeRepository(
                 ),
                 initialBalance = initialBalance
             )
-            if (envelopeType == EnvelopeType.ASSET_RESERVE && linkedAccountId != null) {
-                envelopeDao.syncAssetReserveEnvelopeLink(createdId, linkedAccountId)
-            }
-            createdId
         } catch (_: SQLiteConstraintException) {
             throw IllegalArgumentException("An envelope with this name already exists.")
         }
@@ -122,26 +118,12 @@ class EnvelopeRepository(
             envelope.rolloverMode
         }
         try {
-            val existing = envelopeDao.getEnvelopeById(envelope.id)
             val updated = envelope.copy(
                 name = envelope.name.toStandardizedName(),
                 rolloverMode = enforcedRollover,
                 updatedAt = System.currentTimeMillis()
             )
-            envelopeDao.updateEnvelope(updated)
-            val linkChanged = existing == null ||
-                    existing.envelopeType != updated.envelopeType ||
-                    existing.linkedAccountId != updated.linkedAccountId
-            if (linkChanged) {
-                envelopeDao.syncAssetReserveEnvelopeLink(
-                    envelopeId = updated.id,
-                    linkedAssetAccountId = if (updated.envelopeType == EnvelopeType.ASSET_RESERVE) {
-                        updated.linkedAccountId
-                    } else {
-                        null
-                    }
-                )
-            }
+            envelopeDao.updateEnvelopeAndSyncAssetLink(updated)
         } catch (_: SQLiteConstraintException) {
             throw IllegalArgumentException("An envelope with this name already exists.")
         }
@@ -337,7 +319,7 @@ class EnvelopeRepository(
 
     /**
      * Pure preview calculation for one-time historical envelope backfill.
-     * Uses run-time parameters only — persists zero rule configuration columns.
+     * Uses run-time parameters only; persists zero rule configuration columns.
      */
     suspend fun computeBackfillPreview(
         envelopeId: Long,

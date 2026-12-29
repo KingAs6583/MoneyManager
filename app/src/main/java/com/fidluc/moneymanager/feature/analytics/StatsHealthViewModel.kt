@@ -226,7 +226,7 @@ class StatsHealthViewModel(
         netWorthSnapshotFlow,
         monthComparisonFlow,
         tradingIntelFlow,
-        accountRepository.observeCreditCardUtilization(),
+        accountRepository.observeNetWorthCreditCardUtilization(),
         netWorthTrajectoryFlow
     ) { nwSnapshot, monthComp, trading, creditCards, (currentTrajectoryTimeframe, trajectory) ->
         val digestSaved =

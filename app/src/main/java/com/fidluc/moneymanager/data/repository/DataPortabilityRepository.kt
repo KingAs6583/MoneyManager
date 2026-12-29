@@ -86,6 +86,71 @@ class DataPortabilityRepository(
         asOfTimestamp: Long
     ): Pair<List<AccountEntity>, List<AccountBalanceTuple>> {
         val allAccounts = database.accountDao().getAllAccounts()
+        val closedSnapshots = database.accountFiscalSnapshotDao().getAllClosedSnapshots()
+
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = asOfTimestamp
+        val targetYear = cal.get(java.util.Calendar.YEAR)
+        val targetDayOfYear = cal.get(java.util.Calendar.DAY_OF_YEAR)
+
+        var matchingFy: String? = null
+        for (snap in closedSnapshots) {
+            cal.timeInMillis = snap.fyEndTimestamp
+            if (cal.get(java.util.Calendar.YEAR) == targetYear &&
+                cal.get(java.util.Calendar.DAY_OF_YEAR) == targetDayOfYear
+            ) {
+                matchingFy = snap.fiscalYear
+                break
+            }
+        }
+        if (matchingFy != null) {
+            val fySnapshots =
+                HashMap<Long, com.fidluc.moneymanager.data.database.entity.AccountFiscalSnapshotEntity>()
+            for (snap in closedSnapshots) {
+                if (snap.fiscalYear == matchingFy) {
+                    fySnapshots[snap.accountId] = snap
+                }
+            }
+            val eligibleAccounts = ArrayList<AccountEntity>(allAccounts.size)
+            val balances = ArrayList<AccountBalanceTuple>(allAccounts.size)
+            for (acc in allAccounts) {
+                if (acc.type != AccountType.ASSET &&
+                    acc.type != AccountType.LIABILITY &&
+                    acc.type != AccountType.EQUITY
+                ) {
+                    continue
+                }
+                val snap = fySnapshots[acc.id] ?: continue
+                val bal = snap.closingBalance
+                if (acc.isActive || abs(bal) >= 0.01) {
+                    eligibleAccounts.add(acc)
+                    balances.add(
+                        AccountBalanceTuple(
+                            accountId = acc.id,
+                            accountName = acc.name,
+                            accountType = acc.type,
+                            accountSubType = acc.subType,
+                            currentBalance = bal,
+                            totalDebit = snap.totalDebit,
+                            totalCredit = snap.totalCredit,
+                            includeInNetWorth = acc.includeInNetWorth,
+                            displayPercentage = acc.displayPercentage
+                        )
+                    )
+                }
+            }
+            return eligibleAccounts to balances
+        }
+
+        // If closed FY snapshots exist for periods on or after the requested date,
+        // historical ledger rows may have been pruned and cannot be reconstructed safely.
+        val latestClosedEnd = closedSnapshots.maxOfOrNull { it.fyEndTimestamp }
+        if (latestClosedEnd != null && asOfTimestamp < latestClosedEnd) {
+            throw IllegalArgumentException(
+                "Historical balance sheet for the selected date cannot be reconstructed after fiscal year closing/pruning. Choose a closed fiscal year end date or a date after the latest closed fiscal year."
+            )
+        }
+
         val flows = database.ledgerDao()
             .getAccountPeriodFlowsBetween(0L, asOfTimestamp)
             .associateBy { it.accountId }

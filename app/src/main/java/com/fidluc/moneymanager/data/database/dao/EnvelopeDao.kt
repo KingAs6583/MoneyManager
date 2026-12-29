@@ -495,6 +495,42 @@ interface EnvelopeDao {
     }
 
     @Transaction
+    suspend fun createEnvelopeAndSyncAssetLink(
+        envelope: EnvelopeEntity,
+        initialBalance: Double
+    ): Long {
+        val createdId = createEnvelopeWithOpeningBalance(
+            envelope = envelope,
+            initialBalance = initialBalance
+        )
+        if (envelope.envelopeType == com.fidluc.moneymanager.data.database.model.EnvelopeType.ASSET_RESERVE &&
+            envelope.linkedAccountId != null
+        ) {
+            syncAssetReserveEnvelopeLink(createdId, envelope.linkedAccountId)
+        }
+        return createdId
+    }
+
+    @Transaction
+    suspend fun updateEnvelopeAndSyncAssetLink(updated: EnvelopeEntity) {
+        val existing = getEnvelopeById(updated.id)
+        updateEnvelope(updated)
+        val linkChanged = existing == null ||
+                existing.envelopeType != updated.envelopeType ||
+                existing.linkedAccountId != updated.linkedAccountId
+        if (linkChanged) {
+            syncAssetReserveEnvelopeLink(
+                envelopeId = updated.id,
+                linkedAssetAccountId = if (updated.envelopeType == com.fidluc.moneymanager.data.database.model.EnvelopeType.ASSET_RESERVE) {
+                    updated.linkedAccountId
+                } else {
+                    null
+                }
+            )
+        }
+    }
+
+    @Transaction
     suspend fun saveRuleAtomic(
         rule: EnvelopeRuleEntity,
         enforceLimit: suspend (EnvelopeRuleEntity, Long) -> Unit

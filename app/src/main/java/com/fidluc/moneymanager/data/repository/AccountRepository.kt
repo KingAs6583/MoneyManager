@@ -238,6 +238,9 @@ class AccountRepository(
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =
         accountDao.observeCreditCardUtilization().distinctUntilChanged()
 
+    fun observeNetWorthCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =
+        accountDao.observeNetWorthCreditCardUtilization().distinctUntilChanged()
+
     fun observeCategorySpendingForPeriod(
         categoryId: Long,
         startTime: Long,

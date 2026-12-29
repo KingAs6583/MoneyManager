@@ -24,6 +24,23 @@ interface InvestmentTradeDao {
 
     @Query(
         """
+        SELECT DISTINCT journal_id FROM investment_trades
+        WHERE account_id = :accountId
+          AND UPPER(TRIM(intent_tag)) = UPPER(TRIM(:intentTag))
+          AND UPPER(TRIM(symbol)) = UPPER(TRIM(:symbol))
+          AND UPPER(TRIM(asset_type)) = UPPER(TRIM(:assetType))
+          AND journal_id IS NOT NULL
+        """
+    )
+    suspend fun getJournalIdsForPosition(
+        accountId: Long,
+        intentTag: String,
+        symbol: String,
+        assetType: String
+    ): List<Long>
+
+    @Query(
+        """
         UPDATE investment_trades
         SET symbol = :newSymbol, company_name = :newName, asset_type = :newAssetType
         WHERE UPPER(TRIM(symbol)) = UPPER(TRIM(:oldSymbol))
@@ -145,7 +162,13 @@ interface InvestmentTradeDao {
     @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE account_id = :accountId")
     fun observeTotalChargesPaidByAccount(accountId: Long): Flow<Double>
 
-    @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE intent_tag = 'TRADING'")
+    @Query(
+        """
+        SELECT COALESCE(SUM(t.total_charges), 0.0) FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.intent_tag = 'TRADING'
+        """
+    )
     fun observeTradingChargesPaid(): Flow<Double>
 
     @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING'")

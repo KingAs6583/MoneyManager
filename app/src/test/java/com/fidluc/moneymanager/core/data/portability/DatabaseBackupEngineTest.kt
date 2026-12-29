@@ -359,4 +359,104 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
             File("${tempDbFile.absolutePath}-shm").delete()
         }
     }
+
+    @Test
+    fun ensureLegacyMovementSourceColumn_classifiesRowsAndSyncsIdentityHash() =
+        kotlinx.coroutines.runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val tempDbFile =
+                File.createTempFile("validator_legacy_upgrade_", ".db", context.cacheDir)
+            try {
+                val fileDb = androidx.room.Room.databaseBuilder(
+                    context,
+                    com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
+                    tempDbFile.absolutePath
+                ).build()
+                fileDb.openHelper.writableDatabase.query("SELECT 1").close()
+                fileDb.close()
+
+                val now = System.currentTimeMillis()
+                val expectedHash = BackupSqliteValidator.CURRENT_SCHEMA_IDENTITY_HASH
+                android.database.sqlite.SQLiteDatabase.openDatabase(
+                    tempDbFile.absolutePath,
+                    null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                ).use { sqlite ->
+                    sqlite.execSQL("PRAGMA foreign_keys = OFF")
+                    // Simulate pre-movement_source v1 backup with stale identity hash
+                    sqlite.execSQL(
+                        "UPDATE room_master_table SET identity_hash = '00000000000000000000000000000000' WHERE id = 42"
+                    )
+                    sqlite.execSQL(
+                        "INSERT INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, floor_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) " +
+                                "VALUES (901, 'Legacy A', '#10B981', 'Wallet', 1000.0, 0.0, 0.0, 'ACCUMULATE', 'RESERVE', 0, 1, 0, $now, $now)"
+                    )
+                    sqlite.execSQL(
+                        "INSERT INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, floor_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) " +
+                                "VALUES (902, 'Legacy B', '#3B82F6', 'Wallet', 1000.0, 0.0, 0.0, 'ACCUMULATE', 'RESERVE', 0, 2, 0, $now, $now)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE TABLE envelope_transactions_legacy AS " +
+                                "SELECT id, envelope_id, journal_entry_id, amount, transfer_to_envelope_id, source_rule_id, timestamp, notes FROM envelope_transactions"
+                    )
+                    sqlite.execSQL("DROP TABLE envelope_transactions")
+                    sqlite.execSQL("ALTER TABLE envelope_transactions_legacy RENAME TO envelope_transactions")
+
+                    // Row 1: manual top-up
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (1, 901, NULL, 500.0, NULL, NULL, $now, 'Manual allocation')")
+                    // Row 2: transfer
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (2, 901, NULL, -100.0, 902, NULL, $now, 'Move funds')")
+                    // Row 3: rule-generated income allocation
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (3, 901, 10, 200.0, NULL, 77, $now, 'Auto rule')")
+                    // Row 4: journal-linked expense deduction
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (4, 901, 11, -50.0, NULL, NULL, $now, 'Grocery spend')")
+                    // Row 5: archive system adjustment
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (5, 901, NULL, -550.0, NULL, NULL, $now, 'Auto-released on archive')")
+                    // Row 6: manual top-up with NULL notes
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (6, 901, NULL, 75.0, NULL, NULL, $now, NULL)")
+                }
+
+                assertTrue(
+                    BackupSqliteValidator.verifyDatabaseIntegrity(
+                        file = tempDbFile,
+                        requireExportMetadata = false,
+                        allowLegacyMissingMovementSource = true
+                    ).first
+                )
+
+                BackupSqliteValidator.ensureLegacyMovementSourceColumn(tempDbFile, expectedHash)
+
+                assertEquals(expectedHash, BackupSqliteValidator.readRoomIdentityHash(tempDbFile))
+                val (postValid, postReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                    file = tempDbFile,
+                    requireExportMetadata = false,
+                    allowLegacyMissingMovementSource = false
+                )
+                assertTrue("Expected upgraded DB to pass strict check: $postReason", postValid)
+
+                android.database.sqlite.SQLiteDatabase.openDatabase(
+                    tempDbFile.absolutePath,
+                    null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+                ).use { sqlite ->
+                    val sources = mutableMapOf<Int, String>()
+                    sqlite.rawQuery(
+                        "SELECT id, movement_source FROM envelope_transactions ORDER BY id",
+                        null
+                    ).use { c ->
+                        while (c.moveToNext()) sources[c.getInt(0)] = c.getString(1)
+                    }
+                    assertEquals("MANUAL", sources[1])
+                    assertEquals("TRANSFER", sources[2])
+                    assertEquals("INCOME_RULE", sources[3])
+                    assertEquals("EXPENSE_LINK", sources[4])
+                    assertEquals("SYSTEM", sources[5])
+                    assertEquals("MANUAL", sources[6])
+                }
+            } finally {
+            tempDbFile.delete()
+            File("${tempDbFile.absolutePath}-wal").delete()
+            File("${tempDbFile.absolutePath}-shm").delete()
+        }
+    }
 }

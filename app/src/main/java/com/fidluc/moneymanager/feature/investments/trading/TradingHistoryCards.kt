@@ -284,7 +284,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     val totalDecided = analytics.winningCount + analytics.losingCount
                     val winRateStr = if (totalDecided > 0) {
                         String.format(Locale.US, "%.1f%%", analytics.winRatePct)
-                    } else "—"
+                    } else "-"
                     Text(
                         text = winRateStr,
                         style = MaterialTheme.typography.titleMedium,

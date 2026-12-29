@@ -149,13 +149,44 @@ QUERIES = [
         "budget_ms": 250.0,
         "sql": """
             SELECT
-                COALESCE(SUM(CASE WHEN a.type = 'ASSET' AND a.sub_type = 'SECURITY_HOLDING' AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0),
-                COALESCE(SUM(CASE WHEN a.type = 'LIABILITY' AND a.sub_type IN ('LOAN', 'CREDIT_CARD') AND l.entry_type = 'DEBIT' THEN l.amount ELSE 0.0 END), 0.0)
-            FROM accounts a
-            INNER JOIN ledger_entries l ON a.id = l.account_id
-            INNER JOIN journal_entries j ON l.journal_id = j.id
-            WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.timestamp >= ? AND j.timestamp <= ?
+                COALESCE(SUM(
+                    CASE WHEN has_equity = 0 AND funding_credit_j > 0.0
+                         THEN invested_j
+                         ELSE 0.0 END
+                ), 0.0) AS invested_amount,
+                COALESCE(SUM(
+                    CASE WHEN has_equity = 0 AND debt_debit_j > 0.0 AND funding_credit_j > 0.0
+                         THEN MIN(debt_debit_j, funding_credit_j)
+                         ELSE 0.0 END
+                ), 0.0) AS debt_paid_amount
+            FROM (
+                SELECT
+                    j.id AS journal_id,
+                    MAX(CASE WHEN a.type = 'EQUITY' THEN 1 ELSE 0 END) AS has_equity,
+                    COALESCE(SUM(CASE
+                        WHEN a.type = 'ASSET'
+                         AND a.sub_type = 'SECURITY_HOLDING'
+                         AND l.entry_type = 'DEBIT'
+                         AND j.source_type != 'DEPRECIATION'
+                        THEN l.amount ELSE 0.0 END), 0.0) AS invested_j,
+                    COALESCE(SUM(CASE
+                        WHEN a.type = 'LIABILITY'
+                         AND a.sub_type IN ('LOAN', 'CREDIT_CARD')
+                         AND l.entry_type = 'DEBIT'
+                         AND j.source_type != 'DEPRECIATION'
+                        THEN l.amount ELSE 0.0 END), 0.0) AS debt_debit_j,
+                    COALESCE(SUM(CASE
+                        WHEN a.type = 'ASSET'
+                         AND a.sub_type IN ('CASH', 'BANK', 'BROKERAGE')
+                         AND l.entry_type = 'CREDIT'
+                        THEN l.amount ELSE 0.0 END), 0.0) AS funding_credit_j
+                FROM journal_entries j
+                INNER JOIN ledger_entries l ON l.journal_id = j.id
+                INNER JOIN accounts a ON a.id = l.account_id
+                WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+                  AND j.timestamp >= ? AND j.timestamp <= ?
+                GROUP BY j.id
+            )
         """,
         "params": ("START_MS", "END_MS"),
     },

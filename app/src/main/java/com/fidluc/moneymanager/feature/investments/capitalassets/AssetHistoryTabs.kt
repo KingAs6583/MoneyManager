@@ -69,7 +69,7 @@ internal fun AssetDepreciationScheduleTab(
         AssetEmptyTabState(
             title = if (isDisposed) "Asset Disposed" else "No Depreciation Schedule",
             message = if (isDisposed) {
-                "Asset disposed — depreciation schedule has stopped. No further entries can be posted."
+                "Asset disposed: depreciation schedule has stopped. No further entries can be posted."
             } else {
                 "This asset has no amortization schedule (e.g., Bullion/Gold, land, or non-depreciating assets)."
             },
@@ -151,7 +151,7 @@ internal fun AssetDepreciationScheduleTab(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Asset disposed — depreciation schedule has stopped. No further entries can be posted.",
+                        text = "Asset disposed: depreciation schedule has stopped. No further entries can be posted.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
@@ -225,7 +225,11 @@ internal fun AssetDepreciationScheduleTab(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            ScheduleStatusBadge(isExecuted = schedule.isExecuted, isDue = isDue)
+                            ScheduleStatusBadge(
+                                isExecuted = schedule.isExecuted,
+                                isDue = isDue,
+                                isDisposed = isDisposed
+                            )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -278,7 +282,11 @@ internal fun AssetDepreciationScheduleTab(
 }
 
 @Composable
-private fun ScheduleStatusBadge(isExecuted: Boolean, isDue: Boolean) {
+private fun ScheduleStatusBadge(
+    isExecuted: Boolean,
+    isDue: Boolean,
+    isDisposed: Boolean = false
+) {
     val finColors = MaterialTheme.financialColors
     when {
         isExecuted -> Surface(
@@ -304,6 +312,20 @@ private fun ScheduleStatusBadge(isExecuted: Boolean, isDue: Boolean) {
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+
+        isDisposed -> Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+        ) {
+            Text(
+                text = "Stopped",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+            )
         }
 
         isDue -> Surface(

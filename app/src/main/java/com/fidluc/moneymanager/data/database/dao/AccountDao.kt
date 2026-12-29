@@ -215,6 +215,37 @@ interface AccountDao {
 
     /**
      * Credit card utilization query: calculates current borrowed balance against credit limit.
+     * Returns all active credit cards (used for card management & Debts tab).
+     */
+    @Query(
+        """
+        SELECT 
+            a.id AS account_id,
+            a.name AS account_name,
+            a.credit_limit AS credit_limit,
+            COALESCE(
+                SUM(
+                    CASE 
+                        WHEN j.id IS NOT NULL THEN
+                            CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                        ELSE 0.0
+                    END
+                ), 0.0
+            ) AS current_balance,
+            a.billing_cycle_day AS billing_cycle_day,
+            a.payment_due_day AS payment_due_day
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+        WHERE a.is_active = 1 AND a.sub_type = 'CREDIT_CARD'
+        GROUP BY a.id, a.name, a.credit_limit, a.billing_cycle_day, a.payment_due_day
+        ORDER BY a.name ASC
+    """
+    )
+    fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
+
+    /**
+     * Personal credit card utilization query: includes only active credit cards flagged for Net Worth.
      */
     @Query(
         """
@@ -241,7 +272,7 @@ interface AccountDao {
         ORDER BY a.name ASC
     """
     )
-    fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
+    fun observeNetWorthCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
 
     @Query(
         """

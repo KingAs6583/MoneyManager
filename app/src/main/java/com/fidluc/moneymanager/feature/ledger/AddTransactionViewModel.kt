@@ -708,7 +708,11 @@ class AddTransactionViewModel(
                                 .associateBy { it.id }
                         val previousAllocations = envelopeRepository
                             .getEnvelopeTransactionsByJournalId(journalId)
-                            .filter { it.transferToEnvelopeId == null && it.amount > 0.0 }
+                            .filter {
+                                it.transferToEnvelopeId == null &&
+                                        it.amount > 0.0 &&
+                                        it.movementSource != com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity.SOURCE_BACKFILL
+                            }
                             .groupBy { it.envelopeId }
                             .mapValues { (_, list) -> list.sumOf { it.amount } }
                         val balances = envelopeRepository.observeEnvelopeBalances().first()

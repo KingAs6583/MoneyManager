@@ -152,8 +152,9 @@ fun NavGraphBuilder.ledgerNavGraph(
             prefilledTimestamp = route.prefilledTimestamp,
             prefillJournalId = route.prefillJournalId,
             prefilledToAccountId = route.prefilledToAccountId,
+            prefilledAmount = route.prefilledAmount,
             viewModel = addTxViewModel,
-            calculatorResult = calcResult ?: route.prefilledAmount,
+            calculatorResult = calcResult,
             onClearCalculatorResult = {
                 backStackEntry.savedStateHandle.remove<Double?>("calculator_result")
             },

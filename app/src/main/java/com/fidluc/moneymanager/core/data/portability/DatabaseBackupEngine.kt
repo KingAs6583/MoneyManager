@@ -459,7 +459,43 @@ object DatabaseBackupEngine {
             secureWipeAndDelete(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed: $integrityReason")
         }
-        BackupSqliteValidator.ensureLegacyMovementSourceColumn(workingSqliteFile)
+        val expectedIdentityHash = try {
+            database.openHelper.readableDatabase.query(
+                "SELECT identity_hash FROM room_master_table WHERE id = 42 LIMIT 1;"
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
+        } catch (_: Exception) {
+            null
+        } ?: BackupSqliteValidator.CURRENT_SCHEMA_IDENTITY_HASH
+
+        try {
+            BackupSqliteValidator.ensureLegacyMovementSourceColumn(
+                file = workingSqliteFile,
+                targetIdentityHash = expectedIdentityHash
+            )
+        } catch (e: Exception) {
+            secureWipeAndDelete(workingSqliteFile)
+            throw IllegalArgumentException(
+                "Database schema upgrade failed: ${e.message}",
+                e
+            )
+        }
+        val (isPostUpgradeValid, postUpgradeReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+            file = workingSqliteFile,
+            allowLegacyMissingMovementSource = false
+        )
+        if (!isPostUpgradeValid) {
+            secureWipeAndDelete(workingSqliteFile)
+            throw IllegalArgumentException("Database verification failed after schema upgrade: $postUpgradeReason")
+        }
+        val candidateIdentityHash = BackupSqliteValidator.readRoomIdentityHash(workingSqliteFile)
+        if (candidateIdentityHash != expectedIdentityHash) {
+            secureWipeAndDelete(workingSqliteFile)
+            throw IllegalArgumentException(
+                "Database schema identity mismatch after upgrade ($candidateIdentityHash != $expectedIdentityHash)."
+            )
+        }
 
         val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
         if (archiveFy != null) {

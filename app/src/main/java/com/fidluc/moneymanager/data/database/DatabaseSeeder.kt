@@ -140,6 +140,7 @@ object DatabaseSeeder {
 
         // Update default envelopes 1 & 2 budgets and caps for realistic analytics
         db.execSQL("UPDATE envelopes SET target_monthly_budget = 20000.0, cap_amount = 500000.0, rollover_mode = 'ACCUMULATE', envelope_type = 'SAVINGS_GOAL', is_protected = 1 WHERE id = 1")
+        db.execSQL("UPDATE asset_holdings SET reserve_envelope_id = NULL WHERE reserve_envelope_id = 2")
         db.execSQL("UPDATE envelopes SET target_monthly_budget = 10000.0, cap_amount = 100000.0, rollover_mode = 'ACCUMULATE', envelope_type = 'RESERVE' WHERE id = 2")
     }
 

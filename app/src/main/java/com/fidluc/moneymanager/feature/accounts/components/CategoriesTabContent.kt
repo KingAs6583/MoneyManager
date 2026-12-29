@@ -53,6 +53,7 @@ fun CategoriesTabContent(
     val effectiveFilterIndex = if (searchQuery.isNotBlank()) -1 else categoryFilterIndex
     val isSearching = searchQuery.isNotBlank()
     val trimmedSearchQuery = searchQuery.trim()
+    val effectiveExpandAllSignal = if (isSearching) null else expandAllSignal
     val activeNodes = when (effectiveFilterIndex) {
         0 -> uiState.expenseCategoryNodes
         1 -> uiState.incomeCategoryNodes
@@ -217,7 +218,7 @@ fun CategoriesTabContent(
                     CollapsibleCategoryCard(
                         node = node,
                         searchQuery = trimmedSearchQuery,
-                        expandAllSignal = expandAllSignal,
+                        expandAllSignal = effectiveExpandAllSignal,
                         onAddChild = { onNavigateToCreateCategory(node.accountId) },
                         onNodeClick = { onNavigateToCategoryDetail(it) },
                         onEditCategory = { onNavigateToEditCategory(it) },
@@ -241,7 +242,7 @@ fun CategoriesTabContent(
                     CollapsibleCategoryCard(
                         node = node,
                         searchQuery = trimmedSearchQuery,
-                        expandAllSignal = expandAllSignal,
+                        expandAllSignal = effectiveExpandAllSignal,
                         onAddChild = { onNavigateToCreateCategory(node.accountId) },
                         onNodeClick = { onNavigateToCategoryDetail(it) },
                         onEditCategory = { onNavigateToEditCategory(it) },
@@ -258,8 +259,8 @@ fun CategoriesTabContent(
             ) { node ->
                 CollapsibleCategoryCard(
                     node = node,
-                    searchQuery = searchQuery,
-                    expandAllSignal = expandAllSignal,
+                    searchQuery = trimmedSearchQuery,
+                    expandAllSignal = effectiveExpandAllSignal,
                     onAddChild = { onNavigateToCreateCategory(node.accountId) },
                     onNodeClick = { onNavigateToCategoryDetail(it) },
                     onEditCategory = { onNavigateToEditCategory(it) },

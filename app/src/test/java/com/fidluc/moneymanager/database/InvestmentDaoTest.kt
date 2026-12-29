@@ -376,11 +376,13 @@ class InvestmentDaoTest : BaseDatabaseTest() {
                 exitPrice = 200.0,
                 tradeTimestamp = now - 86_400_000L,
                 exitTimestamp = now,
-                netPnl = 1000.0
+                netPnl = 1000.0,
+                totalCharges = 75.0
             )
         )
 
         assertEquals(1, investmentTradeDao.observeClosedSwingTradesCount().first())
         assertEquals(0.0, investmentTradeDao.observeTotalRealizedNetPnl().first(), 0.001)
+        assertEquals(0.0, investmentTradeDao.observeTradingChargesPaid().first(), 0.001)
     }
 }

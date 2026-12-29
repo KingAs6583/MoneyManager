@@ -678,4 +678,62 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
         assertEquals("2026-10", deltas[0].monthKey)
         assertEquals(8500.0, deltas[0].total, 0.001)
     }
+
+    @Test
+    fun cashDisposition_capsCardRepaymentAtActualBankCreditWhenCombinedWithCashback() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val cardId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Credit Card",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD
+            )
+        )
+        val expenseId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Shopping",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        val ts = localTime(2026, Calendar.NOVEMBER, 10, 12, 0)
+        // Debit Credit Card 1000 = Credit Bank 800 + Credit Expense (cashback/rebate) 200
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Card Payment with Cashback"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = cardId,
+                    amount = 1000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 800.0,
+                    entryType = EntryType.CREDIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expenseId,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val result = ledgerAnalyticsDao.observeCashDispositionBetween(
+            localTime(2026, Calendar.NOVEMBER, 1, 0, 0),
+            localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+        ).first()
+        assertEquals(0.0, result.investedAmount, 0.001)
+        assertEquals(800.0, result.debtPaidAmount, 0.001)
+    }
 }

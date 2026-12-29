@@ -110,7 +110,8 @@ object JournalDisplayResolver {
         val isTaxWithholdingAccount = viewingSubType == AccountSubType.RECEIVABLE &&
                 (viewingAccount.name.equals("Tax Withholding", ignoreCase = true) ||
                         viewingAccount.name.equals("Advance Tax", ignoreCase = true) ||
-                        viewingAccount.name.contains("TDS", ignoreCase = true))
+                        viewingAccount.name.equals("TDS Receivable", ignoreCase = true) ||
+                        viewingAccount.name.equals("TDS", ignoreCase = true))
         return !isTaxWithholdingAccount
     }
 
