@@ -1,13 +1,9 @@
 package com.fidluc.moneymanager.uitest
 
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -193,14 +189,14 @@ class Section05LoansCardsAndP2pUiTest {
     private fun selectFromBottomSheet(
         triggerText: String,
         optionText: String
-    ) {
-        composeRule.onNodeWithText(triggerText, substring = true).performScrollTo().performClick()
-        composeRule.waitForText(optionText)
-        composeRule.onNode(
-            hasText(optionText) and hasAnyAncestor(isDialog())
-        ).performClick()
-        composeRule.waitForIdle()
-    }
+    ) = composeRule.selectFromBottomSheet(
+        triggerText = triggerText,
+        optionText = optionText,
+        substringTrigger = true,
+        substringOption = false,
+        requireClickAction = false,
+        waitForDismiss = true
+    )
 
     /**
      * TC-05-01: Create Formal Bank Loan (Reducing vs Flat)

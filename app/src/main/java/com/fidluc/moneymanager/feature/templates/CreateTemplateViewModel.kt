@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
@@ -23,7 +24,6 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -407,40 +407,36 @@ class CreateTemplateViewModel(
         }
         val amount = FinancialMathUtils.roundFiat(parsedAmount)
 
-        if (!saveGuard.tryAcquire()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
-            try {
-                val entity = TransactionBookmarkEntity(
-                    id = state.templateId ?: 0,
-                    title = state.title.trim(),
-                    amount = amount,
-                    transactionType = state.transactionType,
-                    fromAccountId = fromId,
-                    toAccountId = toId,
-                    envelopeId = state.envelopeId,
-                    debtLoanId = state.debtLoanId,
-                    hasTax = hasTax,
-                    taxRate = effectiveTaxRate,
-                    taxMode = effectiveTaxMode,
-                    taxAccountId = taxAccountId,
-                    inheritTaxFromProfile = inheritTax,
-                    notes = state.notes.trim()
-                )
-                if (state.templateId != null && state.templateId > 0) {
-                    bookmarkRepository.updateBookmark(entity)
-                } else {
-                    bookmarkRepository.createBookmark(entity)
-                }
-                _uiState.update { it.copy(isSaving = false, isSaved = true) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false) }
-                _errorChannel.trySend("Failed to save: ${e.message}")
-            } finally {
-                saveGuard.release()
+        launchGuardedMutation(
+            guard = saveGuard,
+            userMessage = _errorChannel,
+            errorMessage = "Failed to save template",
+            onStart = { _uiState.update { it.copy(isSaving = true) } },
+            onFinish = { _uiState.update { it.copy(isSaving = false) } },
+            onSuccess = { _uiState.update { it.copy(isSaved = true) } }
+        ) {
+            val entity = TransactionBookmarkEntity(
+                id = state.templateId ?: 0,
+                title = state.title.trim(),
+                amount = amount,
+                transactionType = state.transactionType,
+                fromAccountId = fromId,
+                toAccountId = toId,
+                envelopeId = state.envelopeId,
+                debtLoanId = state.debtLoanId,
+                hasTax = hasTax,
+                taxRate = effectiveTaxRate,
+                taxMode = effectiveTaxMode,
+                taxAccountId = taxAccountId,
+                inheritTaxFromProfile = inheritTax,
+                notes = state.notes.trim()
+            )
+            if (state.templateId != null && state.templateId > 0) {
+                bookmarkRepository.updateBookmark(entity)
+            } else {
+                bookmarkRepository.createBookmark(entity)
             }
+            null
         }
     }
 

@@ -247,4 +247,63 @@ object DateUtils {
         cal.set(java.util.Calendar.MILLISECOND, 999)
         return start to cal.timeInMillis
     }
+
+    data class DueDateStatus(
+        val label: String,
+        val isOverdue: Boolean,
+        val daysDiff: Int
+    )
+
+    /**
+     * Computes a structured due-date status relative to local calendar-day midnight
+     * (avoiding off-by-one truncation errors), falling back to [pattern] beyond 7 days.
+     */
+    fun formatDueDateStatus(
+        timestamp: Long?,
+        pattern: String = "dd MMM yyyy",
+        nowMillis: Long = System.currentTimeMillis()
+    ): DueDateStatus {
+        if (timestamp == null || timestamp == 0L) {
+            return DueDateStatus(label = "No Due Date", isOverdue = false, daysDiff = Int.MAX_VALUE)
+        }
+        val todayCal = java.util.Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val targetCal = java.util.Calendar.getInstance().apply {
+            timeInMillis = timestamp
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val diffDays = Math.round(
+            (targetCal.timeInMillis - todayCal.timeInMillis) / 86_400_000.0
+        ).toInt()
+        val label = when {
+            diffDays < 0 -> "Overdue by ${-diffDays}d"
+            diffDays == 0 -> "Due Today"
+            diffDays == 1 -> "Due Tomorrow"
+            diffDays <= 7 -> "Due in ${diffDays}d"
+            else -> "Due ${formatDate(timestamp, pattern)}"
+        }
+        return DueDateStatus(
+            label = label,
+            isOverdue = diffDays < 0,
+            daysDiff = diffDays
+        )
+    }
+
+    /**
+     * Formats a due date timestamp relative to local calendar-day midnight (avoiding off-by-one
+     * truncation errors), falling back to the user's configured [pattern] beyond 7 days.
+     */
+    fun formatDueDate(
+        timestamp: Long?,
+        pattern: String = "dd MMM yyyy",
+        nowMillis: Long = System.currentTimeMillis()
+    ): String = formatDueDateStatus(timestamp, pattern, nowMillis).label
 }

@@ -555,6 +555,8 @@ enum class HelpTopic(
         bullets = listOf(
             "Money Lent (Receivable): Someone owes you; when they pay back, your Bank rises and Receivable drops.",
             "Money Borrowed (Payable): You owe someone; repaying it reduces your Bank and clears the Payable.",
+            "Auto-Netting: Lending to someone you owe automatically offsets your Payable first, and borrowing from someone who owes you offsets their Receivable first.",
+            "Bad Debt: If a Receivable is uncollectible, use Write Off Bad Debt to expense it without touching Bank cash; later repayments can be recorded via Recover Bad Debt.",
             "Partial repayments are tracked automatically until settled."
         ),
         exampleBuilder = { f ->

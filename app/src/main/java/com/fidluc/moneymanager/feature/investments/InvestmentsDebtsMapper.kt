@@ -10,8 +10,6 @@ import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
 import kotlinx.collections.immutable.toImmutableList
-import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 internal object InvestmentsMappers {
 
@@ -159,7 +157,6 @@ internal object InvestmentsMappers {
         }
 
         val now = System.currentTimeMillis()
-        val sevenDaysMillis = TimeUnit.DAYS.toMillis(7)
         val urgentList = mutableListOf<UrgentObligationItem>()
 
         for (card in cards) {
@@ -188,7 +185,6 @@ internal object InvestmentsMappers {
             UrgentObligationType.BORROWED_DEBT,
             "Borrowed (Payable)",
             now,
-            sevenDaysMillis,
             urgentList
         )
         addDebtObligations(
@@ -196,7 +192,6 @@ internal object InvestmentsMappers {
             UrgentObligationType.LENT_DEBT,
             "Lent (Receivable)",
             now,
-            sevenDaysMillis,
             urgentList
         )
 
@@ -211,12 +206,8 @@ internal object InvestmentsMappers {
             netDebt = totalDebt - totalLent,
             totalAssets = totalAssets,
             creditCards = filteredCards.toImmutableList(),
-            borrowedDebts = sortDebtsByUrgency(
-                filteredBorrowed,
-                now,
-                sevenDaysMillis
-            ).toImmutableList(),
-            lentDebts = sortDebtsByUrgency(filteredLent, now, sevenDaysMillis).toImmutableList(),
+            borrowedDebts = sortDebtsByUrgency(filteredBorrowed, now).toImmutableList(),
+            lentDebts = sortDebtsByUrgency(filteredLent, now).toImmutableList(),
             settledDebts = filteredSettled.toImmutableList(),
             liabilityAccounts = filteredBankLoans.toImmutableList(),
             urgentObligations = sortedUrgent.toImmutableList(),
@@ -229,16 +220,14 @@ internal object InvestmentsMappers {
         type: UrgentObligationType,
         subtitle: String,
         now: Long,
-        sevenDaysMillis: Long,
         out: MutableList<UrgentObligationItem>
     ) {
         val prefix = if (type == UrgentObligationType.BORROWED_DEBT) "borrowed_" else "lent_"
         for (debt in debts) {
             val due = debt.dueDate ?: continue
             if (debt.currentBalance <= 0.001) continue
-            val diff = due - now
-            if (diff < 0) {
-                val daysAgo = TimeUnit.MILLISECONDS.toDays(abs(diff)).coerceAtLeast(1)
+            val dueStatus = DateUtils.formatDueDateStatus(due, nowMillis = now)
+            if (dueStatus.isOverdue) {
                 out.add(
                     UrgentObligationItem(
                         id = "$prefix${debt.id}",
@@ -248,12 +237,10 @@ internal object InvestmentsMappers {
                         subtitle = subtitle,
                         amount = debt.currentBalance,
                         isOverdue = true,
-                        badgeText = "Overdue by ${daysAgo}d"
+                        badgeText = dueStatus.label
                     )
                 )
-            } else if (diff <= sevenDaysMillis) {
-                val daysRemaining = TimeUnit.MILLISECONDS.toDays(diff)
-                val badge = if (daysRemaining == 0L) "Due Today" else "Due in ${daysRemaining}d"
+            } else if (dueStatus.daysDiff in 0..7) {
                 out.add(
                     UrgentObligationItem(
                         id = "$prefix${debt.id}",
@@ -263,7 +250,7 @@ internal object InvestmentsMappers {
                         subtitle = subtitle,
                         amount = debt.currentBalance,
                         isOverdue = false,
-                        badgeText = badge
+                        badgeText = dueStatus.label
                     )
                 )
             }
@@ -272,13 +259,28 @@ internal object InvestmentsMappers {
 
     private fun sortDebtsByUrgency(
         debts: List<DebtLoanSummaryTuple>,
-        now: Long,
-        sevenDaysMillis: Long
+        now: Long
     ): List<DebtLoanSummaryTuple> {
+        if (debts.size <= 1) return debts
+        val urgencyById = HashMap<Long, Int>(debts.size * 2)
+        for (d in debts) {
+            val due = d.dueDate
+            val rank =
+                if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && due != null) {
+                    val status = DateUtils.formatDueDateStatus(due, nowMillis = now)
+                    when {
+                        status.isOverdue -> 0
+                        status.daysDiff in 0..7 -> 1
+                        else -> 2
+                    }
+                } else {
+                    2
+                }
+            urgencyById[d.id] = rank
+        }
         return debts.sortedWith(
             compareBy<DebtLoanSummaryTuple>(
-                { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && d.dueDate < now) 0 else 1 },
-                { d -> if (d.status == DebtStatus.ACTIVE && d.currentBalance > 0.001 && d.dueDate != null && (d.dueDate - now) in 0..sevenDaysMillis) 0 else 1 },
+                { d -> urgencyById[d.id] ?: 2 },
                 { d -> d.dueDate ?: Long.MAX_VALUE }
             ).thenByDescending { it.currentBalance }
         )

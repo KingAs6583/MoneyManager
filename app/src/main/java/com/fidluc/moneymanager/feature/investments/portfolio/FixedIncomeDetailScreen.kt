@@ -30,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.DetailKeyValueRow
+import com.fidluc.moneymanager.core.ui.components.DetailSectionCard
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FixedIncomeCalculator
@@ -232,56 +234,41 @@ fun FixedIncomeDetailScreen(
                 }
             }
 
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
-                modifier = Modifier.fillMaxWidth()
+            DetailSectionCard(
+                title = "Instrument Details",
+                verticalSpacing = 10
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Instrument Details",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    DetailInfoRow("Principal Deposited", formatter.formatExact(principal))
-                    if (isBond && position.faceValue > 0.0) {
-                        DetailInfoRow(
-                            "Face Value (per unit)",
-                            formatter.formatExact(position.faceValue)
-                        )
-                        DetailInfoRow(
-                            "Units Held",
-                            formatter.formatQuantity(position.quantity)
-                        )
-                    }
+                DetailInfoRow("Principal Deposited", formatter.formatExact(principal))
+                if (isBond && position.faceValue > 0.0) {
                     DetailInfoRow(
-                        if (isBond) "Coupon Rate" else "Annual Interest Rate",
-                        if (position.interestRate > 0.0) "${position.interestRate}% p.a." else "Not set"
+                        "Face Value (per unit)",
+                        formatter.formatExact(position.faceValue)
                     )
-                    DetailInfoRow("Earning Mode", earningModeLabel)
-                    if (!isBond && position.compoundingFrequency.isNotBlank()) {
-                        DetailInfoRow(
-                            "Compounding",
-                            position.compoundingFrequency.replace("_", " ").lowercase(Locale.US)
-                                .replaceFirstChar { it.titlecase(Locale.US) }
-                        )
-                    }
-                    if (!position.isCumulative && !payoutBankName.isNullOrBlank()) {
-                        DetailInfoRow("Interest Payout Bank", payoutBankName)
-                    }
-                    DetailInfoRow("Start Date", dateFormat.format(Date(position.startDate)))
                     DetailInfoRow(
-                        "Maturity Date",
-                        position.maturityDate?.let { dateFormat.format(Date(it)) } ?: "Not set"
+                        "Units Held",
+                        formatter.formatQuantity(position.quantity)
                     )
                 }
+                DetailInfoRow(
+                    if (isBond) "Coupon Rate" else "Annual Interest Rate",
+                    if (position.interestRate > 0.0) "${position.interestRate}% p.a." else "Not set"
+                )
+                DetailInfoRow("Earning Mode", earningModeLabel)
+                if (!isBond && position.compoundingFrequency.isNotBlank()) {
+                    DetailInfoRow(
+                        "Compounding",
+                        position.compoundingFrequency.replace("_", " ").lowercase(Locale.US)
+                            .replaceFirstChar { it.titlecase(Locale.US) }
+                    )
+                }
+                if (!position.isCumulative && !payoutBankName.isNullOrBlank()) {
+                    DetailInfoRow("Interest Payout Bank", payoutBankName)
+                }
+                DetailInfoRow("Start Date", dateFormat.format(Date(position.startDate)))
+                DetailInfoRow(
+                    "Maturity Date",
+                    position.maturityDate?.let { dateFormat.format(Date(it)) } ?: "Not set"
+                )
             }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -300,21 +287,11 @@ fun FixedIncomeDetailScreen(
 
 @Composable
 private fun DetailInfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
+    DetailKeyValueRow(
+        label = label,
+        value = value,
+        labelStyle = MaterialTheme.typography.bodySmall,
+        valueStyle = MaterialTheme.typography.bodySmall,
+        valueFontWeight = FontWeight.SemiBold
+    )
 }

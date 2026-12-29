@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.core.utils
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -94,5 +95,48 @@ class DateUtilsTest {
             locale = Locale.US
         )
         assertEquals("2026-10-05, 02:30 PM", formatted)
+    }
+
+    @Test
+    fun formatDueDateStatus_coversOverdueTodayTomorrowWithinWeekBeyondAndNull() {
+        val baseCal = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 15, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val now = baseCal.timeInMillis
+
+        fun shiftDays(days: Int): Long = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_YEAR, days)
+        }.timeInMillis
+
+        val nullStatus = DateUtils.formatDueDateStatus(null, "dd MMM yyyy", now)
+        assertEquals("No Due Date", nullStatus.label)
+        assertFalse(nullStatus.isOverdue)
+
+        val overdue = DateUtils.formatDueDateStatus(shiftDays(-3), "dd MMM yyyy", now)
+        assertEquals("Overdue by 3d", overdue.label)
+        assertTrue(overdue.isOverdue)
+        assertEquals(-3, overdue.daysDiff)
+
+        val today = DateUtils.formatDueDateStatus(shiftDays(0), "dd MMM yyyy", now)
+        assertEquals("Due Today", today.label)
+        assertFalse(today.isOverdue)
+        assertEquals(0, today.daysDiff)
+
+        val tomorrow = DateUtils.formatDueDateStatus(shiftDays(1), "dd MMM yyyy", now)
+        assertEquals("Due Tomorrow", tomorrow.label)
+        assertFalse(tomorrow.isOverdue)
+        assertEquals(1, tomorrow.daysDiff)
+
+        val inFiveDays = DateUtils.formatDueDateStatus(shiftDays(5), "dd MMM yyyy", now)
+        assertEquals("Due in 5d", inFiveDays.label)
+        assertFalse(inFiveDays.isOverdue)
+        assertEquals(5, inFiveDays.daysDiff)
+
+        val beyond = DateUtils.formatDueDateStatus(shiftDays(10), "yyyy-MM-dd", now)
+        assertEquals("Due 2026-05-25", beyond.label)
+        assertFalse(beyond.isOverdue)
+        assertEquals(10, beyond.daysDiff)
     }
 }

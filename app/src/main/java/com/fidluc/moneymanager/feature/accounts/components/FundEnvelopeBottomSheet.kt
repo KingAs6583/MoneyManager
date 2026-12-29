@@ -57,7 +57,7 @@ fun FundEnvelopeBottomSheet(
     var notesText by remember { mutableStateOf(initialNotes ?: "") }
 
     val availableLimit = if (isReleaseMode) envelope.currentBalance else unallocatedCash
-    val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() }
+    val parsedAmount = remember(amountText) { FinancialMathUtils.parseDecimalInput(amountText) }
     val amt = parsedAmount ?: 0.0
     val isFinitePositive = parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0
     val isExceeding = isFinitePositive &&

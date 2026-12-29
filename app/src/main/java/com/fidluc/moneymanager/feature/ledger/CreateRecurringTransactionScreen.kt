@@ -15,9 +15,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,8 +24,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -46,22 +42,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
-import com.fidluc.moneymanager.core.ui.components.CalculatorBottomSheet
+import com.fidluc.moneymanager.core.ui.components.CurrencyAmountField
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SelectionSheet
-import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
-import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
-import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -112,7 +104,6 @@ fun CreateRecurringTransactionScreen(
     var showLoanSheet by remember { mutableStateOf(false) }
     var selectedLoan by remember { mutableStateOf<DebtLoanEntity?>(null) }
     var showDueDatePicker by remember { mutableStateOf(false) }
-    var showCalculatorSheet by remember { mutableStateOf(false) }
     var didPrefillExisting by remember { mutableStateOf(false) }
 
     val isEditMode = uiState.existingRule != null
@@ -261,27 +252,12 @@ fun CreateRecurringTransactionScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            MoneyManagerTextField(
+            CurrencyAmountField(
                 value = amountText,
-                onValueChange = {
-                    amountText = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
-                },
+                onValueChange = { amountText = it },
                 label = "Amount (${formatter.currencySymbol})",
                 placeholder = "e.g. 10,000",
-                trailingIcon = {
-                    IconButton(onClick = {
-                        showCalculatorSheet = true
-                    }) {
-                        Icon(
-                            imageVector = Icons.Filled.Calculate,
-                            contentDescription = "Open Calculator",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                visualTransformation = rememberCurrencyVisualTransformation(),
-                singleLine = true,
+                currencySymbol = formatter.currencySymbol,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -579,20 +555,6 @@ fun CreateRecurringTransactionScreen(
             itemLabel = { it.name },
             itemKey = { it.id },
             searchPlaceholder = "Search envelope..."
-        )
-    }
-
-    if (showCalculatorSheet) {
-        CalculatorBottomSheet(
-            initialExpression = amountText,
-            currencySymbol = formatter.currencySymbol,
-            onDismiss = { showCalculatorSheet = false },
-            onApply = { evaluated, _ ->
-                if (evaluated.isFinite() && evaluated >= 0.0) {
-                    amountText = FinancialMathUtils.formatEditableAmount(evaluated)
-                }
-                showCalculatorSheet = false
-            }
         )
     }
 }

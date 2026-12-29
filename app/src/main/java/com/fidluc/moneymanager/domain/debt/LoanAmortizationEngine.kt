@@ -2,6 +2,8 @@ package com.fidluc.moneymanager.domain.debt
 
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
+import kotlin.math.ceil
+import kotlin.math.ln
 import kotlin.math.pow
 
 /**
@@ -21,6 +23,7 @@ object LoanAmortizationEngine {
         tenureMonths: Int,
         interestType: InterestCalculationType = InterestCalculationType.REDUCING
     ): Double {
+        if (!principal.isFinite() || !annualInterestRatePercent.isFinite()) return 0.0
         if (principal <= 0.0 || tenureMonths <= 0) return 0.0
         if (annualInterestRatePercent <= 0.0) {
             return roundTwoDecimals(principal / tenureMonths)
@@ -34,10 +37,50 @@ object LoanAmortizationEngine {
 
         val monthlyRate = annualInterestRatePercent / (12.0 * 100.0)
         val rateFactor = (1.0 + monthlyRate).pow(tenureMonths.toDouble())
-        if (rateFactor - 1.0 == 0.0) return roundTwoDecimals(principal / tenureMonths)
+        if (!rateFactor.isFinite() || rateFactor - 1.0 == 0.0) {
+            return roundTwoDecimals(principal / tenureMonths)
+        }
 
         val emi = principal * monthlyRate * rateFactor / (rateFactor - 1.0)
         return roundTwoDecimals(emi)
+    }
+
+    /**
+     * Estimates the remaining monthly installments to pay off [outstandingBalance] at [emiAmount].
+     * Returns:
+     * - `0` if [outstandingBalance] <= 0.005
+     * - `null` if inputs are non-finite or [emiAmount] <= 0.0
+     * - `-1` sentinel ("Won't amortize") for REDUCING loans when `emiAmount <= balance * r`
+     * - positive ceiling month count otherwise.
+     */
+    fun estimateRemainingMonths(
+        outstandingBalance: Double,
+        annualInterestRatePercent: Double,
+        emiAmount: Double,
+        interestType: InterestCalculationType = InterestCalculationType.REDUCING
+    ): Int? {
+        if (!outstandingBalance.isFinite() || !annualInterestRatePercent.isFinite() || !emiAmount.isFinite()) {
+            return null
+        }
+        if (outstandingBalance <= 0.005) return 0
+        if (emiAmount <= 0.0) return null
+
+        val monthlyRate = if (annualInterestRatePercent > 0.0) {
+            annualInterestRatePercent / (12.0 * 100.0)
+        } else {
+            0.0
+        }
+        if (interestType == InterestCalculationType.FLAT || monthlyRate == 0.0) {
+            return ceil(outstandingBalance / emiAmount).toInt().coerceAtLeast(1)
+        }
+
+        val monthlyInterest = outstandingBalance * monthlyRate
+        if (emiAmount <= monthlyInterest) return -1
+        val ratio = 1.0 - (monthlyInterest / emiAmount)
+        if (ratio <= 0.0 || !ratio.isFinite()) return -1
+        val months = -ln(ratio) / ln(1.0 + monthlyRate)
+        if (!months.isFinite() || months <= 0.0) return -1
+        return ceil(months).toInt().coerceAtLeast(1)
     }
 
     /**
@@ -49,6 +92,7 @@ object LoanAmortizationEngine {
         flatAnnualRatePercent: Double,
         tenureMonths: Int
     ): Double {
+        if (!principal.isFinite() || !flatAnnualRatePercent.isFinite()) return 0.0
         if (principal <= 0.0 || flatAnnualRatePercent <= 0.0 || tenureMonths <= 0) return 0.0
         val targetEmi = calculateMonthlyEmi(
             principal = principal,
@@ -88,6 +132,7 @@ object LoanAmortizationEngine {
     ): Double {
         val base =
             if (interestType == InterestCalculationType.FLAT) originalPrincipal else outstandingBalance
+        if (!base.isFinite() || !annualInterestRatePercent.isFinite()) return 0.0
         if (base <= 0.0 || annualInterestRatePercent <= 0.0) return 0.0
         val monthlyRate = annualInterestRatePercent / (12.0 * 100.0)
         return roundTwoDecimals(base * monthlyRate)
@@ -103,7 +148,7 @@ object LoanAmortizationEngine {
         interestType: InterestCalculationType = InterestCalculationType.REDUCING,
         originalPrincipal: Double = outstandingBalance
     ): Pair<Double, Double> {
-        if (totalPayment <= 0.0) return 0.0 to 0.0
+        if (!totalPayment.isFinite() || totalPayment <= 0.0) return 0.0 to 0.0
         val estimatedInterest = estimatePeriodInterest(
             outstandingBalance = outstandingBalance,
             annualInterestRatePercent = annualInterestRatePercent,

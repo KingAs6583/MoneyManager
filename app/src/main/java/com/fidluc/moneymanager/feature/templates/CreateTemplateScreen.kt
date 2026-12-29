@@ -46,13 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
-import com.fidluc.moneymanager.core.ui.components.CalculatorBottomSheet
+import com.fidluc.moneymanager.core.ui.components.CurrencyAmountField
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
-import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
-import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
-import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -178,48 +175,13 @@ fun CreateTemplateScreen(
             )
 
             // Amount input (optional)
-            var showAmountCalculator by remember { mutableStateOf(false) }
-            OutlinedTextField(
+            CurrencyAmountField(
                 value = uiState.amountInput,
-                onValueChange = {
-                    viewModel.onAmountChange(
-                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
-                    )
-                },
-                label = { Text("Default Amount (Optional)") },
-                placeholder = { Text("0.00 (blank for variable)") },
-                trailingIcon = {
-                    IconButton(onClick = {
-                        showAmountCalculator = true
-                    }) {
-                        Icon(
-                            imageVector = Icons.Filled.Calculate,
-                            contentDescription = "Open Calculator",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                visualTransformation = rememberCurrencyVisualTransformation(),
-                singleLine = true,
+                onValueChange = { viewModel.onAmountChange(it) },
+                label = "Default Amount (Optional)",
+                placeholder = "0.00 (blank for variable)",
                 modifier = Modifier.fillMaxWidth()
             )
-            if (showAmountCalculator) {
-                CalculatorBottomSheet(
-                    initialExpression = uiState.amountInput,
-                    onDismiss = { showAmountCalculator = false },
-                    onApply = { evaluated, _ ->
-                        if (evaluated.isFinite() && evaluated >= 0.0) {
-                            viewModel.onAmountChange(
-                                FinancialMathUtils.formatEditableAmount(
-                                    evaluated
-                                )
-                            )
-                        }
-                        showAmountCalculator = false
-                    }
-                )
-            }
 
             // From Account Dropdown
             val eligibleFromAccounts = remember(uiState.accounts, uiState.transactionType) {

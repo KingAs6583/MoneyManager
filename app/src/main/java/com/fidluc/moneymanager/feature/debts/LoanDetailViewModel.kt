@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -15,6 +17,9 @@ import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -28,8 +33,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 @Immutable
 data class LoanCoreUiState(
@@ -43,7 +48,7 @@ data class LoanCoreUiState(
 
 @Immutable
 data class LoanRepaymentUiState(
-    val repaymentHistory: List<JournalWithLegs> = emptyList(),
+    val repaymentHistory: ImmutableList<JournalWithLegs> = persistentListOf(),
     val totalInterestPaid: Double = 0.0
 )
 
@@ -57,7 +62,7 @@ class LoanDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
-    private val isRepaymentInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val repaymentGuard = SingleFlightGuard()
 
     private val summaryFlow: Flow<DebtLoanSummaryTuple?> = debtLoanRepository
         .observeDebtLoanSummaries()
@@ -88,6 +93,12 @@ class LoanDetailViewModel(
 
     private val expenseCategoriesFlow: Flow<List<AccountEntity>> =
         accountRepository.observeAccountsByType(AccountType.EXPENSE)
+            .distinctUntilChanged()
+            .shareIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                replay = 1
+            )
 
     val loanCoreState: StateFlow<LoanCoreUiState> = combine(
         summaryFlow,
@@ -103,9 +114,15 @@ class LoanDetailViewModel(
             } else 1f
 
             val currentBookValue = assetWithSchedules?.let { aws ->
-                val executedSchedules = aws.schedules.filter { it.isExecuted }
-                val latest = executedSchedules.maxByOrNull { it.periodIndex }
-                latest?.bookValue ?: aws.asset.purchaseCost
+                var latestBookValue: Double? = null
+                var latestPeriodIndex = Int.MIN_VALUE
+                for (schedule in aws.schedules) {
+                    if (schedule.isExecuted && schedule.periodIndex >= latestPeriodIndex) {
+                        latestPeriodIndex = schedule.periodIndex
+                        latestBookValue = schedule.bookValue
+                    }
+                }
+                latestBookValue ?: aws.asset.purchaseCost
             } ?: 0.0
 
             val ownerNetEquity = if (assetWithSchedules != null) {
@@ -146,7 +163,7 @@ class LoanDetailViewModel(
         totalInterestPaidFlow
     ) { history, totalInterestPaid ->
         LoanRepaymentUiState(
-            repaymentHistory = history,
+            repaymentHistory = history.toImmutableList(),
             totalInterestPaid = totalInterestPaid
         )
     }
@@ -199,24 +216,21 @@ class LoanDetailViewModel(
         notes: String = ""
     ) {
         val currentSummary = loanCoreState.value.summary ?: return
-        if (!isRepaymentInFlight.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                debtLoanRepository.recordLoanEmiRepayment(
-                    debtId = currentSummary.id,
-                    loanAccountId = currentSummary.accountId,
-                    principalAmount = principalAmount,
-                    interestAmount = interestAmount,
-                    interestExpenseAccountId = interestExpenseAccountId,
-                    bankAccountId = bankAccountId,
-                    notes = notes
-                )
-                _userMessage.trySend("EMI repayment recorded successfully.")
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to record EMI repayment")
-            } finally {
-                isRepaymentInFlight.set(false)
-            }
+        launchGuardedMutation(
+            guard = repaymentGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to record EMI repayment"
+        ) {
+            debtLoanRepository.recordLoanEmiRepayment(
+                debtId = currentSummary.id,
+                loanAccountId = currentSummary.accountId,
+                principalAmount = principalAmount,
+                interestAmount = interestAmount,
+                interestExpenseAccountId = interestExpenseAccountId,
+                bankAccountId = bankAccountId,
+                notes = notes
+            )
+            "EMI repayment recorded successfully."
         }
     }
 

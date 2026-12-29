@@ -12,12 +12,10 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -151,37 +149,14 @@ class Section04LedgerCalendarRecurringUiTest {
     private fun selectFromBottomSheet(
         triggerText: String,
         optionText: String
-    ) {
-        composeRule.onNodeWithText(triggerText).performScrollTo().performClick()
-        composeRule.waitUntil(10_000L) {
-            composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.waitForIdle()
-        val optionMatcher = hasClickAction() and
-                hasText(optionText, substring = true) and
-                hasAnyAncestor(isDialog())
-        // If the option is off-screen inside a long SelectionSheet LazyColumn (e.g. "Rent"),
-        // scroll the dialog's list to it first before tapping.
-        if (composeRule.onAllNodes(optionMatcher).fetchSemanticsNodes().isEmpty()) {
-            val dialogScrollables = composeRule.onAllNodes(
-                verticalScrollable and hasAnyAncestor(isDialog())
-            )
-            if (dialogScrollables.fetchSemanticsNodes().isNotEmpty()) {
-                runCatching { dialogScrollables.onFirst().performScrollToNode(optionMatcher) }
-            }
-        }
-        composeRule.waitUntil(10_000L) {
-            composeRule.onAllNodes(optionMatcher).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.waitForIdle()
-        composeRule.onAllNodes(optionMatcher).onFirst().performClick()
-        // Wait for the sheet to finish dismissing before interacting with the screen underneath
-        // so subsequent clicks cannot land on a still-open/animating bottom sheet.
-        composeRule.waitUntil(10_000L) {
-            composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.waitForIdle()
-    }
+    ) = composeRule.selectFromBottomSheet(
+        triggerText = triggerText,
+        optionText = optionText,
+        substringTrigger = false,
+        substringOption = true,
+        requireClickAction = true,
+        waitForDismiss = true
+    )
 
     private fun ensureAccount(name: String, type: AccountType, subType: AccountSubType): Long =
         runBlocking {
@@ -500,8 +475,7 @@ class Section04LedgerCalendarRecurringUiTest {
             composeRule.onNodeWithText(chip).performClick()
         }
 
-        val todayDay = Calendar.getInstance().get(Calendar.DAY_OF_MONTH).toString()
-        composeRule.onAllNodesWithText(todayDay).onFirst().performClick()
+        composeRule.onNodeWithContentDescription(", today", substring = true).performClick()
 
         composeRule.waitForText("item(s)", substring = true, timeoutMillis = 10_000L)
         composeRule.onNodeWithText("Add").assertIsDisplayed()

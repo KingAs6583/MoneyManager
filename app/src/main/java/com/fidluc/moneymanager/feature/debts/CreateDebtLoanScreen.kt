@@ -39,6 +39,7 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
@@ -163,11 +164,12 @@ fun CreateDebtLoanScreen(
         tenureMonthsText,
         interestType
     ) {
-        val remainingP = if (isOpeningBalance) remainingAmountText.toDoubleOrNull() else null
+        val remainingP =
+            if (isOpeningBalance) FinancialMathUtils.parseDecimalInput(remainingAmountText) else null
         val p =
-            if (remainingP != null && remainingP > 0.0) remainingP else (amountText.toDoubleOrNull()
-                ?: 0.0)
-        val r = interestRateText.toDoubleOrNull() ?: 0.0
+            if (remainingP != null && remainingP > 0.0) remainingP
+            else (FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0)
+        val r = FinancialMathUtils.parseDecimalInput(interestRateText) ?: 0.0
         val n = tenureMonthsText.toIntOrNull() ?: 0
         LoanAmortizationEngine.calculateMonthlyEmi(p, r, n, interestType)
     }
@@ -181,11 +183,12 @@ fun CreateDebtLoanScreen(
         interestType
     ) {
         if (interestType != InterestCalculationType.FLAT) return@remember 0.0
-        val remainingP = if (isOpeningBalance) remainingAmountText.toDoubleOrNull() else null
+        val remainingP =
+            if (isOpeningBalance) FinancialMathUtils.parseDecimalInput(remainingAmountText) else null
         val p =
-            if (remainingP != null && remainingP > 0.0) remainingP else (amountText.toDoubleOrNull()
-                ?: 0.0)
-        val r = interestRateText.toDoubleOrNull() ?: 0.0
+            if (remainingP != null && remainingP > 0.0) remainingP
+            else (FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0)
+        val r = FinancialMathUtils.parseDecimalInput(interestRateText) ?: 0.0
         val n = tenureMonthsText.toIntOrNull() ?: 0
         LoanAmortizationEngine.calculateEffectiveReducingApr(p, r, n)
     }
@@ -295,7 +298,7 @@ fun CreateDebtLoanScreen(
                                 val parsedInterest = if (interestTrimmed.isEmpty()) {
                                     0.0
                                 } else {
-                                    val r = interestTrimmed.toDoubleOrNull()
+                                    val r = FinancialMathUtils.parseDecimalInput(interestTrimmed)
                                     if (r == null || !r.isFinite() || r !in 0.0..100.0) {
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar("Please enter a valid interest rate (0-100%).")
@@ -335,7 +338,7 @@ fun CreateDebtLoanScreen(
                                     if (emiTrimmed.isEmpty()) {
                                         null
                                     } else {
-                                        val e = emiTrimmed.toDoubleOrNull()
+                                        val e = FinancialMathUtils.parseDecimalInput(emiTrimmed)
                                         if (e == null || !e.isFinite() || e <= 0.0) {
                                             coroutineScope.launch {
                                                 snackbarHostState.showSnackbar("Please enter a valid positive EMI amount.")
@@ -372,14 +375,16 @@ fun CreateDebtLoanScreen(
                                 }
 
                                 val parsedAmount =
-                                    if (amountText.isBlank()) 0.0 else amountText.toDoubleOrNull()
+                                    if (amountText.isBlank()) 0.0
+                                    else FinancialMathUtils.parseDecimalInput(amountText)
                                 if (parsedAmount == null || !parsedAmount.isFinite() || parsedAmount < 0.0) {
                                     amountError = "Please enter a valid amount (0 or greater)"
                                     return@Button
                                 }
                                 val parsedRemaining =
                                     if (isOpeningBalance && remainingAmountText.isNotBlank()) {
-                                        val rem = remainingAmountText.toDoubleOrNull()
+                                        val rem =
+                                            FinancialMathUtils.parseDecimalInput(remainingAmountText)
                                         if (rem == null || !rem.isFinite() || rem <= 0.0) {
                                             remainingAmountError =
                                                 "Please enter a valid positive remaining balance"
@@ -473,9 +478,9 @@ fun CreateDebtLoanScreen(
                 ) {
                     Text(
                         text = if (debtType == DebtType.FORMAL_LOAN) {
-                            "Type, Bank/Institution, Principal, and Disbursement Account are locked to preserve ledger integrity. You can edit Interest Rate, Tenure, EMI, EMI Due Day, Maturity Date, Collateral, and Notes."
+                            "Type, Principal, and Disbursement Account are locked to preserve ledger integrity. You can edit Lender Name, Interest Rate, Tenure, EMI, EMI Due Day, Maturity Date, Collateral, and Notes."
                         } else {
-                            "Type, Counterparty, Principal, and Account are locked to preserve ledger integrity. You can edit Due Date and Notes."
+                            "Type, Principal, and Account are locked to preserve ledger integrity. You can edit Counterparty Name, Due Date, and Notes."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -618,8 +623,8 @@ fun CreateDebtLoanScreen(
                 notes = notes,
                 onNotesChange = { notes = it },
                 showDateFields = remember(isEditMode, debtType, amountText) {
-                    isEditMode || debtType == DebtType.FORMAL_LOAN || (amountText.toDoubleOrNull()
-                        ?: 0.0) > 0.0
+                    isEditMode || debtType == DebtType.FORMAL_LOAN ||
+                            (FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0) > 0.0
                 },
                 isDirectToSeller = isDirectToSeller,
                 onDirectToSellerChange = {
@@ -629,12 +634,12 @@ fun CreateDebtLoanScreen(
                 onContinueToAssetScreen = {
                     onNavigateToCreateAsset(
                         counterpartyName.trim(),
-                        amountText.toDoubleOrNull()?.takeIf { it > 0.0 },
-                        interestRateText.toDoubleOrNull()?.takeIf { it > 0.0 },
+                        FinancialMathUtils.parseDecimalInput(amountText)?.takeIf { it > 0.0 },
+                        FinancialMathUtils.parseDecimalInput(interestRateText)?.takeIf { it > 0.0 },
                         interestTypeName,
                         tenureMonthsText.toIntOrNull()?.takeIf { it > 0 },
                         paymentDueDayText.toIntOrNull()?.takeIf { it in 1..31 },
-                        emiText.toDoubleOrNull()?.takeIf { it > 0.0 }
+                        FinancialMathUtils.parseDecimalInput(emiText)?.takeIf { it > 0.0 }
                     )
                 }
             )

@@ -46,6 +46,7 @@ internal fun isTdsWithholdingAccount(account: AccountEntity?): Boolean {
 internal fun isLoanOriginationDescription(description: String): Boolean {
     val normalized = description.trim()
     return normalized.startsWith("Loan disbursed from ", ignoreCase = true) ||
+            normalized.startsWith("Loan disbursed to seller from ", ignoreCase = true) ||
             normalized.startsWith("Loan Disbursal", ignoreCase = true) ||
             normalized.startsWith("Opening Balance:", ignoreCase = true)
 }

@@ -46,8 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.QuickAmountChipsRow
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
@@ -97,7 +97,7 @@ fun InterEnvelopeTransferSheet(
     var pickingTarget by remember { mutableStateOf<EnvelopePickerTarget?>(null) }
     var pickerSearchQuery by remember { mutableStateOf("") }
 
-    val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() }
+    val parsedAmount = remember(amountText) { FinancialMathUtils.parseDecimalInput(amountText) }
     val amount = parsedAmount ?: 0.0
     val selectedTo = toEnvelope
     val isExceedingBalance = parsedAmount != null &&
@@ -497,58 +497,15 @@ fun InterEnvelopeTransferSheet(
                         )
 
                         if (fromEnvelope.currentBalance > 0.0) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val maxAmt = fromEnvelope.currentBalance
-                                val currentVal =
-                                    parsedAmount?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-                                val canAddMore = FinancialMathUtils.roundFiat(currentVal) <
-                                        FinancialMathUtils.roundFiat(maxAmt)
-                                val quickAmounts = remember(maxAmt) {
-                                    TRANSFER_QUICK_AMOUNTS.filter { it <= maxAmt }
-                                }
-                                quickAmounts.forEach { qAmt ->
-                                    OutlinedButton(
-                                        onClick = {
-                                            val next = minOf(maxAmt, currentVal + qAmt)
-                                            amountText =
-                                                FinancialMathUtils.formatEditableAmount(next)
-                                        },
-                                        enabled = canAddMore,
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(
-                                            horizontal = 8.dp,
-                                            vertical = 2.dp
-                                        ),
-                                        modifier = Modifier.heightIn(min = 36.dp)
-                                    ) {
-                                        Text(
-                                            "+${formatter.currencySymbol}${qAmt.toInt()}",
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        amountText =
-                                            FinancialMathUtils.formatEditableAmount(maxAmt)
-                                    },
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(
-                                        horizontal = 8.dp,
-                                        vertical = 2.dp
-                                    ),
-                                    modifier = Modifier.heightIn(min = 36.dp)
-                                ) {
-                                    Text(
-                                        "Max Balance",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                            QuickAmountChipsRow(
+                                increments = TRANSFER_QUICK_AMOUNTS,
+                                currentAmount = parsedAmount?.takeIf { it.isFinite() && it > 0.0 }
+                                    ?: 0.0,
+                                currencySymbol = formatter.currencySymbol,
+                                onAmountSelected = { amountText = it },
+                                maxAmount = fromEnvelope.currentBalance,
+                                maxLabel = "Max"
+                            )
                         }
                     }
 

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -151,7 +152,7 @@ fun LoanDetailScreen(
                                 if (linkedAsset != null) {
                                     TopBarOverflowMenuItem(
                                         text = "View Collateral Asset",
-                                        icon = Icons.Default.Add,
+                                        icon = Icons.Outlined.Info,
                                         onClick = {
                                             showOverflowMenu = false
                                             onNavigateToAssetDetail(linkedAsset.id)
@@ -223,6 +224,7 @@ fun LoanDetailScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -373,10 +375,8 @@ private fun LoanHeroCard(
                 )
             }
 
-            // Scrollable metadata chips
-            val hasChips = summary.interestRate > 0.0 ||
-                    (summary.tenureMonths ?: 0) > 0 ||
-                    summary.paymentDueDay != null
+            // Scrollable metadata chips (interest rate is already shown in the TopBar subtitle)
+            val hasChips = (summary.tenureMonths ?: 0) > 0 || summary.paymentDueDay != null
             if (hasChips) {
                 Row(
                     modifier = Modifier
@@ -384,9 +384,6 @@ private fun LoanHeroCard(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (summary.interestRate > 0.0) {
-                        LoanMetaChip("${summary.interestRate}% p.a.")
-                    }
                     if ((summary.tenureMonths ?: 0) > 0) {
                         LoanMetaChip("${summary.tenureMonths} Months")
                     }
@@ -414,7 +411,7 @@ private fun LoanHeroCard(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,

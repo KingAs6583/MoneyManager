@@ -69,6 +69,34 @@ fun openExportedFile(context: Context, uri: Uri, mimeType: String): Boolean {
 }
 
 /**
+ * Launches Android's share sheet with [Intent.ACTION_SEND] for plain-text content
+ * (e.g. shareable account/debt statements). Returns `false` if no app can handle the intent.
+ */
+fun sharePlainText(
+    context: Context,
+    text: String,
+    title: String = "Share Statement"
+): Boolean {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        putExtra(Intent.EXTRA_TEXT, text)
+        type = "text/plain"
+    }
+    return try {
+        val chooser = Intent.createChooser(sendIntent, title).apply {
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(chooser)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
+}
+
+/**
  * Launches Android's share sheet with [Intent.ACTION_SEND] for any exported file
  * (`.xlsx`, `.csv`, `.db`, `.enc`).
  */

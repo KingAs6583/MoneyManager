@@ -518,82 +518,14 @@ fun DistributeFreeCashSheet(
                             val maxPool = max(0.0, unallocatedCash)
                             val currentVal =
                                 parsedAmount?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                DISTRIBUTE_QUICK_AMOUNTS.forEach { quickAmt ->
-                                    val canAdd = maxPool > 0.0 &&
-                                            FinancialMathUtils.roundFiat(currentVal) <
-                                            FinancialMathUtils.roundFiat(maxPool)
-                                    Surface(
-                                        onClick = {
-                                            if (canAdd) {
-                                                val next = minOf(maxPool, currentVal + quickAmt)
-                                                allocateAmountText =
-                                                    FinancialMathUtils.formatEditableAmount(next)
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = if (canAdd) MaterialTheme.colorScheme.surface
-                                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .heightIn(min = 36.dp)
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(
-                                                horizontal = 8.dp,
-                                                vertical = 4.dp
-                                            )
-                                        ) {
-                                            Text(
-                                                text = "+${quickAmt.toInt()}",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (canAdd) MaterialTheme.colorScheme.onSurface
-                                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                                    alpha = 0.5f
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-
-                                if (unallocatedCash > 0) {
-                                    Surface(
-                                        onClick = {
-                                            allocateAmountText =
-                                                FinancialMathUtils.formatEditableAmount(
-                                                    unallocatedCash
-                                                )
-                                        },
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = finColors.incomeContainer.copy(alpha = 0.6f),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .heightIn(min = 36.dp)
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(
-                                                horizontal = 8.dp,
-                                                vertical = 4.dp
-                                            )
-                                        ) {
-                                            Text(
-                                                text = "Max",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = finColors.onIncomeContainer,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            QuickAmountChipsRow(
+                                increments = DISTRIBUTE_QUICK_AMOUNTS,
+                                currentAmount = currentVal,
+                                currencySymbol = "",
+                                onAmountSelected = { allocateAmountText = it },
+                                maxAmount = maxPool.takeIf { it > 0.0 },
+                                maxLabel = "Max"
+                            )
 
                             Spacer(modifier = Modifier.height(10.dp))
 

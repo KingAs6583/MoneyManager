@@ -5,8 +5,10 @@ import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.DebtLoanDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerPostingTags
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtStatus
@@ -189,7 +191,7 @@ internal class FormalLoanEmiDelegate(
         notes: String
     ): List<LedgerEntryEntity> {
         val legs = mutableListOf<LedgerEntryEntity>()
-        var cachedAccounts: List<com.fidluc.moneymanager.data.database.entity.AccountEntity>? = null
+        var cachedAccounts: List<AccountEntity>? = null
 
         suspend fun accounts() = cachedAccounts ?: accountDao.getAllAccounts().also {
             cachedAccounts = it
@@ -204,7 +206,7 @@ internal class FormalLoanEmiDelegate(
                     amount = roundedPrincipal,
                     entryType = EntryType.DEBIT,
                     notes = if (notes.isNotBlank()) "$notes (Principal)" else "EMI Principal",
-                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_PRINCIPAL
+                    postingTag = LedgerPostingTags.LOAN_PRINCIPAL
                 )
             )
         }
@@ -217,21 +219,10 @@ internal class FormalLoanEmiDelegate(
                 } else {
                     val allAccounts = accounts()
                     val matched = allAccounts.firstOrNull {
-                        it.type == AccountType.EXPENSE && (it.name.contains(
-                            "Interest",
-                            ignoreCase = true
-                        ) || it.name.contains("Finance", ignoreCase = true))
+                        it.isActive && it.type == AccountType.EXPENSE &&
+                                it.name.contains("Interest", ignoreCase = true)
                     }
                     if (matched != null) {
-                        if (!matched.isActive) {
-                            accountDao.updateAccount(
-                                matched.copy(
-                                    isActive = true,
-                                    updatedAt = System.currentTimeMillis()
-                                )
-                            )
-                            cachedAccounts = null
-                        }
                         matched.id
                     } else {
                         SystemCategoryProvisioner.ensureSystemCategory(
@@ -251,7 +242,7 @@ internal class FormalLoanEmiDelegate(
                     amount = roundedInterest,
                     entryType = EntryType.DEBIT,
                     notes = if (notes.isNotBlank()) "$notes (Interest)" else "Loan Interest Expense",
-                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_INTEREST
+                    postingTag = LedgerPostingTags.LOAN_INTEREST
                 )
             )
         }
@@ -264,23 +255,13 @@ internal class FormalLoanEmiDelegate(
                 } else {
                     val allAccounts = accounts()
                     val matched = allAccounts.firstOrNull {
-                        it.type == AccountType.EXPENSE && (
+                        it.isActive && it.type == AccountType.EXPENSE && (
                                 it.name.contains("Foreclosure", ignoreCase = true) ||
                                         it.name.contains("Prepayment", ignoreCase = true) ||
-                                        it.name.contains("Bank Charges", ignoreCase = true) ||
-                                        it.name.contains("Finance", ignoreCase = true)
+                                        it.name.contains("Bank Charges", ignoreCase = true)
                                 )
                     }
                     if (matched != null) {
-                        if (!matched.isActive) {
-                            accountDao.updateAccount(
-                                matched.copy(
-                                    isActive = true,
-                                    updatedAt = System.currentTimeMillis()
-                                )
-                            )
-                            cachedAccounts = null
-                        }
                         matched.id
                     } else {
                         SystemCategoryProvisioner.ensureSystemCategory(
@@ -300,7 +281,7 @@ internal class FormalLoanEmiDelegate(
                     amount = roundedCharges,
                     entryType = EntryType.DEBIT,
                     notes = if (notes.isNotBlank()) "$notes (Foreclosure Charges)" else "Loan Foreclosure / Prepayment Charges",
-                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_FORECLOSURE_CHARGE
+                    postingTag = LedgerPostingTags.LOAN_FORECLOSURE_CHARGE
                 )
             )
         }

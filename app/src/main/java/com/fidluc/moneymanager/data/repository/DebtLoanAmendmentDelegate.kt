@@ -23,6 +23,7 @@ import com.fidluc.moneymanager.data.database.model.SourceType
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository.PersonalIouAction
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /**
  * Internal delegate handling personal IOU edits, debt/loan metadata updates,
@@ -47,6 +48,7 @@ internal class DebtLoanAmendmentDelegate(
         dueDate: Long? = null
     ): Long = withContext(ioDispatcher) {
         transactionRunner.run {
+            require(amount.isFinite() && amount > 0.0) { "Amount must be finite and positive: $amount" }
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
             require(roundedAmount > 0.0) { "Amount must be positive: $amount" }
             val normalizedName = counterpartyName.toStandardizedName()
@@ -151,7 +153,7 @@ internal class DebtLoanAmendmentDelegate(
                     }
                 val addNew = if (newIsPrincipalIncrease) roundedAmount else 0.0
                 val delta = FinancialMathUtils.roundFiat(addNew - removeOld)
-                if (kotlin.math.abs(delta) > 0.0001 || (newIsPrincipalIncrease && dueDate != targetDebt.dueDate)) {
+                if (abs(delta) > 0.0001 || (newIsPrincipalIncrease && dueDate != targetDebt.dueDate)) {
                     debtLoanDao.updateDebtLoan(
                         targetDebt.copy(
                             principalAmount = FinancialMathUtils.roundFiat(
@@ -214,7 +216,7 @@ internal class DebtLoanAmendmentDelegate(
                 val bal = FinancialMathUtils.roundFiat(debtLoanDao.getOutstandingBalance(accId))
                 debtLoanDao.updateDebtStatus(
                     debt.id,
-                    if (kotlin.math.abs(bal) <= 0.005) DebtStatus.SETTLED else DebtStatus.ACTIVE
+                    if (abs(bal) <= 0.005) DebtStatus.SETTLED else DebtStatus.ACTIVE
                 )
             }
             journalId
@@ -232,7 +234,10 @@ internal class DebtLoanAmendmentDelegate(
         emiAmount: Double? = null,
         assetId: Long? = null,
         interestType: InterestCalculationType? = null,
-        clearAssetLink: Boolean = false
+        clearAssetLink: Boolean = false,
+        clearTenureMonths: Boolean = false,
+        clearPaymentDueDay: Boolean = false,
+        clearEmiAmount: Boolean = false
     ) = withContext(ioDispatcher) {
         transactionRunner.run {
             val existing = debtLoanDao.getDebtLoanById(debtId) ?: return@run
@@ -249,9 +254,11 @@ internal class DebtLoanAmendmentDelegate(
                 interestRate = interestRate,
                 interestType = interestType ?: existing.interestType,
                 notes = notes.trim(),
-                tenureMonths = tenureMonths ?: existing.tenureMonths,
-                paymentDueDay = paymentDueDay ?: existing.paymentDueDay,
-                emiAmount = emiAmount ?: existing.emiAmount,
+                tenureMonths = if (clearTenureMonths) null else (tenureMonths
+                    ?: existing.tenureMonths),
+                paymentDueDay = if (clearPaymentDueDay) null else (paymentDueDay
+                    ?: existing.paymentDueDay),
+                emiAmount = if (clearEmiAmount) null else (emiAmount ?: existing.emiAmount),
                 assetId = if (clearAssetLink) null else (assetId ?: existing.assetId),
                 updatedAt = now
             )
@@ -306,10 +313,10 @@ internal class DebtLoanAmendmentDelegate(
         amount: Double,
         bankAccountId: Long,
         notes: String = "",
-        timestamp: Long = System.currentTimeMillis(),
-        dueDate: Long? = null
+        timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         transactionRunner.run {
+            require(amount.isFinite() && amount > 0.0) { "Top-up amount must be finite and positive: $amount" }
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
             require(roundedAmount > 0.0) { "Top-up amount must be positive: $roundedAmount" }
             val debt = debtLoanDao.getDebtLoanById(debtId)
@@ -332,7 +339,7 @@ internal class DebtLoanAmendmentDelegate(
                     amount = roundedAmount,
                     entryType = EntryType.DEBIT,
                     notes = cleanNotes,
-                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                    postingTag = LedgerPostingTags.LOAN_TOP_UP
                 ),
                 LedgerEntryEntity(
                     journalId = 0,
@@ -340,7 +347,7 @@ internal class DebtLoanAmendmentDelegate(
                     amount = roundedAmount,
                     entryType = EntryType.CREDIT,
                     notes = cleanNotes,
-                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                    postingTag = LedgerPostingTags.LOAN_TOP_UP
                 )
             )
             val journalId = ledgerDao.insertBalancedTransaction(journal, legs)
@@ -361,10 +368,10 @@ internal class DebtLoanAmendmentDelegate(
         amount: Double,
         bankAccountId: Long,
         notes: String = "",
-        timestamp: Long = System.currentTimeMillis(),
-        dueDate: Long? = null
+        timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         transactionRunner.run {
+            require(amount.isFinite() && amount > 0.0) { "Top-up amount must be finite and positive: $amount" }
             val roundedAmount = FinancialMathUtils.roundFiat(amount)
             require(roundedAmount > 0.0) { "Top-up amount must be positive: $roundedAmount" }
             val debt = debtLoanDao.getDebtLoanById(debtId)
@@ -400,7 +407,7 @@ internal class DebtLoanAmendmentDelegate(
                     amount = roundedAmount,
                     entryType = EntryType.DEBIT,
                     notes = cleanNotes,
-                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                    postingTag = LedgerPostingTags.LOAN_TOP_UP
                 ),
                 LedgerEntryEntity(
                     journalId = journalId,
@@ -408,7 +415,7 @@ internal class DebtLoanAmendmentDelegate(
                     amount = roundedAmount,
                     entryType = EntryType.CREDIT,
                     notes = cleanNotes,
-                    postingTag = com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.LOAN_TOP_UP
+                    postingTag = LedgerPostingTags.LOAN_TOP_UP
                 )
             )
             ledgerDao.updateBalancedTransaction(journalId, updatedJournal, legs)
@@ -431,7 +438,7 @@ internal class DebtLoanAmendmentDelegate(
                 val liveBalance = FinancialMathUtils.roundFiat(
                     debtLoanDao.getOutstandingBalance(accId)
                 )
-                val targetStatus = if (kotlin.math.abs(liveBalance) <= 0.005) {
+                val targetStatus = if (abs(liveBalance) <= 0.005) {
                     DebtStatus.SETTLED
                 } else {
                     DebtStatus.ACTIVE

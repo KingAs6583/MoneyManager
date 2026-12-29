@@ -21,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -505,6 +506,16 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
         assertEquals(
             TransactionEditTarget.DebtOrLoan(accountId = 42L, isOpeningBalance = false),
             target
+        )
+    }
+
+    @Test
+    fun isLoanOriginationDescription_recognizesDirectToSellerDisbursal() {
+        assertTrue(
+            isLoanOriginationDescription("Loan disbursed to seller from Apex Bank")
+        )
+        assertTrue(
+            isLoanOriginationDescription("Loan disbursed from HDFC Bank")
         )
     }
 }

@@ -171,6 +171,7 @@ data class DebtLoanSummaryTuple(
     @ColumnInfo(name = "debt_type") val debtType: DebtType,
     @ColumnInfo(name = "principal_amount") val principalAmount: Double,
     @ColumnInfo(name = "interest_rate") val interestRate: Double,
+    @ColumnInfo(name = "interest_type") val interestType: InterestCalculationType = InterestCalculationType.REDUCING,
     @ColumnInfo(name = "tenure_months") val tenureMonths: Int? = null,
     @ColumnInfo(name = "payment_due_day") val paymentDueDay: Int? = null,
     @ColumnInfo(name = "emi_amount") val emiAmount: Double? = null,

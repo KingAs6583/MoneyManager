@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.accounts
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +54,7 @@ import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.util.sharePlainText
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.AccountCategorySlicesTab
@@ -136,14 +136,16 @@ fun AccountDetailScreen(
                                             showOverflowMenu = false
                                             val shareText =
                                                 viewModel.buildShareableStatementText(formatter.currencySymbol)
-                                            val sendIntent = Intent().apply {
-                                                action = Intent.ACTION_SEND
-                                                putExtra(Intent.EXTRA_TEXT, shareText)
-                                                type = "text/plain"
+                                            if (!sharePlainText(
+                                                    context,
+                                                    shareText,
+                                                    "Share Statement"
+                                                )
+                                            ) {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar("No app available to share statement.")
+                                                }
                                             }
-                                            context.startActivity(
-                                                Intent.createChooser(sendIntent, "Share Statement")
-                                            )
                                         }
                                     )
                                 }

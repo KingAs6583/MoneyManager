@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +69,6 @@ import com.fidluc.moneymanager.feature.investments.DebtsTabUiState
 import com.fidluc.moneymanager.feature.investments.UrgentObligationType
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @Composable
@@ -97,14 +95,14 @@ fun InvestmentsDebtsTab(
             state.settledDebts.isNotEmpty() ||
             state.liabilityAccounts.isNotEmpty()
 
-    val totalBankLoans by remember(state.liabilityAccounts) {
-        derivedStateOf { state.liabilityAccounts.sumOf { it.directBalance } }
+    val totalBankLoans = remember(state.liabilityAccounts) {
+        state.liabilityAccounts.sumOf { it.directBalance }
     }
-    val totalBorrowed by remember(state.borrowedDebts) {
-        derivedStateOf { state.borrowedDebts.sumOf { it.currentBalance } }
+    val totalBorrowed = remember(state.borrowedDebts) {
+        state.borrowedDebts.sumOf { it.currentBalance }
     }
-    val totalLent by remember(state.lentDebts) {
-        derivedStateOf { state.lentDebts.sumOf { it.currentBalance } }
+    val totalLent = remember(state.lentDebts) {
+        state.lentDebts.sumOf { it.currentBalance }
     }
 
     LazyColumn(
@@ -603,25 +601,26 @@ private fun PersonalDebtObligationCard(
                                 )
                             }
                             if (debt.dueDate != null && !isSettled) {
-                                val now = System.currentTimeMillis()
-                                val isOverdue = debt.dueDate < now
-                                val overdueDays = if (isOverdue) {
-                                    TimeUnit.MILLISECONDS.toDays(now - debt.dueDate)
-                                        .coerceAtLeast(1L)
-                                } else 0L
+                                val dateFormatPattern = LocalDateFormat.current
+                                val now = remember { System.currentTimeMillis() }
+                                val dueStatus = remember(debt.dueDate, dateFormatPattern, now) {
+                                    DateUtils.formatDueDateStatus(
+                                        debt.dueDate,
+                                        dateFormatPattern,
+                                        now
+                                    )
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = if (isOverdue) finColors.rose.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
+                                    color = if (dueStatus.isOverdue) finColors.rose.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
-                                    val dateFormatPattern = LocalDateFormat.current
                                     Text(
-                                        text = if (isOverdue) "Overdue by ${overdueDays}d" else DateUtils.formatDate(
-                                            debt.dueDate,
-                                            dateFormatPattern
-                                        ),
+                                        text = dueStatus.label,
                                         fontSize = 11.sp,
-                                        fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isOverdue) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (dueStatus.isOverdue) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (dueStatus.isOverdue) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(
                                             horizontal = 5.dp,
                                             vertical = 2.dp

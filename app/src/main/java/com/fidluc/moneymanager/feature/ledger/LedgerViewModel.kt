@@ -10,6 +10,8 @@ import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.KeyedFlightGuard
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.core.utils.toFtsQuery
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -41,7 +43,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
 private data class DataQueryState(
@@ -572,30 +573,23 @@ class LedgerViewModel(
         _selectedJournalIds.value = emptySet()
     }
 
-    private val isBulkActionInFlight = AtomicBoolean(false)
+    private val bulkActionGuard = SingleFlightGuard()
 
     fun bulkVoidSelected() {
         val ids = _selectedJournalIds.value.toList()
         if (ids.isEmpty()) return
-        if (!isBulkActionInFlight.compareAndSet(false, true)) {
-            _userMessage.trySend("Another bulk action is in progress. Please wait.")
-            return
-        }
-        viewModelScope.launch {
-            try {
-                val res = transactionRepository.voidTransactionsBulk(ids)
-                clearSelection()
-                _userMessage.trySend(
-                    if (res.skippedCount > 0) {
-                        "${res.affectedCount} voided, ${res.skippedCount} skipped (protected or already voided)."
-                    } else {
-                        "${res.affectedCount} transaction(s) voided."
-                    }
-                )
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to void selected transactions")
-            } finally {
-                isBulkActionInFlight.set(false)
+        launchGuardedMutation(
+            guard = bulkActionGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to void selected transactions",
+            onBusy = { _userMessage.trySend("Another bulk action is in progress. Please wait.") }
+        ) {
+            val res = transactionRepository.voidTransactionsBulk(ids)
+            clearSelection()
+            if (res.skippedCount > 0) {
+                "${res.affectedCount} voided, ${res.skippedCount} skipped (protected or already voided)."
+            } else {
+                "${res.affectedCount} transaction(s) voided."
             }
         }
     }
@@ -603,25 +597,18 @@ class LedgerViewModel(
     fun bulkDeleteSelected() {
         val ids = _selectedJournalIds.value.toList()
         if (ids.isEmpty()) return
-        if (!isBulkActionInFlight.compareAndSet(false, true)) {
-            _userMessage.trySend("Another bulk action is in progress. Please wait.")
-            return
-        }
-        viewModelScope.launch {
-            try {
-                val res = transactionRepository.deleteTransactionsBulk(ids)
-                clearSelection()
-                _userMessage.trySend(
-                    if (res.skippedCount > 0) {
-                        "${res.affectedCount} deleted, ${res.skippedCount} skipped (linked to trades/assets)."
-                    } else {
-                        "${res.affectedCount} transaction(s) deleted."
-                    }
-                )
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to delete selected transactions")
-            } finally {
-                isBulkActionInFlight.set(false)
+        launchGuardedMutation(
+            guard = bulkActionGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to delete selected transactions",
+            onBusy = { _userMessage.trySend("Another bulk action is in progress. Please wait.") }
+        ) {
+            val res = transactionRepository.deleteTransactionsBulk(ids)
+            clearSelection()
+            if (res.skippedCount > 0) {
+                "${res.affectedCount} deleted, ${res.skippedCount} skipped (linked to trades/assets)."
+            } else {
+                "${res.affectedCount} transaction(s) deleted."
             }
         }
     }
@@ -629,29 +616,22 @@ class LedgerViewModel(
     fun bulkRecategorizeSelected(newCategoryId: Long, expectedType: AccountType) {
         val ids = _selectedJournalIds.value.toList()
         if (ids.isEmpty()) return
-        if (!isBulkActionInFlight.compareAndSet(false, true)) {
-            _userMessage.trySend("Another bulk action is in progress. Please wait.")
-            return
-        }
-        viewModelScope.launch {
-            try {
-                val res = transactionRepository.recategorizeTransactionsBulk(
-                    journalIds = ids,
-                    newCategoryId = newCategoryId,
-                    expectedType = expectedType
-                )
-                clearSelection()
-                _userMessage.trySend(
-                    if (res.skippedCount > 0) {
-                        "${res.affectedCount} updated, ${res.skippedCount} skipped."
-                    } else {
-                        "${res.affectedCount} transaction(s) recategorized."
-                    }
-                )
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to recategorize transactions")
-            } finally {
-                isBulkActionInFlight.set(false)
+        launchGuardedMutation(
+            guard = bulkActionGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to recategorize transactions",
+            onBusy = { _userMessage.trySend("Another bulk action is in progress. Please wait.") }
+        ) {
+            val res = transactionRepository.recategorizeTransactionsBulk(
+                journalIds = ids,
+                newCategoryId = newCategoryId,
+                expectedType = expectedType
+            )
+            clearSelection()
+            if (res.skippedCount > 0) {
+                "${res.affectedCount} updated, ${res.skippedCount} skipped."
+            } else {
+                "${res.affectedCount} transaction(s) recategorized."
             }
         }
     }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,7 +28,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,11 +45,13 @@ import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
-import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtType
@@ -85,6 +85,7 @@ fun PersonalDebtTransactionScreen(
     initialMode: String = "LENT_TO_OTHER",
     initialDebtId: Long? = null,
     editingJournal: JournalWithLegs? = null,
+    isEditDataReady: Boolean = true,
     personalSummaries: List<DebtLoanSummaryTuple>,
     bankAccounts: List<AccountEntity>,
     bankAccountBalances: Map<Long, Double> = emptyMap(),
@@ -117,7 +118,6 @@ fun PersonalDebtTransactionScreen(
     val formatter = LocalFinancialPrivacyFormatter.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showInfoSheet by rememberSaveable { mutableStateOf(false) }
 
     val tabs = P2P_TX_TABS
     var selectedTab by rememberSaveable {
@@ -177,7 +177,7 @@ fun PersonalDebtTransactionScreen(
     var notesText by rememberSaveable { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
 
-    var isEditPrefilled by rememberSaveable { mutableStateOf(false) }
+    var isEditPrefilled by rememberSaveable(editingJournal?.journal?.id) { mutableStateOf(false) }
     LaunchedEffect(editingJournal, personalSummaries, bankAccounts) {
         if (!isEditPrefilled && editingJournal != null && personalSummaries.isNotEmpty()) {
             val bankIds = bankAccounts.map { it.id }.toSet()
@@ -212,11 +212,7 @@ fun PersonalDebtTransactionScreen(
 
     LaunchedEffect(calculatorResult) {
         if (calculatorResult != null && calculatorResult > 0.0) {
-            amountText = if (calculatorResult % 1.0 == 0.0) {
-                calculatorResult.toLong().toString()
-            } else {
-                String.format(java.util.Locale.US, "%.2f", calculatorResult)
-            }
+            amountText = FinancialMathUtils.formatEditableAmount(calculatorResult)
             onClearCalculatorResult()
         }
     }
@@ -233,12 +229,10 @@ fun PersonalDebtTransactionScreen(
                 title = if (editingJournal != null) "Edit Personal IOU" else "Friend / Personal IOU",
                 onDismiss = onNavigateBack,
                 actions = {
-                    IconButton(onClick = { showInfoSheet = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "Personal IOU Guide"
-                        )
-                    }
+                    InfoIconButton(
+                        topic = HelpTopic.PERSON_IOU_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             )
         },
@@ -259,7 +253,7 @@ fun PersonalDebtTransactionScreen(
                 ) {
                     Button(
                         onClick = {
-                            if (isSubmitting) return@Button
+                            if (!isEditDataReady || isSubmitting) return@Button
                             if (selectedPerson == null) {
                                 scope.launch { snackbarHostState.showSnackbar("Please select a person first") }
                                 return@Button
@@ -269,7 +263,7 @@ fun PersonalDebtTransactionScreen(
                                 scope.launch { snackbarHostState.showSnackbar("Please select a bank or cash account") }
                                 return@Button
                             }
-                            val amount = amountText.toDoubleOrNull() ?: 0.0
+                            val amount = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
                             if (!amount.isFinite() || amount <= 0.0) {
                                 scope.launch { snackbarHostState.showSnackbar("Please enter an amount greater than 0") }
                                 return@Button
@@ -399,7 +393,9 @@ fun PersonalDebtTransactionScreen(
                 }
             }
 
-            val previewAmount = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
+            val previewAmount = remember(amountText) {
+                FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
+            }
             if (selectedPerson != null && previewAmount > 0.0) {
                 val delta = when (currentAction) {
                     PersonalIouAction.LEND -> previewAmount
@@ -576,43 +572,5 @@ fun PersonalDebtTransactionScreen(
                 showDueDatePicker = false
             }
         )
-    }
-
-    if (showInfoSheet) {
-        MoneyManagerModalBottomSheet(
-            onDismissRequest = { showInfoSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Personal IOU & Debt Guide",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                HorizontalDivider()
-                Text(
-                    text = "Receivable - They Owe You\nMoney you lent out. Increases what this person owes you.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Payable - You Owe Them\nMoney you borrowed. Increases what you owe this person.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Same Person Lent & Borrowed (Auto-Netting)\nYou can both lend to and borrow from the same friend. The app automatically nets both sides into one net balance (e.g. Lent 1,000 - Borrowed 400 = Net Owes You 600).",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Good Debt vs. Bad Debt\nGood Debt is active, recoverable money. If someone cannot pay you back, open their detail screen and tap Write Off as Bad Debt. This logs a Bad Debt Expense without changing your bank/cash balance. If they ever pay later, use Recover Bad Debt to log it as Income.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -30,9 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
@@ -42,7 +43,6 @@ import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtType
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,13 +51,16 @@ internal fun DebtDetailRepaymentModalSheet(
     bankAccounts: List<AccountEntity>,
     onDismiss: () -> Unit,
     onConfirm: (amount: Double, bankAccountId: Long, notes: String) -> Unit,
-    isAdditionalPrincipal: Boolean = false
+    isAdditionalPrincipal: Boolean = false,
+    isMutating: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val isLent = summary.debtType == DebtType.LENT_TO_OTHER
 
     var amountText by remember {
-        mutableStateOf(if (isAdditionalPrincipal) "" else summary.currentBalance.toString())
+        mutableStateOf(
+            if (isAdditionalPrincipal) "" else FinancialMathUtils.formatEditableAmount(summary.currentBalance)
+        )
     }
     var selectedBankId by remember { mutableLongStateOf(0L) }
     var notes by remember { mutableStateOf("") }
@@ -146,13 +149,15 @@ internal fun DebtDetailRepaymentModalSheet(
                         FilterChip(
                             selected = isSelected,
                             onClick = {
-                                amountText = String.format(Locale.US, "%.2f", targetAmount)
+                                amountText = FinancialMathUtils.formatEditableAmount(targetAmount)
                             },
                             label = {
                                 Text(
-                                    label,
+                                    text = label,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             modifier = Modifier.heightIn(min = 32.dp)
@@ -209,7 +214,15 @@ internal fun DebtDetailRepaymentModalSheet(
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
             }
-            Button(
+            val confirmLabel = when {
+                isAdditionalPrincipal && isLent -> "Confirm Lending"
+                isAdditionalPrincipal -> "Confirm Borrowing"
+                else -> "Confirm Repayment"
+            }
+            LoadingActionButton(
+                text = confirmLabel,
+                isLoading = isMutating,
+                enabled = isFormValid,
                 onClick = {
                     val amount = parsedAmount ?: 0.0
                     if (isFormValid) {
@@ -223,14 +236,9 @@ internal fun DebtDetailRepaymentModalSheet(
                         }
                     }
                 },
-                enabled = isFormValid,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-            ) {
-                Text("Confirm Repayment Transaction", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
 
             if (showPayoffConfirm) {
                 ConfirmationDialog(

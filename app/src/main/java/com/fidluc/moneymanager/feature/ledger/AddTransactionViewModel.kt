@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.achievements.AchievementEvent
 import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -32,7 +33,6 @@ import com.fidluc.moneymanager.feature.ledger.components.PersonalDebtContactOpti
 import com.fidluc.moneymanager.feature.ledger.components.SplitMode
 import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +43,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 @Immutable
 data class IncomeAllocationPreview(
@@ -272,23 +271,23 @@ class AddTransactionViewModel(
         )
     }
 
-    private inline fun runGuardedMutation(
+    private fun runGuardedMutation(
         fallbackError: String,
-        crossinline block: suspend () -> Boolean
+        block: suspend () -> Boolean
     ) {
-        if (!mutationGuard.tryAcquire()) return
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                val hasEnvelope = block()
+        var savedHasEnvelope = false
+        launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _errorChannel,
+            errorMessage = fallbackError,
+            dispatcher = Dispatchers.Default,
+            onSuccess = {
                 _saveSuccessChannel.trySend(Unit)
-                triggerAchievementCheck(hasEnvelope = hasEnvelope)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: fallbackError)
-            } finally {
-                mutationGuard.release()
+                triggerAchievementCheck(hasEnvelope = savedHasEnvelope)
             }
+        ) {
+            savedHasEnvelope = block()
+            null
         }
     }
 

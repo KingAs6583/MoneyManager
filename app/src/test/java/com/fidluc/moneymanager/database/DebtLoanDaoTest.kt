@@ -9,6 +9,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -280,5 +281,74 @@ class DebtLoanDaoTest : BaseDatabaseTest() {
             debtLoanDao.observeUnrecoveredBadDebtWriteOff(rahulAccountId).first(),
             0.001
         )
+    }
+
+    @Test
+    fun debtLoanSummaries_projectsInterestType_andWriteOffIsScopedPerAccount() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val loanAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Loan: FlatAuto",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.LOAN
+            )
+        )
+        debtLoanDao.insertDebtLoan(
+            DebtLoanEntity(
+                accountId = loanAccId,
+                counterpartyName = "FlatAuto",
+                debtType = DebtType.FORMAL_LOAN,
+                principalAmount = 50_000.0,
+                interestRate = 10.0,
+                interestType = InterestCalculationType.FLAT,
+                startDate = 1_000L
+            )
+        )
+        val summaries = debtLoanDao.observeDebtLoanSummaries().first()
+        val flatSummary = summaries.first { it.accountId == loanAccId }
+        assertEquals(InterestCalculationType.FLAT, flatSummary.interestType)
+
+        val aliceAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Lent: Alice",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val bobAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Lent: Bob",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val woCatId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bad Debt / Write-Off",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2_000L, description = "Bad Debt Write-Off: Alice"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = woCatId,
+                    amount = 300.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = aliceAccId,
+                    amount = 300.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        assertEquals(300.0, debtLoanDao.getUnrecoveredBadDebtWriteOffSync(aliceAccId), 0.001)
+        assertEquals(0.0, debtLoanDao.getUnrecoveredBadDebtWriteOffSync(bobAccId), 0.001)
     }
 }

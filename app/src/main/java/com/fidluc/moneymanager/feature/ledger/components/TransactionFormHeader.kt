@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -25,8 +24,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.CalculatorTrailingIcon
 import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
-import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.utils.DateUtils
@@ -152,13 +151,10 @@ fun TransactionFormHeader(
                     )
                 },
                 trailingIcon = {
-                    IconButton(onClick = onCalculatorClick) {
-                        Icon(
-                            imageVector = Icons.Filled.Calculate,
-                            contentDescription = "Open Calculator",
-                            tint = themeTabColor
-                        )
-                    }
+                    CalculatorTrailingIcon(
+                        onClick = onCalculatorClick,
+                        tint = themeTabColor
+                    )
                 },
                 placeholder = {
                     Text(

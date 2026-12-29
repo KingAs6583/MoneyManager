@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
@@ -21,7 +23,6 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -60,6 +61,7 @@ class CreateRecurringTransactionViewModel(
 
     private val _existingRule = MutableStateFlow<RecurringTransactionEntity?>(null)
     private val _existingLinkedLoan = MutableStateFlow<DebtLoanEntity?>(null)
+    private val saveGuard = SingleFlightGuard()
     private val _isSaving = MutableStateFlow(false)
     private val _isSaved = MutableStateFlow(false)
 
@@ -183,55 +185,52 @@ class CreateRecurringTransactionViewModel(
             return
         }
 
-        if (!_isSaving.compareAndSet(expect = false, update = true)) return
-        viewModelScope.launch {
-            try {
-                if (debtLoanId != null && debtLoanRepo != null) {
-                    val linkedLoan = debtLoanRepo.getDebtLoanById(debtLoanId)
-                    if (linkedLoan == null || linkedLoan.accountId != toAccountId) {
-                        _errorChannel.trySend("Destination account must match the linked loan account.")
-                        return@launch
-                    }
+        launchGuardedMutation(
+            guard = saveGuard,
+            userMessage = _errorChannel,
+            errorMessage = "Failed to save recurring rule",
+            onStart = { _isSaving.value = true },
+            onFinish = { _isSaving.value = false },
+            onSuccess = { _isSaved.value = true }
+        ) {
+            if (debtLoanId != null && debtLoanRepo != null) {
+                val linkedLoan = debtLoanRepo.getDebtLoanById(debtLoanId)
+                if (linkedLoan == null || linkedLoan.accountId != toAccountId) {
+                    throw IllegalArgumentException("Destination account must match the linked loan account.")
                 }
-                val existing = _existingRule.value
-                if (existing != null) {
-                    recurringRepo.updateRecurring(
-                        existing.copy(
-                            title = title.toStandardizedName(),
-                            amount = roundedAmount,
-                            fromAccountId = fromAccountId,
-                            toAccountId = toAccountId,
-                            envelopeId = envelopeId,
-                            debtLoanId = debtLoanId,
-                            frequency = frequency,
-                            autoPost = autoPost,
-                            nextDueDate = nextDueDate
-                        )
-                    )
-                } else {
-                    recurringRepo.createRecurring(
-                        RecurringTransactionEntity(
-                            title = title.toStandardizedName(),
-                            amount = roundedAmount,
-                            fromAccountId = fromAccountId,
-                            toAccountId = toAccountId,
-                            envelopeId = envelopeId,
-                            debtLoanId = debtLoanId,
-                            frequency = frequency,
-                            autoPost = autoPost,
-                            nextDueDate = nextDueDate,
-                            isActive = true
-                        )
-                    )
-                }
-                _isSaved.value = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to save recurring rule")
-            } finally {
-                _isSaving.value = false
             }
+            val existing = _existingRule.value
+            if (existing != null) {
+                recurringRepo.updateRecurring(
+                    existing.copy(
+                        title = title.toStandardizedName(),
+                        amount = roundedAmount,
+                        fromAccountId = fromAccountId,
+                        toAccountId = toAccountId,
+                        envelopeId = envelopeId,
+                        debtLoanId = debtLoanId,
+                        frequency = frequency,
+                        autoPost = autoPost,
+                        nextDueDate = nextDueDate
+                    )
+                )
+            } else {
+                recurringRepo.createRecurring(
+                    RecurringTransactionEntity(
+                        title = title.toStandardizedName(),
+                        amount = roundedAmount,
+                        fromAccountId = fromAccountId,
+                        toAccountId = toAccountId,
+                        envelopeId = envelopeId,
+                        debtLoanId = debtLoanId,
+                        frequency = frequency,
+                        autoPost = autoPost,
+                        nextDueDate = nextDueDate,
+                        isActive = true
+                    )
+                )
+            }
+            null
         }
     }
 
