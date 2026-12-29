@@ -41,6 +41,7 @@ import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
+import com.fidluc.moneymanager.feature.investments.trading.TradingAnalyticsData
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import java.util.Locale

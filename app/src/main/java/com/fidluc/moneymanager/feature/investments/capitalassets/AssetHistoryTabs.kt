@@ -50,6 +50,7 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
 
 @Composable
 internal fun AssetDepreciationScheduleTab(
+    modifier: Modifier = Modifier,
     schedules: List<DepreciationScheduleEntity>,
     executedCount: Int,
     pendingDueSchedules: List<DepreciationScheduleEntity>,
@@ -60,8 +61,7 @@ internal fun AssetDepreciationScheduleTab(
     isDisposed: Boolean = false,
     usefulLifeMonths: Int? = null,
     onApproveSingle: (DepreciationScheduleEntity) -> Unit,
-    onApproveAll: (List<DepreciationScheduleEntity>) -> Unit,
-    modifier: Modifier = Modifier
+    onApproveAll: (List<DepreciationScheduleEntity>) -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors

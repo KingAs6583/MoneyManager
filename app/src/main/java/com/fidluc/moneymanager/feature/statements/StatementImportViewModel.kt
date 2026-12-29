@@ -130,7 +130,7 @@ class StatementImportViewModel(
                 else -> 0
             }
             SandboxPageQueryKey(
-                batchId = if (wizard.activeBatchId != null && wizard.sandboxAccountFilterId == null && !wizard.isAllSandboxMode) wizard.activeBatchId else effectiveBatchFilter,
+                batchId = if (wizard.activeBatchId != null && wizard.sandboxAccountFilterId == null && !wizard.isAllSandboxMode) wizard.activeBatchId else null,
                 isAllSandbox = wizard.isAllSandboxMode || wizard.importStep == 4,
                 accountFilterId = wizard.sandboxAccountFilterId,
                 categoryIdFilter = if (tabMode == 0) wizard.readyCategoryFilterId else null,

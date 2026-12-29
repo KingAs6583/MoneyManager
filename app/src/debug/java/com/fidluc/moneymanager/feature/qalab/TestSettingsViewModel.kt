@@ -87,7 +87,6 @@ class TestSettingsViewModel(
     )
 
     val statsState: StateFlow<DatabaseStats> = databaseController.statsState
-    val auditResultState: StateFlow<QaAuditResult?> = databaseController.auditResultState
     val auditResultsListState: StateFlow<List<QaAuditResult>> =
         databaseController.auditResultsListState
     val queryBenchmarksState: StateFlow<List<QueryBenchmarkResult>> =

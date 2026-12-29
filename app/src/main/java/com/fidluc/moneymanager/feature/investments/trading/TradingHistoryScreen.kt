@@ -46,15 +46,9 @@ import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
-import com.fidluc.moneymanager.feature.investments.trading.components.TradeFilterMode
-import com.fidluc.moneymanager.feature.investments.trading.components.TradeIntentFilter
-import com.fidluc.moneymanager.feature.investments.trading.components.TradingAnalyticsData
 import com.fidluc.moneymanager.feature.investments.trading.components.TradingEdgeCard
 import com.fidluc.moneymanager.feature.investments.trading.components.TradingHeroCard
 import com.fidluc.moneymanager.feature.investments.trading.components.TradingHistoryTradeCard
-import com.fidluc.moneymanager.feature.investments.trading.components.TradingTimeframe
-import com.fidluc.moneymanager.feature.investments.trading.components.calculateTradingAnalytics
-import com.fidluc.moneymanager.feature.investments.trading.components.getTimeframeStartMillis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

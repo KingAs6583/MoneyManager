@@ -374,7 +374,7 @@ fun AddSecurityPositionScreen(
                     buyPriceText = buyPriceText
                 )
             } else {
-                androidx.compose.material3.Text(
+                Text(
                     text = "Principal and original funding account are locked to preserve ledger integrity. You can update metadata, interest rate, dates, compounding, and payout bank.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

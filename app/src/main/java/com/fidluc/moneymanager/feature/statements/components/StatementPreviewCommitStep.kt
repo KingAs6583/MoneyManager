@@ -131,7 +131,6 @@ fun StatementPreviewCommitStep(
         }
     }
     val allTotalCount = remember(accountSummaries) { accountSummaries.sumOf { it.totalCount } }
-    val scopedTotalCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
     val scopedSelectedForMoveCount =
         remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
     val scopedReadyCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.readyCount } }
@@ -570,7 +569,7 @@ fun StatementPreviewCommitStep(
                                 modifier = Modifier.padding(10.dp)
                             )
                         }
-                    } else if (advancedOptionsEnabled && selectedAccountFilterId != null) {
+                    } else if (advancedOptionsEnabled) {
                         val enteredClosing = remember(statementClosingBalanceInput) {
                             statementClosingBalanceInput.trim().toDoubleOrNull()
                                 ?.takeIf { it.isFinite() }

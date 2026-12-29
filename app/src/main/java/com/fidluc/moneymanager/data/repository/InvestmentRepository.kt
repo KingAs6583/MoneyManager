@@ -294,7 +294,7 @@ class InvestmentRepository(
             val now = System.currentTimeMillis()
             val siblings = investmentDao.getPositionsBySymbol(pos.symbol)
                 .filter { it.assetType.equals(pos.assetType, ignoreCase = true) }
-            val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
+            val toUpdate = siblings.ifEmpty { listOf(pos) }
             investmentDao.updatePositions(
                 toUpdate.map { target ->
                     val updatedPnl =
@@ -446,8 +446,8 @@ class InvestmentRepository(
                         ).orEmpty()
                         if (positionTrades.isNotEmpty()) {
                             val hasHistoricalOrClosedLifecycle = positionTrades.any {
-                                it.tradeStatus != com.fidluc.moneymanager.data.database.model.TradeStatus.OPEN ||
-                                        it.tradeType != com.fidluc.moneymanager.data.database.model.TradeType.BUY ||
+                                it.tradeStatus != TradeStatus.OPEN ||
+                                        it.tradeType != TradeType.BUY ||
                                         it.journalId == null
                             }
                             val openQuantitySum = positionTrades.sumOf { it.quantity }

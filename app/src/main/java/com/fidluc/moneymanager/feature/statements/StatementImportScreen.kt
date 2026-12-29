@@ -286,8 +286,6 @@ fun StatementImportScreen(
                                 previewState.sandboxAccountSummaries
                             }
                         }
-                        val scopedTotalCount =
-                            remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
                         val scopedSelectedForMoveCount =
                             remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
 

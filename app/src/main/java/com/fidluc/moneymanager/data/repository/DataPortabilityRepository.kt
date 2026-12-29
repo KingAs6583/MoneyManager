@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.data.repository
 
 import android.content.Context
 import android.content.Intent
-import com.fidluc.moneymanager.core.data.portability.BankStatementParser
 import com.fidluc.moneymanager.core.data.portability.CsvReportGenerator
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeEngine
@@ -401,36 +400,6 @@ class DataPortabilityRepository(
                 )
             }
         }
-    }
-
-    /**
-     * Gathers all existing fingerprints for an account to prevent duplicate imports.
-     */
-    suspend fun getExistingFingerprints(accountId: Long): Set<String> = withContext(ioDispatcher) {
-        val set = mutableSetOf<String>()
-        val pageSize = 2000
-        var offset = 0
-        while (true) {
-            val page = database.ledgerDao()
-                .getTransactionsForAccountPagedSync(accountId, limit = pageSize, offset = offset)
-            for (tx in page) {
-                val amount = tx.legs.firstOrNull { it.accountId == accountId }?.amount ?: 0.0
-                val ledgerRef = tx.journal.referenceNo
-                    .takeIf { it.startsWith("REF-") }
-                    ?.removePrefix("REF-")
-                val fp = BankStatementParser.computeFingerprint(
-                    accountId,
-                    tx.journal.timestamp,
-                    amount,
-                    tx.journal.description,
-                    ledgerRef
-                )
-                set.add(fp)
-            }
-            if (page.size < pageSize) break
-            offset += pageSize
-        }
-        set
     }
 
     private val backupMutex = Mutex()

@@ -477,7 +477,7 @@ class TransactionRepository(
         }
 
         if (roundedFriction > 0.0 && accountDao != null) {
-            val feeAccountId = com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
+            val feeAccountId = SystemAccountResolver
                 .getOrCreateBankingChargesAccountId(accountDao)
             legs.add(
                 LedgerEntryEntity(
@@ -569,7 +569,7 @@ class TransactionRepository(
         }
 
         if (roundedFriction > 0.0 && accountDao != null) {
-            val feeAccountId = com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
+            val feeAccountId = SystemAccountResolver
                 .getOrCreateBankingChargesAccountId(accountDao)
             legs.add(
                 LedgerEntryEntity(

@@ -207,7 +207,6 @@ fun StatementGuidedTriageStep(
 
             activeStage == TriageStage.INCOME -> IncomeTriageCard(
                 summary = summary,
-                incomeCategories = incomeCategories,
                 onConfirm = onConfirmIncome,
                 onSkipStage = { onSkipStageToSandbox(TriageStage.INCOME) },
                 onCreateCategoryClick = { parentHint, onCreated ->

@@ -1,4 +1,4 @@
-package com.fidluc.moneymanager.feature.investments.trading.components
+package com.fidluc.moneymanager.feature.investments.trading
 
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -108,7 +108,7 @@ internal fun calculateTradingAnalytics(trades: List<InvestmentTradeEntity>): Tra
                 (trade.intentTag == IntentTag.TRADING || trade.tradeType == TradeType.SELL)
         if (isRealizedTrade) {
             realizedChargesPaid += trade.totalCharges
-            if (trade.intentTag == IntentTag.LONG_TERM && trade.tradeType == TradeType.SELL) {
+            if (trade.intentTag == IntentTag.LONG_TERM) {
                 hasLongTermSellsInRealized = true
             }
             closedCount++

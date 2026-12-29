@@ -60,7 +60,6 @@ private val UTILITY_SUBCATEGORY_PRESETS = listOf(
 @Composable
 internal fun IncomeTriageCard(
     summary: TriageStageSummary,
-    incomeCategories: List<AccountEntity>,
     onConfirm: (
         selections: List<IncomeStageConfirmInput>,
         unselectedRows: List<ParsedStatementRow>,
@@ -367,7 +366,7 @@ internal fun UtilitiesTriageCard(
                                 modifier = Modifier.weight(1f)
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                androidx.compose.material3.TextButton(
+                                TextButton(
                                     onClick = {
                                         group.rows.forEach { checkedMap[it.stagedId] = true }
                                     }
@@ -379,7 +378,7 @@ internal fun UtilitiesTriageCard(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                                androidx.compose.material3.TextButton(
+                                TextButton(
                                     onClick = {
                                         group.rows.forEach { checkedMap[it.stagedId] = false }
                                     }

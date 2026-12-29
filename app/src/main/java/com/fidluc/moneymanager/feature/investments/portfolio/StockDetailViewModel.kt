@@ -56,7 +56,7 @@ class StockDetailViewModel(
     val symbol: String,
     private val investmentRepository: InvestmentRepository,
     accountRepository: AccountRepository,
-    private val assetType: String? = null
+    assetType: String? = null
 ) : ViewModel() {
 
     private val _activeSymbol = MutableStateFlow(symbol)

@@ -258,13 +258,6 @@ class EnvelopeRepository(
         envelopeDao.getRuleById(id)
     }
 
-    suspend fun getActivePercentageSumExcluding(
-        incomeCategoryId: Long,
-        excludeRuleId: Long = 0L
-    ): Double = withContext(ioDispatcher) {
-        envelopeDao.getActivePercentageSumExcluding(incomeCategoryId, excludeRuleId)
-    }
-
     suspend fun deleteArchivedEnvelope(envelopeId: Long): Boolean = withContext(ioDispatcher) {
         envelopeDao.deleteArchivedEnvelopeById(envelopeId) > 0
     }
