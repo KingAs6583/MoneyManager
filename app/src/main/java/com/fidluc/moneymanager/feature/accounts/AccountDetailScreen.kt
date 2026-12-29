@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,7 +83,7 @@ fun AccountDetailScreen(
     var showPayCardBillSheet by remember { mutableStateOf(false) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
 
-    val tabs = listOf("Transactions", "Category Slices")
+    val tabs = remember { listOf("Transactions", "Category Slices") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
@@ -339,7 +340,14 @@ fun AccountDetailScreen(
                                     }
                                 },
                                 modifier = Modifier.padding(horizontal = 4.dp),
-                                text = { Text(title, fontWeight = FontWeight.SemiBold) }
+                                text = {
+                                    Text(
+                                        text = title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -395,12 +403,18 @@ fun AccountDetailScreen(
     // Modal: Move to Envelope
     if (showEnvelopeTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
+        val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
         MoveToEnvelopeSheet(
             envelopes = pickersState.activeEnvelopes,
+            isSaving = isSaving,
             onDismiss = { showEnvelopeTransferSheet = false },
             onConfirm = { envelopeId, amount, notes ->
-                viewModel.transferToEnvelope(envelopeId, amount, notes)
-                showEnvelopeTransferSheet = false
+                viewModel.transferToEnvelope(
+                    envelopeId = envelopeId,
+                    amount = amount,
+                    notes = notes,
+                    onSuccess = { showEnvelopeTransferSheet = false }
+                )
             }
         )
     }
@@ -408,13 +422,19 @@ fun AccountDetailScreen(
     // Modal: Pay Card Bill (Bank -> Credit Card)
     if (showPayCardBillSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
+        val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
         TransferToAccountSheet(
             otherAccounts = pickersState.payFromBankAccounts,
             isCreditCardPayment = true,
+            isSaving = isSaving,
             onDismiss = { showPayCardBillSheet = false },
             onConfirm = { targetId, amount, notes ->
-                viewModel.payCreditCardBill(targetId, amount, notes)
-                showPayCardBillSheet = false
+                viewModel.payCreditCardBill(
+                    fromBankAccountId = targetId,
+                    amount = amount,
+                    notes = notes,
+                    onSuccess = { showPayCardBillSheet = false }
+                )
             }
         )
     }
@@ -422,13 +442,19 @@ fun AccountDetailScreen(
     // Modal: Transfer to Another Account (Outgoing from current account)
     if (showAccountTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
+        val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
         TransferToAccountSheet(
             otherAccounts = pickersState.otherAccounts,
             isCreditCardPayment = false,
+            isSaving = isSaving,
             onDismiss = { showAccountTransferSheet = false },
             onConfirm = { targetId, amount, notes ->
-                viewModel.transferToAccount(targetId, amount, notes)
-                showAccountTransferSheet = false
+                viewModel.transferToAccount(
+                    targetAccountId = targetId,
+                    amount = amount,
+                    notes = notes,
+                    onSuccess = { showAccountTransferSheet = false }
+                )
             }
         )
     }

@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
@@ -55,10 +56,13 @@ fun CategoriesTabContent(
     val isSearching = searchQuery.isNotBlank()
     val trimmedSearchQuery = searchQuery.trim()
     val effectiveExpandAllSignal = if (isSearching) null else expandAllSignal
+    val allNodesCombined = remember(uiState.expenseCategoryNodes, uiState.incomeCategoryNodes) {
+        uiState.expenseCategoryNodes + uiState.incomeCategoryNodes
+    }
     val activeNodes = when (effectiveFilterIndex) {
         0 -> uiState.expenseCategoryNodes
         1 -> uiState.incomeCategoryNodes
-        else -> uiState.expenseCategoryNodes + uiState.incomeCategoryNodes
+        else -> allNodesCombined
     }
     val hasAnySubcategories = remember(activeNodes) {
         activeNodes.any { it.children.isNotEmpty() }
@@ -89,6 +93,8 @@ fun CategoriesTabContent(
                             Text(
                                 "Expenses (${uiState.expenseCategoryNodes.size})",
                                 fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontWeight = if (effectiveFilterIndex == 0) FontWeight.Bold else FontWeight.Medium
                             )
                         }
@@ -115,6 +121,8 @@ fun CategoriesTabContent(
                             Text(
                                 "Income (${uiState.incomeCategoryNodes.size})",
                                 fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontWeight = if (effectiveFilterIndex == 1) FontWeight.Bold else FontWeight.Medium
                             )
                         }

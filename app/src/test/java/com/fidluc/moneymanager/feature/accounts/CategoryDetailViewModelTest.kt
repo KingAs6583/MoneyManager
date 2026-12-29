@@ -161,4 +161,49 @@ class CategoryDetailViewModelTest : BaseDatabaseTest() {
         assertTrue(viewModel.userMessage.first().contains("removed", ignoreCase = true))
         assertTrue(viewModel.envelopeRulesUiState.first { it.envelopeRules.isEmpty() }.envelopeRules.isEmpty())
     }
+
+    @Test
+    fun saveAllocationRule_rejectsInvalidPercentages() = runTest {
+        for (invalid in listOf(-1.0, 101.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            viewModel.saveAllocationRule(envId, invalid)
+            assertEquals(
+                "Allocation percentage must be between 0 and 100.",
+                viewModel.userMessage.first()
+            )
+        }
+    }
+
+    @Test
+    fun incomeCategory_alwaysReportsZeroSpendShare() = runTest {
+        val incomeId = accountRepo.createAccount(
+            name = "Freelance",
+            type = AccountType.INCOME,
+            subType = AccountSubType.INCOME_CATEGORY
+        )
+        val bankId = accountRepo.createAccount(
+            name = "Checking",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        transactionRepo.recordIncome(
+            amount = 5000.0,
+            toAccountId = bankId,
+            categoryAccountId = incomeId,
+            description = "Client Payment"
+        )
+        val incomeVm = CategoryDetailViewModel(
+            categoryId = incomeId,
+            accountRepository = accountRepo,
+            transactionRepository = transactionRepo,
+            envelopeRepository = envelopeRepo,
+            initialPeriod = CategoryPeriodScope.ALL_TIME
+        )
+        try {
+            val summary = incomeVm.summaryUiState.first { !it.isLoading }
+            assertTrue(summary.isIncome)
+            assertEquals(0.0, summary.spendSharePercentage, 0.0001)
+        } finally {
+            incomeVm.viewModelScope.cancel()
+        }
+    }
 }

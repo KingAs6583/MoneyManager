@@ -149,8 +149,8 @@ enum class HelpTopic(
         bullets = listOf(
             "Cash / Bank: Positive balances add to your liquid cash and Net Worth.",
             "Credit Card: Tracks spending as a liability up to your credit limit.",
-            "Loan / Payable: Tracks money you owe; Receivable tracks money others owe you.",
-            "Brokerage / Demat: Holds cash earmarked for buying shares or funds."
+            "Brokerage / Demat: Holds cash earmarked for buying shares or funds.",
+            "Loan / Payable and Receivable are created via Personal Lending & Debts."
         ),
         exampleBuilder = { f ->
             "A Credit Card with a ${f.formatExact(100000.0)} limit and ${f.formatExact(15000.0)} spent shows ${
@@ -167,7 +167,7 @@ enum class HelpTopic(
         summary = "Compare your app's balance with your real bank, cash, or card statement to catch missed entries.",
         bullets = listOf(
             "Bank & Cash: Compare the running balance against your bank app. Small differences usually mean a missed bank fee, SMS charge, or interest credit.",
-            "Credit Card: Check current balance against your credit limit (utilization %) and unpaid statement balance.",
+            "Credit Card: Check current balance against your credit limit (utilization %).",
             "Tap any entry to verify or edit its double-entry legs."
         ),
         exampleBuilder = { f ->
@@ -774,7 +774,7 @@ enum class HelpTopic(
     CREDIT_CARD_DATES(
         category = HelpCategory.ACCOUNTS_ENVELOPES,
         title = "Statement Date vs. Due Date",
-        summary = "Set your card's monthly billing cycle close day and payment due day so statement cycles and reminders stay accurate.",
+        summary = "Set your card's monthly billing cycle close day and payment due day so statement cycles and in-app due-date markers on Calendar & Debts stay accurate.",
         bullets = listOf(
             "Statement Date (Billing Cycle Day): The day each month when your bank generates your credit card bill.",
             "Due Date: The last day to pay that statement balance without interest or late fees (usually 15-20 days after the statement date).",
@@ -792,7 +792,7 @@ enum class HelpTopic(
     INCLUDE_IN_NET_WORTH(
         category = HelpCategory.ACCOUNTS_ENVELOPES,
         title = "Include in Net Worth",
-        summary = "Control whether this account's balance is counted in your personal Net Worth and Liquid Cash totals.",
+        summary = "Control whether this account's balance is counted in your personal Net Worth and Liquid Cash (for Bank/Cash accounts).",
         bullets = listOf(
             "Keep ON for your own Bank, Cash, Cards, Investments, and Loans.",
             "Turn OFF for pass-through accounts, corporate reimbursement accounts, or someone else's account you manage.",
@@ -806,14 +806,14 @@ enum class HelpTopic(
     STEALTH_SCALING(
         category = HelpCategory.ACCOUNTS_ENVELOPES,
         title = "Stealth Display Percentage",
-        summary = "Optionally scale down how much of this income or account is displayed in public/overview views without changing real accounting.",
+        summary = "Optionally scale down how much of this income or account is displayed when Stealth Mode is ON without changing real accounting.",
         bullets = listOf(
             "100% shows the full real amount everywhere.",
-            "Lower values (e.g. 70%) only scale the visible display figure when privacy/stealth mode is active.",
+            "Lower values (e.g. 70%) only scale the visible figure when Stealth Mode is ON in Settings. The top-bar Privacy Eye independently masks numbers as ••••••.",
             "Real ledger balances, bank cash, and tax calculations always use 100% of the actual transaction."
         ),
         exampleBuilder = { f ->
-            "A ${f.formatExact(100000.0)} salary at 70% stealth displays ${f.formatExact(70000.0)} in masked views while crediting the full ${
+            "A ${f.formatExact(100000.0)} salary at 70% stealth displays ${f.formatExact(70000.0)} when Stealth Mode is ON while crediting the full ${
                 f.formatExact(
                     100000.0
                 )

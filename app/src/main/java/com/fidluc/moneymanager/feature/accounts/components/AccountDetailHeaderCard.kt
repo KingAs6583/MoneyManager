@@ -32,11 +32,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.feature.accounts.AccountDetailHeaderUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -52,6 +55,17 @@ internal fun AccountDetailHeaderCard(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     var isHeaderExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val effectivePct = headerState.account?.displayPercentage ?: 100.0
+    val isMasked = formatter.mode == PrivacyScalerMode.MASKED
+    val appliesStealthScaling = !isMasked &&
+            formatter.isStealthModeEnabled &&
+            effectivePct < 100.0 &&
+            !headerState.isPersonAccount &&
+            !headerState.isCreditCard &&
+            !headerState.isLoanAccount
+    val stealthFactor = if (appliesStealthScaling) effectivePct / 100.0 else 1.0
+    val stealthPrefix = if (appliesStealthScaling) "~" else ""
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -71,14 +85,14 @@ internal fun AccountDetailHeaderCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Opening: ${formatter.formatExact(headerState.openingBalance)}",
+                        text = "Opening: $stealthPrefix${formatter.formatExact(headerState.openingBalance * stealthFactor)}",
                         style = MaterialTheme.financialTypography.caption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false
                     )
                     Text(
-                        text = "Closing: ${formatter.formatExact(headerState.closingBalance)}",
+                        text = "Closing: $stealthPrefix${formatter.formatExact(headerState.closingBalance * stealthFactor)}",
                         style = MaterialTheme.financialTypography.caption,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -89,20 +103,23 @@ internal fun AccountDetailHeaderCard(
             }
             when {
                 headerState.isPersonAccount -> {
+                    val isPayable = headerState.account?.subType == AccountSubType.PAYABLE
+                    val receivableSigned =
+                        if (isPayable) -headerState.balance else headerState.balance
                     val positionLabel = when {
-                        headerState.balance > 0.0 -> "OWES YOU"
-                        headerState.balance < 0.0 -> "YOU OWE"
+                        receivableSigned > 0.005 -> "OWES YOU"
+                        receivableSigned < -0.005 -> "YOU OWE"
                         else -> "SETTLED IN FULL"
                     }
                     val positionColor = when {
-                        headerState.balance > 0.0 -> finColors.income
-                        headerState.balance < 0.0 -> finColors.expense
+                        receivableSigned > 0.005 -> finColors.income
+                        receivableSigned < -0.005 -> finColors.expense
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     CompactHeaderTitleRow(
                         label = positionLabel,
                         labelColor = positionColor,
-                        amountText = formatter.formatExact(abs(headerState.balance)),
+                        amountText = formatter.formatExact(abs(receivableSigned)),
                         amountColor = positionColor,
                         isExpanded = isHeaderExpanded,
                         onToggleExpand = { isHeaderExpanded = !isHeaderExpanded }
@@ -222,17 +239,11 @@ internal fun AccountDetailHeaderCard(
                 }
 
                 else -> {
-                    val effectivePct = headerState.account?.displayPercentage ?: 100.0
-                    val displayedBalance =
-                        if (formatter.isStealthModeEnabled && effectivePct < 100.0) {
-                            headerState.balance * (effectivePct / 100.0)
-                        } else {
-                            headerState.balance
-                        }
+                    val displayedBalance = headerState.balance * stealthFactor
                     CompactHeaderTitleRow(
                         label = "CURRENT BALANCE",
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        amountText = formatter.formatExact(displayedBalance),
+                        amountText = stealthPrefix + formatter.formatExact(displayedBalance),
                         amountColor = if (displayedBalance >= 0.0) finColors.income else finColors.expense,
                         isExpanded = isHeaderExpanded,
                         onToggleExpand = { isHeaderExpanded = !isHeaderExpanded }
@@ -298,7 +309,7 @@ private fun CompactHeaderTitleRow(
             color = labelColor,
             letterSpacing = 1.sp,
             maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Row(verticalAlignment = Alignment.CenterVertically) {

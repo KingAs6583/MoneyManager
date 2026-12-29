@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -35,13 +38,16 @@ import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 internal fun MoveToEnvelopeSheet(
     envelopes: List<EnvelopeEntity>,
     onDismiss: () -> Unit,
-    onConfirm: (envelopeId: Long, amount: Double, notes: String) -> Unit
+    onConfirm: (envelopeId: Long, amount: Double, notes: String) -> Unit,
+    isSaving: Boolean = false
 ) {
     var selectedEnvelopeId by remember { mutableLongStateOf(0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
-    MoneyManagerModalBottomSheet(onDismissRequest = onDismiss) {
+    MoneyManagerModalBottomSheet(
+        onDismissRequest = { if (!isSaving) onDismiss() }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -83,7 +89,8 @@ internal fun MoveToEnvelopeSheet(
             )
 
             val amountVal = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
-            val canConfirm = selectedEnvelopeId > 0L && amountVal > 0.0
+            val canConfirm =
+                !isSaving && selectedEnvelopeId > 0L && amountVal.isFinite() && amountVal > 0.0
 
             Button(
                 onClick = {
@@ -99,6 +106,14 @@ internal fun MoveToEnvelopeSheet(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text("Confirm Transfer", fontWeight = FontWeight.Bold)
             }
 
@@ -112,6 +127,7 @@ internal fun MoveToEnvelopeSheet(
 internal fun TransferToAccountSheet(
     otherAccounts: List<AccountEntity>,
     isCreditCardPayment: Boolean = false,
+    isSaving: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (accountId: Long, amount: Double, notes: String) -> Unit
 ) {
@@ -119,7 +135,9 @@ internal fun TransferToAccountSheet(
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
-    MoneyManagerModalBottomSheet(onDismissRequest = onDismiss) {
+    MoneyManagerModalBottomSheet(
+        onDismissRequest = { if (!isSaving) onDismiss() }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -162,7 +180,8 @@ internal fun TransferToAccountSheet(
             )
 
             val amountVal = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
-            val canConfirm = selectedTargetId > 0L && amountVal > 0.0
+            val canConfirm =
+                !isSaving && selectedTargetId > 0L && amountVal.isFinite() && amountVal > 0.0
 
             Button(
                 onClick = { onConfirm(selectedTargetId, amountVal, notesText) },
@@ -172,6 +191,14 @@ internal fun TransferToAccountSheet(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
                     if (isCreditCardPayment) "Pay Bill" else "Execute Transfer",
                     fontWeight = FontWeight.Bold

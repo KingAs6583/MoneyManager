@@ -101,7 +101,7 @@ fun InlineAccountCreationSheet(
     }
     var name by remember(initialName) { mutableStateOf(initialName) }
     var nameError by remember { mutableStateOf<String?>(null) }
-    var selectedOption by remember(availableOptions) {
+    var selectedOption by remember(availableOptions, initialSubType) {
         mutableStateOf(
             availableOptions.firstOrNull { it.subType == initialSubType }
                 ?: availableOptions[0]
@@ -109,6 +109,7 @@ fun InlineAccountCreationSheet(
     }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var initialBalanceText by remember { mutableStateOf(initialBalance) }
+    var balanceError by remember { mutableStateOf<String?>(null) }
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -236,9 +237,14 @@ fun InlineAccountCreationSheet(
             // Opening Balance
             MoneyManagerTextField(
                 value = initialBalanceText,
-                onValueChange = { initialBalanceText = it },
+                onValueChange = {
+                    initialBalanceText = it
+                    balanceError = null
+                },
                 label = "Opening Balance (Optional)",
                 placeholder = "0.00",
+                isError = balanceError != null,
+                supportingText = balanceError?.let { err -> { Text(err) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -252,7 +258,15 @@ fun InlineAccountCreationSheet(
                         nameError = "Account name is required"
                         return@Button
                     }
-                    val balance = initialBalanceText.toDoubleOrNull() ?: 0.0
+                    val balance = if (initialBalanceText.isBlank()) {
+                        0.0
+                    } else {
+                        initialBalanceText.toDoubleOrNull()
+                    }
+                    if (balance == null || !balance.isFinite() || balance < 0.0) {
+                        balanceError = "Enter a valid non-negative opening balance"
+                        return@Button
+                    }
                     onAccountCreated(
                         name.trim(),
                         selectedOption.type,

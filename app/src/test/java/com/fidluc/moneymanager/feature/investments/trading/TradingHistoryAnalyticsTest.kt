@@ -6,9 +6,6 @@ import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
-import com.fidluc.moneymanager.feature.investments.trading.components.TradingTimeframe
-import com.fidluc.moneymanager.feature.investments.trading.components.calculateTradingAnalytics
-import com.fidluc.moneymanager.feature.investments.trading.components.getTimeframeStartMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

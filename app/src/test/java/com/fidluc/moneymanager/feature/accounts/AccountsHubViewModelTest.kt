@@ -175,4 +175,143 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
             )
             assertNull(withTimeoutOrNull(100) { viewModel.userMessage.first() })
         }
+
+    @Test
+    fun createAccount_validatesBlankNameCreditCardDaysAndDisplayPercentage() =
+        runTest(testDispatcher) {
+            viewModel.createAccount(
+                name = "   ",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK,
+                initialBalance = 0.0
+            )
+            assertEquals("Account name cannot be blank", viewModel.userMessage.first())
+
+            viewModel.createAccount(
+                name = "Bad Card",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD,
+                initialBalance = 0.0,
+                billingCycleDay = 0,
+                paymentDueDay = 5
+            )
+            assertEquals(
+                "Statement date must be a day between 1 and 31",
+                viewModel.userMessage.first()
+            )
+
+            viewModel.createAccount(
+                name = "Bad Card Due",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.CREDIT_CARD,
+                initialBalance = 0.0,
+                billingCycleDay = 15,
+                paymentDueDay = 32
+            )
+            assertEquals(
+                "Due date must be a day between 1 and 31",
+                viewModel.userMessage.first()
+            )
+
+            viewModel.createAccount(
+                name = "Zero Stealth",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK,
+                initialBalance = 0.0,
+                displayPercentage = 0.0
+            )
+            assertEquals(
+                "Display percentage must be between 1 and 100",
+                viewModel.userMessage.first()
+            )
+        }
+
+    @Test
+    fun createCategory_rejectsArchivedParentTypeMismatchAndLevelThree() =
+        runTest(testDispatcher) {
+            val expenseParentId = accountRepository.createAccount(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+            val childId = accountRepository.createAccount(
+                name = "Cafes",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                parentId = expenseParentId
+            )
+
+            // Type mismatch
+            viewModel.createCategory(
+                name = "Bonus",
+                type = AccountType.INCOME,
+                parentId = expenseParentId
+            )
+            assertEquals(
+                "Subcategory type must match its parent category.",
+                viewModel.userMessage.first()
+            )
+
+            // Level 3 nesting
+            viewModel.createCategory(
+                name = "Espresso",
+                type = AccountType.EXPENSE,
+                parentId = childId
+            )
+            assertEquals(
+                "A subcategory cannot become a parent category (max 2 levels).",
+                viewModel.userMessage.first()
+            )
+
+            // Archived parent
+            val archivedParentId = accountRepository.createAccount(
+                name = "Old Travel",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+            accountRepository.archiveAccount(accountRepository.getAccountById(archivedParentId)!!)
+            viewModel.createCategory(
+                name = "Flights",
+                type = AccountType.EXPENSE,
+                parentId = archivedParentId
+            )
+            assertEquals(
+                "Selected parent category is unavailable or archived.",
+                viewModel.userMessage.first()
+            )
+
+            // Missing category on update
+            viewModel.updateCategory(
+                categoryId = 99999L,
+                name = "Missing",
+                type = AccountType.EXPENSE
+            )
+            assertEquals("Category not found.", viewModel.userMessage.first())
+        }
+
+    @Test
+    fun setOrUpdateOpeningBalance_newOpeningOnEditUsesStartOfTodayMinusOne() =
+        runTest(testDispatcher) {
+            val bankId = accountRepository.createAccount(
+                name = "ICICI",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+            val equityId = accountRepository.createAccount(
+                name = "Opening Balances Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+
+            transactionRepository.setOrUpdateOpeningBalance(
+                accountId = bankId,
+                amount = 5000.0,
+                openingEquityAccountId = equityId,
+                accountName = "ICICI",
+                accountType = AccountType.ASSET
+            )
+            val opening = transactionRepository.getOpeningBalanceTransaction(bankId)!!
+            val startOfToday = com.fidluc.moneymanager.core.utils.DateUtils.startOfTodayMillis()
+            assertEquals(startOfToday - 1L, opening.journal.timestamp)
+        }
 }

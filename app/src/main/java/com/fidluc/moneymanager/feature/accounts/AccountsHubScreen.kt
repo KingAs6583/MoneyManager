@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
@@ -51,7 +52,6 @@ import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
 import com.fidluc.moneymanager.feature.accounts.components.CategoriesTabContent
 import com.fidluc.moneymanager.feature.accounts.components.EnvelopesTabContent
-import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
 /**
@@ -96,7 +96,6 @@ fun AccountCategoryHubScreen(
     var showAddAccountSheet by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val finColors = MaterialTheme.financialColors
 
     val tabs = remember { listOf("Accounts", "Categories", "Envelopes") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
@@ -270,6 +269,7 @@ fun AccountCategoryHubScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }

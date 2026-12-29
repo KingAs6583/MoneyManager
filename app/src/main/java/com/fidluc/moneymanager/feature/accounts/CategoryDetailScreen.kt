@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,13 +82,22 @@ fun CategoryDetailScreen(
     onNavigateToEnvelopeRules: () -> Unit = {}
 ) {
     val summaryState by viewModel.summaryUiState.collectAsStateWithLifecycle()
-    val envelopeRulesState by viewModel.envelopeRulesUiState.collectAsStateWithLifecycle()
     val transactions by viewModel.transactionsUiState.collectAsStateWithLifecycle()
     val directTransactions by viewModel.directTransactionsUiState.collectAsStateWithLifecycle()
     val categoryAccountMap by viewModel.categoryAccountMap.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val subcategoryPalette = remember(finColors) {
+        listOf(
+            finColors.expense,
+            finColors.income,
+            finColors.walletBlue,
+            finColors.gold,
+            finColors.coral,
+            finColors.transfer
+        )
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
@@ -386,14 +396,7 @@ fun CategoryDetailScreen(
                     }
                 }
 
-                val palette = listOf(
-                    finColors.expense,
-                    finColors.income,
-                    finColors.walletBlue,
-                    finColors.gold,
-                    finColors.coral,
-                    finColors.transfer
-                )
+                val palette = subcategoryPalette
                 item {
                     Column(
                         modifier = Modifier
@@ -477,13 +480,15 @@ fun CategoryDetailScreen(
                                                         .size(8.dp)
                                                         .background(
                                                             segmentColor,
-                                                            androidx.compose.foundation.shape.CircleShape
+                                                            CircleShape
                                                         )
                                                 )
                                                 Text(
                                                     text = sub.name,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.SemiBold,
+                                                    maxLines = formatter.titleMaxLines,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
                                             }
@@ -528,7 +533,8 @@ fun CategoryDetailScreen(
 
             // Envelope Allocation Rules Section (For Income Categories like Salary)
             if (summaryState.isIncome) {
-                item {
+                item(key = "cat_envelope_rules") {
+                    val envelopeRulesState by viewModel.envelopeRulesUiState.collectAsStateWithLifecycle()
                     val rulesCount = envelopeRulesState.envelopeRules.size
                     FinanceCard(
                         modifier = Modifier
@@ -603,6 +609,18 @@ fun CategoryDetailScreen(
                             onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                         )
                     }
+                    if (transactions.size >= 500) {
+                        item(key = "cat_tx_limit_note") {
+                            Text(
+                                text = "Showing latest 500 transactions",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             } else if (directTransactions.isNotEmpty()) {
                 item {
@@ -624,6 +642,18 @@ fun CategoryDetailScreen(
                         onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
                         onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                     )
+                }
+                if (directTransactions.size >= 500) {
+                    item(key = "cat_direct_tx_limit_note") {
+                        Text(
+                            text = "Showing latest 500 transactions",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        )
+                    }
                 }
             }
 

@@ -30,6 +30,7 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.feature.accounts.AccountCategorySlice
 import com.fidluc.moneymanager.ui.theme.financialColors
+import java.util.Locale
 
 @Composable
 internal fun AccountTransactionsTab(
@@ -131,7 +132,11 @@ internal fun AccountCategorySlicesTab(
                 )
             }
 
-            items(slices, key = { "slice_${it.categoryId}" }) { slice ->
+            items(
+                items = slices,
+                key = { "slice_${it.categoryId}" },
+                contentType = { "category_slice" }
+            ) { slice ->
                 FinancialListItem(
                     title = slice.categoryName,
                     subtitle = "",
@@ -152,7 +157,11 @@ internal fun AccountCategorySlicesTab(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "%.1f%% of total account activity".format(slice.percentageOfTotal),
+                                text = String.format(
+                                    Locale.US,
+                                    "%.1f%% of total account activity",
+                                    slice.percentageOfTotal
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

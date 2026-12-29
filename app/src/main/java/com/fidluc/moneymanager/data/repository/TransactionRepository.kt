@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.data.repository
 
 import androidx.room.withTransaction
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toSentenceCase
 import com.fidluc.moneymanager.core.utils.toStandardizedName
@@ -824,7 +825,8 @@ class TransactionRepository(
                 accountId = accountId,
                 openingEquityAccountId = openingEquityAccountId,
                 accountName = accountName,
-                accountType = accountType
+                accountType = accountType,
+                timestamp = DateUtils.startOfTodayMillis() - 1L
             )
         }
     }

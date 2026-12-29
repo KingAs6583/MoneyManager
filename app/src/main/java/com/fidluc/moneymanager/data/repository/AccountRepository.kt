@@ -98,6 +98,15 @@ class AccountRepository(
             flowOf(emptyList())
         }
 
+    fun observeAccountAndChildrenIncludingArchived(accountId: Long): Flow<List<AccountEntity>> =
+        try {
+            accountDao.observeAccountAndChildrenIncludingArchived(accountId)
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
+
     fun observeAccountBalances(): Flow<List<AccountBalanceTuple>> =
         try {
             accountDao.observeAllAccountBalances()
@@ -227,11 +236,11 @@ class AccountRepository(
     }
 
     suspend fun restoreAccount(account: AccountEntity) = withContext(ioDispatcher) {
-        accountDao.updateAccount(
-            account.copy(
-                isActive = true,
-                updatedAt = System.currentTimeMillis()
-            )
+        val now = System.currentTimeMillis()
+        accountDao.restoreAccountHierarchy(
+            accountId = account.id,
+            parentId = account.parentId,
+            now = now
         )
     }
 

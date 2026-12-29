@@ -194,4 +194,16 @@ object DateUtils {
             set(java.util.Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
+
+    /**
+     * Returns local midnight (00:00:00.000) for the current calendar day.
+     */
+    fun startOfTodayMillis(): Long {
+        return java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
 }

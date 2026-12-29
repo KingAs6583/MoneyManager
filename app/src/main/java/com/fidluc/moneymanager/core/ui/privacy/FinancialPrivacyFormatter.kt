@@ -150,22 +150,28 @@ data class FinancialPrivacyFormatter(
      * Formats an amount based on the active [PrivacyScalerMode] and [currencySymbol].
      */
     fun format(amount: Double, currencySymbol: String = this.currencySymbol): String {
+        if (mode == PrivacyScalerMode.MASKED) {
+            return "$currencySymbol ••••••"
+        }
+        val safeAmount = if (!amount.isFinite() || amount == 0.0) 0.0 else amount
         return when (mode) {
             PrivacyScalerMode.NORMAL -> {
-                val formatted = formatCurrencyMagnitude(abs(amount))
-                if (amount < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
+                val formatted = formatCurrencyMagnitude(abs(safeAmount))
+                if (safeAmount < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
 
             PrivacyScalerMode.SCALE_10X -> {
-                val scaled = amount / 10.0
-                val formatted = formatCurrencyMagnitude(abs(scaled))
-                if (scaled < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
+                val scaled = safeAmount / 10.0
+                val normalized = if (scaled == 0.0) 0.0 else scaled
+                val formatted = formatCurrencyMagnitude(abs(normalized))
+                if (normalized < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
 
             PrivacyScalerMode.SCALE_100X -> {
-                val scaled = amount / 100.0
-                val formatted = formatCurrencyMagnitude(abs(scaled))
-                if (scaled < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
+                val scaled = safeAmount / 100.0
+                val normalized = if (scaled == 0.0) 0.0 else scaled
+                val formatted = formatCurrencyMagnitude(abs(normalized))
+                if (normalized < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
             }
 
             PrivacyScalerMode.MASKED -> {
@@ -193,14 +199,16 @@ data class FinancialPrivacyFormatter(
         if (mode == PrivacyScalerMode.MASKED) {
             return "$currencySymbol ••••••"
         }
+        val safeAmount = if (!amount.isFinite() || amount == 0.0) 0.0 else amount
         val effectiveAmount = when (mode) {
-            PrivacyScalerMode.NORMAL -> amount
-            PrivacyScalerMode.SCALE_10X -> amount / 10.0
-            PrivacyScalerMode.SCALE_100X -> amount / 100.0
-            PrivacyScalerMode.MASKED -> amount
+            PrivacyScalerMode.NORMAL -> safeAmount
+            PrivacyScalerMode.SCALE_10X -> safeAmount / 10.0
+            PrivacyScalerMode.SCALE_100X -> safeAmount / 100.0
+            PrivacyScalerMode.MASKED -> safeAmount
         }
-        val absVal = abs(effectiveAmount)
-        val prefix = if (effectiveAmount < 0) "-$currencySymbol" else currencySymbol
+        val normalized = if (effectiveAmount == 0.0) 0.0 else effectiveAmount
+        val absVal = abs(normalized)
+        val prefix = if (normalized < 0) "-$currencySymbol" else currencySymbol
 
         return when (numberScaleSystem) {
             NumberScaleSystem.INDIAN -> {

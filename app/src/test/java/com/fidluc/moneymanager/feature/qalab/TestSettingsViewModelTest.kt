@@ -104,16 +104,15 @@ class TestSettingsViewModelTest : BaseDatabaseTest() {
     @Test
     fun runLedgerParityAndEnvelopePoolAudits_passOnCleanDb() = runTest {
         viewModel.runLedgerParityAudit()
-        val ledgerAudit = viewModel.auditResultState.first { it != null }
-        assertNotNull(ledgerAudit)
-        assertTrue(ledgerAudit!!.passed)
+        val ledgerAudits = viewModel.auditResultsListState.first { it.isNotEmpty() }
+        assertTrue(ledgerAudits.last().passed)
         viewModel.qaControlsState.first { !it.isBusy }
 
         viewModel.clearStatusMessage()
         viewModel.runEnvelopePoolAudit()
         val status = viewModel.statusMessage.first { it != null }
         assertNotNull(status)
-        assertTrue(viewModel.auditResultState.value!!.passed)
+        assertTrue(viewModel.auditResultsListState.value.last().passed)
     }
 
     @Test

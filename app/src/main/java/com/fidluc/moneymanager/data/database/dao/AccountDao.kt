@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
@@ -67,6 +68,9 @@ interface AccountDao {
 
     @Query("SELECT * FROM accounts WHERE parent_id = :parentId AND is_active = 1 ORDER BY name ASC")
     fun observeSubAccounts(parentId: Long): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts WHERE id = :accountId OR parent_id = :accountId ORDER BY parent_id IS NOT NULL ASC, name ASC")
+    fun observeAccountAndChildrenIncludingArchived(accountId: Long): Flow<List<AccountEntity>>
 
     /**
      * Native SQLite aggregation for all active account balances without loading ledger records.
@@ -361,6 +365,29 @@ interface AccountDao {
 
     @Query("UPDATE accounts SET is_active = 0, updated_at = :now WHERE id = :accountId OR parent_id = :accountId")
     suspend fun archiveAccountWithChildren(accountId: Long, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE accounts SET is_active = 1, updated_at = :now WHERE id = :accountId OR parent_id = :accountId")
+    suspend fun restoreAccountWithChildren(accountId: Long, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE accounts SET is_active = 1, updated_at = :now WHERE id = :accountId AND is_active = 0")
+    suspend fun restoreSingleAccountIfArchived(
+        accountId: Long,
+        now: Long = System.currentTimeMillis()
+    )
+
+    @Transaction
+    suspend fun restoreAccountHierarchy(
+        accountId: Long,
+        parentId: Long?,
+        now: Long = System.currentTimeMillis()
+    ) {
+        if (parentId != null) {
+            restoreSingleAccountIfArchived(parentId, now)
+            restoreSingleAccountIfArchived(accountId, now)
+        } else {
+            restoreAccountWithChildren(accountId, now)
+        }
+    }
 
     @Query("UPDATE accounts SET default_envelope_id = NULL, updated_at = :updatedAt")
     suspend fun clearDefaultEnvelopes(updatedAt: Long = System.currentTimeMillis())

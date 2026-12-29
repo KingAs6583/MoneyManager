@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.accounts
 
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -7,6 +8,9 @@ import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
 import com.fidluc.moneymanager.data.database.model.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
 import java.util.Calendar
 
 enum class CategoryPeriodFilter(val label: String) {
@@ -31,6 +35,62 @@ internal object AccountHubMappers {
         return startCal.timeInMillis to endCal.timeInMillis
     }
 
+    fun buildAccountTree(
+        entities: List<AccountEntity>,
+        balances: List<AccountBalanceTuple>,
+        targetType: AccountType
+    ): List<AccountTreeNode> {
+        val balanceMap = HashMap<Long, Double>(balances.size)
+        for (b in balances) {
+            balanceMap[b.accountId] = b.currentBalance
+        }
+        val filtered = entities.filter { it.type == targetType }
+        val idSet = HashSet<Long>(filtered.size)
+        for (e in filtered) {
+            idSet.add(e.id)
+        }
+        val childrenByParent = HashMap<Long, MutableList<AccountEntity>>()
+        for (e in filtered) {
+            val pid = e.parentId
+            if (pid != null) {
+                childrenByParent.getOrPut(pid) { mutableListOf() }.add(e)
+            }
+        }
+
+        fun buildNode(entity: AccountEntity, ancestors: Set<Long>): AccountTreeNode {
+            val directBal = balanceMap[entity.id] ?: 0.0
+            val nextAncestors = ancestors + entity.id
+            val childEntities = childrenByParent[entity.id]
+            val childNodes = if (childEntities.isNullOrEmpty()) {
+                emptyList()
+            } else {
+                childEntities
+                    .filter { it.id !in nextAncestors }
+                    .map { child -> buildNode(child, nextAncestors) }
+            }
+            var totalGroupBal = directBal
+            for (child in childNodes) {
+                totalGroupBal += child.groupTotalBalance
+            }
+            return AccountTreeNode(
+                accountId = entity.id,
+                name = entity.name,
+                type = entity.type,
+                subType = entity.subType,
+                parentId = entity.parentId,
+                directBalance = directBal,
+                groupTotalBalance = totalGroupBal,
+                includeInNetWorth = entity.includeInNetWorth,
+                displayPercentage = entity.displayPercentage,
+                children = childNodes
+            )
+        }
+
+        return filtered
+            .filter { it.parentId == null || it.parentId !in idSet }
+            .map { root -> buildNode(root, emptySet()) }
+    }
+
     fun buildAccountsTabUiState(
         assets: List<AccountTreeNode>,
         liabilities: List<AccountTreeNode>,
@@ -38,7 +98,7 @@ internal object AccountHubMappers {
         creditUtilizations: List<CreditCardUtilizationTuple>,
         netWorth: Double,
         totalLiquidCash: Double,
-        query: String
+        query: String = ""
     ): AccountsTabUiState {
         var totalAssets = 0.0
         var totalLiabilities = 0.0
@@ -130,14 +190,58 @@ internal object AccountHubMappers {
             totalLoans = totalLoans,
             totalLent = totalLent,
             totalInvestments = totalInvestments,
-            bankAndCashAccounts = filteredBankAndCash,
-            creditCardAccounts = filteredCreditCards,
-            loanAndDebtAccounts = filteredLoans,
-            lentAccounts = filteredLent,
-            investmentAndOtherAccounts = filteredInvestments,
-            creditCardLimits = creditLimitMap,
-            allFinancialNodes = assets + liabilities,
+            bankAndCashAccounts = filteredBankAndCash.toImmutableList(),
+            creditCardAccounts = filteredCreditCards.toImmutableList(),
+            loanAndDebtAccounts = filteredLoans.toImmutableList(),
+            lentAccounts = filteredLent.toImmutableList(),
+            investmentAndOtherAccounts = filteredInvestments.toImmutableList(),
+            creditCardLimits = creditLimitMap.toImmutableMap(),
+            allFinancialNodes = (assets + liabilities).toImmutableList(),
             isLoading = false
+        )
+    }
+
+    fun filterAccountsTabUiState(
+        base: AccountsTabUiState,
+        query: String
+    ): AccountsTabUiState {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return base
+
+        fun matches(node: AccountTreeNode): Boolean =
+            node.name.contains(trimmed, ignoreCase = true) ||
+                    node.subType.name.replace("_", " ").contains(trimmed, ignoreCase = true) ||
+                    node.children.any { it.name.contains(trimmed, ignoreCase = true) }
+
+        fun filterAndSum(nodes: ImmutableList<AccountTreeNode>): Pair<ImmutableList<AccountTreeNode>, Double> {
+            val out = mutableListOf<AccountTreeNode>()
+            var sum = 0.0
+            for (node in nodes) {
+                if (matches(node)) {
+                    out.add(node)
+                    sum += node.directBalance
+                }
+            }
+            return out.toImmutableList() to sum
+        }
+
+        val (bank, totalCash) = filterAndSum(base.bankAndCashAccounts)
+        val (cards, totalDebt) = filterAndSum(base.creditCardAccounts)
+        val (loans, totalLoans) = filterAndSum(base.loanAndDebtAccounts)
+        val (lent, totalLent) = filterAndSum(base.lentAccounts)
+        val (inv, totalInv) = filterAndSum(base.investmentAndOtherAccounts)
+
+        return base.copy(
+            totalCash = totalCash,
+            totalDebt = totalDebt,
+            totalLoans = totalLoans,
+            totalLent = totalLent,
+            totalInvestments = totalInv,
+            bankAndCashAccounts = bank,
+            creditCardAccounts = cards,
+            loanAndDebtAccounts = loans,
+            lentAccounts = lent,
+            investmentAndOtherAccounts = inv
         )
     }
 
