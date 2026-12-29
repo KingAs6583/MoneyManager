@@ -1,10 +1,12 @@
 package com.fidluc.moneymanager.feature.envelopes
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -14,11 +16,16 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.domain.envelope.EnvelopeGoalMath
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -28,6 +35,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * ViewModel managing detailed financial state and transaction history
@@ -42,6 +50,7 @@ class EnvelopeDetailViewModel(
     private val debtLoanRepository: DebtLoanRepository? = null
 ) : ViewModel() {
 
+    @Immutable
     data class LinkedDebtInfo(
         val remainingPrincipal: Double,
         val annualInterestRatePct: Double,
@@ -95,7 +104,7 @@ class EnvelopeDetailViewModel(
             val createdAt = envelope?.createdAt ?: ninetyDaysAgo
             val windowStart = maxOf(ninetyDaysAgo, createdAt)
             val elapsedMonths =
-                ((now - windowStart).coerceAtLeast(0L) / (30.0 * 24.0 * 60.0 * 60.0 * 1000.0))
+                ((now - windowStart).coerceAtLeast(0L) / EnvelopeGoalMath.AVG_MS_PER_MONTH)
                     .coerceIn(1.0, 3.0)
             envelopeRepository.getEnvelopeInflowSince(envelopeId, windowStart) / elapsedMonths
         }
@@ -147,7 +156,7 @@ class EnvelopeDetailViewModel(
                 initialValue = emptyMap()
             )
 
-    val allAccounts: StateFlow<List<com.fidluc.moneymanager.data.database.entity.AccountEntity>> =
+    val allAccounts: StateFlow<List<AccountEntity>> =
         (accountRepository?.observeAllActiveAccounts() ?: flowOf(emptyList()))
             .stateIn(
                 scope = viewModelScope,
@@ -155,10 +164,11 @@ class EnvelopeDetailViewModel(
                 initialValue = emptyList()
             )
 
-    private val _backfillPreview =
-        kotlinx.coroutines.flow.MutableStateFlow<EnvelopeRepository.BackfillPreview?>(null)
+    private val _backfillPreview = MutableStateFlow<EnvelopeRepository.BackfillPreview?>(null)
     val backfillPreview: StateFlow<EnvelopeRepository.BackfillPreview?> = _backfillPreview
-    private var previewJob: kotlinx.coroutines.Job? = null
+    private val _isApplyingBackfill = MutableStateFlow(false)
+    val isApplyingBackfill: StateFlow<Boolean> = _isApplyingBackfill.asStateFlow()
+    private var previewJob: Job? = null
 
     fun clearBackfillPreview() {
         previewJob?.cancel()
@@ -188,7 +198,7 @@ class EnvelopeDetailViewModel(
                     value = value,
                     skipExistingLinked = skipExistingLinked
                 )
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _backfillPreview.value = null
@@ -207,6 +217,7 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
+        _isApplyingBackfill.value = true
         viewModelScope.launch {
             try {
                 envelopeRepository.applyBackfill(envelopeId, preview.rowsToInsert)
@@ -217,6 +228,7 @@ class EnvelopeDetailViewModel(
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Backfill failed")
             } finally {
+                _isApplyingBackfill.value = false
                 isMutationInFlight.set(false)
             }
         }
@@ -248,7 +260,7 @@ class EnvelopeDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
-    private val isMutationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val isMutationInFlight = AtomicBoolean(false)
 
     fun transferBetweenEnvelopes(
         fromEnvelopeId: Long,
@@ -283,12 +295,6 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("Amount must be greater than zero")
             return false
         }
-        if (com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount) >
-            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(unallocatedCash.value)
-        ) {
-            _userMessage.trySend("Amount exceeds available unallocated cash")
-            return false
-        }
         if (!isMutationInFlight.compareAndSet(false, true)) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
@@ -311,12 +317,8 @@ class EnvelopeDetailViewModel(
     }
 
     fun releaseToPool(amount: Double, notes: String): Boolean {
-        val currentBal = envelopeBalance.value?.currentBalance ?: 0.0
-        if (!amount.isFinite() || amount <= 0.0 ||
-            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount) >
-            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(currentBal)
-        ) {
-            _userMessage.trySend("Amount exceeds envelope balance")
+        if (!amount.isFinite() || amount <= 0.0) {
+            _userMessage.trySend("Amount must be greater than zero")
             return false
         }
         if (!isMutationInFlight.compareAndSet(false, true)) {

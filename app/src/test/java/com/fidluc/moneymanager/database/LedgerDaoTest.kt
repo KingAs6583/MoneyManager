@@ -208,14 +208,14 @@ class LedgerDaoTest : BaseDatabaseTest() {
 
         // Verify inserted
         assertEquals(2, ledgerDao.getLedgerEntriesByJournalId(journalId).size)
-        assertEquals(1, envelopeDao.observeEnvelopeTransactions(envelope).first().size)
+        assertEquals(1, envelopeDao.observeEnvelopeMovementLedger(envelope).first().size)
 
         // Delete journal entry
         ledgerDao.deleteTransaction(journalId)
 
         // Cascade verification: all legs and envelope transactions for that journal must be deleted
         assertTrue(ledgerDao.getLedgerEntriesByJournalId(journalId).isEmpty())
-        assertTrue(envelopeDao.observeEnvelopeTransactions(envelope).first().isEmpty())
+        assertTrue(envelopeDao.observeEnvelopeMovementLedger(envelope).first().isEmpty())
 
         // FTS search must no longer find the deleted transaction
         val searchResults = ledgerDao.searchTransactions("Headphones*").first()
@@ -430,7 +430,7 @@ class LedgerDaoTest : BaseDatabaseTest() {
         assertEquals(150.0, legs[1].amount, 0.001)
 
         // Verify envelope transaction replaced
-        val envTxs = envelopeDao.observeEnvelopeTransactions(envelope).first()
+        val envTxs = envelopeDao.observeEnvelopeMovementLedger(envelope).first()
         assertEquals(1, envTxs.size)
         assertEquals(-150.0, envTxs[0].amount, 0.001)
 

@@ -50,8 +50,11 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
+
+private val TRANSFER_QUICK_AMOUNTS = listOf(500.0, 1000.0, 2000.0)
 
 private enum class EnvelopePickerTarget {
     SOURCE,
@@ -76,16 +79,16 @@ fun InterEnvelopeTransferSheet(
     val defaultFrom = envelopes.firstOrNull { it.envelopeId == initialFromId }
         ?: envelopes.firstOrNull { !it.isProtected }
         ?: envelopes.first()
-    var fromEnvelope by remember { mutableStateOf(defaultFrom) }
-    var toEnvelope by remember {
-        mutableStateOf<EnvelopeBalanceTuple?>(
-            envelopes.firstOrNull { it.envelopeId == initialToId }
-        )
+    var fromEnvelopeId by remember { mutableStateOf(defaultFrom.envelopeId) }
+    var toEnvelopeId by remember {
+        mutableStateOf(envelopes.firstOrNull { it.envelopeId == initialToId }?.envelopeId)
     }
+    val fromEnvelope = envelopes.firstOrNull { it.envelopeId == fromEnvelopeId } ?: defaultFrom
+    val toEnvelope = toEnvelopeId?.let { id -> envelopes.firstOrNull { it.envelopeId == id } }
     var amountText by remember {
         mutableStateOf(
             if (initialAmount != null && initialAmount > 0.0) {
-                String.format(java.util.Locale.US, "%.2f", initialAmount)
+                FinancialMathUtils.formatEditableAmount(initialAmount)
             } else ""
         )
     }
@@ -94,13 +97,21 @@ fun InterEnvelopeTransferSheet(
     var pickingTarget by remember { mutableStateOf<EnvelopePickerTarget?>(null) }
     var pickerSearchQuery by remember { mutableStateOf("") }
 
-    val amount = amountText.toDoubleOrNull() ?: 0.0
+    val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() }
+    val amount = parsedAmount ?: 0.0
     val selectedTo = toEnvelope
-    val isValid = amount > 0.0 &&
+    val isExceedingBalance = parsedAmount != null &&
+            parsedAmount.isFinite() &&
+            parsedAmount > 0.0 &&
+            FinancialMathUtils.roundFiat(parsedAmount) >
+            FinancialMathUtils.roundFiat(fromEnvelope.currentBalance)
+    val isValid = parsedAmount != null &&
+            parsedAmount.isFinite() &&
+            parsedAmount > 0.0 &&
             selectedTo != null &&
             fromEnvelope.envelopeId != selectedTo.envelopeId &&
             !fromEnvelope.isProtected &&
-            amount <= fromEnvelope.currentBalance
+            !isExceedingBalance
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -240,9 +251,9 @@ fun InterEnvelopeTransferSheet(
                                         .fillMaxWidth()
                                         .clickable(enabled = !isDisabled) {
                                             if (isSource) {
-                                                fromEnvelope = env
+                                                fromEnvelopeId = env.envelopeId
                                             } else {
-                                                toEnvelope = env
+                                                toEnvelopeId = env.envelopeId
                                             }
                                             pickingTarget = null
                                             pickerSearchQuery = ""
@@ -391,9 +402,9 @@ fun InterEnvelopeTransferSheet(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    val prevFrom = fromEnvelope
-                                    fromEnvelope = currentTo
-                                    toEnvelope = prevFrom
+                                    val prevFromId = fromEnvelope.envelopeId
+                                    fromEnvelopeId = currentTo.envelopeId
+                                    toEnvelopeId = prevFromId
                                 },
                                 shape = RoundedCornerShape(20.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
@@ -469,6 +480,17 @@ fun InterEnvelopeTransferSheet(
                             value = amountText,
                             onValueChange = { amountText = it },
                             label = { Text("Transfer Amount (${formatter.currencySymbol})") },
+                            isError = isExceedingBalance,
+                            supportingText = if (isExceedingBalance) {
+                                {
+                                    Text(
+                                        text = "Exceeds available balance (${
+                                            formatter.formatExact(fromEnvelope.currentBalance)
+                                        })",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            } else null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -480,11 +502,21 @@ fun InterEnvelopeTransferSheet(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 val maxAmt = fromEnvelope.currentBalance
-                                val quickAmounts =
-                                    listOf(500.0, 1000.0, 2000.0).filter { it <= maxAmt }
+                                val currentVal =
+                                    parsedAmount?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+                                val canAddMore = FinancialMathUtils.roundFiat(currentVal) <
+                                        FinancialMathUtils.roundFiat(maxAmt)
+                                val quickAmounts = remember(maxAmt) {
+                                    TRANSFER_QUICK_AMOUNTS.filter { it <= maxAmt }
+                                }
                                 quickAmounts.forEach { qAmt ->
                                     OutlinedButton(
-                                        onClick = { amountText = qAmt.toLong().toString() },
+                                        onClick = {
+                                            val next = minOf(maxAmt, currentVal + qAmt)
+                                            amountText =
+                                                FinancialMathUtils.formatEditableAmount(next)
+                                        },
+                                        enabled = canAddMore,
                                         shape = RoundedCornerShape(8.dp),
                                         contentPadding = PaddingValues(
                                             horizontal = 8.dp,
@@ -500,8 +532,8 @@ fun InterEnvelopeTransferSheet(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        amountText = if (maxAmt % 1.0 == 0.0) maxAmt.toLong()
-                                            .toString() else "%.2f".format(maxAmt)
+                                        amountText =
+                                            FinancialMathUtils.formatEditableAmount(maxAmt)
                                     },
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(
@@ -547,8 +579,8 @@ fun InterEnvelopeTransferSheet(
 
                         Button(
                             onClick = {
-                                val dest = toEnvelope
-                                if (isValid && dest != null) {
+                                val dest = toEnvelope ?: return@Button
+                                if (isValid) {
                                     onConfirm(
                                         fromEnvelope.envelopeId,
                                         dest.envelopeId,

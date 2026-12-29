@@ -2,9 +2,21 @@ package com.fidluc.moneymanager.domain.envelope
 
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.model.EnvelopeType
+import com.fidluc.moneymanager.data.database.model.RolloverMode
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+
+@Immutable
+data class EnvelopeProgressMetrics(
+    val isSpending: Boolean,
+    val hasTarget: Boolean,
+    val hasCap: Boolean,
+    val progressPercent: Int,
+    val progressRatio: Float,
+    val label: String
+)
 
 @Immutable
 data class SavingsGoalMetrics(
@@ -52,7 +64,9 @@ data class ReserveFloorMetrics(
  */
 object EnvelopeGoalMath {
 
-    private const val AVG_MS_PER_MONTH = 30.4375 * 24.0 * 60.0 * 60.0 * 1000.0
+    const val AVG_MS_PER_MONTH = 30.4375 * 24.0 * 60.0 * 60.0 * 1000.0
+
+    private fun Double.finiteOrZero(): Double = if (isFinite()) this else 0.0
 
     fun computeSavingsGoalMetrics(
         balance: Double,
@@ -61,10 +75,12 @@ object EnvelopeGoalMath {
         avgMonthlyInflow: Double,
         nowMillis: Long = System.currentTimeMillis()
     ): SavingsGoalMetrics {
-        val safeTarget = max(0.0, targetAmount)
-        val remainingGap = FinancialMathUtils.roundFiat(max(0.0, safeTarget - balance))
+        val safeBalance = balance.finiteOrZero()
+        val safeTarget = max(0.0, targetAmount.finiteOrZero())
+        val safeInflow = avgMonthlyInflow.finiteOrZero()
+        val remainingGap = FinancialMathUtils.roundFiat(max(0.0, safeTarget - safeBalance))
         val progressPercent = if (safeTarget > 0.0) {
-            ((balance / safeTarget) * 100.0).toInt().coerceIn(0, 100)
+            ((safeBalance / safeTarget) * 100.0).toInt().coerceIn(0, 100)
         } else {
             0
         }
@@ -79,8 +95,8 @@ object EnvelopeGoalMath {
         }
 
         val estimatedCompletionMillis =
-            if (safeTarget > 0.0 && !isComplete && avgMonthlyInflow > 0.0) {
-            val monthsNeeded = ceil(remainingGap / avgMonthlyInflow)
+            if (safeTarget > 0.0 && !isComplete && safeInflow > 0.0) {
+                val monthsNeeded = ceil(remainingGap / safeInflow)
             nowMillis + (monthsNeeded * AVG_MS_PER_MONTH).toLong()
         } else {
             null
@@ -88,7 +104,7 @@ object EnvelopeGoalMath {
 
         return SavingsGoalMetrics(
             targetAmount = safeTarget,
-            currentBalance = balance,
+            currentBalance = safeBalance,
             remainingGap = remainingGap,
             progressPercent = progressPercent,
             requiredMonthlyContribution = requiredMonthly,
@@ -102,16 +118,17 @@ object EnvelopeGoalMath {
         accumulatedDepreciation: Double,
         purchaseCost: Double
     ): AssetReserveMetrics {
-        val safeDep = max(0.0, accumulatedDepreciation)
-        val safeCost = max(0.0, purchaseCost)
+        val safeBalance = reserveBalance.finiteOrZero()
+        val safeDep = max(0.0, accumulatedDepreciation.finiteOrZero())
+        val safeCost = max(0.0, purchaseCost.finiteOrZero())
         val prefundedPercent = if (safeCost > 0.0) {
-            ((reserveBalance / safeCost) * 100.0).toInt().coerceAtLeast(0)
+            ((safeBalance / safeCost) * 100.0).toInt().coerceAtLeast(0)
         } else {
             0
         }
-        val shortfall = FinancialMathUtils.roundFiat(max(0.0, safeDep - reserveBalance))
+        val shortfall = FinancialMathUtils.roundFiat(max(0.0, safeDep - safeBalance))
         return AssetReserveMetrics(
-            reserveBalance = reserveBalance,
+            reserveBalance = safeBalance,
             accumulatedDepreciation = safeDep,
             purchaseCost = safeCost,
             prefundedPercent = prefundedPercent,
@@ -126,8 +143,10 @@ object EnvelopeGoalMath {
         annualInterestRatePct: Double,
         emiAmount: Double?
     ): DebtPayoffMetrics {
-        val safePrincipal = max(0.0, remainingPrincipal)
-        val safeBalance = max(0.0, reserveBalance)
+        val safePrincipal = max(0.0, remainingPrincipal.finiteOrZero())
+        val safeBalance = max(0.0, reserveBalance.finiteOrZero())
+        val safeRate = max(0.0, annualInterestRatePct.finiteOrZero())
+        val safeEmi = emiAmount?.takeIf { it.isFinite() && it > 0.0 }
         val cappedApplicable = FinancialMathUtils.roundFiat(min(safeBalance, safePrincipal))
         val remainingGap = FinancialMathUtils.roundFiat(max(0.0, safePrincipal - safeBalance))
         val coveragePct = if (safePrincipal > 0.0) {
@@ -136,25 +155,25 @@ object EnvelopeGoalMath {
             100
         }
 
-        val estimatedInterestSaved = if (cappedApplicable > 0.0 && annualInterestRatePct > 0.0) {
-            val monthlyRate = (annualInterestRatePct / 100.0) / 12.0
-            if (emiAmount != null && emiAmount > safePrincipal * monthlyRate) {
-                val origMonths = computeRemainingMonths(safePrincipal, emiAmount, monthlyRate)
+        val estimatedInterestSaved = if (cappedApplicable > 0.0 && safeRate > 0.0) {
+            val monthlyRate = (safeRate / 100.0) / 12.0
+            if (safeEmi != null && safeEmi > safePrincipal * monthlyRate) {
+                val origMonths = computeRemainingMonths(safePrincipal, safeEmi, monthlyRate)
                 val newPrincipal = max(0.0, safePrincipal - cappedApplicable)
-                val newMonths = computeRemainingMonths(newPrincipal, emiAmount, monthlyRate)
-                val origInterest = max(0.0, origMonths * emiAmount - safePrincipal)
-                val newInterest = max(0.0, newMonths * emiAmount - newPrincipal)
+                val newMonths = computeRemainingMonths(newPrincipal, safeEmi, monthlyRate)
+                val origInterest = max(0.0, origMonths * safeEmi - safePrincipal)
+                val newInterest = max(0.0, newMonths * safeEmi - newPrincipal)
                 FinancialMathUtils.roundFiat(max(0.0, origInterest - newInterest))
             } else {
                 // Simple 1-year interest avoidance fallback when EMI is unknown
-                FinancialMathUtils.roundFiat(cappedApplicable * (annualInterestRatePct / 100.0))
+                FinancialMathUtils.roundFiat(cappedApplicable * (safeRate / 100.0))
             }
         } else {
             0.0
         }
 
         return DebtPayoffMetrics(
-            reserveBalance = reserveBalance,
+            reserveBalance = reserveBalance.finiteOrZero(),
             remainingPrincipal = safePrincipal,
             payoffCoveragePercent = coveragePct,
             remainingGap = remainingGap,
@@ -167,14 +186,58 @@ object EnvelopeGoalMath {
         reserveBalance: Double,
         floorAmount: Double
     ): ReserveFloorMetrics {
-        val safeFloor = max(0.0, floorAmount)
-        val delta = FinancialMathUtils.roundFiat(reserveBalance - safeFloor)
+        val safeBalance = reserveBalance.finiteOrZero()
+        val safeFloor = max(0.0, floorAmount.finiteOrZero())
+        val delta = FinancialMathUtils.roundFiat(safeBalance - safeFloor)
         return ReserveFloorMetrics(
-            reserveBalance = reserveBalance,
+            reserveBalance = safeBalance,
             floorAmount = safeFloor,
             bufferDelta = delta,
             hasFloor = safeFloor > 0.0,
             isAboveFloor = delta >= 0.0
+        )
+    }
+
+    fun computeEnvelopeProgress(
+        envelopeType: EnvelopeType,
+        rolloverMode: RolloverMode,
+        currentBalance: Double,
+        totalSpent: Double,
+        monthlyTarget: Double,
+        capAmount: Double
+    ): EnvelopeProgressMetrics {
+        val safeBalance = currentBalance.finiteOrZero()
+        val safeSpent = totalSpent.finiteOrZero()
+        val safeTarget = monthlyTarget.finiteOrZero()
+        val safeCap = capAmount.finiteOrZero()
+
+        val isSpending = envelopeType == EnvelopeType.SPENDING ||
+                rolloverMode == RolloverMode.SWEEP_TO_POOL
+        val hasTarget = safeTarget > 0.0
+        val hasCap = safeCap > 0.0
+        val ceiling = if (hasCap) safeCap else safeTarget
+
+        val progressPct = when {
+            isSpending && hasTarget -> ((safeSpent / safeTarget) * 100.0).toInt().coerceAtLeast(0)
+            !isSpending && ceiling > 0.0 -> ((safeBalance / ceiling) * 100.0).toInt()
+                .coerceAtLeast(0)
+
+            isSpending && hasCap -> ((safeBalance / safeCap) * 100.0).toInt().coerceAtLeast(0)
+            else -> 0
+        }
+        val progressRatio = (progressPct / 100f).coerceIn(0f, 1f)
+        val label = when {
+            isSpending && hasTarget -> "$progressPct% Spent"
+            !isSpending && ceiling > 0.0 -> "$progressPct% Accumulated"
+            else -> "$progressPct%"
+        }
+        return EnvelopeProgressMetrics(
+            isSpending = isSpending,
+            hasTarget = hasTarget,
+            hasCap = hasCap,
+            progressPercent = progressPct,
+            progressRatio = progressRatio,
+            label = label
         )
     }
 

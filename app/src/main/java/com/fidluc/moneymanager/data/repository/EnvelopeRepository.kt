@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.dao.BackfillCandidateLegTuple
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * Clean, lightweight repository for virtual envelopes, allocation rules, and inter-bucket transfers.
@@ -48,9 +50,6 @@ class EnvelopeRepository(
         withContext(ioDispatcher) {
             envelopeDao.getEnvelopeTransactionsByJournalId(journalId)
         }
-
-    fun observeActiveRules(): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeAllActiveRules().distinctUntilChanged()
 
     fun observeRulesForEnvelope(envelopeId: Long): Flow<List<EnvelopeRuleEntity>> =
         envelopeDao.observeRulesForEnvelope(envelopeId).distinctUntilChanged()
@@ -103,7 +102,7 @@ class EnvelopeRepository(
                 initialBalance = initialBalance
             )
         } catch (_: SQLiteConstraintException) {
-            throw IllegalArgumentException("An envelope with this name already exists.")
+            throw IllegalArgumentException("An envelope with this name already exists (including archived envelopes).")
         }
     }
 
@@ -125,7 +124,7 @@ class EnvelopeRepository(
             )
             envelopeDao.updateEnvelopeAndSyncAssetLink(updated)
         } catch (_: SQLiteConstraintException) {
-            throw IllegalArgumentException("An envelope with this name already exists.")
+            throw IllegalArgumentException("An envelope with this name already exists (including archived envelopes).")
         }
     }
 
@@ -153,7 +152,7 @@ class EnvelopeRepository(
         enforcePoolLimit: Boolean = true
     ): Long = withContext(ioDispatcher) {
         require(amount.isFinite() && amount > 0.0) { "Allocation amount must be positive: $amount" }
-        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount > 0.0) { "Allocation amount must be at least 0.01: $amount" }
         if (enforcePoolLimit) {
             envelopeDao.allocateFundsIfAvailable(
@@ -186,7 +185,7 @@ class EnvelopeRepository(
             require(amount.isFinite() && amount >= 0.0) {
                 "Allocation amount must be finite and non-negative: $amount"
             }
-            val rounded = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+            val rounded = FinancialMathUtils.roundFiat(amount)
             if (rounded > 0.0) {
                 val isSpillover = spilloverFlags.getOrNull(index) == true
                 val rowNotes = if (isSpillover) "$notes (Spillover)" else notes
@@ -215,7 +214,7 @@ class EnvelopeRepository(
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount.isFinite() && amount > 0.0) { "Release amount must be positive: $amount" }
-        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount > 0.0) { "Release amount must be at least 0.01: $amount" }
         envelopeDao.releaseToPoolIfAvailable(
             envelopeId = envelopeId,
@@ -252,7 +251,7 @@ class EnvelopeRepository(
         envelopeDao.observeEnvelopeMovementLedger(envelopeId, limit = limit).distinctUntilChanged()
 
     fun observeAllRules(): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeAllActiveRules().distinctUntilChanged()
+        envelopeDao.observeAllRules().distinctUntilChanged()
 
     suspend fun getRuleById(id: Long): EnvelopeRuleEntity? = withContext(ioDispatcher) {
         envelopeDao.getRuleById(id)
@@ -277,8 +276,8 @@ class EnvelopeRepository(
         )
         val remaining = (100.0 - existingSum).coerceAtLeast(0.0)
         if (existingSum + rule.allocationValue > 100.0 + 1e-6) {
-            val formattedRemaining = String.format(java.util.Locale.US, "%.2f%%", remaining)
-            val formattedExisting = String.format(java.util.Locale.US, "%.2f%%", existingSum)
+            val formattedRemaining = String.format(Locale.US, "%.2f%%", remaining)
+            val formattedExisting = String.format(Locale.US, "%.2f%%", existingSum)
             throw IllegalStateException(
                 "Total allocation exceeds 100% (already allocated: $formattedExisting, remaining: $formattedRemaining)."
             )
@@ -328,6 +327,7 @@ class EnvelopeRepository(
         skipExistingLinked: Boolean
     ): BackfillPreview = withContext(ioDispatcher) {
         require(value.isFinite() && value > 0.0) { "Amount / percentage must be positive." }
+        require(startTime <= endTime) { "Start date must be on or before end date." }
         val candidates = envelopeDao.getBackfillCandidateLegs(accountId, startTime, endTime)
             .filter { leg ->
                 when (leg.accountType) {
@@ -335,6 +335,7 @@ class EnvelopeRepository(
                     "EXPENSE" -> leg.entryType == "DEBIT"
                     "ASSET" -> if (isFill) leg.entryType == "DEBIT" else leg.entryType == "CREDIT"
                     "LIABILITY" -> if (isFill) leg.entryType == "CREDIT" else leg.entryType == "DEBIT"
+                    "EQUITY" -> false
                     else -> true
                 }
             }
@@ -370,11 +371,10 @@ class EnvelopeRepository(
             } else {
                 kotlin.math.abs(leg.amount) * (value / 100.0)
             }
-            val rounded = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(raw)
+            val rounded = FinancialMathUtils.roundFiat(raw)
             if (rounded <= 0.0) continue
             val signed = rounded * sign
-            totalDelta =
-                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(totalDelta + signed)
+            totalDelta = FinancialMathUtils.roundFiat(totalDelta + signed)
             val label = if (isFill) "Backfill credit" else "Backfill debit"
             val note = if (leg.description.isNotBlank()) "$label: ${leg.description}" else label
             rows.add(

@@ -222,4 +222,110 @@ class EnvelopeAllocationEngineTest {
         assertEquals(0.0, plan.totalAllocated, 0.001)
         assertEquals(50000.0, plan.unallocatedPoolCash, 0.001)
     }
+
+    @Test
+    fun nonFiniteAndNegativeIncome_returnSafeZeroedResult() {
+        val rules = listOf(
+            EnvelopeRuleEntity(
+                id = 1L,
+                envelopeId = 10L,
+                incomeCategoryId = 1L,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 50.0,
+                priority = 1
+            )
+        )
+        val envMap = mapOf(10L to EnvelopeEntity(id = 10L, name = "Bills"))
+
+        for (bad in listOf(
+            Double.NaN,
+            Double.POSITIVE_INFINITY,
+            Double.NEGATIVE_INFINITY,
+            -100.0,
+            0.0
+        )) {
+            val plan = EnvelopeAllocationEngine.calculateAllocations(bad, rules, envMap)
+            assertEquals(0.0, plan.totalIncome, 0.001)
+            assertEquals(0.0, plan.totalAllocated, 0.001)
+            assertEquals(0.0, plan.unallocatedPoolCash, 0.001)
+            assertEquals(0, plan.allocations.size)
+        }
+    }
+
+    @Test
+    fun threeDecimalIncome_roundsStartingCashWithoutDrift() {
+        val rules = listOf(
+            EnvelopeRuleEntity(
+                id = 1L,
+                envelopeId = 10L,
+                incomeCategoryId = 1L,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 50.0,
+                priority = 1
+            )
+        )
+        val envMap = mapOf(10L to EnvelopeEntity(id = 10L, name = "Bills"))
+
+        val plan = EnvelopeAllocationEngine.calculateAllocations(100.004, rules, envMap)
+        assertEquals(100.0, plan.totalIncome, 0.001)
+        assertEquals(50.0, plan.totalAllocated, 0.001)
+        assertEquals(50.0, plan.unallocatedPoolCash, 0.001)
+    }
+
+    @Test
+    fun spilloverTargetCapAndInactiveOrMissingRules_handledSafely() {
+        val rules = listOf(
+            EnvelopeRuleEntity(
+                id = 1L,
+                envelopeId = 1L,
+                incomeCategoryId = 1L,
+                ruleType = RuleType.FIXED_AMOUNT,
+                allocationValue = 5000.0,
+                priority = 1,
+                spilloverEnvelopeId = 2L
+            ),
+            EnvelopeRuleEntity(
+                id = 2L,
+                envelopeId = 1L,
+                incomeCategoryId = 1L,
+                ruleType = RuleType.FIXED_AMOUNT,
+                allocationValue = 999.0,
+                priority = 2,
+                isActive = false
+            ),
+            EnvelopeRuleEntity(
+                id = 3L,
+                envelopeId = 999L,
+                incomeCategoryId = 1L,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 20.0,
+                priority = 3
+            ),
+            EnvelopeRuleEntity(
+                id = 4L,
+                envelopeId = 1L,
+                incomeCategoryId = 1L,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = Double.NaN,
+                priority = 4
+            )
+        )
+        val envMap = mapOf(
+            1L to EnvelopeEntity(id = 1L, name = "Target", capAmount = 2000.0),
+            2L to EnvelopeEntity(id = 2L, name = "Spillover", capAmount = 1500.0)
+        )
+
+        val plan = EnvelopeAllocationEngine.calculateAllocations(
+            incomeAmount = 5000.0,
+            activeRules = rules,
+            envelopeMap = envMap,
+            currentBalances = mapOf(1L to 1000.0, 2L to 1000.0)
+        )
+        assertEquals(1, plan.allocations.size)
+        val alloc = plan.allocations.first()
+        assertEquals(1000.0, alloc.allocatedAmount, 0.001)
+        assertEquals(500.0, alloc.spilloverAmount, 0.001)
+        assertEquals(1500.0, plan.totalAllocated, 0.001)
+        assertEquals(3500.0, plan.unallocatedPoolCash, 0.001)
+    }
 }

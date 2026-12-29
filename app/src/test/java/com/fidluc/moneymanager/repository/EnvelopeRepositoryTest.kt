@@ -235,7 +235,7 @@ class EnvelopeRepositoryTest : BaseDatabaseTest() {
 
         envelopeRepository.deleteRule(envelopeRepository.getRuleById(ruleId)!!)
         assertNull(envelopeRepository.getRuleById(ruleId))
-        assertTrue(envelopeRepository.observeActiveRules().first().isEmpty())
+        assertTrue(envelopeRepository.observeAllRules().first().isEmpty())
     }
 
     @Test
@@ -661,5 +661,85 @@ class EnvelopeRepositoryTest : BaseDatabaseTest() {
         )
         assertEquals(1, drainPreview.matchedCount)
         assertEquals(-750.0, drainPreview.totalDelta, 0.001)
+    }
+
+    @Test
+    fun computeBackfillPreview_rejectsReversedDatesAndExcludesEquity() = runTest {
+        val envId = envelopeRepository.createEnvelope("Backfill Guard", "#3B82F6", "wallet")
+        var dateErr: IllegalArgumentException? = null
+        try {
+            envelopeRepository.computeBackfillPreview(
+                envelopeId = envId,
+                accountId = 1L,
+                startTime = 5_000L,
+                endTime = 1_000L,
+                isFill = true,
+                isFixedAmount = true,
+                value = 100.0,
+                skipExistingLinked = false
+            )
+        } catch (e: IllegalArgumentException) {
+            dateErr = e
+        }
+        assertNotNull(dateErr)
+
+        val equityId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Opening Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Main Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2_000L, description = "Opening"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 5_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = equityId,
+                    amount = 5_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        val preview = envelopeRepository.computeBackfillPreview(
+            envelopeId = envId,
+            accountId = equityId,
+            startTime = 0L,
+            endTime = 5_000L,
+            isFill = true,
+            isFixedAmount = false,
+            value = 100.0,
+            skipExistingLinked = false
+        )
+        assertEquals(0, preview.matchedCount)
+    }
+
+    @Test
+    fun createEnvelope_duplicateArchivedNameMentionsArchived() = runTest {
+        val id = envelopeRepository.createEnvelope("Travel Fund", "#3B82F6", "wallet")
+        val entity = envelopeRepository.getEnvelopeById(id)!!
+        envelopeRepository.archiveEnvelope(entity)
+
+        var err: IllegalArgumentException? = null
+        try {
+            envelopeRepository.createEnvelope("Travel Fund", "#3B82F6", "wallet")
+        } catch (e: IllegalArgumentException) {
+            err = e
+        }
+        assertNotNull(err)
+        assertTrue(err!!.message!!.contains("archived", ignoreCase = true))
     }
 }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -98,9 +99,9 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
             0.001
         )
 
-        // Over-funding rejected
+        // Over-funding rejected atomically by DAO
         viewModel.fundEnvelope(9_000.0, "Too much")
-        assertTrue(viewModel.userMessage.first().contains("exceeds", ignoreCase = true))
+        assertTrue(viewModel.userMessage.first().contains("Insufficient", ignoreCase = true))
 
         // Valid funding
         viewModel.fundEnvelope(2_000.0, "Top up")
@@ -120,9 +121,9 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
             0.001
         )
 
-        // Over-release rejected
+        // Over-release rejected atomically by DAO
         viewModel.releaseToPool(5_000.0, "Too high")
-        assertTrue(viewModel.userMessage.first().contains("exceeds", ignoreCase = true))
+        assertTrue(viewModel.userMessage.first().contains("Insufficient", ignoreCase = true))
 
         // Valid release
         viewModel.releaseToPool(500.0, "Back to pool")
@@ -199,8 +200,38 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
 
         viewModel.deleteManualMovement(manualId)
         assertTrue(viewModel.userMessage.first().contains("deleted", ignoreCase = true))
-        val txns = envelopeDao.observeEnvelopeTransactions(envId).first()
+        val txns = envelopeDao.observeEnvelopeMovementLedger(envId).first()
         assertTrue(txns.none { it.id == manualId })
         assertTrue(txns.any { it.id == linkedId })
+    }
+
+    @Test
+    fun fundAndRelease_rejectNonFiniteAndNonPositiveAmounts() = runTest {
+        for (bad in listOf(0.0, -50.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertFalse(viewModel.fundEnvelope(bad, "bad fund"))
+            assertTrue(
+                viewModel.userMessage.first().contains("greater than zero", ignoreCase = true)
+            )
+
+            assertFalse(viewModel.releaseToPool(bad, "bad release"))
+            assertTrue(
+                viewModel.userMessage.first().contains("greater than zero", ignoreCase = true)
+            )
+        }
+    }
+
+    @Test
+    fun computeBackfillPreview_reversedDatesEmitsErrorAndClearsPreview() = runTest {
+        viewModel.computeBackfillPreview(
+            accountId = 1L,
+            startTime = 5_000L,
+            endTime = 1_000L,
+            isFill = true,
+            isFixedAmount = true,
+            value = 100.0,
+            skipExistingLinked = true
+        )
+        assertTrue(viewModel.userMessage.first().contains("Start date", ignoreCase = true))
+        assertEquals(null, viewModel.backfillPreview.value)
     }
 }

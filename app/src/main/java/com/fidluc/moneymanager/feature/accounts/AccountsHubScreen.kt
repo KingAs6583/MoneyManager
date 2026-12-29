@@ -326,7 +326,12 @@ fun AccountCategoryHubScreen(
                                 },
                                 onNavigateToEditEnvelope = onNavigateToEditEnvelope,
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,
-                                onNavigateToEnvelopeRules = onNavigateToEnvelopeRules
+                                onNavigateToEnvelopeRules = onNavigateToEnvelopeRules,
+                                onShowMessage = { msg ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(msg)
+                                    }
+                                }
                             )
                         }
                     }

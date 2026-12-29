@@ -13,9 +13,6 @@ object FinancialMathUtils {
     private val currencyFormatThreadLocal = object : ThreadLocal<DecimalFormat>() {
         override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.00")
     }
-    private val cryptoOrUnitFormatThreadLocal = object : ThreadLocal<DecimalFormat>() {
-        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.0000")
-    }
 
     /**
      * Standard round-half-up utility to prevent IEEE 754 floating-point precision drifts.
@@ -30,6 +27,19 @@ object FinancialMathUtils {
      * Round fiat currency amount to standard 2 decimal places.
      */
     fun roundFiat(value: Double): Double = roundTo(value, 2)
+
+    /**
+     * Formats a numeric value for editable text inputs without grouping separators or locale commas.
+     * Returns an integer string for whole values and up to 2 decimals otherwise.
+     */
+    fun formatEditableAmount(value: Double): String {
+        val rounded = roundFiat(value)
+        return if (rounded % 1.0 == 0.0) {
+            rounded.toLong().toString()
+        } else {
+            formatFixed(rounded, 2)
+        }
+    }
 
     /**
      * Formats a financial amount with grouping separators and 2 decimal places.
@@ -81,130 +91,4 @@ object FinancialMathUtils {
         )
     }
 
-    /**
-     * Evaluates financial arithmetic expressions supporting +, -, ×, ÷, and financial % additions.
-     * Examples:
-     * - "1000 + 18%" -> 1180.0
-     * - "1000 - 10%" -> 900.0
-     * - "500 + 45 * 2" -> 590.0
-     */
-    fun evaluateExpression(expression: String): Double? {
-        val sanitized = expression
-            .replace("×", "*")
-            .replace("÷", "/")
-            .replace(",", "")
-            .replace(" ", "")
-            .trim()
-        if (sanitized.isEmpty()) return null
-
-        return try {
-            val parser = FinancialExpressionParser(sanitized)
-            val result = parser.parseExpression()
-            if (parser.hasNext() || result.isInfinite() || result.isNaN()) null else roundTo(
-                result,
-                2
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private class FinancialExpressionParser(private val input: String) {
-        private var pos = 0
-        private var lastWasPercent = false
-
-        fun hasNext(): Boolean = pos < input.length
-        private fun peek(): Char? = if (hasNext()) input[pos] else null
-        private fun next(): Char = input[pos++]
-
-        fun parseExpression(): Double {
-            var value = parseTerm()
-            while (hasNext()) {
-                when (peek()) {
-                    '+' -> {
-                        next()
-                        lastWasPercent = false
-                        val term = parseTerm()
-                        value = if (lastWasPercent) {
-                            value + (value * term)
-                        } else {
-                            value + term
-                        }
-                    }
-
-                    '-' -> {
-                        next()
-                        lastWasPercent = false
-                        val term = parseTerm()
-                        value = if (lastWasPercent) {
-                            value - (value * term)
-                        } else {
-                            value - term
-                        }
-                    }
-
-                    else -> return value
-                }
-            }
-            return value
-        }
-
-        private fun parseTerm(): Double {
-            var value = parseFactor()
-            while (hasNext()) {
-                when (peek()) {
-                    '*' -> {
-                        next()
-                        lastWasPercent = false
-                        value *= parseFactor()
-                    }
-
-                    '/' -> {
-                        next()
-                        lastWasPercent = false
-                        val divisor = parseFactor()
-                        if (divisor == 0.0) throw ArithmeticException("Divide by zero")
-                        value /= divisor
-                    }
-
-                    else -> return value
-                }
-            }
-            return value
-        }
-
-        private fun parseFactor(): Double {
-            if (!hasNext()) throw IllegalArgumentException("Unexpected end")
-            if (peek() == '+') {
-                next(); return parseFactor()
-            }
-            if (peek() == '-') {
-                next(); return -parseFactor()
-            }
-            if (peek() == '(') {
-                next()
-                val value = parseExpression()
-                if (peek() == ')') next()
-                return value
-            }
-
-            val start = pos
-            while (hasNext() && (peek()!!.isDigit() || peek() == '.')) {
-                next()
-            }
-            if (start == pos) throw IllegalArgumentException("Expected number")
-            var num = input.substring(start, pos).toDouble()
-
-            // Check if followed by %
-            if (hasNext() && peek() == '%') {
-                next()
-                lastWasPercent = true
-                num /= 100.0
-            } else {
-                lastWasPercent = false
-            }
-
-            return num
-        }
-    }
 }

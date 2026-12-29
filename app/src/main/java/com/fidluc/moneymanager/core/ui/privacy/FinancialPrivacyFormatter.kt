@@ -146,6 +146,17 @@ data class FinancialPrivacyFormatter(
         }
     }
 
+    private fun formatScaled(
+        value: Double,
+        divisor: Double,
+        currencySymbol: String
+    ): String {
+        val scaled = value / divisor
+        val normalized = if (!scaled.isFinite() || abs(scaled) < 0.005) 0.0 else scaled
+        val formatted = formatCurrencyMagnitude(abs(normalized))
+        return if (normalized < 0.0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
+    }
+
     /**
      * Formats an amount based on the active [PrivacyScalerMode] and [currencySymbol].
      */
@@ -155,28 +166,10 @@ data class FinancialPrivacyFormatter(
         }
         val safeAmount = if (!amount.isFinite() || amount == 0.0) 0.0 else amount
         return when (mode) {
-            PrivacyScalerMode.NORMAL -> {
-                val formatted = formatCurrencyMagnitude(abs(safeAmount))
-                if (safeAmount < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
-            }
-
-            PrivacyScalerMode.SCALE_10X -> {
-                val scaled = safeAmount / 10.0
-                val normalized = if (scaled == 0.0) 0.0 else scaled
-                val formatted = formatCurrencyMagnitude(abs(normalized))
-                if (normalized < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
-            }
-
-            PrivacyScalerMode.SCALE_100X -> {
-                val scaled = safeAmount / 100.0
-                val normalized = if (scaled == 0.0) 0.0 else scaled
-                val formatted = formatCurrencyMagnitude(abs(normalized))
-                if (normalized < 0) "-$currencySymbol$formatted" else "$currencySymbol$formatted"
-            }
-
-            PrivacyScalerMode.MASKED -> {
-                "$currencySymbol ••••••"
-            }
+            PrivacyScalerMode.NORMAL -> formatScaled(safeAmount, 1.0, currencySymbol)
+            PrivacyScalerMode.SCALE_10X -> formatScaled(safeAmount, 10.0, currencySymbol)
+            PrivacyScalerMode.SCALE_100X -> formatScaled(safeAmount, 100.0, currencySymbol)
+            PrivacyScalerMode.MASKED -> "$currencySymbol ••••••"
         }
     }
 

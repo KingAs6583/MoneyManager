@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -164,10 +165,10 @@ class CategoryDetailViewModelTest : BaseDatabaseTest() {
 
     @Test
     fun saveAllocationRule_rejectsInvalidPercentages() = runTest {
-        for (invalid in listOf(-1.0, 101.0, Double.NaN, Double.POSITIVE_INFINITY)) {
-            viewModel.saveAllocationRule(envId, invalid)
+        for (invalid in listOf(0.0, -1.0, 101.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertFalse(viewModel.saveAllocationRule(envId, invalid))
             assertEquals(
-                "Allocation percentage must be between 0 and 100.",
+                "Allocation percentage must be greater than 0 and at most 100.",
                 viewModel.userMessage.first()
             )
         }

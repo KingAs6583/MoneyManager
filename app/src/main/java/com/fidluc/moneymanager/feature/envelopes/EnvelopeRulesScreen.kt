@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -38,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +64,7 @@ import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
@@ -83,6 +87,7 @@ fun EnvelopeRulesScreen(
 ) {
     val categoryRulesItems by viewModel.categoryRulesItems.collectAsStateWithLifecycle()
     val envelopes by viewModel.envelopes.collectAsStateWithLifecycle()
+    val envelopeMap = remember(envelopes) { envelopes.associateBy { it.id } }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
@@ -182,7 +187,7 @@ fun EnvelopeRulesScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Informational Overview Banner
-            item {
+            item(key = "rules_info_banner", contentType = "info_banner") {
                 FinanceCard(contentPadding = 14.dp) {
                     Column {
                         Text(
@@ -204,7 +209,7 @@ fun EnvelopeRulesScreen(
             }
 
             if (categoryRulesItems.isEmpty()) {
-                item {
+                item(key = "rules_empty_state", contentType = "empty_state") {
                     EmptyStateView(
                         title = "No Income Categories Found",
                         subtitle = "Create an Income Category first (e.g. Salary, Trading) to attach allocation rules.",
@@ -212,11 +217,15 @@ fun EnvelopeRulesScreen(
                     )
                 }
             } else {
-                items(categoryRulesItems, key = { it.category.id }) { item ->
+                items(
+                    items = categoryRulesItems,
+                    key = { it.category.id },
+                    contentType = { "category_rules_card" }
+                ) { item ->
                     val isExpanded = expandedStates[item.category.id] ?: true
                     IncomeCategoryRulesCard(
                         categoryItem = item,
-                        envelopes = envelopes,
+                        envelopeMap = envelopeMap,
                         isExpanded = isExpanded,
                         onToggleExpand = { expandedStates[item.category.id] = !isExpanded },
                         onAddRuleClick = { onNavigateToCreateRule(item.category.id, null) },
@@ -240,7 +249,7 @@ fun EnvelopeRulesScreen(
 @Composable
 private fun IncomeCategoryRulesCard(
     categoryItem: IncomeCategoryRulesItem,
-    envelopes: List<EnvelopeEntity>,
+    envelopeMap: Map<Long, EnvelopeEntity>,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onAddRuleClick: () -> Unit,
@@ -278,7 +287,10 @@ private fun IncomeCategoryRulesCard(
                             text = categoryItem.category.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Surface(
                             shape = RoundedCornerShape(4.dp),
@@ -287,7 +299,7 @@ private fun IncomeCategoryRulesCard(
                             ) else MaterialTheme.colorScheme.surfaceVariant
                         ) {
                             Text(
-                                text = "${categoryItem.rules.size} rules",
+                                text = "${categoryItem.rules.size} ${if (categoryItem.rules.size == 1) "rule" else "rules"}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (categoryItem.rules.isNotEmpty()) finColors.walletBlue else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -300,10 +312,9 @@ private fun IncomeCategoryRulesCard(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (categoryItem.totalPercentage > 0.0) {
-                            val displayPct =
-                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                                    categoryItem.totalPercentage
-                                )
+                            val displayPct = FinancialMathUtils.roundFiat(
+                                categoryItem.totalPercentage
+                            )
                             Text(
                                 text = "Total Split: $displayPct%",
                                 fontSize = 11.sp,
@@ -336,7 +347,8 @@ private fun IncomeCategoryRulesCard(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (categoryItem.totalPercentage > 100.0) {
+                    val roundedPct = FinancialMathUtils.roundFiat(categoryItem.totalPercentage)
+                    if (categoryItem.totalPercentage > 100.0 + 1e-6 && roundedPct > 100.0) {
                         Surface(
                             color = finColors.coral.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(8.dp),
@@ -344,12 +356,8 @@ private fun IncomeCategoryRulesCard(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                         ) {
-                            val displayPct =
-                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                                    categoryItem.totalPercentage
-                                )
                             Text(
-                                text = "Warning: Total active percentage rules sum to $displayPct%. Allocations will be capped at remaining cash.",
+                                text = "Warning: Total active percentage rules sum to $roundedPct%. Allocations will be capped at remaining cash.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = finColors.coral,
                                 fontSize = 11.sp,
@@ -367,9 +375,9 @@ private fun IncomeCategoryRulesCard(
                         )
                     } else {
                         categoryItem.rules.forEach { rule ->
-                            val targetEnvelope = envelopes.find { it.id == rule.envelopeId }
+                            val targetEnvelope = envelopeMap[rule.envelopeId]
                             val spilloverEnvelope =
-                                rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
+                                rule.spilloverEnvelopeId?.let { spId -> envelopeMap[spId] }
 
                             RuleItemCard(
                                 rule = rule,
@@ -387,7 +395,7 @@ private fun IncomeCategoryRulesCard(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(32.dp)
+                            .heightIn(min = 40.dp)
                     ) {
                         Icon(
                             Icons.Default.Add,
@@ -398,7 +406,9 @@ private fun IncomeCategoryRulesCard(
                         Text(
                             "Add Rule for ${categoryItem.category.name}",
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -427,46 +437,57 @@ private fun RuleItemCard(
         onClick = onEditClick,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // 1. Leading Priority Badge (Fixed position, never clips)
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = if (rule.isActive) finColors.walletBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(28.dp)
+            // Row 1: Priority badge + full-width target envelope name (readable at 720p @ 1.5x)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "#${rule.priority}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (rule.isActive) finColors.walletBlue else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (rule.isActive) finColors.walletBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .widthIn(min = 28.dp)
+                        .heightIn(min = 28.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "#${rule.priority}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            color = if (rule.isActive) finColors.walletBlue else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-            }
 
-            // 2. Middle Content (Weight 1f)
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = targetEnvelope?.name ?: "Envelope #${rule.envelopeId}",
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (rule.isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (rule.isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
                 )
+            }
 
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            // Row 2: Allocation summary on left + Edit / Delete / Switch actions on right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when (rule.ruleType) {
                             RuleType.FIXED_AMOUNT -> "Fixed: ${formatter.format(rule.allocationValue)}"
@@ -487,46 +508,45 @@ private fun RuleItemCard(
                         )
                     }
                 }
-            }
 
-            // 3. Compact Right Actions: Edit + Delete buttons + Switch
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                IconButton(
-                    onClick = onEditClick,
-                    modifier = Modifier.size(40.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit Rule",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                    IconButton(
+                        onClick = onEditClick,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit Rule",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete Rule",
+                            tint = finColors.expense.copy(alpha = 0.8f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Switch(
+                        checked = rule.isActive,
+                        onCheckedChange = { onToggleActive() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.surface,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.scale(0.85f)
                     )
                 }
-
-                IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete Rule",
-                        tint = finColors.expense.copy(alpha = 0.8f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                Switch(
-                    checked = rule.isActive,
-                    onCheckedChange = { onToggleActive() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.surface,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    ),
-                    modifier = Modifier.scale(0.85f)
-                )
             }
         }
     }

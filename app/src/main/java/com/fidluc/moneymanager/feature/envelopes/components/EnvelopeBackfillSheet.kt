@@ -9,14 +9,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -24,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -36,14 +36,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -60,6 +64,7 @@ fun EnvelopeBackfillSheet(
     isProtected: Boolean,
     accounts: List<AccountEntity>,
     preview: EnvelopeRepository.BackfillPreview?,
+    isApplying: Boolean = false,
     onClearPreview: () -> Unit,
     onComputePreview: (
         accountId: Long,
@@ -92,14 +97,17 @@ fun EnvelopeBackfillSheet(
     var pickingStartDate by remember { mutableStateOf(false) }
     var pickingEndDate by remember { mutableStateOf(false) }
 
-    val parsedValue = valueText.toDoubleOrNull()
+    val parsedValue = remember(valueText) { valueText.toDoubleOrNull() }
+    val eligibleAccounts = remember(accounts) {
+        accounts.filter { it.type != AccountType.EQUITY }
+    }
     val canPreview = selectedAccount != null &&
             parsedValue != null && parsedValue.isFinite() && parsedValue > 0.0 &&
             startTime <= endTime &&
             (isFill || !isProtected)
 
     MoneyManagerModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isApplying) onDismiss() },
         sheetState = sheetState
     ) {
         Column(
@@ -116,14 +124,14 @@ fun EnvelopeBackfillSheet(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "One-time calculation for \"$envelopeName\" (no extra rule columns saved).",
+                text = "One-time calculation for \"$envelopeName\" — does not create a recurring rule.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             SearchableBottomSheetSelector(
                 label = "Match Category / Account",
-                items = accounts,
+                items = eligibleAccounts,
                 selectedItem = selectedAccount,
                 onSelect = { selectedAccount = it; onClearPreview() },
                 itemLabel = { "${it.name} (${it.type.name})" },
@@ -138,15 +146,27 @@ fun EnvelopeBackfillSheet(
             ) {
                 OutlinedButton(
                     onClick = { pickingStartDate = true },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                 ) {
-                    Text("From: ${DateUtils.formatDate(startTime, dateFormat)}", maxLines = 1)
+                    Text(
+                        text = "From: ${DateUtils.formatDate(startTime, dateFormat)}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
                     onClick = { pickingEndDate = true },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                 ) {
-                    Text("To: ${DateUtils.formatDate(endTime, dateFormat)}", maxLines = 1)
+                    Text(
+                        text = "To: ${DateUtils.formatDate(endTime, dateFormat)}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -247,14 +267,10 @@ fun EnvelopeBackfillSheet(
 
             if (preview != null) {
                 val exceedsPool = preview.totalDelta > 0.0 &&
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(preview.totalDelta) >
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                            unallocatedCash
-                        )
+                        FinancialMathUtils.roundFiat(preview.totalDelta) >
+                        FinancialMathUtils.roundFiat(unallocatedCash)
                 val exceedsBalance = preview.totalDelta < 0.0 &&
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                            currentBalance + preview.totalDelta
-                        ) < 0.0
+                        FinancialMathUtils.roundFiat(currentBalance + preview.totalDelta) < 0.0
                 HorizontalDivider()
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -324,12 +340,20 @@ fun EnvelopeBackfillSheet(
 
                 Button(
                     onClick = onApply,
-                    enabled = preview.matchedCount > 0 && !exceedsPool && !exceedsBalance,
+                    enabled = !isApplying && preview.matchedCount > 0 && !exceedsPool && !exceedsBalance,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
+                    if (isApplying) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                     Text(
                         text = "Apply Backfill (${preview.matchedCount} ${if (preview.matchedCount == 1) "entry" else "entries"})",
                         fontWeight = FontWeight.Bold
@@ -345,41 +369,33 @@ fun EnvelopeBackfillSheet(
         val state = rememberDatePickerState(
             initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(startTime)
         )
-        DatePickerDialog(
+        MoneyManagerDatePickerDialog(
+            state = state,
             onDismissRequest = { pickingStartDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let {
-                        startTime = DateUtils.utcPickerMillisToLocalStartOfDay(it)
-                        onClearPreview()
-                    }
-                    pickingStartDate = false
-                }) { Text("Set") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    pickingStartDate = false
-                }) { Text("Cancel") }
+            onConfirm = {
+                state.selectedDateMillis?.let {
+                    startTime = DateUtils.utcPickerMillisToLocalStartOfDay(it)
+                    onClearPreview()
+                }
+                pickingStartDate = false
             }
-        ) { DatePicker(state = state) }
+        )
     }
 
     if (pickingEndDate) {
         val state = rememberDatePickerState(
             initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(endTime)
         )
-        DatePickerDialog(
+        MoneyManagerDatePickerDialog(
+            state = state,
             onDismissRequest = { pickingEndDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let {
-                        endTime = DateUtils.utcPickerMillisToLocalEndOfDay(it)
-                        onClearPreview()
-                    }
-                    pickingEndDate = false
-                }) { Text("Set") }
-            },
-            dismissButton = { TextButton(onClick = { pickingEndDate = false }) { Text("Cancel") } }
-        ) { DatePicker(state = state) }
+            onConfirm = {
+                state.selectedDateMillis?.let {
+                    endTime = DateUtils.utcPickerMillisToLocalEndOfDay(it)
+                    onClearPreview()
+                }
+                pickingEndDate = false
+            }
+        )
     }
 }

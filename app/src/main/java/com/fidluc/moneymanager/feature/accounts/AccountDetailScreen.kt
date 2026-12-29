@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AmountNotesTransferSheet
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
@@ -59,8 +60,6 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.AccountCategorySlicesTab
 import com.fidluc.moneymanager.feature.accounts.components.AccountDetailHeaderCard
 import com.fidluc.moneymanager.feature.accounts.components.AccountTransactionsTab
-import com.fidluc.moneymanager.feature.accounts.components.MoveToEnvelopeSheet
-import com.fidluc.moneymanager.feature.accounts.components.TransferToAccountSheet
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -404,13 +403,22 @@ fun AccountDetailScreen(
     if (showEnvelopeTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
         val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
-        MoveToEnvelopeSheet(
-            envelopes = pickersState.activeEnvelopes,
+        AmountNotesTransferSheet(
+            title = "Move Money to Envelope",
+            selectorLabel = "Target Envelope",
+            items = pickersState.activeEnvelopes,
+            itemLabel = { it.name },
+            itemKey = { it.id },
+            searchPlaceholder = "Search envelope...",
+            selectorPlaceholder = "Select Envelope",
+            amountLabel = "Amount",
+            notesLabel = "Notes / Memo (Optional)",
+            confirmText = "Confirm Transfer",
             isSaving = isSaving,
             onDismiss = { showEnvelopeTransferSheet = false },
-            onConfirm = { envelopeId, amount, notes ->
+            onConfirm = { envelope, amount, notes ->
                 viewModel.transferToEnvelope(
-                    envelopeId = envelopeId,
+                    envelopeId = envelope.id,
                     amount = amount,
                     notes = notes,
                     onSuccess = { showEnvelopeTransferSheet = false }
@@ -423,14 +431,23 @@ fun AccountDetailScreen(
     if (showPayCardBillSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
         val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
-        TransferToAccountSheet(
-            otherAccounts = pickersState.payFromBankAccounts,
-            isCreditCardPayment = true,
+        AmountNotesTransferSheet(
+            title = "Pay Card Bill",
+            selectorLabel = "Pay From Account",
+            items = pickersState.payFromBankAccounts,
+            itemLabel = { it.name },
+            itemSecondaryLabel = { it.currency },
+            itemKey = { it.id },
+            searchPlaceholder = "Search bank or cash account...",
+            selectorPlaceholder = "Select Pay From Account",
+            amountLabel = "Payment Amount",
+            notesLabel = "Payment Memo (Optional)",
+            confirmText = "Pay Bill",
             isSaving = isSaving,
             onDismiss = { showPayCardBillSheet = false },
-            onConfirm = { targetId, amount, notes ->
+            onConfirm = { target, amount, notes ->
                 viewModel.payCreditCardBill(
-                    fromBankAccountId = targetId,
+                    fromBankAccountId = target.id,
                     amount = amount,
                     notes = notes,
                     onSuccess = { showPayCardBillSheet = false }
@@ -443,14 +460,23 @@ fun AccountDetailScreen(
     if (showAccountTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
         val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
-        TransferToAccountSheet(
-            otherAccounts = pickersState.otherAccounts,
-            isCreditCardPayment = false,
+        AmountNotesTransferSheet(
+            title = "Transfer to Another Account",
+            selectorLabel = "Destination Account",
+            items = pickersState.otherAccounts,
+            itemLabel = { it.name },
+            itemSecondaryLabel = { it.currency },
+            itemKey = { it.id },
+            searchPlaceholder = "Search destination account...",
+            selectorPlaceholder = "Select Destination Account",
+            amountLabel = "Transfer Amount",
+            notesLabel = "Transfer Memo (Optional)",
+            confirmText = "Execute Transfer",
             isSaving = isSaving,
             onDismiss = { showAccountTransferSheet = false },
-            onConfirm = { targetId, amount, notes ->
+            onConfirm = { target, amount, notes ->
                 viewModel.transferToAccount(
-                    targetAccountId = targetId,
+                    targetAccountId = target.id,
                     amount = amount,
                     notes = notes,
                     onSuccess = { showAccountTransferSheet = false }

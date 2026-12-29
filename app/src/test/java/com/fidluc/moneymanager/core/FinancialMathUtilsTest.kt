@@ -73,4 +73,14 @@ class FinancialMathUtilsTest {
         assertNull(FinancialMathUtils.evaluateExpression("abc"))
         assertNull(FinancialMathUtils.evaluateExpression("100 / 0"))
     }
+
+    @Test
+    fun formatEditableAmount_handlesWholeDecimalsRoundingAndNonFinite() {
+        assertEquals("1000", FinancialMathUtils.formatEditableAmount(1000.0))
+        assertEquals("1234.50", FinancialMathUtils.formatEditableAmount(1234.5))
+        assertEquals("100", FinancialMathUtils.formatEditableAmount(99.999))
+        assertEquals("0", FinancialMathUtils.formatEditableAmount(-0.0))
+        assertEquals("0", FinancialMathUtils.formatEditableAmount(Double.NaN))
+        assertEquals("0", FinancialMathUtils.formatEditableAmount(Double.POSITIVE_INFINITY))
+    }
 }

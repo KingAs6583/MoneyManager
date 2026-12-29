@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class SubcategoryShare(
     val accountId: Long,
@@ -126,7 +128,6 @@ class CategoryDetailViewModel(
     val selectedPeriod: StateFlow<CategoryPeriodScope> = _selectedPeriod.asStateFlow()
 
     private val _monthOffset = MutableStateFlow(initialMonthOffset.coerceAtMost(0))
-    val monthOffset: StateFlow<Int> = _monthOffset.asStateFlow()
 
     fun setFilterAccountId(accountId: Long?) {
         _selectedFilterAccountId.value = accountId
@@ -436,7 +437,7 @@ class CategoryDetailViewModel(
         )
 
     val envelopeRulesUiState: StateFlow<CategoryEnvelopeRulesUiState> = combine(
-        envelopeRepository.observeActiveRules(),
+        envelopeRepository.observeAllRules(),
         envelopeRepository.observeActiveEnvelopes()
     ) { rules, envelopes ->
         CategoryEnvelopeRulesUiState(
@@ -449,10 +450,17 @@ class CategoryDetailViewModel(
         initialValue = CategoryEnvelopeRulesUiState()
     )
 
-    fun saveAllocationRule(envelopeId: Long, percentage: Double) {
-        if (!percentage.isFinite() || percentage !in 0.0..100.0) {
-            _userMessage.trySend("Allocation percentage must be between 0 and 100.")
-            return
+    private val isSavingRule = AtomicBoolean(false)
+    private val inFlightRuleDeletes = Collections.synchronizedSet(mutableSetOf<Long>())
+
+    fun saveAllocationRule(envelopeId: Long, percentage: Double): Boolean {
+        if (!percentage.isFinite() || percentage <= 0.0 || percentage > 100.0) {
+            _userMessage.trySend("Allocation percentage must be greater than 0 and at most 100.")
+            return false
+        }
+        if (!isSavingRule.compareAndSet(false, true)) {
+            _userMessage.trySend("Another operation is in progress. Please try again.")
+            return false
         }
         viewModelScope.launch {
             try {
@@ -468,19 +476,29 @@ class CategoryDetailViewModel(
                 _userMessage.trySend("Envelope allocation rule saved.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to save rule")
+            } finally {
+                isSavingRule.set(false)
             }
         }
+        return true
     }
 
-    fun deleteRule(rule: EnvelopeRuleEntity) {
+    fun deleteRule(rule: EnvelopeRuleEntity): Boolean {
+        if (!inFlightRuleDeletes.add(rule.id)) {
+            _userMessage.trySend("This rule is currently being updated. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
                 envelopeRepository.deleteRule(rule)
                 _userMessage.trySend("Allocation rule removed.")
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete rule")
+            } finally {
+                inFlightRuleDeletes.remove(rule.id)
             }
         }
+        return true
     }
 
     companion object {

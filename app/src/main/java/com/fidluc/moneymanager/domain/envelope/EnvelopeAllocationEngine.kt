@@ -55,23 +55,29 @@ object EnvelopeAllocationEngine {
         envelopeMap: Map<Long, EnvelopeEntity>,
         currentBalances: Map<Long, Double> = emptyMap()
     ): IncomeAllocationResult {
-        if (incomeAmount <= 0.0 || activeRules.isEmpty()) {
+        if (!incomeAmount.isFinite() || incomeAmount <= 0.0 || activeRules.isEmpty()) {
+            val safeIncome = if (incomeAmount.isFinite() && incomeAmount > 0.0) {
+                FinancialMathUtils.roundTo(incomeAmount, 2)
+            } else {
+                0.0
+            }
             return IncomeAllocationResult(
-                totalIncome = max(0.0, incomeAmount),
+                totalIncome = safeIncome,
                 totalAllocated = 0.0,
-                unallocatedPoolCash = max(0.0, incomeAmount),
+                unallocatedPoolCash = safeIncome,
                 allocations = emptyList()
             )
         }
 
-        var remainingCash = FinancialMathUtils.roundTo(incomeAmount, 2)
+        val startingCash = FinancialMathUtils.roundTo(incomeAmount, 2)
+        var remainingCash = startingCash
         val calculatedAllocations = mutableListOf<CalculatedEnvelopeAllocation>()
 
         // Partition active rules into Fixed Amount and Percentage rules in a single pass
         val fixedRules = mutableListOf<EnvelopeRuleEntity>()
         val percentageRules = mutableListOf<EnvelopeRuleEntity>()
         for (rule in activeRules) {
-            if (!rule.isActive) continue
+            if (!rule.isActive || !rule.allocationValue.isFinite() || rule.allocationValue <= 0.0) continue
             if (rule.ruleType == RuleType.FIXED_AMOUNT) {
                 fixedRules.add(rule)
             } else if (rule.ruleType == RuleType.PERCENTAGE) {
@@ -185,11 +191,11 @@ object EnvelopeAllocationEngine {
             remainingCash = FinancialMathUtils.roundTo(remainingCash - actualConsumed, 2)
         }
 
-        val totalAllocated = FinancialMathUtils.roundTo(incomeAmount - remainingCash, 2)
+        val totalAllocated = FinancialMathUtils.roundTo(startingCash - remainingCash, 2)
         val unallocatedPool = FinancialMathUtils.roundTo(remainingCash, 2)
 
         return IncomeAllocationResult(
-            totalIncome = incomeAmount,
+            totalIncome = startingCash,
             totalAllocated = totalAllocated,
             unallocatedPoolCash = max(0.0, unallocatedPool),
             allocations = calculatedAllocations

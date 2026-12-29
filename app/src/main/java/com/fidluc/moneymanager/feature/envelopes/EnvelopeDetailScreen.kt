@@ -32,10 +32,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +54,11 @@ import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.domain.envelope.EnvelopeGoalMath
@@ -61,6 +68,7 @@ import com.fidluc.moneymanager.feature.envelopes.components.EnvelopeBackfillShee
 import com.fidluc.moneymanager.feature.envelopes.components.EnvelopeHeroCard
 import com.fidluc.moneymanager.feature.envelopes.components.EnvelopeMovementItem
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
 
 /**
  * Dedicated Full-Screen Envelope Drilldown Screen displaying detailed summary
@@ -93,8 +101,10 @@ fun EnvelopeDetailScreen(
     val unallocatedCash by viewModel.unallocatedCash.collectAsStateWithLifecycle()
     val allAccounts by viewModel.allAccounts.collectAsStateWithLifecycle()
     val backfillPreview by viewModel.backfillPreview.collectAsStateWithLifecycle()
+    val isApplyingBackfill by viewModel.isApplyingBackfill.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
@@ -111,9 +121,7 @@ fun EnvelopeDetailScreen(
 
     var showArchiveConfirmDialog by remember { mutableStateOf(false) }
     var pendingDeleteManualTx by remember {
-        mutableStateOf<com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem?>(
-            null
-        )
+        mutableStateOf<EnvelopeMovementLedgerItem?>(null)
     }
 
     LaunchedEffect(Unit) {
@@ -170,7 +178,16 @@ fun EnvelopeDetailScreen(
                                     icon = Icons.Filled.SwapHoriz,
                                     onClick = {
                                         showOverflowMenu = false
-                                        showTransferDialog = true
+                                        if (allEnvelopes.size < 2) {
+                                            snackbarScope.launch {
+                                                snackbarHostState.showSnackbar("Create at least two envelopes to transfer funds.")
+                                            }
+                                        } else {
+                                            transferInitialFromId = env.envelopeId
+                                            transferInitialToId = null
+                                            transferInitialAmount = null
+                                            showTransferDialog = true
+                                        }
                                     }
                                 )
                                 if (env.currentBalance > 0.0 && !env.isProtected) {
@@ -244,10 +261,16 @@ fun EnvelopeDetailScreen(
                             showFundDialog = true
                         },
                         onTransferClick = {
-                            transferInitialFromId = env.envelopeId
-                            transferInitialToId = null
-                            transferInitialAmount = null
-                            showTransferDialog = true
+                            if (allEnvelopes.size < 2) {
+                                snackbarScope.launch {
+                                    snackbarHostState.showSnackbar("Create at least two envelopes to transfer funds.")
+                                }
+                            } else {
+                                transferInitialFromId = env.envelopeId
+                                transferInitialToId = null
+                                transferInitialAmount = null
+                                showTransferDialog = true
+                            }
                         }
                     )
                 }
@@ -347,13 +370,16 @@ fun EnvelopeDetailScreen(
                                     )
                                 }
                                 metrics.estimatedCompletionMillis?.let { eta ->
+                                    val paceSuffix =
+                                        if (avgMonthlyInflow <= 0.0 && env.monthlyTarget > 0.0) {
+                                            " (at target pace)"
+                                        } else {
+                                            ""
+                                        }
                                     Text(
                                         text = "Est. done: ${
-                                            com.fidluc.moneymanager.core.utils.DateUtils.formatDate(
-                                                eta,
-                                                LocalDateFormat.current
-                                            )
-                                        }",
+                                            DateUtils.formatDate(eta, LocalDateFormat.current)
+                                        }$paceSuffix",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = finColors.walletBlue
                                     )
@@ -470,7 +496,9 @@ fun EnvelopeDetailScreen(
                                                 text = asset.assetName,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = "Cost: ${formatter.formatExact(asset.purchaseCost)}",
@@ -527,13 +555,9 @@ fun EnvelopeDetailScreen(
                     ) { rule ->
                         val catName = incomeCategoriesMap[rule.incomeCategoryId] ?: "Income Stream"
                         val valueLabel = if (rule.ruleType == RuleType.PERCENTAGE) {
-                            val pct =
-                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(rule.allocationValue)
+                            val pct = FinancialMathUtils.roundFiat(rule.allocationValue)
                             if (pct % 1.0 == 0.0) "${pct.toInt()}%" else "${
-                                com.fidluc.moneymanager.core.utils.formatFixed(
-                                    pct,
-                                    2
-                                ).trimEnd('0').trimEnd('.')
+                                formatFixed(pct, 2).trimEnd('0').trimEnd('.')
                             }%"
                         } else {
                             formatter.formatExact(rule.allocationValue)
@@ -552,6 +576,8 @@ fun EnvelopeDetailScreen(
                                     text = "$catName • Priority #${rule.priority}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
@@ -593,7 +619,7 @@ fun EnvelopeDetailScreen(
                         val journalId = tx.journalEntryId
                         val isManualOnly = journalId == null &&
                                 tx.transferToEnvelopeId == null &&
-                                tx.movementSource == com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity.SOURCE_MANUAL
+                                tx.movementSource == EnvelopeTransactionEntity.SOURCE_MANUAL
                         EnvelopeMovementItem(
                             transaction = tx,
                             onClick = if (journalId != null) {
@@ -616,7 +642,7 @@ fun EnvelopeDetailScreen(
     }
 
     // Modal Sheet: Inter-Envelope Transfer
-    if (showTransferDialog && allEnvelopes.isNotEmpty()) {
+    if (showTransferDialog && allEnvelopes.size >= 2) {
         InterEnvelopeTransferSheet(
             envelopes = allEnvelopes,
             initialFromId = transferInitialFromId,
@@ -686,6 +712,7 @@ fun EnvelopeDetailScreen(
             isProtected = env.isProtected,
             accounts = allAccounts,
             preview = backfillPreview,
+            isApplying = isApplyingBackfill,
             onClearPreview = { viewModel.clearBackfillPreview() },
             onComputePreview = { accountId, startTime, endTime, isFill, isFixedAmount, value, skipExisting ->
                 viewModel.computeBackfillPreview(

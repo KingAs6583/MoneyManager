@@ -85,18 +85,90 @@ class CreateEnvelopeRuleViewModelTest : BaseDatabaseTest() {
     }
 
     @Test
-    fun saveRule_coercesZeroPriorityToOneAndPersists() = runTest {
+    fun saveRule_rejectsZeroOrNegativePriority() = runTest {
         var succeeded = false
         viewModel.saveRule(salaryId, billsId, RuleType.PERCENTAGE, 40.0, 0, reserveId) {
             succeeded = true
         }
-        assertTrue(viewModel.userMessage.first().contains("created", ignoreCase = true))
-        assertTrue(succeeded)
+        assertTrue(
+            viewModel.userMessage.first()
+                .contains("Priority must be 1 or higher", ignoreCase = true)
+        )
+        assertFalse(succeeded)
+        assertTrue(envelopeRepo.observeAllRules().first().isEmpty())
 
-        val rule = envelopeRepo.observeAllRules().first().single()
-        assertEquals(1, rule.priority)
-        assertEquals(40.0, rule.allocationValue, 0.001)
-        assertEquals(reserveId, rule.spilloverEnvelopeId)
+        viewModel.saveRule(salaryId, billsId, RuleType.PERCENTAGE, 40.0, -3, reserveId) {
+            succeeded = true
+        }
+        assertTrue(
+            viewModel.userMessage.first()
+                .contains("Priority must be 1 or higher", ignoreCase = true)
+        )
+        assertFalse(succeeded)
+    }
+
+    @Test
+    fun saveRule_rejectsInvalidIdsAndNonFiniteValue() = runTest {
+        var called = false
+        viewModel.saveRule(0L, billsId, RuleType.PERCENTAGE, 20.0, 1, null) { called = true }
+        assertTrue(viewModel.userMessage.first().contains("income category", ignoreCase = true))
+        assertFalse(called)
+
+        viewModel.saveRule(salaryId, 0L, RuleType.PERCENTAGE, 20.0, 1, null) { called = true }
+        assertTrue(viewModel.userMessage.first().contains("target envelope", ignoreCase = true))
+        assertFalse(called)
+
+        viewModel.saveRule(salaryId, billsId, RuleType.PERCENTAGE, Double.NaN, 1, null) {
+            called = true
+        }
+        assertTrue(viewModel.userMessage.first().contains("finite", ignoreCase = true))
+        assertFalse(called)
+
+        viewModel.saveRule(
+            salaryId,
+            billsId,
+            RuleType.FIXED_AMOUNT,
+            Double.POSITIVE_INFINITY,
+            1,
+            null
+        ) {
+            called = true
+        }
+        assertTrue(viewModel.userMessage.first().contains("finite", ignoreCase = true))
+        assertFalse(called)
+    }
+
+    @Test
+    fun incomeCategories_excludesArchivedAndNonIncomeCategoryRows() = runTest {
+        val archivedId = accountRepo.createAccount(
+            "Old Salary",
+            AccountType.INCOME,
+            AccountSubType.INCOME_CATEGORY
+        )
+        accountRepo.archiveAccount(accountRepo.getAccountById(archivedId)!!)
+        accountRepo.createAccount(
+            "Income Group",
+            AccountType.INCOME,
+            AccountSubType.CAPITAL
+        )
+
+        val cats = viewModel.incomeCategories.first { it.isNotEmpty() }
+        assertEquals(listOf(salaryId), cats.map { it.id })
+    }
+
+    @Test
+    fun missingInitialRuleId_setsRuleNotFoundTrue() = runTest {
+        val missingVm = CreateEnvelopeRuleViewModel(
+            initialCategoryId = null,
+            initialRuleId = 999_999L,
+            envelopeRepository = envelopeRepo,
+            accountRepository = accountRepo
+        )
+        try {
+            assertTrue(missingVm.ruleNotFound.first { it })
+        } finally {
+            missingVm.viewModelScope.cancel()
+        }
     }
 
     @Test

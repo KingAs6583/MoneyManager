@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.core.utils.formatFixed
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -110,7 +110,7 @@ fun LiquidReconciliationHeroCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 0.8.sp,
+                            letterSpacing = 0.3.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -247,11 +247,7 @@ fun LiquidReconciliationHeroCard(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (unallocatedCash >= 0) {
-                                formatter.formatOverview(unallocatedCash)
-                            } else {
-                                "-${formatter.formatOverview(abs(unallocatedCash))}"
-                            },
+                            text = formatter.formatOverview(unallocatedCash),
                             style = MaterialTheme.financialTypography.medium,
                             fontWeight = FontWeight.Bold,
                             color = bufferContentColor,
@@ -260,7 +256,7 @@ fun LiquidReconciliationHeroCard(
                         )
                     }
                 }
-                if (onDistributeCashClick != null) {
+                if (onDistributeCashClick != null && unallocatedCash > 0.0) {
                     Surface(
                         onClick = onDistributeCashClick,
                         shape = RoundedCornerShape(8.dp),
@@ -379,6 +375,8 @@ fun LiquidReconciliationHeroCard(
     }
 }
 
+private val DISTRIBUTE_QUICK_AMOUNTS = listOf(500.0, 1000.0, 5000.0)
+
 /**
  * Interactive Modal Bottom Sheet to distribute unallocated free cash into virtual envelopes.
  */
@@ -388,7 +386,7 @@ fun DistributeFreeCashSheet(
     unallocatedCash: Double,
     envelopes: List<EnvelopeBalanceTuple>,
     onDismiss: () -> Unit,
-    onFundEnvelope: (envelopeId: Long, amount: Double, notes: String) -> Unit
+    onFundEnvelope: (envelopeId: Long, amount: Double, notes: String) -> Boolean
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -396,6 +394,16 @@ fun DistributeFreeCashSheet(
 
     var selectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
     var allocateAmountText by remember { mutableStateOf("") }
+
+    fun suggestedAmountFor(env: EnvelopeBalanceTuple): String {
+        if (unallocatedCash <= 0.0) return ""
+        val target = if (env.monthlyTarget > 0.0 && env.currentBalance < env.monthlyTarget) {
+            minOf(unallocatedCash, env.monthlyTarget - env.currentBalance)
+        } else {
+            minOf(unallocatedCash, 1000.0)
+        }
+        return FinancialMathUtils.formatEditableAmount(target)
+    }
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -472,10 +480,33 @@ fun DistributeFreeCashSheet(
 
                             Spacer(modifier = Modifier.height(6.dp))
 
+                            val parsedAmount = remember(allocateAmountText) {
+                                allocateAmountText.toDoubleOrNull()
+                            }
+                            val isExceedingPool = parsedAmount != null &&
+                                    parsedAmount.isFinite() &&
+                                    FinancialMathUtils.roundFiat(parsedAmount) >
+                                    FinancialMathUtils.roundFiat(max(0.0, unallocatedCash))
+                            val isAllocateAmountValid = parsedAmount != null &&
+                                    parsedAmount.isFinite() &&
+                                    parsedAmount > 0.0 &&
+                                    !isExceedingPool
+
                             OutlinedTextField(
                                 value = allocateAmountText,
                                 onValueChange = { allocateAmountText = it },
                                 label = { Text("Amount to Allocate") },
+                                isError = isExceedingPool,
+                                supportingText = if (isExceedingPool) {
+                                    {
+                                        Text(
+                                            text = "Exceeds free buffer (${
+                                                formatter.formatExact(max(0.0, unallocatedCash))
+                                            })",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                } else null,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -483,18 +514,29 @@ fun DistributeFreeCashSheet(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Quick fill chips
+                            // Quick fill chips (cumulative, clamped to available free buffer)
+                            val maxPool = max(0.0, unallocatedCash)
+                            val currentVal =
+                                parsedAmount?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                listOf(500.0, 1000.0, 5000.0).forEach { quickAmt ->
+                                DISTRIBUTE_QUICK_AMOUNTS.forEach { quickAmt ->
+                                    val canAdd = maxPool > 0.0 &&
+                                            FinancialMathUtils.roundFiat(currentVal) <
+                                            FinancialMathUtils.roundFiat(maxPool)
                                     Surface(
                                         onClick = {
-                                            allocateAmountText = quickAmt.toInt().toString()
+                                            if (canAdd) {
+                                                val next = minOf(maxPool, currentVal + quickAmt)
+                                                allocateAmountText =
+                                                    FinancialMathUtils.formatEditableAmount(next)
+                                            }
                                         },
                                         shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.surface,
+                                        color = if (canAdd) MaterialTheme.colorScheme.surface
+                                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .heightIn(min = 36.dp)
@@ -509,7 +551,11 @@ fun DistributeFreeCashSheet(
                                             Text(
                                                 text = "+${quickAmt.toInt()}",
                                                 fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (canAdd) MaterialTheme.colorScheme.onSurface
+                                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                                    alpha = 0.5f
+                                                )
                                             )
                                         }
                                     }
@@ -518,7 +564,10 @@ fun DistributeFreeCashSheet(
                                 if (unallocatedCash > 0) {
                                     Surface(
                                         onClick = {
-                                            allocateAmountText = formatFixed(unallocatedCash, 2)
+                                            allocateAmountText =
+                                                FinancialMathUtils.formatEditableAmount(
+                                                    unallocatedCash
+                                                )
                                         },
                                         shape = RoundedCornerShape(6.dp),
                                         color = finColors.incomeContainer.copy(alpha = 0.6f),
@@ -534,7 +583,7 @@ fun DistributeFreeCashSheet(
                                             )
                                         ) {
                                             Text(
-                                                text = "All Free Buffer",
+                                                text = "Max",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = finColors.onIncomeContainer,
@@ -548,18 +597,16 @@ fun DistributeFreeCashSheet(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            val isAllocateAmountValid = remember(allocateAmountText) {
-                                (allocateAmountText.toDoubleOrNull() ?: 0.0) > 0.0
-                            }
                             Button(
                                 onClick = {
-                                    val amt = allocateAmountText.toDoubleOrNull() ?: 0.0
-                                    if (amt > 0) {
+                                    val amt = parsedAmount ?: 0.0
+                                    if (isAllocateAmountValid &&
                                         onFundEnvelope(
                                             targetEnv.envelopeId,
                                             amt,
                                             "Allocated from free liquid cash"
                                         )
+                                    ) {
                                         selectedEnvelopeId = null
                                         allocateAmountText = ""
                                         onDismiss()
@@ -568,7 +615,9 @@ fun DistributeFreeCashSheet(
                                 enabled = isAllocateAmountValid,
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                             ) {
                                 Text("Fund Envelope", fontWeight = FontWeight.Bold)
                             }
@@ -594,7 +643,11 @@ fun DistributeFreeCashSheet(
                     .fillMaxWidth()
                     .heightIn(max = 280.dp)
             ) {
-                items(envelopes, key = { it.envelopeId }) { env ->
+                items(
+                    items = envelopes,
+                    key = { it.envelopeId },
+                    contentType = { "distribute_envelope_item" }
+                ) { env ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (selectedEnvelopeId == env.envelopeId) finColors.income.copy(
@@ -610,19 +663,8 @@ fun DistributeFreeCashSheet(
                             .fillMaxWidth()
                             .clickable {
                                 selectedEnvelopeId = env.envelopeId
-                                if (allocateAmountText.isBlank() && unallocatedCash > 0) {
-                                    allocateAmountText =
-                                        if (env.monthlyTarget > 0 && env.currentBalance < env.monthlyTarget) {
-                                            formatFixed(
-                                                minOf(
-                                                    unallocatedCash,
-                                                    env.monthlyTarget - env.currentBalance
-                                                ),
-                                                2
-                                            )
-                                        } else {
-                                            formatFixed(minOf(unallocatedCash, 1000.0), 2)
-                                        }
+                                if (allocateAmountText.isBlank() && unallocatedCash > 0.0) {
+                                    allocateAmountText = suggestedAmountFor(env)
                                 }
                             }
                     ) {
@@ -657,9 +699,8 @@ fun DistributeFreeCashSheet(
                             Button(
                                 onClick = {
                                     selectedEnvelopeId = env.envelopeId
-                                    if (unallocatedCash > 0) {
-                                        allocateAmountText =
-                                            formatFixed(minOf(unallocatedCash, 1000.0), 2)
+                                    if (unallocatedCash > 0.0) {
+                                        allocateAmountText = suggestedAmountFor(env)
                                     }
                                 },
                                 shape = RoundedCornerShape(6.dp),

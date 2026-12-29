@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
+import com.fidluc.moneymanager.domain.envelope.EnvelopeGoalMath
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
@@ -224,14 +227,32 @@ fun InteractiveEnvelopeCard(
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
-            // Progress Bar with Percentage or Flexible Budget indicator
-            val progress = if (envelope.monthlyTarget > 0.0) {
-                (envelope.currentBalance / envelope.monthlyTarget).coerceIn(0.0, 1.0).toFloat()
-            } else if (envelope.capAmount > 0.0) {
-                (envelope.currentBalance / envelope.capAmount).coerceIn(0.0, 1.0).toFloat()
-            } else 0f
+            // Progress Bar with Percentage or Flexible Budget indicator (aligned with EnvelopeHeroCard)
+            val progressMetrics = remember(
+                envelope.envelopeType,
+                envelope.rolloverMode,
+                envelope.currentBalance,
+                envelope.totalSpent,
+                envelope.monthlyTarget,
+                envelope.capAmount
+            ) {
+                EnvelopeGoalMath.computeEnvelopeProgress(
+                    envelopeType = envelope.envelopeType,
+                    rolloverMode = envelope.rolloverMode,
+                    currentBalance = envelope.currentBalance,
+                    totalSpent = envelope.totalSpent,
+                    monthlyTarget = envelope.monthlyTarget,
+                    capAmount = envelope.capAmount
+                )
+            }
+            val isSpending = progressMetrics.isSpending
+            val hasTarget = progressMetrics.hasTarget
+            val hasCap = progressMetrics.hasCap
+            val progressPct = progressMetrics.progressPercent
+            val progress = progressMetrics.progressRatio
+            val progressLabel = progressMetrics.label
 
-            if (envelope.monthlyTarget > 0.0 || envelope.capAmount > 0.0) {
+            if (hasTarget || hasCap) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -243,14 +264,20 @@ fun InteractiveEnvelopeCard(
                             .weight(1f)
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = if (envelope.currentBalance < 0) finColors.expense else finColors.walletBlue,
+                        color = when {
+                            envelope.currentBalance < 0.0 -> finColors.expense
+                            isSpending && hasTarget && progressPct > 100 -> finColors.expense
+                            else -> finColors.walletBlue
+                        },
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                     Text(
-                        text = "${(progress * 100).toInt()}%",
+                        text = progressLabel,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isSpending && hasTarget && progressPct > 100) finColors.expense
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -307,10 +334,18 @@ fun InteractiveEnvelopeCard(
                                 contentColor = finColors.onExpense
                             ),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 36.dp)
                         ) {
-                            Text("Cover Deficit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Cover Deficit",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     } else {
                         Button(
@@ -320,20 +355,36 @@ fun InteractiveEnvelopeCard(
                                 contentColor = finColors.onIncome
                             ),
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 36.dp)
                         ) {
-                            Text("Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Fund",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
                     OutlinedButton(
                         onClick = onTransferClick,
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                        modifier = Modifier.height(28.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 36.dp)
                     ) {
-                        Text("Move", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Move",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -341,7 +392,7 @@ fun InteractiveEnvelopeCard(
                     Box {
                         IconButton(
                             onClick = { menuExpanded = true },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 Icons.Default.MoreVert,

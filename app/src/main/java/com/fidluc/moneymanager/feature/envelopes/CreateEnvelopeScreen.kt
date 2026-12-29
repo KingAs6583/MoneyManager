@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.envelopes
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -59,6 +63,7 @@ import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
@@ -83,6 +88,7 @@ fun CreateEnvelopeScreen(
 ) {
     val envelopesUiState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
     val allAccounts by viewModel.allAccounts.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val availableUnallocated = envelopesUiState.unallocatedCash
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
@@ -419,32 +425,38 @@ fun CreateEnvelopeScreen(
             }
 
             // Initial Balance (Only visible when creating a new envelope)
+            val parsedInitBal = remember(initialBalanceText) {
+                if (initialBalanceText.isBlank()) 0.0 else initialBalanceText.toDoubleOrNull()
+            }
+            val isInitBalInvalid = initialBalanceText.isNotBlank() &&
+                    (parsedInitBal == null || !parsedInitBal.isFinite() || parsedInitBal < 0.0)
+            val isInitBalExceeding = parsedInitBal != null &&
+                    parsedInitBal.isFinite() &&
+                    parsedInitBal > 0.0 &&
+                    FinancialMathUtils.roundFiat(parsedInitBal) >
+                    FinancialMathUtils.roundFiat(availableUnallocated)
             if (!isEditMode) {
-                val initBal = initialBalanceText.toDoubleOrNull() ?: 0.0
-                val isExceeding = availableUnallocated in 0.0..<initBal
+                val hasInitError = isInitBalInvalid || isInitBalExceeding
                 MoneyManagerTextField(
                     value = initialBalanceText,
                     onValueChange = { initialBalanceText = it },
                     label = "Starting Balance Allocation (${formatter.currencySymbol}) (Optional)",
                     placeholder = "Initial amount",
-                    isError = isExceeding,
+                    isError = hasInitError,
                     supportingText = {
                         Text(
-                            text = if (isExceeding) {
-                                "Exceeds available unallocated cash (${
-                                    formatter.formatOverview(
-                                        availableUnallocated
-                                    )
+                            text = when {
+                                isInitBalInvalid -> "Enter a valid non-negative opening allocation"
+                                isInitBalExceeding -> "Exceeds available unallocated cash (${
+                                    formatter.formatOverview(availableUnallocated)
                                 })"
-                            } else {
-                                "Available in unallocated cash: ${
-                                    formatter.formatOverview(
-                                        availableUnallocated
-                                    )
+
+                                else -> "Available in unallocated cash: ${
+                                    formatter.formatOverview(availableUnallocated)
                                 }"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isExceeding) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (hasInitError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -468,7 +480,7 @@ fun CreateEnvelopeScreen(
                     compact = true
                 )
             }
-            androidx.compose.foundation.layout.FlowRow(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -596,14 +608,24 @@ fun CreateEnvelopeScreen(
                         )
                     }
                 },
-                enabled = isEditPrefillReady && name.isNotBlank() && (isEditMode || initialBalanceText.isBlank() || (initialBalanceText.toDoubleOrNull()
-                    ?.let { it.isFinite() && it >= 0.0 && it <= availableUnallocated } == true)),
+                enabled = !isSaving &&
+                        isEditPrefillReady &&
+                        name.isNotBlank() &&
+                        (isEditMode || (!isInitBalInvalid && !isInitBalExceeding)),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 50.dp)
             ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
                     if (isEditMode) "Save Changes" else "Create Envelope",
                     fontWeight = FontWeight.Bold

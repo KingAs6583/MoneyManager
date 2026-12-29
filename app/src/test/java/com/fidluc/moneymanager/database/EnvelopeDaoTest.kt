@@ -325,7 +325,7 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
         val archivedFunded = envelopeDao.getEnvelopeById(fundedId)
         assertTrue(archivedFunded!!.isArchived)
         assertEquals(0.0, envelopeDao.getEnvelopeBalanceSync(fundedId), 0.001)
-        val fundedTxns = envelopeDao.observeEnvelopeTransactions(fundedId).first()
+        val fundedTxns = envelopeDao.observeEnvelopeMovementLedger(fundedId).first()
         val releaseTxn = fundedTxns.firstOrNull { it.notes == "Auto-released on archive" }
         org.junit.Assert.assertNotNull(releaseTxn)
         assertEquals(-1500.0, releaseTxn!!.amount, 0.001)
@@ -341,7 +341,7 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
 
         val archivedEmpty = envelopeDao.getEnvelopeById(emptyId)
         assertTrue(archivedEmpty!!.isArchived)
-        assertTrue(envelopeDao.observeEnvelopeTransactions(emptyId).first().isEmpty())
+        assertTrue(envelopeDao.observeEnvelopeMovementLedger(emptyId).first().isEmpty())
     }
 
     @Test
@@ -784,6 +784,122 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
         }
         assertNotNull(thrown)
         assertTrue(thrown!!.message!!.contains("archived", ignoreCase = true))
+    }
+
+    @Test
+    fun transferBetweenEnvelopes_guardsInsufficientBalanceArchivedAndMissing() = runTest {
+        val envA = envelopeDao.insertEnvelope(
+            EnvelopeEntity(name = "Active A", colorHex = "#06423B", iconName = "wallet")
+        )
+        val envB = envelopeDao.insertEnvelope(
+            EnvelopeEntity(name = "Active B", colorHex = "#10B981", iconName = "wallet")
+        )
+        val envArchived = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Archived Dest",
+                colorHex = "#9CA3AF",
+                iconName = "archive",
+                isArchived = true
+            )
+        )
+        envelopeDao.insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(envelopeId = envA, amount = 500.0, timestamp = 1_000L)
+        )
+
+        // Insufficient balance
+        var insufficient: IllegalStateException? = null
+        try {
+            envelopeDao.transferBetweenEnvelopes(envA, envB, 600.0)
+        } catch (e: IllegalStateException) {
+            insufficient = e
+        }
+        assertNotNull(insufficient)
+        assertTrue(insufficient!!.message!!.contains("Insufficient", ignoreCase = true))
+
+        // Archived destination
+        var archivedErr: IllegalStateException? = null
+        try {
+            envelopeDao.transferBetweenEnvelopes(envA, envArchived, 100.0)
+        } catch (e: IllegalStateException) {
+            archivedErr = e
+        }
+        assertNotNull(archivedErr)
+        assertTrue(archivedErr!!.message!!.contains("archived", ignoreCase = true))
+
+        // Missing envelope
+        var missingErr: IllegalArgumentException? = null
+        try {
+            envelopeDao.transferBetweenEnvelopes(envA, 999_999L, 100.0)
+        } catch (e: IllegalArgumentException) {
+            missingErr = e
+        }
+        assertNotNull(missingErr)
+    }
+
+    @Test
+    fun allocateFundsIfAvailable_rejectsArchivedAndMissingEnvelope() = runTest {
+        val archivedId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(
+                name = "Archived Pool Target",
+                colorHex = "#9CA3AF",
+                iconName = "archive",
+                isArchived = true
+            )
+        )
+        var archivedErr: IllegalStateException? = null
+        try {
+            envelopeDao.allocateFundsIfAvailable(archivedId, 50.0, "test")
+        } catch (e: IllegalStateException) {
+            archivedErr = e
+        }
+        assertNotNull(archivedErr)
+        assertTrue(archivedErr!!.message!!.contains("archived", ignoreCase = true))
+
+        var missingErr: IllegalArgumentException? = null
+        try {
+            envelopeDao.allocateFundsIfAvailable(999_999L, 50.0, "test")
+        } catch (e: IllegalArgumentException) {
+            missingErr = e
+        }
+        assertNotNull(missingErr)
+    }
+
+    @Test
+    fun saveRuleAtomic_upsertsExistingActiveRuleForSameCategoryAndEnvelope() = runTest {
+        val incomeId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bonus",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val envId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(name = "Goals", colorHex = "#06423B", iconName = "wallet")
+        )
+        val firstId = envelopeDao.saveRuleAtomic(
+            EnvelopeRuleEntity(
+                incomeCategoryId = incomeId,
+                envelopeId = envId,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 40.0,
+                priority = 1
+            )
+        ) { _, _ -> }
+        val secondId = envelopeDao.saveRuleAtomic(
+            EnvelopeRuleEntity(
+                incomeCategoryId = incomeId,
+                envelopeId = envId,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 65.0,
+                priority = 2
+            )
+        ) { _, _ -> }
+
+        assertEquals(firstId, secondId)
+        val saved = envelopeDao.getRuleById(firstId)
+        assertNotNull(saved)
+        assertEquals(65.0, saved!!.allocationValue, 0.001)
+        assertEquals(2, saved.priority)
     }
 }
 

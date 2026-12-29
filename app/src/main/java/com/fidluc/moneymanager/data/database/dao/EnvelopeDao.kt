@@ -32,9 +32,6 @@ interface EnvelopeDao {
     @Update
     suspend fun updateEnvelope(envelope: EnvelopeEntity)
 
-    @Delete
-    suspend fun deleteEnvelope(envelope: EnvelopeEntity)
-
     @Query("SELECT * FROM envelopes WHERE id = :id LIMIT 1")
     suspend fun getEnvelopeById(id: Long): EnvelopeEntity?
 
@@ -73,13 +70,13 @@ interface EnvelopeDao {
     fun observeRulesForEnvelope(envelopeId: Long): Flow<List<EnvelopeRuleEntity>>
 
     @Query("SELECT * FROM envelope_rules WHERE income_category_id = :categoryId AND is_active = 1 ORDER BY priority ASC")
-    fun observeRulesForIncomeCategory(categoryId: Long): Flow<List<EnvelopeRuleEntity>>
-
-    @Query("SELECT * FROM envelope_rules WHERE income_category_id = :categoryId AND is_active = 1 ORDER BY priority ASC")
     suspend fun getRulesForIncomeCategorySync(categoryId: Long): List<EnvelopeRuleEntity>
 
+    /**
+     * Emits all allocation rules (both active and inactive) ordered by priority and envelope.
+     */
     @Query("SELECT * FROM envelope_rules ORDER BY priority ASC, envelope_id ASC")
-    fun observeAllActiveRules(): Flow<List<EnvelopeRuleEntity>>
+    fun observeAllRules(): Flow<List<EnvelopeRuleEntity>>
 
     @Query("SELECT * FROM envelope_rules WHERE id = :id")
     suspend fun getRuleById(id: Long): EnvelopeRuleEntity?
@@ -89,20 +86,6 @@ interface EnvelopeDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEnvelopeTransactions(transactions: List<EnvelopeTransactionEntity>): List<Long>
-
-    @Query(
-        """
-        SELECT * FROM envelope_transactions 
-        WHERE envelope_id = :envelopeId 
-        ORDER BY timestamp DESC, id DESC 
-        LIMIT :limit OFFSET :offset
-    """
-    )
-    fun observeEnvelopeTransactions(
-        envelopeId: Long,
-        limit: Int = 50,
-        offset: Int = 0
-    ): Flow<List<EnvelopeTransactionEntity>>
 
     /**
      * Rich audit ledger joining journal descriptions and counterparty transfer envelopes.
@@ -301,6 +284,11 @@ interface EnvelopeDao {
         timestamp: Long = System.currentTimeMillis()
     ) {
         require(amount.isFinite() && amount > 0.0) { "Allocation amount must be positive: $amount" }
+        val targetEnvelope = getEnvelopeById(envelopeId)
+            ?: throw IllegalArgumentException("Envelope not found.")
+        if (targetEnvelope.isArchived) {
+            throw IllegalStateException("Cannot allocate funds to archived envelope '${targetEnvelope.name}'.")
+        }
         val roundedAmount = FinancialMathUtils.roundFiat(amount)
         val requestedMinor = (roundedAmount * 100.0).roundToLong()
         require(requestedMinor > 0L) { "Allocation amount must be at least 0.01: $amount" }
@@ -444,8 +432,25 @@ interface EnvelopeDao {
         require(fromEnvelopeId != toEnvelopeId) { "Source and destination envelopes must be distinct." }
 
         val sourceEnvelope = getEnvelopeById(fromEnvelopeId)
-        if (sourceEnvelope?.isProtected == true) {
+            ?: throw IllegalArgumentException("Source envelope not found.")
+        val destEnvelope = getEnvelopeById(toEnvelopeId)
+            ?: throw IllegalArgumentException("Destination envelope not found.")
+        if (sourceEnvelope.isArchived) {
+            throw IllegalStateException("Cannot transfer funds out of archived envelope '${sourceEnvelope.name}'.")
+        }
+        if (destEnvelope.isArchived) {
+            throw IllegalStateException("Cannot transfer funds into archived envelope '${destEnvelope.name}'.")
+        }
+        if (sourceEnvelope.isProtected) {
             throw IllegalStateException("Cannot transfer funds out of protected envelope '${sourceEnvelope.name}'.")
+        }
+        val requestedMinor = (roundedAmount * 100.0).roundToLong()
+        val currentBalance = getEnvelopeBalanceSync(fromEnvelopeId)
+        val currentMinor = (FinancialMathUtils.roundFiat(currentBalance) * 100.0).roundToLong()
+        if (requestedMinor > currentMinor) {
+            throw IllegalStateException(
+                "Insufficient envelope balance (available: $currentBalance, requested: $roundedAmount)"
+            )
         }
 
         insertEnvelopeTransaction(
@@ -591,6 +596,7 @@ interface EnvelopeDao {
         INNER JOIN journal_entries j ON l.journal_id = j.id
         INNER JOIN accounts a ON a.id = l.account_id
         WHERE l.account_id = :accountId
+          AND a.type != 'EQUITY'
           AND j.timestamp >= :startTime
           AND j.timestamp <= :endTime
           AND j.is_voided = 0

@@ -338,20 +338,18 @@ class AccountCategoryHubViewModel(
         amount: Double,
         notes: String = "Manual funding"
     ): Boolean {
+        if (!amount.isFinite() || amount <= 0.0) {
+            _userMessage.trySend("Amount must be greater than zero")
+            return false
+        }
         if (!_isSaving.compareAndSet(false, true)) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
         viewModelScope.launch {
             try {
-                val availablePool = envelopesUiState.value.unallocatedCash
-                if (!amount.isFinite() || FinancialMathUtils.roundFiat(amount) > FinancialMathUtils.roundFiat(
-                        availablePool
-                    )
-                ) {
-                    _userMessage.trySend("Cannot allocate more than available unallocated cash")
-                    return@launch
-                }
+                // Rely on EnvelopeDao's atomic @Transaction pool check rather than a potentially
+                // stale WhileSubscribed(5000L) cached StateFlow value.
                 envelopeRepository.allocateFunds(
                     envelopeId = envelopeId,
                     amount = amount,
@@ -780,20 +778,15 @@ class AccountCategoryHubViewModel(
                     _userMessage.trySend("Cap limit must be a valid non-negative number")
                     return@launch
                 }
+                if (!floorAmount.isFinite() || floorAmount < 0.0) {
+                    _userMessage.trySend("Floor buffer must be a valid non-negative number")
+                    return@launch
+                }
                 if (!initialBalance.isFinite() || initialBalance < 0.0) {
                     _userMessage.trySend("Initial allocation must be a valid non-negative number")
                     return@launch
                 }
                 val roundedInitial = FinancialMathUtils.roundFiat(initialBalance)
-                if (roundedInitial > 0.0) {
-                    val availablePool = FinancialMathUtils.roundFiat(
-                        envelopesUiState.value.unallocatedCash
-                    )
-                    if (roundedInitial > availablePool) {
-                        _userMessage.trySend("Initial allocation cannot exceed available unallocated cash")
-                        return@launch
-                    }
-                }
                 val standardizedName = name.toStandardizedName()
                 envelopeRepository.createEnvelope(
                     name = standardizedName,
@@ -841,6 +834,10 @@ class AccountCategoryHubViewModel(
                 }
                 if (!capAmount.isFinite() || capAmount < 0.0) {
                     _userMessage.trySend("Cap limit must be a valid non-negative number")
+                    return@launch
+                }
+                if (!floorAmount.isFinite() || floorAmount < 0.0) {
+                    _userMessage.trySend("Floor buffer must be a valid non-negative number")
                     return@launch
                 }
                 val existing = envelopeRepository.getEnvelopeById(envelopeId)

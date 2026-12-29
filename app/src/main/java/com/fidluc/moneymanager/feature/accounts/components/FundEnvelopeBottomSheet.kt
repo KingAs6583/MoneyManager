@@ -31,8 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,16 +50,18 @@ fun FundEnvelopeBottomSheet(
     var amountText by remember {
         mutableStateOf(
             if (initialAmount != null && initialAmount > 0.0) {
-                if (initialAmount % 1.0 == 0.0) initialAmount.toLong().toString()
-                else String.format(Locale.US, "%.2f", initialAmount)
+                FinancialMathUtils.formatEditableAmount(initialAmount)
             } else ""
         )
     }
     var notesText by remember { mutableStateOf(initialNotes ?: "") }
 
     val availableLimit = if (isReleaseMode) envelope.currentBalance else unallocatedCash
-    val amt = amountText.toDoubleOrNull() ?: 0.0
-    val isExceeding = availableLimit in 0.0..<amt
+    val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() }
+    val amt = parsedAmount ?: 0.0
+    val isFinitePositive = parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0
+    val isExceeding = isFinitePositive &&
+            FinancialMathUtils.roundFiat(parsedAmount) > FinancialMathUtils.roundFiat(availableLimit)
     val isEmptyPool = availableLimit <= 0.0
 
     MoneyManagerModalBottomSheet(
@@ -111,11 +113,7 @@ fun FundEnvelopeBottomSheet(
                 if (availableLimit > 0.0) {
                     TextButton(
                         onClick = {
-                            amountText = if (availableLimit % 1.0 == 0.0) {
-                                availableLimit.toLong().toString()
-                            } else {
-                                String.format(Locale.US, "%.2f", availableLimit)
-                            }
+                            amountText = FinancialMathUtils.formatEditableAmount(availableLimit)
                         }
                     ) {
                         Text("Max", style = MaterialTheme.typography.labelMedium)
@@ -171,13 +169,13 @@ fun FundEnvelopeBottomSheet(
 
                 Button(
                     onClick = {
-                        if (amt > 0.0 && !isExceeding && !isEmptyPool) {
+                        if (isFinitePositive && !isExceeding && !isEmptyPool) {
                             val defaultNote =
                                 if (isReleaseMode) "Released to unallocated pool" else "Manual allocation"
                             onConfirm(amt, notesText.ifBlank { defaultNote })
                         }
                     },
-                    enabled = amt > 0.0 && !isExceeding && !isEmptyPool,
+                    enabled = isFinitePositive && !isExceeding && !isEmptyPool,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1.5f)
                 ) {

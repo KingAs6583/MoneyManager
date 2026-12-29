@@ -93,7 +93,7 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
         viewModel.deleteRule(envelopeRepo.getRuleById(ruleId)!!)
         assertTrue(viewModel.userMessage.first { it.contains("deleted", ignoreCase = true) }
             .contains("deleted", ignoreCase = true))
-        assertTrue(envelopeRepo.observeActiveRules().first().isEmpty())
+        assertTrue(envelopeRepo.observeAllRules().first().isEmpty())
     }
 
     @Test
@@ -134,5 +134,38 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
             salaryItem.totalPercentage > 100.0
         )
         assertEquals(100.004, salaryItem.totalPercentage, 0.0001)
+    }
+
+    @Test
+    fun toggleRuleActive_blocksReenablingRuleWhenTotalExceeds100() = runTest {
+        val envA = envelopeRepo.createEnvelope("Needs Reenable", "#2196F3", "home")
+        val envB = envelopeRepo.createEnvelope("Wants Reenable", "#FF9800", "star")
+        val existing = envelopeRepo.getRuleById(ruleId)!!
+        envelopeRepo.saveRule(existing.copy(isActive = false))
+
+        envelopeRepo.saveRule(
+            EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = envA,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 80.0,
+                priority = 2,
+                isActive = true
+            )
+        )
+        val inactiveId = envelopeRepo.saveRule(
+            EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = envB,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 30.0,
+                priority = 3,
+                isActive = false
+            )
+        )
+        val inactiveRule = envelopeRepo.getRuleById(inactiveId)!!
+        assertTrue(viewModel.toggleRuleActive(inactiveRule))
+        assertTrue(viewModel.userMessage.first().contains("exceeds 100%", ignoreCase = true))
+        assertFalse(envelopeRepo.getRuleById(inactiveId)!!.isActive)
     }
 }

@@ -250,10 +250,10 @@ class Section03EnvelopesAndPrivacyUiTest {
 
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Vacation Fund"))
         composeRule.waitForText("GOAL")
-        // 10,000 / 50,000 = 20%
-        composeRule.waitForText("20%")
+        // 10,000 / 50,000 = 20% Accumulated (unified with EnvelopeHeroCard)
+        composeRule.waitForText("20% Accumulated")
 
-        // Variant: open Vacation Fund detail -> More Options -> Edit Envelope -> target 25000 -> 40%
+        // Variant: open Vacation Fund detail -> More Options -> Edit Envelope -> target 25000
         composeRule.onNodeWithText("Vacation Fund").performClick()
         composeRule.waitForContentDescription("More Options")
         composeRule.onNodeWithContentDescription("More Options").performClick()
@@ -270,7 +270,8 @@ class Section03EnvelopesAndPrivacyUiTest {
         composeRule.waitForContentDescription("Add Envelope")
 
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Vacation Fund"))
-        composeRule.waitForText("40%")
+        // Non-spending envelopes anchor progress to capAmount (50,000) when set
+        composeRule.waitForText("20% Accumulated")
 
         LedgerInvariantAsserter.assertAllInvariants()
     }
@@ -505,7 +506,7 @@ class Section03EnvelopesAndPrivacyUiTest {
 
         // Verify rules persisted in Room DB
         runBlocking {
-            val rules = TestStateResetter.app.database.envelopeDao().observeAllActiveRules().first()
+            val rules = TestStateResetter.app.database.envelopeDao().observeAllRules().first()
             assertEquals("Expected 3 allocation rules saved", 3, rules.size)
             val totalPct = rules.sumOf { it.allocationValue }
             assertEquals(100.0, totalPct, 0.01)
@@ -761,6 +762,7 @@ class Section03EnvelopesAndPrivacyUiTest {
 
         composeRule.onNodeWithText("Income Rules ›").performClick()
         composeRule.waitForText("Envelope Allocation Rules")
+        composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Rule Bills"))
         composeRule.waitForContentDescription("Edit Rule")
         composeRule.onAllNodesWithContentDescription("Edit Rule", useUnmergedTree = true)
             .onFirst().performScrollTo().performClick()
@@ -821,5 +823,68 @@ class Section03EnvelopesAndPrivacyUiTest {
             TestStateResetter.app.envelopeRepository.getEnvelopeById(envId)
         }
         assertEquals(null, deleted)
+    }
+
+    @Test
+    fun tc03_12_goalHealthCardDetailTransferPrefillAndValidationErrors() {
+        val futureDate = System.currentTimeMillis() + 180L * 24L * 60L * 60L * 1000L
+        val goalId = runBlocking {
+            TestStateResetter.app.envelopeRepository.createEnvelope(
+                name = "Dream Trip",
+                colorHex = "#3B82F6",
+                iconName = "flight",
+                targetMonthlyBudget = 5_000.0,
+                capAmount = 50_000.0,
+                targetDate = futureDate,
+                envelopeType = EnvelopeType.SAVINGS_GOAL,
+                rolloverMode = RolloverMode.ACCUMULATE,
+                initialBalance = 0.0
+            )
+        }
+        val otherEnvId = seedEnvelope("Spare Bucket", initialBalance = 2_000.0)
+        relaunchOnEnvelopes()
+
+        // 1. Open Savings Goal detail -> verify target pace ETA label & reactive funding
+        composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Dream Trip"))
+        composeRule.onNodeWithText("Dream Trip").performClick()
+        composeRule.waitForText("Remaining:", substring = true)
+        composeRule.waitForText("(at target pace)", substring = true)
+
+        // 2. Detail 3-dot -> Transfer pre-selects current envelope (Dream Trip) as source
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Transfer")
+        composeRule.onNodeWithText("Transfer").performClick()
+        composeRule.waitForText("Transfer Between Envelopes")
+        composeRule.waitForText("Dream Trip")
+        composeRule.onNodeWithText("Select destination envelope").performClick()
+        composeRule.waitForText("Select Destination Envelope")
+        composeRule.onNode(hasText("Spare Bucket") and hasAnyAncestor(isDialog())).performClick()
+        composeRule.onNodeWithText("Transfer Amount (₹)").performTextInput("9999")
+        composeRule.safeCloseKeyboard(scenario)
+        composeRule.waitForText("Exceeds available balance", substring = true)
+        composeRule.onNode(hasText("Transfer Funds") and hasClickAction()).assertIsNotEnabled()
+        composeRule.onNodeWithText("Cancel").performClick()
+
+        // 3. Fund Dream Trip reactively and confirm ETA updates
+        composeRule.waitForContentDescription("More Options")
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Fund Envelope")
+        composeRule.onNodeWithText("Fund Envelope").performClick()
+        composeRule.waitForText("Amount to Allocate")
+        composeRule.onNodeWithText("Amount to Allocate").performTextInput("10000")
+        composeRule.safeCloseKeyboard(scenario)
+        composeRule.onNode(hasText("Allocate") and hasClickAction()).performClick()
+        composeRule.waitForText("Funded envelope successfully")
+        assertTrue(goalId > 0L && otherEnvId > 0L)
+
+        // 4. Priority = 0 inline error in Create Allocation Rule
+        composeRule.onNodeWithText("+ Add Rule").performClick()
+        composeRule.waitForText("Create Allocation Rule")
+        composeRule.onNodeWithText("Rule Priority (1 = Highest / Evaluated First)")
+            .performScrollTo().performTextClearance()
+        composeRule.onNodeWithText("Rule Priority (1 = Highest / Evaluated First)")
+            .performTextInput("0")
+        composeRule.safeCloseKeyboard(scenario)
+        composeRule.waitForText("Priority must be a whole number of 1 or higher.")
     }
 }

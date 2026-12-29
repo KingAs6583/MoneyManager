@@ -39,7 +39,8 @@ fun EnvelopesTabContent(
     searchQuery: String = "",
     onNavigateToEditEnvelope: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
-    onNavigateToEnvelopeRules: () -> Unit = {}
+    onNavigateToEnvelopeRules: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
 
@@ -107,16 +108,24 @@ fun EnvelopesTabContent(
                     envelope = env,
                     onFundClick = { selectedFundingEnvelope = env },
                     onTransferClick = {
-                        transferInitialFromId = env.envelopeId
-                        transferInitialToId = null
-                        transferInitialAmount = null
-                        showTransferDialog = true
+                        if (uiState.envelopes.size < 2) {
+                            onShowMessage("Create at least two envelopes to transfer funds.")
+                        } else {
+                            transferInitialFromId = env.envelopeId
+                            transferInitialToId = null
+                            transferInitialAmount = null
+                            showTransferDialog = true
+                        }
                     },
                     onCoverDeficitClick = {
-                        transferInitialFromId = null
-                        transferInitialToId = env.envelopeId
-                        transferInitialAmount = kotlin.math.abs(env.currentBalance)
-                        showTransferDialog = true
+                        if (uiState.envelopes.size < 2) {
+                            selectedFundingEnvelope = env
+                        } else {
+                            transferInitialFromId = null
+                            transferInitialToId = env.envelopeId
+                            transferInitialAmount = kotlin.math.abs(env.currentBalance)
+                            showTransferDialog = true
+                        }
                     },
                     onEditClick = { onNavigateToEditEnvelope(env.envelopeId) },
                     onDetailClick = { onNavigateToEnvelopeDetail(env.envelopeId) }

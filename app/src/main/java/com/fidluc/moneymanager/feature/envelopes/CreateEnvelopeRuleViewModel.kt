@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.repository.AccountRepository
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -32,6 +34,9 @@ class CreateEnvelopeRuleViewModel(
 
     val incomeCategories: StateFlow<List<AccountEntity>> = accountRepository
         .observeAccountsByType(AccountType.INCOME)
+        .map { list ->
+            list.filter { it.isActive && it.subType == AccountSubType.INCOME_CATEGORY }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -48,6 +53,9 @@ class CreateEnvelopeRuleViewModel(
 
     private val _existingRule = MutableStateFlow<EnvelopeRuleEntity?>(null)
     val existingRule: StateFlow<EnvelopeRuleEntity?> = _existingRule.asStateFlow()
+
+    private val _ruleNotFound = MutableStateFlow(false)
+    val ruleNotFound: StateFlow<Boolean> = _ruleNotFound.asStateFlow()
 
     val allRules: StateFlow<List<EnvelopeRuleEntity>> = envelopeRepository
         .observeAllRules()
@@ -66,7 +74,11 @@ class CreateEnvelopeRuleViewModel(
     init {
         if (initialRuleId != null && initialRuleId > 0) {
             viewModelScope.launch {
-                _existingRule.value = envelopeRepository.getRuleById(initialRuleId)
+                val loaded = envelopeRepository.getRuleById(initialRuleId)
+                _existingRule.value = loaded
+                if (loaded == null) {
+                    _ruleNotFound.value = true
+                }
             }
         }
     }
@@ -83,6 +95,18 @@ class CreateEnvelopeRuleViewModel(
         if (!_isSaving.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
+                if (incomeCategoryId <= 0L) {
+                    _userMessage.trySend("Please select a valid income category.")
+                    return@launch
+                }
+                if (envelopeId <= 0L) {
+                    _userMessage.trySend("Please select a valid target envelope.")
+                    return@launch
+                }
+                if (priority < 1) {
+                    _userMessage.trySend("Priority must be 1 or higher.")
+                    return@launch
+                }
                 if (!allocationValue.isFinite() || allocationValue <= 0.0) {
                     _userMessage.trySend("Allocation value must be finite and positive.")
                     return@launch
@@ -95,7 +119,6 @@ class CreateEnvelopeRuleViewModel(
                     _userMessage.trySend("Spillover envelope cannot be the same as the target envelope.")
                     return@launch
                 }
-                val safePriority = priority.coerceAtLeast(1)
 
                 val currentRule = _existingRule.value
                 if (currentRule != null) {
@@ -105,7 +128,7 @@ class CreateEnvelopeRuleViewModel(
                             envelopeId = envelopeId,
                             ruleType = ruleType,
                             allocationValue = allocationValue,
-                            priority = safePriority,
+                            priority = priority,
                             spilloverEnvelopeId = spilloverEnvelopeId
                         )
                     )
@@ -117,7 +140,7 @@ class CreateEnvelopeRuleViewModel(
                             envelopeId = envelopeId,
                             ruleType = ruleType,
                             allocationValue = allocationValue,
-                            priority = safePriority,
+                            priority = priority,
                             spilloverEnvelopeId = spilloverEnvelopeId,
                             isActive = true
                         )

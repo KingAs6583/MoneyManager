@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
@@ -45,7 +48,7 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
 /**
  * Rich Cash Movement Item in the Envelope Audit Ledger.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun EnvelopeMovementItem(
     modifier: Modifier = Modifier,
@@ -54,6 +57,7 @@ fun EnvelopeMovementItem(
     onLongClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
+    val dateFormat = LocalDateFormat.current
     val finColors = MaterialTheme.financialColors
     val isTransfer = transaction.transferToEnvelopeId != null
     val isPositive = transaction.amount > 0.0
@@ -171,9 +175,9 @@ fun EnvelopeMovementItem(
 
                     Spacer(modifier = Modifier.height(2.dp))
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
@@ -226,7 +230,12 @@ fun EnvelopeMovementItem(
                         )
 
                         Text(
-                            text = "• ${DateUtils.formatDateTime(transaction.timestamp)}",
+                            text = "• ${
+                                DateUtils.formatDateWithTime(
+                                    transaction.timestamp,
+                                    dateFormat
+                                )
+                            }",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             maxLines = 1,

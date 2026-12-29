@@ -18,6 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -313,5 +314,48 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
             val opening = transactionRepository.getOpeningBalanceTransaction(bankId)!!
             val startOfToday = com.fidluc.moneymanager.core.utils.DateUtils.startOfTodayMillis()
             assertEquals(startOfToday - 1L, opening.journal.timestamp)
+        }
+
+    @Test
+    fun fundAndCreateEnvelope_useDaoPoolCheckEvenWithoutActiveCollection() =
+        runTest(testDispatcher) {
+            val bankId = accountRepository.createAccount(
+                name = "Liquid Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+            val equityId = accountRepository.createAccount(
+                name = "Opening Equity",
+                type = AccountType.EQUITY,
+                subType = AccountSubType.CAPITAL
+            )
+            transactionRepository.setOrUpdateOpeningBalance(
+                accountId = bankId,
+                amount = 10_000.0,
+                openingEquityAccountId = equityId,
+                accountName = "Liquid Bank",
+                accountType = AccountType.ASSET
+            )
+            // Intentionally do NOT collect viewModel.envelopesUiState so its cached value stays 0.0
+            viewModel.createEnvelope(
+                name = "Reserve S3",
+                targetAmount = 0.0,
+                initialBalance = 2_000.0
+            )
+            assertTrue(viewModel.userMessage.first().contains("created", ignoreCase = true))
+
+            val created = envelopeRepository.observeActiveEnvelopes().first()
+                .first { it.name == "Reserve S3" }
+            assertTrue(viewModel.fundEnvelope(created.id, 1_500.0, "Top up"))
+            assertTrue(viewModel.userMessage.first().contains("allocated", ignoreCase = true))
+            assertEquals(3_500.0, envelopeDao.getEnvelopeBalanceSync(created.id), 0.01)
+
+            // Reject negative floorAmount on create
+            viewModel.createEnvelope(
+                name = "Bad Floor",
+                targetAmount = 0.0,
+                floorAmount = -10.0
+            )
+            assertTrue(viewModel.userMessage.first().contains("Floor buffer", ignoreCase = true))
         }
 }
