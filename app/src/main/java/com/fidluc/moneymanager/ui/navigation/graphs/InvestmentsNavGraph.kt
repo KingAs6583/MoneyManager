@@ -972,7 +972,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             }
         }
         var loadedPosition by remember(route.holdingId) {
-            mutableStateOf<com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity?>(
+            mutableStateOf<InvestmentPositionEntity?>(
                 null
             )
         }
@@ -1133,11 +1133,11 @@ private fun LoadingContractNoteState(onNavigateBack: () -> Unit) {
         },
         isStandalone = true
     ) { innerPadding ->
-        androidx.compose.foundation.layout.Box(
-            modifier = androidx.compose.ui.Modifier
+        Box(
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentAlignment = androidx.compose.ui.Alignment.Center
+            contentAlignment = Alignment.Center
         ) {
             androidx.compose.material3.CircularProgressIndicator()
         }
@@ -1162,12 +1162,12 @@ private fun MissingFixedIncomePositionState(
         },
         isStandalone = true
     ) { innerPadding ->
-        androidx.compose.foundation.layout.Box(
-            modifier = androidx.compose.ui.Modifier
+        Box(
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(24.dp),
-            contentAlignment = androidx.compose.ui.Alignment.Center
+            contentAlignment = Alignment.Center
         ) {
             androidx.compose.material3.Text(
                 text = message,

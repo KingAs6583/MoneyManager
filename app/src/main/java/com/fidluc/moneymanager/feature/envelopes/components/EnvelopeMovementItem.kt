@@ -57,6 +57,7 @@ fun EnvelopeMovementItem(
     val finColors = MaterialTheme.financialColors
     val isTransfer = transaction.transferToEnvelopeId != null
     val isPositive = transaction.amount > 0.0
+    val isSpillover = transaction.notes.contains("(Spillover)", ignoreCase = true)
 
     val titleText = when {
         isTransfer -> {
@@ -199,6 +200,22 @@ fun EnvelopeMovementItem(
                                 maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
+                        }
+
+                        if (isSpillover) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = finColors.gold.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "Spillover",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = finColors.gold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
                         }
 
                         Text(

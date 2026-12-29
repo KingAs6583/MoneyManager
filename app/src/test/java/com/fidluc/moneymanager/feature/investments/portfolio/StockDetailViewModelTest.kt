@@ -3,9 +3,12 @@ package com.fidluc.moneymanager.feature.investments.portfolio
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.TradeStatus
+import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
@@ -121,5 +124,43 @@ class StockDetailViewModelTest : BaseDatabaseTest() {
         assertTrue(viewModel.userMessage.first().contains("INFY2", ignoreCase = true))
         val renamed = viewModel.uiState.first { it.holding?.symbol == "INFY2" }
         assertEquals(1_800.0, renamed.holding?.currentPrice ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun uiState_computesRealizedPnlDividendsAndHasLinkedTrades() = runTest {
+        investmentTradeDao.insertTrade(
+            InvestmentTradeEntity(
+                accountId = brokerId,
+                symbol = "INFY",
+                companyName = "Infosys Ltd",
+                assetType = "EQUITY",
+                intentTag = IntentTag.LONG_TERM,
+                tradeType = TradeType.SELL,
+                tradeTimestamp = 10_000L,
+                exitTimestamp = 10_000L,
+                quantity = 2.0,
+                entryPrice = 1_500.0,
+                exitPrice = 1_650.0,
+                totalCharges = 20.0,
+                grossPnl = 300.0,
+                netPnl = 280.0,
+                tradeStatus = TradeStatus.CLOSED
+            )
+        )
+        viewModel.recordDividend(
+            brokerAccountId = brokerId,
+            destinationBankAccountId = bankId,
+            grossAmount = 200.0,
+            taxWithheld = 0.0,
+            notes = "Final dividend"
+        )
+        viewModel.userMessage.first()
+
+        val state = viewModel.uiState.first { it.hasLinkedTrades && it.totalDividends > 0.0 }
+        assertTrue(state.hasLinkedTrades)
+        assertEquals(280.0, state.realizedPnl, 0.001)
+        assertEquals(200.0, state.totalDividends, 0.001)
+        // Unrealized = 10 * (1600 - 1500) = 1000; Total = 1000 + 280 + 200 = 1480
+        assertEquals(1_480.0, state.totalReturn, 0.001)
     }
 }

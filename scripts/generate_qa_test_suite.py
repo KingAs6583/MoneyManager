@@ -798,8 +798,8 @@ SECTIONS = [
                 "2. Tap card 3-dot menu on HDFC Regalia -> 'Pay Bill' and confirm destination + due amount prefill.\n"
                 "3. Go back and test section header 'Pay Bill' (1 card = prefilled; 2+ cards = blank Transfer screen).\n"
                 "4. Verify Cash & Banks 3-dot menus do NOT contain 'Pay Bill'.\n"
-                "5. On HDFC Regalia 3-dot menu, confirm 'Transfer from Card' (outgoing cash advance transfer) remains available alongside 'Pay Bill'.",
-                "Card 3-dot always prefills HDFC Regalia and due amount while preserving 'Transfer from Card' for outgoing card transfers; header 'Pay Bill' prefills only for single card; Cash & Banks omit 'Pay Bill'.",
+                "5. Open HDFC Regalia's Account Detail screen and tap its 3-dot overflow menu; confirm 'Transfer from Card' (outgoing cash advance transfer) is available alongside 'Pay Card Bill'.",
+                "Card 3-dot always prefills HDFC Regalia and due amount; Account Detail overflow menu shows 'Transfer from Card' alongside 'Pay Card Bill'; header 'Pay Bill' prefills only for single card; Cash & Banks omit 'Pay Bill'.",
                 "High",
             ),
             (

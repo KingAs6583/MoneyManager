@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,8 +84,8 @@ fun InvestmentsDebtsTab(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    var selectedSegment by remember { mutableIntStateOf(0) } // 0: Institutional, 1: Personal IOUs
-    var showSettledPersonal by remember { mutableStateOf(false) }
+    var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0: Institutional, 1: Personal IOUs
+    var showSettledPersonal by rememberSaveable { mutableStateOf(false) }
 
     val isSearching = searchQuery.isNotBlank()
     val showInstitutional = isSearching || selectedSegment == 0

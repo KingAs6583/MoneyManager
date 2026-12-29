@@ -806,9 +806,17 @@ class StatementImportViewModel(
             try {
                 val (mapping, sampleRows) = parsingDelegate.detectSheet(uri, sheetIndex)
                 _wizardState.update {
+                    val mergedMapping = mapping.copy(
+                        statementKind = if (it.isStatementKindOverridden) {
+                            it.columnMapping.statementKind
+                        } else {
+                            mapping.statementKind
+                        },
+                        flipSigns = it.columnMapping.flipSigns
+                    )
                     it.copy(
                         sampleRows = sampleRows,
-                        columnMapping = mapping
+                        columnMapping = mergedMapping
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

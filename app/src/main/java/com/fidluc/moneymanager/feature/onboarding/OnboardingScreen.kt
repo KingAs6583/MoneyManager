@@ -120,7 +120,7 @@ fun OnboardingScreen(
             accentColor = finColors.transfer
         ),
         OnboardingStep(
-            title = "100% Private & Offline",
+            title = "Offline-First & Private",
             subtitle = "Your Data Stays Yours",
             description = "All records stay on your device with optional fingerprint lock and encrypted backups you control-zero ads, zero tracking.",
             badge = "Privacy First",

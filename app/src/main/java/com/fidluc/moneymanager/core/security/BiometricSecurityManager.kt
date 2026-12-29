@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
  * Manages foreground/background lifecycle lock transitions via ProcessLifecycleOwner,
  * in-memory lock state, inactivity timeout grace period, and dynamic FLAG_SECURE window masking.
  *
- * Implements bank-grade security:
+ * Implements biometric lock security:
  * - Configurable inactivity timeout (Immediately, 30s, 1m, 5m).
  * - Dynamic FLAG_SECURE prevents recents switcher screen capture without blocking in-app screenshots.
  * - Opt-in default for 100% Google Play Console review crawler compliance.

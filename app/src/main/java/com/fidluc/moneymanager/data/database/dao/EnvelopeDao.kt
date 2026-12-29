@@ -439,7 +439,7 @@ interface EnvelopeDao {
         timestamp: Long = System.currentTimeMillis(),
         notes: String = "Inter-envelope transfer"
     ) {
-        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(amount.isFinite() && roundedAmount > 0.0) { "Transfer amount must be strictly positive: $amount" }
         require(fromEnvelopeId != toEnvelopeId) { "Source and destination envelopes must be distinct." }
 
@@ -700,6 +700,12 @@ interface EnvelopeDao {
         startTime: Long,
         endTime: Long
     ): List<EnvelopePeriodFlowTuple>
+
+    @Query("UPDATE envelope_transactions SET timestamp = timestamp - :shiftMs")
+    suspend fun shiftAllMovementTimestampsBack(shiftMs: Long): Int
+
+    @Query("UPDATE envelopes SET target_date = target_date - :shiftMs WHERE target_date IS NOT NULL AND is_archived = 0")
+    suspend fun shiftActiveGoalTargetDatesBack(shiftMs: Long): Int
 }
 
 data class EnvelopePeriodFlowTuple(

@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +46,8 @@ fun StatementTargetFileStep(
     pendingSandboxCount: Int = 0,
     statementKind: StatementKind = StatementKind.BANK,
     onStatementKindSelected: (StatementKind) -> Unit = {},
-    onOpenSandbox: () -> Unit = {}
+    onOpenSandbox: () -> Unit = {},
+    onCreateAccountClick: () -> Unit = {}
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -94,23 +98,52 @@ fun StatementTargetFileStep(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            val selectedAccount = activeAccounts.firstOrNull { it.id == selectedAccountId }
-            SearchableBottomSheetSelector(
-                label = "",
-                items = activeAccounts,
-                selectedItem = selectedAccount,
-                onSelect = { onAccountSelected(it.id) },
-                itemLabel = { it.name },
-                itemSecondaryLabel = { it.subType.name.replace("_", " ") },
-                itemKey = { it.id },
-                searchPlaceholder = "Search account...",
-                placeholder = "Select Target Account"
-            )
+            if (activeAccounts.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "No eligible bank, cash, or card account found.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TextButton(onClick = onCreateAccountClick) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Create Account")
+                        }
+                    }
+                }
+            } else {
+                val selectedAccount = activeAccounts.firstOrNull { it.id == selectedAccountId }
+                SearchableBottomSheetSelector(
+                    label = "",
+                    items = activeAccounts,
+                    selectedItem = selectedAccount,
+                    onSelect = { onAccountSelected(it.id) },
+                    itemLabel = { it.name },
+                    itemSecondaryLabel = { it.subType.name.replace("_", " ") },
+                    itemKey = { it.id },
+                    searchPlaceholder = "Search account...",
+                    placeholder = "Select Target Account"
+                )
+            }
 
             Spacer(modifier = Modifier.height(4.dp))
 
             Button(
                 onClick = onSelectFileClick,
+                enabled = activeAccounts.isNotEmpty() && selectedAccountId != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 50.dp),
@@ -128,6 +161,12 @@ fun StatementTargetFileStep(
                     fontWeight = FontWeight.Bold
                 )
             }
+
+            Text(
+                text = "All parsing happens locally on-device — files never leave your phone.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

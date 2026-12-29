@@ -309,6 +309,7 @@ fun AssetHistoryScreen(
                         netBookValue = netBookValue,
                         dateFormatPattern = dateFormatPattern,
                         isDisposed = isDisposed,
+                        usefulLifeMonths = assetEntity?.usefulLifeMonths,
                         onApproveSingle = { viewModel.approveDepreciation(it) },
                         onApproveAll = { viewModel.approveAllPendingDepreciation(it) },
                         modifier = Modifier.weight(1f)

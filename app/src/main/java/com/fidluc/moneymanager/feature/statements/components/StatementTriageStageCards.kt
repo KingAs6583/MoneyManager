@@ -21,7 +21,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -136,17 +135,49 @@ internal fun IncomeTriageCard(
                         modifier = Modifier.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = when (group.kind) {
-                                IncomeTriageKind.SALARY -> "Salary → ${customSalaryCategoryName ?: salaryEmployerLabel.ifBlank { "Salary & Wages" }}"
-                                IncomeTriageKind.DIVIDEND -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Dividend Income"
-                                IncomeTriageKind.INTEREST -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Interest Income"
-                                IncomeTriageKind.CASHBACK -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Rewards & Cashback"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = finColors.income
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when (group.kind) {
+                                    IncomeTriageKind.SALARY -> "Salary → ${customSalaryCategoryName ?: salaryEmployerLabel.ifBlank { "Salary & Wages" }}"
+                                    IncomeTriageKind.DIVIDEND -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Dividend Income"
+                                    IncomeTriageKind.INTEREST -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Interest Income"
+                                    IncomeTriageKind.CASHBACK -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Rewards & Cashback"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = finColors.income,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = {
+                                    group.rows.forEach {
+                                        checkedMap[it.stagedId] = true
+                                    }
+                                }) {
+                                    Text(
+                                        "All",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    group.rows.forEach {
+                                        checkedMap[it.stagedId] = false
+                                    }
+                                }) {
+                                    Text(
+                                        "None",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                         if (group.kind == IncomeTriageKind.SALARY) {
                             OutlinedTextField(
                                 value = salaryEmployerLabel,
@@ -198,9 +229,10 @@ internal fun IncomeTriageCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = onSkipStage) {
                     Text("Send to Sandbox", maxLines = 1)
                 }
                 Button(
@@ -232,7 +264,7 @@ internal fun IncomeTriageCard(
                         onConfirm(selections, unselected, saveRule)
                     },
                     enabled = selectedTotal > 0,
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text("Confirm ($selectedTotal)", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
@@ -408,9 +440,10 @@ internal fun UtilitiesTriageCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = onSkipStage) {
                     Text("Send to Sandbox", maxLines = 1)
                 }
                 Button(
@@ -433,7 +466,7 @@ internal fun UtilitiesTriageCard(
                         onConfirm(selections, unselected, saveRule)
                     },
                     enabled = selectedTotal > 0,
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         "Confirm Bills ($selectedTotal)",

@@ -27,7 +27,7 @@ import kotlin.system.exitProcess
  * Supports:
  * - Ultra-fast O(1) memory direct file copy.
  * - Complete 18-table WAL checkpointing (PRAGMA wal_checkpoint(TRUNCATE)).
- * - Bank-grade AES-256-GCM streaming encryption with PBKDF2 key derivation (100,000 iterations).
+ * - AES-256-GCM streaming encryption with PBKDF2 key derivation (100,000 iterations).
  * - Automatic pre-flight safety snapshot with instant rollback on corruption.
  * - Sandboxed local quick backups with 5-slot rolling retention.
  * - SAF-compliant export/import and Android ShareSheet integration via FileProvider.
@@ -472,7 +472,8 @@ object DatabaseBackupEngine {
         try {
             BackupSqliteValidator.ensureLegacyMovementSourceColumn(
                 file = workingSqliteFile,
-                targetIdentityHash = expectedIdentityHash
+                targetIdentityHash = expectedIdentityHash,
+                referenceDb = database.openHelper.readableDatabase
             )
         } catch (e: Exception) {
             secureWipeAndDelete(workingSqliteFile)

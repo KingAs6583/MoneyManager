@@ -193,7 +193,7 @@ fun MilestoneCelebrationDialog(
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = tier.borderGradientColors[0],
+                            color = tier.accentTextColor(isDarkTheme),
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             letterSpacing = 0.8.sp,
                             maxLines = 1

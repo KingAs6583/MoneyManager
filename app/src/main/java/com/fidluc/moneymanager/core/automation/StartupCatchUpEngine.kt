@@ -229,12 +229,20 @@ class StartupCatchUpEngine(
                         currentBalances = currentBalances
                     )
 
-                    val allocationPairs = result.allocations.flatMap { alloc ->
-                        val list = mutableListOf(Pair(alloc.envelopeId, alloc.allocatedAmount))
+                    val allocationPairs = mutableListOf<Pair<Long, Double>>()
+                    val spilloverFlags = mutableListOf<Boolean>()
+                    for (alloc in result.allocations) {
+                        allocationPairs.add(Pair(alloc.envelopeId, alloc.allocatedAmount))
+                        spilloverFlags.add(false)
                         if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
-                            list.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
+                            allocationPairs.add(
+                                Pair(
+                                    alloc.spilloverEnvelopeId,
+                                    alloc.spilloverAmount
+                                )
+                            )
+                            spilloverFlags.add(true)
                         }
-                        list
                     }
 
                     transactionRepository.recordIncomeWithAllocations(
@@ -244,7 +252,8 @@ class StartupCatchUpEngine(
                         description = recurring.title,
                         allocations = allocationPairs,
                         notes = recurring.notes,
-                        timestamp = executionTimestamp
+                        timestamp = executionTimestamp,
+                        spilloverFlags = spilloverFlags
                     )
                 } else {
                     transactionRepository.recordIncome(

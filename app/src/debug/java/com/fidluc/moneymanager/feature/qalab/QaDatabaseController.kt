@@ -55,8 +55,7 @@ internal class QaDatabaseController(
             isBusy.value = true
             try {
                 database.seedDemoData()
-                achievementEngine.evaluateDailyStreak()
-                achievementEngine.evaluateFinancialMilestones()
+                achievementEngine.syncMilestonesSilently()
                 _stats.value = database.getDatabaseStats()
                 onStorageChanged()
                 statusMessage.value =

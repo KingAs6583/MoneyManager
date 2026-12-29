@@ -84,10 +84,14 @@ internal fun TradingHeroCard(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Net profit credited after all STT, exchange fees & brokerages",
+                text = if (analytics.hasLongTermSellsInRealized) {
+                    "Swing P&L includes entry + exit fees • Long-term sells reflect sell-side fees only"
+                } else {
+                    "Net profit credited after entry & exit STT, exchange fees & brokerages"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
@@ -123,7 +127,7 @@ internal fun TradingHeroCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Total Charges",
+                        text = "Realized Charges",
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -132,7 +136,7 @@ internal fun TradingHeroCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "-${formatter.formatOverview(analytics.totalChargesPaid)}",
+                        text = "-${formatter.formatOverview(analytics.realizedChargesPaid)}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense,
@@ -174,6 +178,22 @@ internal fun TradingHeroCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            if (analytics.nonRealizedChargesPaid > 0.0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Open / buy order fees excluded from realized P&L: -${
+                        formatter.formatOverview(
+                            analytics.nonRealizedChargesPaid
+                        )
+                    }",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -281,8 +301,9 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    val totalDecided = analytics.winningCount + analytics.losingCount
-                    val winRateStr = if (totalDecided > 0) {
+                    val totalClosed =
+                        analytics.winningCount + analytics.losingCount + analytics.breakevenCount
+                    val winRateStr = if (totalClosed > 0) {
                         String.format(Locale.US, "%.1f%%", analytics.winRatePct)
                     } else "-"
                     Text(
@@ -290,7 +311,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = when {
-                            totalDecided == 0 -> MaterialTheme.colorScheme.onSurfaceVariant
+                            totalClosed == 0 -> MaterialTheme.colorScheme.onSurfaceVariant
                             analytics.winRatePct >= 50.0 -> finColors.income
                             else -> finColors.coral
                         },
@@ -599,8 +620,14 @@ internal fun TradingHistoryTradeCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (trade.totalCharges > 0.0) {
+                            val chargesPrefix =
+                                if (isSell && trade.intentTag == IntentTag.LONG_TERM) {
+                                    "Sell-side charges:"
+                                } else {
+                                    "Charges:"
+                                }
                             Text(
-                                text = "Charges: -${formatter.format(trade.totalCharges)}",
+                                text = "$chargesPrefix -${formatter.format(trade.totalCharges)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = finColors.expense.copy(alpha = 0.8f),
                                 textAlign = TextAlign.End,
@@ -627,10 +654,13 @@ internal fun TradingHistoryTradeCard(
 
             Spacer(modifier = Modifier.height(4.dp))
             val holdingDurationStr =
-                if (isClosed && trade.exitTimestamp != null && trade.exitTimestamp > trade.tradeTimestamp) {
-                    val days =
-                        maxOf(1L, (trade.exitTimestamp - trade.tradeTimestamp) / DAY_IN_MILLIS)
-                    " • Held ${days}d"
+                if (isClosed && isSwing && trade.exitTimestamp != null && trade.exitTimestamp >= trade.tradeTimestamp) {
+                    val elapsedMillis = trade.exitTimestamp - trade.tradeTimestamp
+                    if (elapsedMillis < DAY_IN_MILLIS) {
+                        " • Intraday"
+                    } else {
+                        " • Held ${elapsedMillis / DAY_IN_MILLIS}d"
+                    }
                 } else ""
             Text(
                 text = "${DateUtils.formatDateTime(trade.exitTimestamp ?: trade.tradeTimestamp)}$holdingDurationStr",

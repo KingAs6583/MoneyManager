@@ -125,7 +125,7 @@ fun BrokerDetailScreen(
                 showPrivacyToggle = true,
                 actions = {
                     InfoIconButton(
-                        topic = HelpTopic.WEALTH_PORTFOLIO,
+                        topic = HelpTopic.BROKER_ACCOUNT_GUIDE,
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                     Box {

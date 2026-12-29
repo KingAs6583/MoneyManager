@@ -518,7 +518,8 @@ class TransactionRepository(
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        spilloverFlags: List<Boolean> = emptyList()
     ): Long = withContext(ioDispatcher) {
         require(amount.isFinite() && amount > 0.0) { "Income amount must be positive: $amount" }
         require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be finite and non-negative: $taxAmount" }
@@ -593,18 +594,21 @@ class TransactionRepository(
             )
         )
 
-        val envAllocations = allocations.mapNotNull { (envelopeId, allocatedAmt) ->
+        val envAllocations = allocations.mapIndexedNotNull { index, (envelopeId, allocatedAmt) ->
             require(allocatedAmt.isFinite() && allocatedAmt >= 0.0) {
                 "Allocated envelope amount must be finite and non-negative: $allocatedAmt"
             }
             val roundedAllocated = FinancialMathUtils.roundFiat(allocatedAmt)
             if (roundedAllocated > 0.0) {
+                val isSpillover = spilloverFlags.getOrNull(index) == true
+                val notePrefix =
+                    if (isSpillover) "Auto-allocation (Spillover)" else "Auto-allocation"
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
                     journalEntryId = null,
                     amount = roundedAllocated,
                     timestamp = timestamp,
-                    notes = "Auto-allocation: $sanitizedDesc"
+                    notes = "$notePrefix: $sanitizedDesc"
                 )
             } else null
         }
@@ -1240,7 +1244,7 @@ class TransactionRepository(
         description: String,
         timestamp: Long,
         legs: List<MultiLegInput>,
-        referenceNo: String = MULTI_LEG_JOURNAL_REF
+        referenceNo: String? = null
     ) = multiLegAndSplitDelegate.updateMultiLegJournal(
         journalId = journalId,
         description = description,

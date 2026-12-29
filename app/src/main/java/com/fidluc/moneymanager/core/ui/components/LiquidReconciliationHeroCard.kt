@@ -79,8 +79,7 @@ fun LiquidReconciliationHeroCard(
     unallocatedCash: Double,
     modifier: Modifier = Modifier,
     onDistributeCashClick: (() -> Unit)? = null,
-    onRulesClick: (() -> Unit)? = null,
-    onInfoClick: (() -> Unit)? = null
+    onRulesClick: (() -> Unit)? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -116,13 +115,11 @@ fun LiquidReconciliationHeroCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (onInfoClick != null) {
-                            InfoIconButton(
-                                topic = HelpTopic.VIRTUAL_ENVELOPES,
-                                compact = true,
-                                contentDescription = "About Virtual Envelopes"
-                            )
-                        }
+                        InfoIconButton(
+                            topic = HelpTopic.LIQUID_RECONCILIATION,
+                            compact = true,
+                            contentDescription = "Explain Free Buffer & Deficit"
+                        )
                     }
                     Text(
                         text = "In Bank & Cash Accounts",

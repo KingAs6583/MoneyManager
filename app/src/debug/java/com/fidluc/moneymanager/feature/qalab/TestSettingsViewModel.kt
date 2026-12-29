@@ -233,6 +233,10 @@ class TestSettingsViewModel(
                 val recurringShifted =
                     database.recurringTransactionDao().shiftActiveDueDatesBack(shiftMs)
                 val deprecShifted = database.assetDao().shiftPendingDepreciationDatesBack(shiftMs)
+                val envelopeMovementsShifted =
+                    database.envelopeDao().shiftAllMovementTimestampsBack(shiftMs)
+                val goalDatesShifted =
+                    database.envelopeDao().shiftActiveGoalTargetDatesBack(shiftMs)
                 if (runCatchUp) {
                     startupCatchUpEngine.catchUpIfNecessary()
                     achievementEngine.evaluateDailyStreak()
@@ -241,7 +245,7 @@ class TestSettingsViewModel(
                 databaseController.refreshStatsNow()
                 val suffix = if (runCatchUp) " & Catch-Up executed" else " (pending items ready)"
                 _statusMessage.value =
-                    "Jumped ${days}d: $recurringShifted recurring, $deprecShifted deprec shifted$suffix"
+                    "Jumped ${days}d: $recurringShifted recurring, $deprecShifted deprec, $envelopeMovementsShifted env tx, $goalDatesShifted goals shifted$suffix"
             } catch (e: Exception) {
                 _statusMessage.value = "Time-travel error: ${e.message}"
             } finally {

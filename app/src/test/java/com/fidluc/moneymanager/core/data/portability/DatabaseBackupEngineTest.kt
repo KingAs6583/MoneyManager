@@ -396,11 +396,37 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                                 "VALUES (902, 'Legacy B', '#3B82F6', 'Wallet', 1000.0, 0.0, 0.0, 'ACCUMULATE', 'RESERVE', 0, 2, 0, $now, $now)"
                     )
                     sqlite.execSQL(
-                        "CREATE TABLE envelope_transactions_legacy AS " +
-                                "SELECT id, envelope_id, journal_entry_id, amount, transfer_to_envelope_id, source_rule_id, timestamp, notes FROM envelope_transactions"
+                        "DROP TABLE envelope_transactions"
                     )
-                    sqlite.execSQL("DROP TABLE envelope_transactions")
-                    sqlite.execSQL("ALTER TABLE envelope_transactions_legacy RENAME TO envelope_transactions")
+                    sqlite.execSQL(
+                        """
+                        CREATE TABLE `envelope_transactions` (
+                            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                            `envelope_id` INTEGER NOT NULL,
+                            `journal_entry_id` INTEGER,
+                            `amount` REAL NOT NULL,
+                            `transfer_to_envelope_id` INTEGER,
+                            `source_rule_id` INTEGER,
+                            `timestamp` INTEGER NOT NULL,
+                            `notes` TEXT NOT NULL DEFAULT '',
+                            FOREIGN KEY(`envelope_id`) REFERENCES `envelopes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                            FOREIGN KEY(`journal_entry_id`) REFERENCES `journal_entries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                            FOREIGN KEY(`transfer_to_envelope_id`) REFERENCES `envelopes`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                        )
+                        """.trimIndent()
+                    )
+                    sqlite.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_env_tx_envelope_time` ON `envelope_transactions` (`envelope_id`, `timestamp`)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_env_tx_journal` ON `envelope_transactions` (`journal_entry_id`)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_env_tx_transfer_to` ON `envelope_transactions` (`transfer_to_envelope_id`)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_env_tx_source_rule_journal` ON `envelope_transactions` (`source_rule_id`, `journal_entry_id`)"
+                    )
 
                     // Row 1: manual top-up
                     sqlite.execSQL("INSERT INTO envelope_transactions VALUES (1, 901, NULL, 500.0, NULL, NULL, $now, 'Manual allocation')")
@@ -412,8 +438,12 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                     sqlite.execSQL("INSERT INTO envelope_transactions VALUES (4, 901, 11, -50.0, NULL, NULL, $now, 'Grocery spend')")
                     // Row 5: archive system adjustment
                     sqlite.execSQL("INSERT INTO envelope_transactions VALUES (5, 901, NULL, -550.0, NULL, NULL, $now, 'Auto-released on archive')")
-                    // Row 6: manual top-up with NULL notes
-                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (6, 901, NULL, 75.0, NULL, NULL, $now, NULL)")
+                    // Row 6: manual top-up with empty notes
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (6, 901, NULL, 75.0, NULL, NULL, $now, '')")
+                    // Row 7: legacy journal-linked backfill credit
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (7, 901, 12, 300.0, NULL, NULL, $now, 'Backfill credit for salary')")
+                    // Row 8: legacy journal-linked backfill debit
+                    sqlite.execSQL("INSERT INTO envelope_transactions VALUES (8, 901, 13, -120.0, NULL, NULL, $now, 'Backfill debit for rent')")
                 }
 
                 assertTrue(
@@ -424,7 +454,11 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                     ).first
                 )
 
-                BackupSqliteValidator.ensureLegacyMovementSourceColumn(tempDbFile, expectedHash)
+                BackupSqliteValidator.ensureLegacyMovementSourceColumn(
+                    file = tempDbFile,
+                    targetIdentityHash = expectedHash,
+                    referenceDb = db.openHelper.readableDatabase
+                )
 
                 assertEquals(expectedHash, BackupSqliteValidator.readRoomIdentityHash(tempDbFile))
                 val (postValid, postReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
@@ -452,11 +486,66 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                     assertEquals("EXPENSE_LINK", sources[4])
                     assertEquals("SYSTEM", sources[5])
                     assertEquals("MANUAL", sources[6])
+                    assertEquals("BACKFILL", sources[7])
+                    assertEquals("BACKFILL", sources[8])
                 }
             } finally {
-            tempDbFile.delete()
-            File("${tempDbFile.absolutePath}-wal").delete()
-            File("${tempDbFile.absolutePath}-shm").delete()
+                tempDbFile.delete()
+                File("${tempDbFile.absolutePath}-wal").delete()
+                File("${tempDbFile.absolutePath}-shm").delete()
+            }
         }
-    }
+
+    @Test
+    fun ensureLegacyMovementSourceColumn_rejectsIncompatibleSchemaBeforeStampingHash() =
+        kotlinx.coroutines.runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val tempDbFile =
+                File(context.cacheDir, "validator_legacy_bad_${System.nanoTime()}.db")
+            tempDbFile.parentFile?.mkdirs()
+            try {
+                val fileDb = androidx.room.Room.databaseBuilder(
+                    context,
+                    com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
+                    tempDbFile.absolutePath
+                ).setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE).build()
+                fileDb.openHelper.writableDatabase.query("SELECT 1").close()
+                fileDb.close()
+
+                val staleHash = "00000000000000000000000000000000"
+                android.database.sqlite.SQLiteDatabase.openDatabase(
+                    tempDbFile.absolutePath,
+                    null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                ).use { sqlite ->
+                    sqlite.execSQL(
+                        "UPDATE room_master_table SET identity_hash = '$staleHash' WHERE id = 42"
+                    )
+                    // Drop movement_source AND lose PK/FK/indexes via CTAS
+                    sqlite.execSQL(
+                        "CREATE TABLE envelope_transactions_legacy AS " +
+                                "SELECT id, envelope_id, journal_entry_id, amount, transfer_to_envelope_id, source_rule_id, timestamp, notes FROM envelope_transactions"
+                    )
+                    sqlite.execSQL("DROP TABLE envelope_transactions")
+                    sqlite.execSQL("ALTER TABLE envelope_transactions_legacy RENAME TO envelope_transactions")
+                }
+
+                var threw = false
+                try {
+                    BackupSqliteValidator.ensureLegacyMovementSourceColumn(
+                        file = tempDbFile,
+                        targetIdentityHash = BackupSqliteValidator.CURRENT_SCHEMA_IDENTITY_HASH,
+                        referenceDb = db.openHelper.readableDatabase
+                    )
+                } catch (_: IllegalStateException) {
+                    threw = true
+                }
+                assertTrue("Expected incompatible schema to be rejected", threw)
+                assertEquals(staleHash, BackupSqliteValidator.readRoomIdentityHash(tempDbFile))
+            } finally {
+                tempDbFile.delete()
+                File("${tempDbFile.absolutePath}-wal").delete()
+                File("${tempDbFile.absolutePath}-shm").delete()
+            }
+        }
 }

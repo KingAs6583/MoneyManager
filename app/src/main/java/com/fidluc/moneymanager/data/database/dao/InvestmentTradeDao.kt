@@ -24,6 +24,23 @@ interface InvestmentTradeDao {
 
     @Query(
         """
+        SELECT * FROM investment_trades
+        WHERE account_id = :accountId
+          AND UPPER(TRIM(intent_tag)) = UPPER(TRIM(:intentTag))
+          AND UPPER(TRIM(symbol)) = UPPER(TRIM(:symbol))
+          AND UPPER(TRIM(asset_type)) = UPPER(TRIM(:assetType))
+        ORDER BY trade_timestamp ASC, id ASC
+        """
+    )
+    suspend fun getTradesForPosition(
+        accountId: Long,
+        intentTag: String,
+        symbol: String,
+        assetType: String
+    ): List<InvestmentTradeEntity>
+
+    @Query(
+        """
         SELECT DISTINCT journal_id FROM investment_trades
         WHERE account_id = :accountId
           AND UPPER(TRIM(intent_tag)) = UPPER(TRIM(:intentTag))
@@ -87,13 +104,27 @@ interface InvestmentTradeDao {
     @Query("SELECT * FROM investment_trades WHERE journal_id = :journalId LIMIT 1")
     suspend fun getTradeByJournalId(journalId: Long): InvestmentTradeEntity?
 
-    @Query("SELECT * FROM investment_trades ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC")
+    @Query(
+        """
+        SELECT t.* FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1
+        ORDER BY COALESCE(t.exit_timestamp, t.trade_timestamp) DESC
+    """
+    )
     fun observeAllTrades(): Flow<List<InvestmentTradeEntity>>
 
     @Query("SELECT * FROM investment_trades ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC LIMIT :limit OFFSET :offset")
     fun observeTradesPaged(limit: Int, offset: Int): Flow<List<InvestmentTradeEntity>>
 
-    @Query("SELECT * FROM investment_trades WHERE account_id = :accountId ORDER BY COALESCE(exit_timestamp, trade_timestamp) DESC")
+    @Query(
+        """
+        SELECT t.* FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.account_id = :accountId
+        ORDER BY COALESCE(t.exit_timestamp, t.trade_timestamp) DESC
+    """
+    )
     fun observeTradesByAccount(accountId: Long): Flow<List<InvestmentTradeEntity>>
 
     @Query(
@@ -166,12 +197,18 @@ interface InvestmentTradeDao {
         """
         SELECT COALESCE(SUM(t.total_charges), 0.0) FROM investment_trades t
         INNER JOIN accounts a ON a.id = t.account_id
-        WHERE a.is_active = 1 AND t.intent_tag = 'TRADING'
+        WHERE a.is_active = 1 AND t.intent_tag = 'TRADING' AND t.trade_status = 'CLOSED'
         """
     )
     fun observeTradingChargesPaid(): Flow<Double>
 
-    @Query("SELECT COALESCE(SUM(total_charges), 0.0) FROM investment_trades WHERE account_id = :accountId AND intent_tag = 'TRADING'")
+    @Query(
+        """
+        SELECT COALESCE(SUM(t.total_charges), 0.0) FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.account_id = :accountId AND t.intent_tag = 'TRADING' AND t.trade_status = 'CLOSED'
+        """
+    )
     fun observeTradingChargesPaidByAccount(accountId: Long): Flow<Double>
 
     @Query(

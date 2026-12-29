@@ -703,18 +703,21 @@ internal class StatementSandboxActionsDelegate(
             previewStateProvider().triageSummary.availableStages.filter { it != TriageStage.UTILITIES }
         scope.launch {
             try {
-                val count = triageDelegate.confirmUtilityGroups(selections, saveRule)
-                if (unselectedRows.isEmpty()) {
-                    wizardState.update { state ->
-                        val nextStage = remainingStages.firstOrNull()
-                        if (nextStage == null) state.copy(importStep = 4) else state.copy(
-                            activeTriageStage = nextStage
-                        )
-                    }
-                    userMessage.trySend("Categorized $count utility bill(s)")
-                } else {
-                    userMessage.trySend("Categorized $count bill(s) · ${unselectedRows.size} remaining in Stage D")
+                val unselectedIds = unselectedRows.map { it.stagedId }.filter { it > 0L }
+                if (unselectedIds.isNotEmpty()) {
+                    sandboxRepository.moveBucketToSandbox(unselectedIds)
                 }
+                val count = triageDelegate.confirmUtilityGroups(selections, saveRule)
+                wizardState.update { state ->
+                    val nextStage = remainingStages.firstOrNull()
+                    if (nextStage == null) state.copy(importStep = 4) else state.copy(
+                        activeTriageStage = nextStage
+                    )
+                }
+                userMessage.trySend(
+                    if (unselectedIds.isEmpty()) "Categorized $count utility bill(s)"
+                    else "Categorized $count bill(s) · sent ${unselectedIds.size} to Sandbox"
+                )
             } finally {
                 isLoading.value = false
             }

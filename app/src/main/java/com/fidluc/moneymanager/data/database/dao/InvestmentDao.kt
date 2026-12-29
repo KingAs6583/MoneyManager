@@ -94,30 +94,69 @@ interface InvestmentDao {
     fun observeCorporateActionsBySymbol(symbol: String): Flow<List<CorporateActionEntity>>
 
     /**
-     * Native portfolio valuation directly in SQLite: sum(quantity * current_price).
+     * Native portfolio valuation directly in SQLite: sum(quantity * current_price)
+     * for active accounts and LONG_TERM positions.
      */
-    @Query("SELECT COALESCE(SUM(quantity * current_price), 0.0) FROM investment_positions")
+    @Query(
+        """
+        SELECT COALESCE(SUM(ip.quantity * ip.current_price), 0.0) FROM investment_positions ip
+        INNER JOIN accounts a ON a.id = ip.account_id
+        WHERE a.is_active = 1 AND ip.intent_tag = 'LONG_TERM'
+    """
+    )
     fun observeTotalPortfolioValue(): Flow<Double>
 
-    @Query("SELECT COALESCE(SUM(quantity * current_price), 0.0) FROM investment_positions WHERE account_id = :accountId")
+    @Query(
+        """
+        SELECT COALESCE(SUM(ip.quantity * ip.current_price), 0.0) FROM investment_positions ip
+        INNER JOIN accounts a ON a.id = ip.account_id
+        WHERE a.is_active = 1 AND ip.account_id = :accountId AND ip.intent_tag = 'LONG_TERM'
+    """
+    )
     fun observeTotalPortfolioValueByAccount(accountId: Long): Flow<Double>
 
     /**
-     * Total cost basis / invested capital: sum(quantity * average_buy_price).
+     * Total cost basis / invested capital: sum(quantity * average_buy_price)
+     * for active accounts and LONG_TERM positions.
      */
-    @Query("SELECT COALESCE(SUM(quantity * average_buy_price), 0.0) FROM investment_positions")
+    @Query(
+        """
+        SELECT COALESCE(SUM(ip.quantity * ip.average_buy_price), 0.0) FROM investment_positions ip
+        INNER JOIN accounts a ON a.id = ip.account_id
+        WHERE a.is_active = 1 AND ip.intent_tag = 'LONG_TERM'
+    """
+    )
     fun observeTotalInvestedAmount(): Flow<Double>
 
-    @Query("SELECT COALESCE(SUM(quantity * average_buy_price), 0.0) FROM investment_positions WHERE account_id = :accountId")
+    @Query(
+        """
+        SELECT COALESCE(SUM(ip.quantity * ip.average_buy_price), 0.0) FROM investment_positions ip
+        INNER JOIN accounts a ON a.id = ip.account_id
+        WHERE a.is_active = 1 AND ip.account_id = :accountId AND ip.intent_tag = 'LONG_TERM'
+    """
+    )
     fun observeTotalInvestedAmountByAccount(accountId: Long): Flow<Double>
 
     /**
-     * Native unrealized profit and loss: sum((current_price - average_buy_price) * quantity).
+     * Native unrealized profit and loss: sum((current_price - average_buy_price) * quantity)
+     * for active accounts and LONG_TERM positions.
      */
-    @Query("SELECT COALESCE(SUM((current_price - average_buy_price) * quantity), 0.0) FROM investment_positions")
+    @Query(
+        """
+        SELECT COALESCE(SUM((ip.current_price - ip.average_buy_price) * ip.quantity), 0.0) FROM investment_positions ip
+        INNER JOIN accounts a ON a.id = ip.account_id
+        WHERE a.is_active = 1 AND ip.intent_tag = 'LONG_TERM'
+    """
+    )
     fun observeTotalUnrealizedPnl(): Flow<Double>
 
-    @Query("SELECT COALESCE(SUM((current_price - average_buy_price) * quantity), 0.0) FROM investment_positions WHERE account_id = :accountId")
+    @Query(
+        """
+        SELECT COALESCE(SUM((ip.current_price - ip.average_buy_price) * ip.quantity), 0.0) FROM investment_positions ip
+        INNER JOIN accounts a ON a.id = ip.account_id
+        WHERE a.is_active = 1 AND ip.account_id = :accountId AND ip.intent_tag = 'LONG_TERM'
+    """
+    )
     fun observeTotalUnrealizedPnlByAccount(accountId: Long): Flow<Double>
 
     /**

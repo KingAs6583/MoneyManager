@@ -44,14 +44,14 @@ enum class HelpTopic(
     LEDGER_STREAM(
         category = HelpCategory.BASICS,
         title = "Transactions & Calendar",
-        summary = "Your chronological record of every rupee/dollar that entered, left, or moved between your accounts.",
+        summary = "Your chronological record of every unit of money that entered, left, or moved between your accounts.",
         bullets = listOf(
             "Switch between List and Calendar views to spot high-spend days at a glance.",
             "Tap any entry to inspect its full double-entry breakdown or void it safely.",
             "Tap the Search icon in the top bar or use filters to isolate specific categories, accounts, or date ranges."
         ),
         exampleBuilder = { f ->
-            "If you earn ${f.formatExact(50000.0)} and spend ${f.formatExact(18000.0)} in a week, Trans shows both the daily entries and your net weekly flow of +${
+            "If you earn ${f.formatExact(50000.0)} and spend ${f.formatExact(18000.0)} in a week, Transactions shows both the daily entries and your net weekly flow of +${
                 f.formatExact(
                     32000.0
                 )
@@ -459,10 +459,51 @@ enum class HelpTopic(
             "Isolated Ledger: Swing positions are tagged TRADING and do not alter your Long-Term average buy price.",
             "Partial Exits: Exiting part of an open trade automatically prorates entry brokerage and taxes into the closed portion.",
             "Round-Trip Net P&L: Entry charges and exit charges are both deducted so profits reflect actual in-pocket returns.",
-            "STCG / LTCG Badge: Closed trades show STCG (365 days or less) or LTCG (over 365 days) as a quick holding-period indicator. Confirm actual tax rules in your Tax Profile."
+            "STCG / LTCG Badge: Closed trades show STCG or LTCG badges based on your holding period and Tax Profile rules."
         ),
         exampleBuilder = { f ->
             "Buy 100 shares at ${f.formatExact(100.0)} and sell 50 at ${f.formatExact(120.0)} -> half the entry charges move to the closed trade, leaving 50 shares open with the remaining entry charges."
+        }
+    ),
+
+    BROKER_ACCOUNT_GUIDE(
+        category = HelpCategory.WEALTH_ASSETS,
+        title = "Brokerage Cash & Holdings",
+        summary = "Track cash held with your broker separately from the value of your shares and funds.",
+        bullets = listOf(
+            "Brokerage Cash: Money sitting idle with your broker ready to buy shares or withdraw to your bank.",
+            "Trade Settlement: Recording a buy deducts from Brokerage Cash; recording a sell adds proceeds back after fees.",
+            "Offline Valuation: Update holding prices anytime manually to refresh your portfolio P&L without internet calls."
+        ),
+        exampleBuilder = { f ->
+            "Transfer ${f.formatExact(25000.0)} from Bank to Broker, then buy ${
+                f.formatExact(
+                    15000.0
+                )
+            } of shares -> Brokerage Cash is ${f.formatExact(10000.0)} and Holdings are ${
+                f.formatExact(
+                    15000.0
+                )
+            }."
+        }
+    ),
+
+    SECURITY_DETAIL_GUIDE(
+        category = HelpCategory.WEALTH_ASSETS,
+        title = "Holding Details, Cost Basis & Actions",
+        summary = "Inspect one investment's average buy price, current value, and full trade history in one place.",
+        bullets = listOf(
+            "Average Cost Basis: Automatically updates as you buy more units or sell shares.",
+            "Unrealized vs. Realized P&L: Open paper gain/loss stays separate from profit or loss locked in on sold units.",
+            "Offline Price Update: Update the latest market price manually anytime to keep your Net Worth current.",
+            "Isolated Intents: Long-Term holdings stay separate from short-term Swing/Trading positions."
+        ),
+        exampleBuilder = { f ->
+            "Buy 10 shares at ${f.formatExact(100.0)} and 10 more at ${f.formatExact(140.0)} -> your Average Cost Basis is ${
+                f.formatExact(
+                    120.0
+                )
+            } per share across 20 shares."
         }
     ),
 
@@ -561,7 +602,8 @@ enum class HelpTopic(
         bullets = listOf(
             "STCG (Short-Term Capital Gains): Profit on investments sold before the long-term holding period.",
             "LTCG (Long-Term Capital Gains): Profit on investments held longer, often taxed at lower rates.",
-            "Tax-Loss Harvesting: Selling losing holdings to offset taxable gains."
+            "Tax-Loss Harvesting: Selling losing holdings to offset taxable gains.",
+            "Estimates for informational use only — not tax, legal, or financial advice. Verify figures with a qualified advisor before filing."
         ),
         exampleBuilder = { f ->
             "Make ${f.formatExact(50000.0)} profit on shares held 3 months (STCG) and ${
@@ -579,7 +621,8 @@ enum class HelpTopic(
         bullets = listOf(
             "Set your Fiscal Year start month (e.g., January or April).",
             "Configure STCG/LTCG rates and annual exemption limits.",
-            "All calculations run locally on your device."
+            "All calculations run locally on your device.",
+            "Estimates for informational use only — not tax, legal, or financial advice. Verify figures with a qualified advisor before filing."
         ),
         exampleBuilder = { f ->
             "Set Fiscal Year to April-March and LTCG exemption to ${f.formatExact(100000.0)} -> gains below ${
@@ -626,31 +669,32 @@ enum class HelpTopic(
 
     STATEMENT_IMPORT_GUIDE(
         category = HelpCategory.TAX_REPORTS,
-        title = "Guided Statement Import & Sandbox",
-        summary = "Import Bank or Credit Card statements completely offline with Guided Triage, Calendar-Day Deduplication, and Saved Rules.",
+        title = "Guided Statement Import & Review",
+        summary = "Import Bank or Credit Card statements completely offline, sort common entries automatically, and review everything before it posts to your ledger.",
         bullets = listOf(
-            "Picking a Credit Card automatically switches to Credit Card mode; switch back anytime.",
-            "Guided Triage sorts Bank Charges, EMIs/Loans, Salary/Dividends/Interest/Cashback, and Utility Bills into clean sub-categories (or Skip to Sandbox anytime).",
-            "Account-Scoped Sandbox groups pending rows by Bank & Credit Card with SQL pagination, separate Ready Preview vs Uncategorized tabs, and optional clean Ledger Titles (with CSV narration saved to Notes).",
-            "Full-screen Rules Manager and Hierarchical Classifier let you teach keywords for Categories, Demat/Brokerage, Loans, or Friends.",
-            "Calendar-date + amount + account deduplication checks both your Ledger and Sandbox."
+            "Credit Card Detection: Picking a Credit Card switches to card mode automatically; switch back anytime.",
+            "Guided Sorting: Groups bank fees, EMIs, salary, dividends, interest, cashback, and utility bills into clean categories (or skip straight to review).",
+            "Organized Review Area: Pending rows stay grouped by account with fast scrolling for large files, separate Ready vs Uncategorized tabs, and optional clean titles while keeping the original bank description in Notes.",
+            "Smart Rules: Save keyword rules once to automatically match future entries to Categories, Brokerage accounts, Loans, or Friends.",
+            "Duplicate Protection: Automatically checks date, amount, and account against both your Ledger and pending imports."
         ),
         exampleBuilder = { _ ->
-            "Import a 100-row CSV -> SMS charges, EMIs, and Electricity bills auto-group in Triage while P2P transfers wait safely in Sandbox."
+            "Import a 100-row CSV -> bank fees, EMIs, and utility bills sort into ready groups while unknown transfers wait safely in Review."
         }
     ),
 
     ZERO_KNOWLEDGE_BACKUP(
         category = HelpCategory.TAX_REPORTS,
         title = "Encrypted Vault & Cloud Backup",
-        summary = "Your entire financial database is encrypted with AES-256-GCM using your passphrase before leaving your device.",
+        summary = "Manual backups support optional AES-256-GCM passphrase encryption before leaving your device. Scheduled daily Google Drive and folder auto-backups upload unencrypted database snapshots.",
         bullets = listOf(
-            "End-to-End Encrypted: Neither cloud storage nor anyone else can read your backup without your passphrase.",
+            "Manual Encrypted Backups: When you choose a passphrase, your backup file is encrypted with AES-256-GCM so others cannot read it without the passphrase.",
+            "Scheduled Auto-Backups: Daily Google Drive and user-folder snapshots are uploaded as unencrypted .db files for hands-free recovery.",
             "Export locally to your phone storage or optionally sync to your own cloud drive.",
             "Never lose your passphrase: encrypted backups cannot be recovered without it."
         ),
         exampleBuilder = { _ ->
-            "Even if someone accesses your backup file, they only see scrambled ciphertext unless they enter your exact passphrase."
+            "If you export a manual backup with a passphrase, anyone opening the file only sees scrambled ciphertext unless they enter your exact passphrase."
         }
     ),
 
@@ -828,24 +872,6 @@ enum class HelpTopic(
         }
     ),
 
-    ENVELOPE_PURPOSE_AND_ROLLOVER(
-        category = HelpCategory.ACCOUNTS_ENVELOPES,
-        title = "Envelope Purpose & Rollover Policy",
-        summary = "Choose what this bucket is meant for and what happens to unspent money at the end of each month.",
-        bullets = listOf(
-            "Spending: Everyday monthly budgets (Food, Bills). Savings Goal / Asset Reserve (Sinking Fund): Multi-month targets or future asset replacements.",
-            "Accumulate / Retain: Unspent balance carries forward into next month (best for Savings Goals & Sinking Funds).",
-            "Sweep Unspent to Pool: Leftover cash returns to your Free Buffer at month-end so you start the new month fresh."
-        ),
-        exampleBuilder = { f ->
-            "Monthly target ${f.formatExact(5000.0)} with ${f.formatExact(4200.0)} spent -> Accumulate keeps ${
-                f.formatExact(
-                    800.0
-                )
-            } for next month; Sweep returns ${f.formatExact(800.0)} to Free Buffer."
-        }
-    ),
-
     ASSET_REPLACEMENT_SINKING_FUND(
         category = HelpCategory.WEALTH_ASSETS,
         title = "Replacement Sinking Fund",
@@ -880,26 +906,26 @@ enum class HelpTopic(
 
     FINANCIAL_HEALTH_SCORE(
         category = HelpCategory.BASICS,
-        title = "Financial Health Score & MTD",
-        summary = "Your 0-100 score and Grade (A+ to D) measure your overall financial resilience across savings, liquidity, debt, and net worth growth.",
+        title = "Digest Grade & MTD Pace",
+        summary = "The headline 0-100 Grade (A+ to D) in your Monthly Digest summarizes your overall financial resilience at a glance.",
         bullets = listOf(
-            "MTD (Month-To-Date): Shows your current month's live income, spending, and savings rate from the 1st of the month up to today when last month has no full-month data.",
-            "Score & Grade: Combines Savings Rate, Emergency Cash Runway, Debt-to-Asset ratio, and Net Worth momentum into a single 0-100 grade.",
-            "Aim for 75+ (Grade B/A) by keeping at least 20% savings rate and 3-6 months of liquid cash runway."
+            "MTD (Month-To-Date) Badge: Uses your live current-month pace from the 1st of the month to today when last month has no full-month history yet.",
+            "Grade Scale: Combines savings discipline, emergency cash buffer, debt leverage, and net worth direction into one quick score.",
+            "Aim for 75+ (Grade B or A) by saving 20%+ of income and keeping 3-6 months of expenses in liquid cash."
         ),
         exampleBuilder = { f ->
-            "Earning ${f.formatExact(80000.0)} and spending ${f.formatExact(55000.0)} MTD gives a 31.3% savings rate, boosting your Health Score."
+            "Earning ${f.formatExact(80000.0)} and spending ${f.formatExact(55000.0)} MTD gives a 31.3% savings rate, lifting your Digest Grade."
         }
     ),
 
     FINANCIAL_HEALTH_SCORECARD(
         category = HelpCategory.BASICS,
         title = "Financial Health Scorecard",
-        summary = "Six vital indicators that break down your cash flow, liquidity safety net, and debt leverage.",
+        summary = "Six individual vital metrics that explain exactly what is driving your Digest Grade up or down.",
         bullets = listOf(
-            "Savings Rate & Monthly Burn: How much of your income you keep vs. spend compared to the previous month.",
-            "Emergency Runway: How many months your liquid Bank & Cash balances can cover your average monthly expenses.",
-            "Debt Burden & Net Worth Delta: Your total liabilities relative to assets and whether your net worth grew this period."
+            "Savings Rate & Monthly Burn: Share of income kept unspent and average monthly outflow compared with last month.",
+            "Emergency Runway: Number of months your liquid Bank & Cash balances can cover your current monthly burn.",
+            "Debt Burden & Net Worth Delta: Total liabilities relative to assets and whether your Net Worth grew or dipped this period."
         ),
         exampleBuilder = { f ->
             "With ${f.formatExact(180000.0)} in liquid cash and ${f.formatExact(30000.0)} monthly burn, your Emergency Runway is 6.0 months."

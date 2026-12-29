@@ -13,6 +13,10 @@ import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
+import com.fidluc.moneymanager.data.database.model.CorporateActionType
+import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.TradeStatus
+import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +42,14 @@ data class StockDetailUiState(
     val brokerAccounts: List<AccountEntity> = emptyList(),
     val bankAccounts: List<AccountEntity> = emptyList(),
     val accountNameMap: Map<Long, String> = emptyMap(),
+    val realizedPnl: Double = 0.0,
+    val totalDividends: Double = 0.0,
+    val hasLinkedTrades: Boolean = false,
     val isLoading: Boolean = false
-)
+) {
+    val totalReturn: Double
+        get() = (holding?.unrealizedPnl ?: 0.0) + realizedPnl + totalDividends
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StockDetailViewModel(
@@ -109,6 +119,15 @@ class StockDetailViewModel(
                             it.subType == AccountSubType.CASH
                     )
         }
+        val realizedPnl = trades
+            .filter {
+                it.tradeStatus == TradeStatus.CLOSED &&
+                        (it.intentTag == IntentTag.TRADING || it.tradeType == TradeType.SELL)
+            }
+            .sumOf { it.netPnl }
+        val totalDividends = corporateActions
+            .filter { it.actionType == CorporateActionType.DIVIDEND }
+            .sumOf { it.cashAmount }
         StockDetailUiState(
             holding = holding,
             trades = trades,
@@ -116,6 +135,9 @@ class StockDetailViewModel(
             brokerAccounts = brokers,
             bankAccounts = banks,
             accountNameMap = allAccounts.associate { it.id to it.name },
+            realizedPnl = realizedPnl,
+            totalDividends = totalDividends,
+            hasLinkedTrades = trades.isNotEmpty(),
             isLoading = false
         )
     }.stateIn(

@@ -185,8 +185,9 @@ class InvestmentRepository(
                     val totalQty = scripPositions.sumOf { it.quantity }
                     val totalCost = scripPositions.sumOf { it.quantity * it.averageBuyPrice }
                     val weightedAvg = if (totalQty > 0.0) totalCost / totalQty else 0.0
-                    val currentPrice =
-                        scripPositions.maxByOrNull { it.updatedAt }?.currentPrice ?: weightedAvg
+                    val latestPricePos = scripPositions.maxByOrNull { it.updatedAt }
+                    val currentPrice = latestPricePos?.currentPrice ?: weightedAvg
+                    val priceUpdatedAt = latestPricePos?.updatedAt ?: 0L
                     val currentMarketValue = totalQty * currentPrice
                     val unrealizedPnl = currentMarketValue - totalCost
                     val returnPct =
@@ -269,7 +270,8 @@ class InvestmentRepository(
                         isCumulative = primaryPos?.isCumulative ?: true,
                         compoundingFrequency = primaryPos?.compoundingFrequency ?: "",
                         payoutBankAccountId = primaryPos?.payoutBankAccountId,
-                        startDate = primaryPos?.startDate
+                        startDate = primaryPos?.startDate,
+                        priceUpdatedAt = priceUpdatedAt
                     )
                 }.sortedByDescending { it.currentMarketValue }
         }.distinctUntilChanged()
@@ -436,13 +438,27 @@ class InvestmentRepository(
                             )
                         )
                     } else if (oldAcc != null && ledgerDao != null) {
-                        val journalIds = investmentTradeDao?.getJournalIdsForPosition(
+                        val positionTrades = investmentTradeDao?.getTradesForPosition(
                             accountId = existing.accountId,
                             intentTag = existing.intentTag.name,
                             symbol = cleanNew,
                             assetType = newAssetType
                         ).orEmpty()
-                        if (journalIds.isNotEmpty()) {
+                        if (positionTrades.isNotEmpty()) {
+                            val hasHistoricalOrClosedLifecycle = positionTrades.any {
+                                it.tradeStatus != com.fidluc.moneymanager.data.database.model.TradeStatus.OPEN ||
+                                        it.tradeType != com.fidluc.moneymanager.data.database.model.TradeType.BUY ||
+                                        it.journalId == null
+                            }
+                            val openQuantitySum = positionTrades.sumOf { it.quantity }
+                            if (hasHistoricalOrClosedLifecycle ||
+                                kotlin.math.abs(openQuantitySum - existing.quantity) > 0.0001
+                            ) {
+                                throw IllegalStateException(
+                                    "Cannot rename symbol '$cleanOld' because historical or closed trades share this account, intent, and asset type. Ownership of individual purchase journals cannot be verified."
+                                )
+                            }
+                            val journalIds = positionTrades.mapNotNull { it.journalId }.distinct()
                             val targetAccId = existingNewAcc?.id ?: accountDao.insertAccount(
                                 com.fidluc.moneymanager.data.database.entity.AccountEntity(
                                     name = "Portfolio: $cleanNew",

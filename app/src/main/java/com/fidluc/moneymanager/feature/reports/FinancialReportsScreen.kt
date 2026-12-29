@@ -48,6 +48,7 @@ import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.LastExportedFileBanner
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDefaults
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
@@ -194,7 +195,12 @@ fun FinancialReportsScreen(
                 tonalElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Button(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    InlineDisclaimerStrip(
+                        text = "Generated from your logged entries — verify with a qualified advisor for official filing.",
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                    )
+                    Button(
                     onClick = {
                         val isXlsx = uiState.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK
                         val ext = if (isXlsx) "xlsx" else "csv"
@@ -250,6 +256,7 @@ fun FinancialReportsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
                 }
             }
         }

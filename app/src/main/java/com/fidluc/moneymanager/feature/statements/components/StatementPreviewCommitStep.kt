@@ -557,7 +557,20 @@ fun StatementPreviewCommitStep(
                         )
                     }
 
-                    if (advancedOptionsEnabled && selectedAccountFilterId != null) {
+                    if (advancedOptionsEnabled && selectedAccountFilterId == null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Select a specific account above to reconcile against its closing balance.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    } else if (advancedOptionsEnabled && selectedAccountFilterId != null) {
                         val enteredClosing = remember(statementClosingBalanceInput) {
                             statementClosingBalanceInput.trim().toDoubleOrNull()
                                 ?.takeIf { it.isFinite() }

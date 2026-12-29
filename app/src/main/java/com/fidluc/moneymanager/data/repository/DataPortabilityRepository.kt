@@ -235,7 +235,7 @@ class DataPortabilityRepository(
         startTime: Long,
         endTime: Long,
         currencySymbol: String,
-        config: com.fidluc.moneymanager.domain.tax.TaxPolicyConfig = com.fidluc.moneymanager.domain.tax.TaxPolicyConfig()
+        config: TaxPolicyConfig = TaxPolicyConfig()
     ): String = withContext(ioDispatcher) {
         val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaid =

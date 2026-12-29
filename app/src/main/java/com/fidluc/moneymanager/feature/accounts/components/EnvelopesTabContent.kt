@@ -22,10 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.DistributeFreeCashSheet
-import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.LiquidReconciliationHeroCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
-import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.feature.accounts.EnvelopesTabUiState
@@ -51,14 +49,6 @@ fun EnvelopesTabContent(
     var transferInitialAmount by remember { mutableStateOf<Double?>(null) }
     var showDistributeSheet by remember { mutableStateOf(false) }
     var selectedFundingEnvelope by remember { mutableStateOf<EnvelopeBalanceTuple?>(null) }
-    var showEnvelopesInfoSheet by remember { mutableStateOf(false) }
-
-    if (showEnvelopesInfoSheet) {
-        FeatureInfoBottomSheet(
-            topic = HelpTopic.VIRTUAL_ENVELOPES,
-            onDismissRequest = { showEnvelopesInfoSheet = false }
-        )
-    }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -72,8 +62,7 @@ fun EnvelopesTabContent(
                 totalAllocated = uiState.totalAllocatedEnvelopes,
                 unallocatedCash = uiState.unallocatedCash,
                 onDistributeCashClick = { showDistributeSheet = true },
-                onRulesClick = onNavigateToEnvelopeRules,
-                onInfoClick = { showEnvelopesInfoSheet = true }
+                onRulesClick = onNavigateToEnvelopeRules
             )
         }
 

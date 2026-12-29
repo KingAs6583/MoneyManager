@@ -125,6 +125,7 @@ class PortfolioTradingDelegate(
         val feesPaid: Double,
         val wins: Int,
         val losses: Int,
+        val closedSwings: Int,
         val openSwings: Int
     )
 
@@ -139,14 +140,28 @@ class PortfolioTradingDelegate(
                 ValuationTuple(totalVal, totalInvested, totalUnrealized)
             }
 
+            val swingCountFlow = combine(
+                investmentRepository.observeWinningTradesCount(brokerId),
+                investmentRepository.observeLosingTradesCount(brokerId),
+                investmentRepository.observeClosedSwingTradesCount(brokerId),
+                investmentRepository.observeOpenSwingTradesCount(brokerId)
+            ) { wins, losses, closedCount, openCount ->
+                listOf(wins, losses, closedCount, openCount)
+            }
+
             val swingStatsFlow = combine(
                 investmentRepository.observeSwingRealizedNetPnl(brokerId),
                 investmentRepository.observeTradingChargesPaid(brokerId),
-                investmentRepository.observeWinningTradesCount(brokerId),
-                investmentRepository.observeLosingTradesCount(brokerId),
-                investmentRepository.observeOpenSwingTradesCount(brokerId)
-            ) { swingNet, fees, wins, losses, openCount ->
-                SwingStatsTuple(swingNet, fees, wins, losses, openCount)
+                swingCountFlow
+            ) { swingNet, fees, counts ->
+                SwingStatsTuple(
+                    swingNetPnl = swingNet,
+                    feesPaid = fees,
+                    wins = counts[0],
+                    losses = counts[1],
+                    closedSwings = counts[2],
+                    openSwings = counts[3]
+                )
             }
 
             combine(valuationFlow, swingStatsFlow) { valTuple, statsTuple ->
@@ -158,6 +173,7 @@ class PortfolioTradingDelegate(
                     tradingChargesPaid = statsTuple.feesPaid,
                     winningTradesCount = statsTuple.wins,
                     losingTradesCount = statsTuple.losses,
+                    closedSwingTradesCount = statsTuple.closedSwings,
                     openSwingTradesCount = statsTuple.openSwings,
                     isLoading = false
                 )

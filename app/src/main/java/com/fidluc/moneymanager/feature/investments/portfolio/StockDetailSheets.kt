@@ -17,6 +17,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -122,6 +123,7 @@ internal fun EditHoldingBottomSheet(
         "COMMODITY"
     ),
     allowEditAvgBuy: Boolean = true,
+    hasLinkedTrades: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (
         newSymbol: String,
@@ -225,15 +227,30 @@ internal fun EditHoldingBottomSheet(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Text(
-                    text = if (allowEditAvgBuy) {
-                        "For trade-backed holdings, use Edit Trade in Order History to keep brokerage cash synced."
-                    } else {
-                        "Avg Buy is locked for fixed-income holdings to keep cost basis synced with the purchase journal."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (allowEditAvgBuy && hasLinkedTrades) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Warning: This holding has linked trade records. Editing Avg Buy manually will diverge from your ledger cost basis and realized P&L. Prefer Edit Trade in Order History.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = if (allowEditAvgBuy) {
+                            "For trade-backed holdings, use Edit Trade in Order History to keep brokerage cash synced."
+                        } else {
+                            "Avg Buy is locked for fixed-income holdings to keep cost basis synced with the purchase journal."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (validationError != null) {
                     Text(
                         text = validationError!!,

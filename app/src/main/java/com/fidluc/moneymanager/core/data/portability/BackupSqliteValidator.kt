@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.fidluc.moneymanager.core.utils.AppLogger
 import java.io.File
 import java.io.FileInputStream
@@ -214,7 +215,8 @@ internal object BackupSqliteValidator {
 
     fun ensureLegacyMovementSourceColumn(
         file: File,
-        targetIdentityHash: String? = CURRENT_SCHEMA_IDENTITY_HASH
+        targetIdentityHash: String? = CURRENT_SCHEMA_IDENTITY_HASH,
+        referenceDb: SupportSQLiteDatabase? = null
     ) {
         val resolvedHash = targetIdentityHash?.takeIf { it.isNotBlank() }
         try {
@@ -226,6 +228,18 @@ internal object BackupSqliteValidator {
             db.use { sqlite ->
                 val cols = readTableColumns(sqlite, "envelope_transactions")
                 if ("movement_source" !in cols) {
+                    if (referenceDb != null) {
+                        val (preOk, preReason) = verifySchemaParityAgainstReference(
+                            candidateDb = sqlite,
+                            referenceDb = referenceDb,
+                            allowLegacyMissingMovementSource = true
+                        )
+                        if (!preOk) {
+                            throw IllegalStateException(
+                                "Candidate schema does not match expected Room schema: $preReason"
+                            )
+                        }
+                    }
                     sqlite.beginTransaction()
                     try {
                         sqlite.execSQL(
@@ -233,27 +247,33 @@ internal object BackupSqliteValidator {
                         )
                         // Set-based classification in SQL (zero Kotlin row loops / heap allocations)
                         sqlite.execSQL(
+                            "UPDATE envelope_transactions SET movement_source = 'BACKFILL' " +
+                                    "WHERE COALESCE(notes, '') LIKE 'Backfill credit%' " +
+                                    "OR COALESCE(notes, '') LIKE 'Backfill debit%'"
+                        )
+                        sqlite.execSQL(
                             "UPDATE envelope_transactions SET movement_source = 'TRANSFER' " +
-                                    "WHERE transfer_to_envelope_id IS NOT NULL"
+                                    "WHERE movement_source != 'BACKFILL' AND transfer_to_envelope_id IS NOT NULL"
                         )
                         sqlite.execSQL(
                             "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
-                                    "WHERE source_rule_id IS NOT NULL AND transfer_to_envelope_id IS NULL"
+                                    "WHERE movement_source != 'BACKFILL' AND source_rule_id IS NOT NULL " +
+                                    "AND transfer_to_envelope_id IS NULL"
                         )
                         sqlite.execSQL(
                             "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
-                                    "WHERE journal_entry_id IS NOT NULL AND transfer_to_envelope_id IS NULL " +
-                                    "AND source_rule_id IS NULL AND amount > 0"
+                                    "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NOT NULL " +
+                                    "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL AND amount > 0"
                         )
                         sqlite.execSQL(
                             "UPDATE envelope_transactions SET movement_source = 'EXPENSE_LINK' " +
-                                    "WHERE journal_entry_id IS NOT NULL AND transfer_to_envelope_id IS NULL " +
-                                    "AND source_rule_id IS NULL AND amount <= 0"
+                                    "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NOT NULL " +
+                                    "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL AND amount <= 0"
                         )
                         sqlite.execSQL(
                             "UPDATE envelope_transactions SET movement_source = 'MANUAL' " +
-                                    "WHERE journal_entry_id IS NULL AND transfer_to_envelope_id IS NULL " +
-                                    "AND source_rule_id IS NULL " +
+                                    "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NULL " +
+                                    "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL " +
                                     "AND COALESCE(notes, '') NOT LIKE 'Auto-released on archive%' " +
                                     "AND COALESCE(notes, '') NOT LIKE 'Auto-offset deficit on archive%' " +
                                     "AND COALESCE(notes, '') NOT LIKE 'Backfill%' " +
@@ -261,6 +281,18 @@ internal object BackupSqliteValidator {
                                     "AND COALESCE(notes, '') NOT LIKE 'Sinking%' " +
                                     "AND COALESCE(notes, '') NOT LIKE 'System%'"
                         )
+                        if (referenceDb != null) {
+                            val (postOk, postReason) = verifySchemaParityAgainstReference(
+                                candidateDb = sqlite,
+                                referenceDb = referenceDb,
+                                allowLegacyMissingMovementSource = false
+                            )
+                            if (!postOk) {
+                                throw IllegalStateException(
+                                    "Upgraded candidate schema does not match expected Room schema: $postReason"
+                                )
+                            }
+                        }
                         if (resolvedHash != null) {
                             sqlite.execSQL(
                                 "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)"
@@ -291,6 +323,148 @@ internal object BackupSqliteValidator {
                 e
             )
         }
+    }
+
+    private data class ColumnSpec(
+        val name: String,
+        val type: String,
+        val notNull: Int,
+        val pk: Int
+    )
+
+    private fun readColumnSpecs(
+        db: android.database.Cursor?,
+        skipColumn: String? = null
+    ): List<ColumnSpec> {
+        if (db == null) return emptyList()
+        val result = mutableListOf<ColumnSpec>()
+        db.use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            val typeIdx = cursor.getColumnIndex("type")
+            val notNullIdx = cursor.getColumnIndex("notnull")
+            val pkIdx = cursor.getColumnIndex("pk")
+            if (nameIdx < 0) return emptyList()
+            while (cursor.moveToNext()) {
+                val colName = cursor.getString(nameIdx)?.lowercase() ?: continue
+                if (skipColumn != null && colName == skipColumn) continue
+                val colType = cursor.getString(typeIdx)?.trim()?.uppercase().orEmpty()
+                val notNull = if (notNullIdx >= 0) cursor.getInt(notNullIdx) else 0
+                val pk = if (pkIdx >= 0) cursor.getInt(pkIdx) else 0
+                result.add(ColumnSpec(colName, colType, notNull, pk))
+            }
+        }
+        return result
+    }
+
+    private fun readForeignKeySpecs(cursor: android.database.Cursor?): Set<String> {
+        if (cursor == null) return emptySet()
+        val result = mutableSetOf<String>()
+        cursor.use { c ->
+            val tableIdx = c.getColumnIndex("table")
+            val fromIdx = c.getColumnIndex("from")
+            val toIdx = c.getColumnIndex("to")
+            val onUpdateIdx = c.getColumnIndex("on_update")
+            val onDeleteIdx = c.getColumnIndex("on_delete")
+            while (c.moveToNext()) {
+                val table = c.getString(tableIdx)?.lowercase().orEmpty()
+                val from = c.getString(fromIdx)?.lowercase().orEmpty()
+                val to = c.getString(toIdx)?.lowercase().orEmpty()
+                val onUpdate = c.getString(onUpdateIdx)?.uppercase().orEmpty()
+                val onDelete = c.getString(onDeleteIdx)?.uppercase().orEmpty()
+                result.add("$table:$from->$to|$onUpdate|$onDelete")
+            }
+        }
+        return result
+    }
+
+    private fun readIndexSpecs(
+        tableName: String,
+        listCursor: android.database.Cursor?,
+        infoProvider: (String) -> android.database.Cursor
+    ): Set<String> {
+        if (listCursor == null) return emptySet()
+        val indexes = mutableListOf<Pair<String, Int>>()
+        listCursor.use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            val uniqueIdx = c.getColumnIndex("unique")
+            val originIdx = c.getColumnIndex("origin")
+            while (c.moveToNext()) {
+                val origin = if (originIdx >= 0) c.getString(originIdx) else "c"
+                if (origin != "c") continue
+                val name = c.getString(nameIdx)?.lowercase() ?: continue
+                val unique = if (uniqueIdx >= 0) c.getInt(uniqueIdx) else 0
+                indexes.add(name to unique)
+            }
+        }
+        val result = mutableSetOf<String>()
+        for ((idxName, unique) in indexes) {
+            val cols = mutableListOf<String>()
+            infoProvider(idxName).use { c ->
+                val nameIdx = c.getColumnIndex("name")
+                while (c.moveToNext()) {
+                    cols.add(c.getString(nameIdx)?.lowercase().orEmpty())
+                }
+            }
+            result.add("$tableName:$idxName:u$unique(${cols.joinToString(",")})")
+        }
+        return result
+    }
+
+    private fun verifySchemaParityAgainstReference(
+        candidateDb: SQLiteDatabase,
+        referenceDb: SupportSQLiteDatabase,
+        allowLegacyMissingMovementSource: Boolean
+    ): Pair<Boolean, String> {
+        for (tableName in REQUIRED_TABLE_COLUMNS.keys) {
+            val skipCol =
+                if (allowLegacyMissingMovementSource && tableName == "envelope_transactions") {
+                    "movement_source"
+                } else null
+
+            val candidateCols = readColumnSpecs(
+                candidateDb.rawQuery("PRAGMA table_info(\"$tableName\");", null),
+                skipColumn = skipCol
+            )
+            val referenceCols = readColumnSpecs(
+                referenceDb.query("PRAGMA table_info(\"$tableName\");"),
+                skipColumn = skipCol
+            )
+            if (candidateCols.toSet() != referenceCols.toSet()) {
+                return Pair(false, "Column definition mismatch in table '$tableName'")
+            }
+
+            val candidateFks = readForeignKeySpecs(
+                candidateDb.rawQuery("PRAGMA foreign_key_list(\"$tableName\");", null)
+            )
+            val referenceFks = readForeignKeySpecs(
+                referenceDb.query("PRAGMA foreign_key_list(\"$tableName\");")
+            )
+            if (candidateFks != referenceFks) {
+                return Pair(false, "Foreign key mismatch in table '$tableName'")
+            }
+
+            if (tableName != "transactions_fts") {
+                val candidateIndexes = readIndexSpecs(
+                    tableName = tableName,
+                    listCursor = candidateDb.rawQuery("PRAGMA index_list(\"$tableName\");", null),
+                    infoProvider = { idx ->
+                        candidateDb.rawQuery(
+                            "PRAGMA index_info(\"$idx\");",
+                            null
+                        )
+                    }
+                )
+                val referenceIndexes = readIndexSpecs(
+                    tableName = tableName,
+                    listCursor = referenceDb.query("PRAGMA index_list(\"$tableName\");"),
+                    infoProvider = { idx -> referenceDb.query("PRAGMA index_info(\"$idx\");") }
+                )
+                if (candidateIndexes != referenceIndexes) {
+                    return Pair(false, "Index mismatch in table '$tableName'")
+                }
+            }
+        }
+        return Pair(true, "OK")
     }
 
     fun verifyDatabaseIntegrity(

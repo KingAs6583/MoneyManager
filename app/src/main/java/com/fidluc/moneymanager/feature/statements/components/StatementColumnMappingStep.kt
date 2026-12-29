@@ -75,6 +75,19 @@ fun StatementColumnMappingStep(
             .firstOrNull { row -> row.any { it.isNotBlank() } }
             .orEmpty()
     }
+    val hasRequiredColumnConflict = remember(columnMapping) {
+        val required = buildList {
+            add(columnMapping.dateIndex)
+            add(columnMapping.descIndex)
+            add(columnMapping.debitIndex)
+            when (columnMapping.amountMode) {
+                StatementAmountMode.SPLIT_DEBIT_CREDIT -> add(columnMapping.creditIndex)
+                StatementAmountMode.AMOUNT_WITH_TYPE_COLUMN -> columnMapping.amountTypeIndex?.let(::add)
+                StatementAmountMode.SINGLE_SIGNED_AMOUNT -> Unit
+            }
+        }
+        required.distinct().size != required.size
+    }
     val hasReferenceConflict = remember(columnMapping) {
         val refIdx = columnMapping.referenceIndex ?: return@remember false
         val used = buildSet {
@@ -316,6 +329,7 @@ fun StatementColumnMappingStep(
                     selectedIndex = columnMapping.debitIndex,
                     headerNames = headerNames,
                     oneBasedDisplay = true,
+                    sampleValue = sampleDataRow.getOrNull(columnMapping.debitIndex),
                     onIndexSelected = { onMappingUpdated(columnMapping.copy(debitIndex = it)) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -324,6 +338,7 @@ fun StatementColumnMappingStep(
                     selectedIndex = columnMapping.creditIndex,
                     headerNames = headerNames,
                     oneBasedDisplay = true,
+                    sampleValue = sampleDataRow.getOrNull(columnMapping.creditIndex),
                     onIndexSelected = { onMappingUpdated(columnMapping.copy(creditIndex = it)) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -335,6 +350,7 @@ fun StatementColumnMappingStep(
                     selectedIndex = columnMapping.debitIndex,
                     headerNames = headerNames,
                     oneBasedDisplay = true,
+                    sampleValue = sampleDataRow.getOrNull(columnMapping.debitIndex),
                     onIndexSelected = {
                         onMappingUpdated(
                             columnMapping.copy(debitIndex = it, creditIndex = it)
@@ -350,6 +366,7 @@ fun StatementColumnMappingStep(
                     selectedIndex = columnMapping.debitIndex,
                     headerNames = headerNames,
                     oneBasedDisplay = true,
+                    sampleValue = sampleDataRow.getOrNull(columnMapping.debitIndex),
                     onIndexSelected = {
                         onMappingUpdated(
                             columnMapping.copy(debitIndex = it, creditIndex = it)
@@ -362,10 +379,18 @@ fun StatementColumnMappingStep(
                     selectedIndex = columnMapping.amountTypeIndex ?: 3,
                     headerNames = headerNames,
                     oneBasedDisplay = true,
+                    sampleValue = sampleDataRow.getOrNull(columnMapping.amountTypeIndex ?: 3),
                     onIndexSelected = { onMappingUpdated(columnMapping.copy(amountTypeIndex = it)) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
+        if (hasRequiredColumnConflict) {
+            Text(
+                text = "Two or more required columns (Date, Description, Amount, Dr/Cr) are mapped to the same column. Double-check before importing.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
         }
 
         var formatExpanded by remember { mutableStateOf(false) }

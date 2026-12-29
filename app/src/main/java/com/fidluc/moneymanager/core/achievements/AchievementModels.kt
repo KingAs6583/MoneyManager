@@ -84,6 +84,18 @@ enum class BadgeTier(
 
     fun onContainerColor(isDarkTheme: Boolean): Color =
         if (isDarkTheme) onContainerDark else onContainerLight
+
+    /**
+     * Theme-aware accent color for tier labels, chips, and icons rendered on surfaces.
+     * Avoids low-contrast light metallics (e.g., Silver `#CBD5E1`) on light backgrounds.
+     */
+    fun accentTextColor(isDarkTheme: Boolean): Color = when (this) {
+        STARTER -> if (isDarkTheme) Color(0xFF34D399) else Color(0xFF047857)
+        BRONZE -> if (isDarkTheme) Color(0xFFE6A972) else Color(0xFF9A3412)
+        SILVER -> if (isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)
+        TITANIUM -> if (isDarkTheme) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+        GOLD -> if (isDarkTheme) Color(0xFFFBBF24) else Color(0xFFB45309)
+    }
 }
 
 /**
@@ -115,7 +127,7 @@ enum class AchievementBadge(
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.STARTER,
         criteriaMetExplanation = "Completed onboarding and recorded your first transaction.",
-        howToUnlock = "Record your first transaction in Trans.",
+        howToUnlock = "Record your first transaction in Transactions.",
         celebrationTagline = "Your financial journey begins!"
     ),
     STREAK_7(
@@ -129,7 +141,7 @@ enum class AchievementBadge(
     ),
     STREAK_30(
         title = "30-Day Monthly",
-        description = "Maintained 30 consecutive days of active financial tracking (Bronze Tier).",
+        description = "Maintained 30 consecutive days of active financial tracking.",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.BRONZE,
         criteriaMetExplanation = "Sustained a full 30-day streak of active daily financial tracking.",
@@ -138,7 +150,7 @@ enum class AchievementBadge(
     ),
     STREAK_90(
         title = "90-Day Quarter",
-        description = "Maintained 90 consecutive days of quarterly financial tracking (Silver Tier).",
+        description = "Maintained 90 consecutive days of quarterly financial tracking.",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.SILVER,
         criteriaMetExplanation = "Sustained disciplined tracking across an entire 90-day fiscal quarter.",
@@ -156,7 +168,7 @@ enum class AchievementBadge(
     ),
     STREAK_180(
         title = "180-Day Half-Year",
-        description = "Maintained 180 consecutive days of financial awareness (Titanium Tier).",
+        description = "Maintained 180 consecutive days of financial awareness.",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.TITANIUM,
         criteriaMetExplanation = "Maintained 180 consecutive days of continuous financial discipline.",
@@ -165,7 +177,7 @@ enum class AchievementBadge(
     ),
     STREAK_365(
         title = "Annual Champion",
-        description = "Maintained 365 consecutive days of master financial discipline (Gold Tier).",
+        description = "Maintained 365 consecutive days of master financial discipline.",
         category = AchievementCategory.HABITS_AND_CONSISTENCY,
         tier = BadgeTier.GOLD,
         criteriaMetExplanation = "Completed a full 365-day year of continuous daily financial awareness.",

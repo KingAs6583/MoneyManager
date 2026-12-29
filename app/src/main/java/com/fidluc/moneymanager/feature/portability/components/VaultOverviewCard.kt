@@ -64,7 +64,7 @@ fun VaultOverviewCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Stored on this device • 100% offline & private",
+                        text = "Stored locally on this device • Offline-first",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

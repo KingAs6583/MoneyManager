@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
@@ -486,6 +487,11 @@ fun TaxTemplateEditorScreen(
                     text = { Text("JSON Editor", fontWeight = FontWeight.SemiBold) }
                 )
             }
+
+            InlineDisclaimerStrip(
+                text = "Estimates for informational use only — not tax or legal advice.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
 
             Column(
                 modifier = Modifier

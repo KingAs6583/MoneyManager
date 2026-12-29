@@ -179,20 +179,23 @@ class EnvelopeRepository(
         journalId: Long,
         allocations: List<Pair<Long, Double>>,
         timestamp: Long,
-        notes: String = "Auto-allocated from edited income"
+        notes: String = "Auto-allocated from edited income",
+        spilloverFlags: List<Boolean> = emptyList()
     ) = withContext(ioDispatcher) {
-        val rows = allocations.mapNotNull { (envelopeId, amount) ->
+        val rows = allocations.mapIndexedNotNull { index, (envelopeId, amount) ->
             require(amount.isFinite() && amount >= 0.0) {
                 "Allocation amount must be finite and non-negative: $amount"
             }
             val rounded = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
             if (rounded > 0.0) {
+                val isSpillover = spilloverFlags.getOrNull(index) == true
+                val rowNotes = if (isSpillover) "$notes (Spillover)" else notes
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
                     journalEntryId = journalId,
                     amount = rounded,
                     timestamp = timestamp,
-                    notes = notes,
+                    notes = rowNotes,
                     movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE
                 )
             } else {

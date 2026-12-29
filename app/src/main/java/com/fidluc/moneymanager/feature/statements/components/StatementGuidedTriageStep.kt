@@ -120,7 +120,7 @@ fun StatementGuidedTriageStep(
                 )
             }
             TextButton(onClick = onSkipAllToSandbox) {
-                Text("Skip to Sandbox ->", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text("Skip to Sandbox →", fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
 
@@ -228,14 +228,11 @@ fun StatementGuidedTriageStep(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedButton(onClick = onBackToMapping) {
                 Text("Back", maxLines = 1)
-            }
-            TextButton(onClick = onSkipAllToSandbox) {
-                Text("Continue in Final Sandbox", maxLines = 1)
             }
         }
     }
@@ -354,6 +351,35 @@ private fun BankChargesTriageCard(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Rows (${rows.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { rows.forEach { checkedMap[it.stagedId] = true } }) {
+                        Text(
+                            "All",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    TextButton(onClick = { rows.forEach { checkedMap[it.stagedId] = false } }) {
+                        Text(
+                            "None",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             TriageRowChecklist(rows = rows, checkedMap = checkedMap, isDebit = true)
 
             Row(
@@ -371,9 +397,10 @@ private fun BankChargesTriageCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = onSkipStage) {
                     Text("Send to Sandbox", maxLines = 1)
                 }
                 Button(
@@ -387,7 +414,7 @@ private fun BankChargesTriageCard(
                         )
                     },
                     enabled = selectedRows.isNotEmpty(),
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         "Confirm (${selectedRows.size})",
@@ -583,6 +610,35 @@ private fun EmiLoansTriageCard(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Rows (${rows.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { rows.forEach { checkedMap[it.stagedId] = true } }) {
+                        Text(
+                            "All",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    TextButton(onClick = { rows.forEach { checkedMap[it.stagedId] = false } }) {
+                        Text(
+                            "None",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             TriageRowChecklist(rows = rows, checkedMap = checkedMap, isDebit = true)
 
             Row(
@@ -600,9 +656,10 @@ private fun EmiLoansTriageCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = onSkipStage) {
                     Text("Send to Sandbox", maxLines = 1)
                 }
                 Button(
@@ -619,7 +676,7 @@ private fun EmiLoansTriageCard(
                         )
                     },
                     enabled = selectedRows.isNotEmpty() && selectedLoanAccountId != null,
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         "Link Loan (${selectedRows.size})",

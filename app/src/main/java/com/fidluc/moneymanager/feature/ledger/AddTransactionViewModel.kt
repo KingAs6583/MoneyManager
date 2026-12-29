@@ -497,7 +497,7 @@ class AddTransactionViewModel(
                         .associate { it.envelopeId to it.currentBalance }
 
                     val netDeposit =
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                        FinancialMathUtils.roundFiat(
                             amount - taxAmount - frictionalCost
                         )
                     val result = EnvelopeAllocationEngine.calculateAllocations(
@@ -507,12 +507,20 @@ class AddTransactionViewModel(
                         currentBalances = balances
                     )
 
-                    val allocationPairs = result.allocations.flatMap { alloc ->
-                        val list = mutableListOf(Pair(alloc.envelopeId, alloc.allocatedAmount))
+                    val allocationPairs = mutableListOf<Pair<Long, Double>>()
+                    val spilloverFlags = mutableListOf<Boolean>()
+                    for (alloc in result.allocations) {
+                        allocationPairs.add(Pair(alloc.envelopeId, alloc.allocatedAmount))
+                        spilloverFlags.add(false)
                         if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
-                            list.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
+                            allocationPairs.add(
+                                Pair(
+                                    alloc.spilloverEnvelopeId,
+                                    alloc.spilloverAmount
+                                )
+                            )
+                            spilloverFlags.add(true)
                         }
-                        list
                     }
 
                     val id = transactionRepository.recordIncomeWithAllocations(
@@ -525,7 +533,8 @@ class AddTransactionViewModel(
                         taxAmount = taxAmount,
                         frictionalCost = frictionalCost,
                         taxAccountId = taxAccountId,
-                        timestamp = timestamp
+                        timestamp = timestamp,
+                        spilloverFlags = spilloverFlags
                     )
                     Pair(id, result)
                 } else {
@@ -543,7 +552,7 @@ class AddTransactionViewModel(
                     Pair(id, null)
                 }
 
-                val netDeposit = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                val netDeposit = FinancialMathUtils.roundFiat(
                     amount - taxAmount - frictionalCost
                 ).coerceAtLeast(0.0)
                 _postIncomeAllocationEvent.emit(
@@ -721,7 +730,7 @@ class AddTransactionViewModel(
                                 tuple.envelopeId to (tuple.currentBalance - prev)
                             }
                         val netDeposit =
-                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                            FinancialMathUtils.roundFiat(
                                 (amount - taxAmount - frictionalCost).coerceAtLeast(0.0)
                             )
                         val result = EnvelopeAllocationEngine.calculateAllocations(
@@ -730,20 +739,25 @@ class AddTransactionViewModel(
                             envelopeMap = activeEnvelopes,
                             currentBalances = balances
                         )
-                        result.allocations.flatMap { alloc ->
-                            val list = mutableListOf(Pair(alloc.envelopeId, alloc.allocatedAmount))
+                        val pairs = mutableListOf<Pair<Long, Double>>()
+                        val flags = mutableListOf<Boolean>()
+                        for (alloc in result.allocations) {
+                            pairs.add(Pair(alloc.envelopeId, alloc.allocatedAmount))
+                            flags.add(false)
                             if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
-                                list.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
+                                pairs.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
+                                flags.add(true)
                             }
-                            list
                         }
+                        pairs to flags
                     } else {
-                        emptyList()
+                        emptyList<Pair<Long, Double>>() to emptyList<Boolean>()
                     }
                     envelopeRepository.replaceIncomeAllocationsForJournal(
                         journalId = journalId,
-                        allocations = allocationPairs,
-                        timestamp = timestamp
+                        allocations = allocationPairs.first,
+                        timestamp = timestamp,
+                        spilloverFlags = allocationPairs.second
                     )
                 }
                 _saveSuccessEvent.emit(Unit)

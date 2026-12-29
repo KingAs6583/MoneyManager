@@ -318,11 +318,11 @@ fun App(
                 )
             }
 
-            // Root-level milestone celebration modal (suppressed during onboarding)
+            // Root-level milestone celebration modal (suppressed during onboarding and while locked)
             val isNotOnboarding =
                 isOnboardingCompleted && currentDestination?.hasRoute<AppRoutes.OnboardingRoute>() != true
             val celebration = pendingCelebration
-            if (celebration != null && isNotOnboarding) {
+            if (celebration != null && isNotOnboarding && !isLocked) {
                 MilestoneCelebrationDialog(
                     badge = celebration,
                     onDismiss = {

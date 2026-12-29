@@ -510,6 +510,23 @@ class AchievementEngineTest : BaseDatabaseTest() {
     }
 
     @Test
+    fun syncMilestonesSilently_unlocksAndMarksCelebratedWithoutQueueingPopup() =
+        runTest(testDispatcher) {
+            insertTestTransaction()
+            appSettingsDataStore.setBiometricLockEnabled(true)
+
+            engine.syncMilestonesSilently()
+
+            val unlockedSet = appConfigDataStore.unlockedBadgesFlow.first()
+            val celebratedSet = appConfigDataStore.celebratedBadgesFlow.first()
+            assertTrue(unlockedSet.contains(AchievementBadge.FIRST_STEP.name))
+            assertTrue(unlockedSet.contains(AchievementBadge.VAULT_GUARDIAN.name))
+            assertTrue(celebratedSet.contains(AchievementBadge.FIRST_STEP.name))
+            assertTrue(celebratedSet.contains(AchievementBadge.VAULT_GUARDIAN.name))
+            assertNull(engine.pendingCelebrationState.value)
+        }
+
+    @Test
     fun resetAllMilestones_clearsBadgesAndStreak() = runTest(testDispatcher) {
         engine.forceSetStreak(30)
         engine.unlockAllBadges()

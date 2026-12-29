@@ -134,7 +134,7 @@ data class StatementWizardUiState(
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,
     val readyCategoryFilterId: Long? = null,
-    val groupByCleanDescription: Boolean = false
+    val groupByCleanDescription: Boolean = true
 ) {
     val detectedStatementKind: StatementKind get() = columnMapping.statementKind
 }

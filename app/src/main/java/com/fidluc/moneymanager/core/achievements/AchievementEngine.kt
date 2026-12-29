@@ -167,16 +167,21 @@ class AchievementEngine(
     }
 
     /**
-     * Evaluates daily active tracking streak with a 36-hour grace period.
-     * Automatically unlocks FIRST_STEP on Day 1 for instant verification once onboarding is completed.
+     * Evaluates daily active tracking streak using consecutive calendar days (with a 36-hour
+     * fallback only if date parsing fails). Requires at least one non-voided transaction in the
+     * ledger before initializing or advancing the streak, and unlocks FIRST_STEP on Day 1 once
+     * onboarding is completed.
      */
-    suspend fun evaluateDailyStreak(): AchievementBadge? = withContext(dispatcher) {
-        evaluationMutex.withLock {
-            evaluateDailyStreakInternal()
+    suspend fun evaluateDailyStreak(suppressCelebrations: Boolean = false): AchievementBadge? =
+        withContext(dispatcher) {
+            evaluationMutex.withLock {
+                evaluateDailyStreakInternal(suppressCelebrations = suppressCelebrations)
+            }
         }
-    }
 
-    private suspend fun evaluateDailyStreakInternal(): AchievementBadge? {
+    private suspend fun evaluateDailyStreakInternal(
+        suppressCelebrations: Boolean = false
+    ): AchievementBadge? {
         val isOnboardingCompleted = appConfigDataStore.isOnboardingCompletedFlow.first()
         if (!isOnboardingCompleted) {
             return null
@@ -202,7 +207,10 @@ class AchievementEngine(
             // Day 1 First Run with actual transactions: initialize streak and unlock FIRST_STEP
             newLongest = maxOf(1, longestStreak)
             appConfigDataStore.updateStreak(1, newLongest, todayStr, nowMs)
-            return unlockAndQueueCelebration(AchievementBadge.FIRST_STEP)
+            return unlockAndQueueCelebration(
+                AchievementBadge.FIRST_STEP,
+                suppressCelebrations = suppressCelebrations
+            )
         } else if (todayStr == lastDateStr) {
             // Already counted for today; update timestamp
             appConfigDataStore.updateStreak(currentStreak, longestStreak, todayStr, nowMs)
@@ -236,27 +244,36 @@ class AchievementEngine(
             }
             appConfigDataStore.updateStreak(newStreak, newLongest, todayStr, nowMs)
 
-            // Evaluate streak milestone unlocks
-            val milestoneBadge = when {
-                newStreak >= 365 -> AchievementBadge.STREAK_365
-                newStreak >= 180 -> AchievementBadge.STREAK_180
-                newStreak >= 100 -> AchievementBadge.STREAK_100
-                newStreak >= 90 -> AchievementBadge.STREAK_90
-                newStreak >= 30 -> AchievementBadge.STREAK_30
-                newStreak >= 7 -> AchievementBadge.STREAK_7
-                else -> null
-            }
+            // Evaluate all crossed streak milestone unlocks (not just the highest tier)
+            val crossedMilestones = listOf(
+                7 to AchievementBadge.STREAK_7,
+                30 to AchievementBadge.STREAK_30,
+                90 to AchievementBadge.STREAK_90,
+                100 to AchievementBadge.STREAK_100,
+                180 to AchievementBadge.STREAK_180,
+                365 to AchievementBadge.STREAK_365
+            ).filter { (days, _) -> newStreak >= days }
 
-            if (milestoneBadge != null) {
-                val unlocked = unlockAndQueueCelebration(milestoneBadge)
-                if (unlocked != null) return unlocked
+            var firstUnlocked: AchievementBadge? = null
+            for ((_, badge) in crossedMilestones) {
+                val unlocked = unlockAndQueueCelebration(
+                    badge,
+                    suppressCelebrations = suppressCelebrations
+                )
+                if (unlocked != null && firstUnlocked == null) {
+                    firstUnlocked = unlocked
+                }
             }
+            if (firstUnlocked != null) return firstUnlocked
         }
 
         // Check if FIRST_STEP needs to be unlocked based on ledger records
         val unlockedBadges = appConfigDataStore.unlockedBadgesFlow.first()
         if (!unlockedBadges.contains(AchievementBadge.FIRST_STEP.name)) {
-            val unlocked = unlockAndQueueCelebration(AchievementBadge.FIRST_STEP)
+            val unlocked = unlockAndQueueCelebration(
+                AchievementBadge.FIRST_STEP,
+                suppressCelebrations = suppressCelebrations
+            )
             if (unlocked != null) return unlocked
         }
 
@@ -264,10 +281,22 @@ class AchievementEngine(
     }
 
     /**
+     * Silently syncs all eligible streak and financial milestones (unlocking and marking them
+     * already celebrated without queueing any popup dialogs). Intended for demo seeding and
+     * bulk restore paths.
+     */
+    suspend fun syncMilestonesSilently() {
+        evaluateDailyStreak(suppressCelebrations = true)
+        evaluateFinancialMilestones(suppressCelebrations = true)
+    }
+
+    /**
      * Evaluates real financial milestones across all domains.
      * Kept for full-sync / developer test triggers; domain-scoped events use [onEvent].
      */
-    suspend fun evaluateFinancialMilestones(): AchievementBadge? = withContext(dispatcher) {
+    suspend fun evaluateFinancialMilestones(
+        suppressCelebrations: Boolean = false
+    ): AchievementBadge? = withContext(dispatcher) {
         evaluationMutex.withLock {
             val isOnboardingCompleted = appConfigDataStore.isOnboardingCompletedFlow.first()
             if (!isOnboardingCompleted) {
@@ -282,23 +311,40 @@ class AchievementEngine(
                 }
             }
 
-            capture(evaluateVaultGuardian(unlockedBadges))
-            capture(evaluateLiquidReserves(unlockedBadges))
-            capture(evaluateEnvelopeMaster(unlockedBadges))
-            capture(evaluateDebtMilestones(unlockedBadges))
-            capture(evaluateInvestmentMilestones(unlockedBadges, checkLongTerm = true))
+            capture(evaluateVaultGuardian(unlockedBadges, suppressCelebrations))
+            capture(evaluateLiquidReserves(unlockedBadges, suppressCelebrations))
+            capture(evaluateEnvelopeMaster(unlockedBadges, suppressCelebrations))
+            capture(evaluateDebtMilestones(unlockedBadges, suppressCelebrations))
+            capture(
+                evaluateInvestmentMilestones(
+                    unlockedBadges,
+                    checkLongTerm = true,
+                    suppressCelebrations = suppressCelebrations
+                )
+            )
 
             firstUnlocked
         }
     }
 
-    private suspend fun evaluateVaultGuardian(unlockedBadges: Set<String>): AchievementBadge? {
+    private suspend fun evaluateVaultGuardian(
+        unlockedBadges: Set<String>,
+        suppressCelebrations: Boolean = false
+    ): AchievementBadge? {
         if (unlockedBadges.contains(AchievementBadge.VAULT_GUARDIAN.name)) return null
         val biometricLock = appSettingsDataStore.biometricLockFlow.first()
-        return if (biometricLock) unlockAndQueueCelebration(AchievementBadge.VAULT_GUARDIAN) else null
+        return if (biometricLock) {
+            unlockAndQueueCelebration(
+                AchievementBadge.VAULT_GUARDIAN,
+                suppressCelebrations = suppressCelebrations
+            )
+        } else null
     }
 
-    private suspend fun evaluateLiquidReserves(unlockedBadges: Set<String>): AchievementBadge? {
+    private suspend fun evaluateLiquidReserves(
+        unlockedBadges: Set<String>,
+        suppressCelebrations: Boolean = false
+    ): AchievementBadge? {
         val needSafetyNet = !unlockedBadges.contains(AchievementBadge.SAFETY_NET.name)
         val needFortress = !unlockedBadges.contains(AchievementBadge.RAINY_DAY_FORTRESS.name)
         if (!needSafetyNet && !needFortress) return null
@@ -313,16 +359,25 @@ class AchievementEngine(
 
         var firstUnlocked: AchievementBadge? = null
         if (needSafetyNet && liquidBalance >= 25000.0) {
-            firstUnlocked = unlockAndQueueCelebration(AchievementBadge.SAFETY_NET)
+            firstUnlocked = unlockAndQueueCelebration(
+                AchievementBadge.SAFETY_NET,
+                suppressCelebrations = suppressCelebrations
+            )
         }
         if (needFortress && liquidBalance >= 75000.0) {
-            val fortress = unlockAndQueueCelebration(AchievementBadge.RAINY_DAY_FORTRESS)
+            val fortress = unlockAndQueueCelebration(
+                AchievementBadge.RAINY_DAY_FORTRESS,
+                suppressCelebrations = suppressCelebrations
+            )
             if (firstUnlocked == null) firstUnlocked = fortress
         }
         return firstUnlocked
     }
 
-    private suspend fun evaluateEnvelopeMaster(unlockedBadges: Set<String>): AchievementBadge? {
+    private suspend fun evaluateEnvelopeMaster(
+        unlockedBadges: Set<String>,
+        suppressCelebrations: Boolean = false
+    ): AchievementBadge? {
         val dao = envelopeDao ?: return null
         if (unlockedBadges.contains(AchievementBadge.ENVELOPE_MASTER.name)) {
             return null
@@ -338,10 +393,18 @@ class AchievementEngine(
         val hasActiveCalibratedEnvelopes = calibratedEnvelopes.isNotEmpty()
         val noOverspending =
             hasActiveCalibratedEnvelopes && envelopeBalances.none { it.currentBalance < 0.0 }
-        return if (noOverspending) unlockAndQueueCelebration(AchievementBadge.ENVELOPE_MASTER) else null
+        return if (noOverspending) {
+            unlockAndQueueCelebration(
+                AchievementBadge.ENVELOPE_MASTER,
+                suppressCelebrations = suppressCelebrations
+            )
+        } else null
     }
 
-    private suspend fun evaluateDebtMilestones(unlockedBadges: Set<String>): AchievementBadge? {
+    private suspend fun evaluateDebtMilestones(
+        unlockedBadges: Set<String>,
+        suppressCelebrations: Boolean = false
+    ): AchievementBadge? {
         val needDebtSlasher = !unlockedBadges.contains(AchievementBadge.DEBT_SLASHER.name)
         val needZeroDebt = !unlockedBadges.contains(AchievementBadge.ZERO_DEBT_NIRVANA.name)
         if (!needDebtSlasher && !needZeroDebt) return null
@@ -353,14 +416,20 @@ class AchievementEngine(
 
         var firstUnlocked: AchievementBadge? = null
         if (needDebtSlasher) {
-            firstUnlocked = unlockAndQueueCelebration(AchievementBadge.DEBT_SLASHER)
+            firstUnlocked = unlockAndQueueCelebration(
+                AchievementBadge.DEBT_SLASHER,
+                suppressCelebrations = suppressCelebrations
+            )
         }
         if (needZeroDebt) {
             val activeDebts = runCatching {
                 debtLoanDao.observeDebtsByStatus(DebtStatus.ACTIVE).first()
             }.getOrDefault(emptyList())
             if (activeDebts.isEmpty()) {
-                val zeroDebt = unlockAndQueueCelebration(AchievementBadge.ZERO_DEBT_NIRVANA)
+                val zeroDebt = unlockAndQueueCelebration(
+                    AchievementBadge.ZERO_DEBT_NIRVANA,
+                    suppressCelebrations = suppressCelebrations
+                )
                 if (firstUnlocked == null) firstUnlocked = zeroDebt
             }
         }
@@ -369,7 +438,8 @@ class AchievementEngine(
 
     private suspend fun evaluateInvestmentMilestones(
         unlockedBadges: Set<String>,
-        checkLongTerm: Boolean
+        checkLongTerm: Boolean,
+        suppressCelebrations: Boolean = false
     ): AchievementBadge? {
         val needPioneer = !unlockedBadges.contains(AchievementBadge.WALL_STREET_PIONEER.name)
         val needCompounder = !unlockedBadges.contains(AchievementBadge.COMPOUNDER.name)
@@ -394,7 +464,12 @@ class AchievementEngine(
             trades.any { it.assetType == "EQUITY" || it.assetType == "MUTUAL_FUND" || it.assetType == "ETF" } ||
                     positions.any { it.assetType == "EQUITY" || it.assetType == "MUTUAL_FUND" || it.assetType == "ETF" }
         if (needPioneer && hasEquities) {
-            record(unlockAndQueueCelebration(AchievementBadge.WALL_STREET_PIONEER))
+            record(
+                unlockAndQueueCelebration(
+                    AchievementBadge.WALL_STREET_PIONEER,
+                    suppressCelebrations = suppressCelebrations
+                )
+            )
         }
 
         val hasFixedIncome = positions.any {
@@ -403,7 +478,12 @@ class AchievementEngine(
             it.assetType == "FIXED_DEPOSIT" || it.assetType == "BOND"
         }
         if (needCompounder && hasFixedIncome) {
-            record(unlockAndQueueCelebration(AchievementBadge.COMPOUNDER))
+            record(
+                unlockAndQueueCelebration(
+                    AchievementBadge.COMPOUNDER,
+                    suppressCelebrations = suppressCelebrations
+                )
+            )
         }
 
         if (needLongTerm) {
@@ -412,7 +492,12 @@ class AchievementEngine(
                 position.startDate > 0 && (nowMs - position.startDate) >= 180L * DAY_IN_MILLIS_LONG
             }
             if (hasLongTerm) {
-                record(unlockAndQueueCelebration(AchievementBadge.LONG_TERM_BELIEVER))
+                record(
+                    unlockAndQueueCelebration(
+                        AchievementBadge.LONG_TERM_BELIEVER,
+                        suppressCelebrations = suppressCelebrations
+                    )
+                )
             }
         }
 
@@ -420,7 +505,12 @@ class AchievementEngine(
             val assets =
                 runCatching { assetDao.observeAssetsByStatus().first() }.getOrDefault(emptyList())
             if (assets.isNotEmpty()) {
-                record(unlockAndQueueCelebration(AchievementBadge.MULTI_ASSET_ALLOCATOR))
+                record(
+                    unlockAndQueueCelebration(
+                        AchievementBadge.MULTI_ASSET_ALLOCATOR,
+                        suppressCelebrations = suppressCelebrations
+                    )
+                )
             }
         }
 
@@ -428,12 +518,21 @@ class AchievementEngine(
     }
 
     /**
-     * Unlocks badge in DataStore and appends it to the FIFO celebration queue.
+     * Unlocks badge in DataStore and appends it to the FIFO celebration queue unless
+     * [suppressCelebrations] is true (in which case the badge is also marked already celebrated).
      */
-    private suspend fun unlockAndQueueCelebration(badge: AchievementBadge): AchievementBadge? {
+    private suspend fun unlockAndQueueCelebration(
+        badge: AchievementBadge,
+        suppressCelebrations: Boolean = false
+    ): AchievementBadge? {
         val unlockedBadges = appConfigDataStore.unlockedBadgesFlow.first()
         val alreadyUnlocked = unlockedBadges.contains(badge.name)
         appConfigDataStore.unlockBadge(badge.name)
+
+        if (suppressCelebrations) {
+            appConfigDataStore.markBadgeCelebrated(badge.name)
+            return null
+        }
 
         val celebrationsEnabled = appSettingsDataStore.milestoneCelebrationsEnabledFlow.first()
         val celebratedBadges = appConfigDataStore.celebratedBadgesFlow.first()

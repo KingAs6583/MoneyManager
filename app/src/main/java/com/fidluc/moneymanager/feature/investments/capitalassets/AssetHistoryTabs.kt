@@ -58,6 +58,7 @@ internal fun AssetDepreciationScheduleTab(
     netBookValue: Double,
     dateFormatPattern: String,
     isDisposed: Boolean = false,
+    usefulLifeMonths: Int? = null,
     onApproveSingle: (DepreciationScheduleEntity) -> Unit,
     onApproveAll: (List<DepreciationScheduleEntity>) -> Unit,
     modifier: Modifier = Modifier
@@ -102,23 +103,41 @@ internal fun AssetDepreciationScheduleTab(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "$executedCount of ${schedules.size} months (${(executedCount * 100) / schedules.size}%)",
+                            text = if (isDisposed) {
+                                if (usefulLifeMonths != null && usefulLifeMonths > 0) {
+                                    "Stopped · $executedCount of $usefulLifeMonths months"
+                                } else {
+                                    "Stopped ($executedCount executed)"
+                                }
+                            } else {
+                                "$executedCount of ${schedules.size} months (${(executedCount * 100) / schedules.size}%)"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = finColors.gold,
+                            color = if (isDisposed) MaterialTheme.colorScheme.onSurfaceVariant else finColors.gold,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    val totalDenominator =
+                        if (isDisposed && usefulLifeMonths != null && usefulLifeMonths > 0) {
+                            usefulLifeMonths.toFloat()
+                        } else {
+                            schedules.size.toFloat()
+                        }
                     val progressFraction =
-                        (executedCount.toFloat() / schedules.size.toFloat()).coerceIn(0f, 1f)
+                        if (isDisposed && (usefulLifeMonths == null || usefulLifeMonths <= 0)) {
+                            0f
+                        } else {
+                            (executedCount.toFloat() / totalDenominator).coerceIn(0f, 1f)
+                        }
                     LinearProgressIndicator(
                         progress = { progressFraction },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp),
-                        color = finColors.gold,
+                        color = if (isDisposed) MaterialTheme.colorScheme.onSurfaceVariant else finColors.gold,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
 

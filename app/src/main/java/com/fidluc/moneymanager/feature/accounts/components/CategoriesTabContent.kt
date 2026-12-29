@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +48,7 @@ fun CategoriesTabContent(
     onArchiveCategory: (categoryId: Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
-    var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: Expenses, 1: Income, -1: All
+    var categoryFilterIndex by rememberSaveable { mutableIntStateOf(0) } // 0: Expenses, 1: Income, -1: All
     var expandAllSignal by remember { mutableStateOf<Boolean?>(null) }
 
     val effectiveFilterIndex = if (searchQuery.isNotBlank()) -1 else categoryFilterIndex
@@ -149,10 +150,10 @@ fun CategoriesTabContent(
                             1 -> finColors.income
                             else -> MaterialTheme.colorScheme.primary
                         },
-                        actionText = if (hasAnySubcategories) {
+                        actionText = if (hasAnySubcategories && !isSearching) {
                             if (expandAllSignal == true) "Collapse" else "Expand"
                         } else null,
-                        onActionClick = if (hasAnySubcategories) {
+                        onActionClick = if (hasAnySubcategories && !isSearching) {
                             { expandAllSignal = !(expandAllSignal ?: false) }
                         } else null
                     )

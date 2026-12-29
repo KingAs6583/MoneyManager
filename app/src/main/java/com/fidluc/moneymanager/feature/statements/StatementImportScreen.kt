@@ -414,7 +414,16 @@ fun StatementImportScreen(
                                             context.securityManager.clearAutoLockSuppression()
                                         }
                                     },
-                                    onOpenSandbox = { viewModel.openPersistentSandbox() }
+                                    onOpenSandbox = { viewModel.openPersistentSandbox() },
+                                    onCreateAccountClick = {
+                                        inlineAccountPrefill = InlineAccountPromptState(
+                                            prefillName = "",
+                                            initialSubType = AccountSubType.BANK,
+                                            onCreated = { newId, _ ->
+                                                viewModel.setSelectedTargetAccount(newId)
+                                            }
+                                        )
+                                    }
                                 )
 
                                 2 -> StatementColumnMappingStep(

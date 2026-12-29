@@ -181,6 +181,13 @@ fun InvestmentsPortfolioTab(
     val fiVal by remember(fixedIncomeHoldings) {
         derivedStateOf { fixedIncomeHoldings.sumOf { it.currentMarketValue } }
     }
+    val openSwingCapital by remember(swingTrades) {
+        derivedStateOf {
+            swingTrades
+                .filter { it.tradeStatus == TradeStatus.OPEN }
+                .sumOf { it.quantity * it.entryPrice }
+        }
+    }
     val sortedEquityHoldings by remember(equityHoldings, holdingFilter, holdingSort) {
         derivedStateOf { filterAndSortHoldings(equityHoldings, holdingFilter, holdingSort) }
     }
@@ -414,7 +421,8 @@ fun InvestmentsPortfolioTab(
                     activePnl = activeSummary.pnl,
                     stockValue = stockVal,
                     mfValue = mfVal,
-                    fixedIncomeValue = fiVal
+                    fixedIncomeValue = fiVal,
+                    openSwingCapital = openSwingCapital
                 )
             }
         }

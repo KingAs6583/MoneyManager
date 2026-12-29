@@ -54,6 +54,7 @@ import com.fidluc.moneymanager.core.data.portability.PortfolioColumnMapping
 import com.fidluc.moneymanager.core.data.portability.PortfolioHoldingsCsvParser
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -172,6 +173,10 @@ fun ImportPortfolioScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            InlineDisclaimerStrip(
+                text = "Manual prices & self-logged holdings only — not investment advice."
+            )
+
             // 1. CSV File Picker Card
             Card(
                 shape = RoundedCornerShape(14.dp),

@@ -218,7 +218,8 @@ data class AggregatedHolding(
     val isCumulative: Boolean = true,
     val compoundingFrequency: String = "",
     val payoutBankAccountId: Long? = null,
-    val startDate: Long? = null
+    val startDate: Long? = null,
+    val priceUpdatedAt: Long = 0L
 )
 
 /**

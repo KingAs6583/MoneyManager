@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.LastExportedFileBanner
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
@@ -264,6 +265,11 @@ fun TaxAndPnlScreen(
                     }
                 }
             }
+
+            InlineDisclaimerStrip(
+                text = "Estimates for informational use only — not tax or legal advice.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
 
             LastExportedFileBanner(
                 exportedFile = lastExportedFile,

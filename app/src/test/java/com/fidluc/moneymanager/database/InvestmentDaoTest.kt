@@ -66,17 +66,15 @@ class InvestmentDaoTest : BaseDatabaseTest() {
         assertEquals(1, tradingPositions.size)
         assertEquals("TATASTEEL", tradingPositions[0].symbol)
 
-        // Native SQLite Portfolio Valuation:
-        // (500 * 280 = 140,000) + (1000 * 160 = 160,000) = 300,000
+        // Native SQLite Portfolio Valuation (LONG_TERM active accounts only):
+        // NIFTYBEES: 500 * 280 = 140,000 (TATASTEEL TRADING position is excluded)
         val totalValuation = investmentDao.observeTotalPortfolioValue().first()
-        assertEquals(300000.0, totalValuation, 0.001)
+        assertEquals(140000.0, totalValuation, 0.001)
 
-        // Native SQLite Unrealized PnL:
-        // (280 - 250) * 500 = 15,000
-        // (160 - 140) * 1000 = 20,000
-        // Total Unrealized Gain = 35,000
+        // Native SQLite Unrealized PnL (LONG_TERM active accounts only):
+        // NIFTYBEES: (280 - 250) * 500 = 15,000
         val totalUnrealizedPnl = investmentDao.observeTotalUnrealizedPnl().first()
-        assertEquals(35000.0, totalUnrealizedPnl, 0.001)
+        assertEquals(15000.0, totalUnrealizedPnl, 0.001)
     }
 
     @Test
@@ -342,6 +340,9 @@ class InvestmentDaoTest : BaseDatabaseTest() {
         assertEquals(1, ltSummary.holdingCount)
         assertEquals(6000.0, ltSummary.totalCostBasis, 0.001)
         assertEquals(7000.0, ltSummary.totalCurrentValue, 0.001)
+        assertEquals(7000.0, investmentDao.observeTotalPortfolioValue().first(), 0.001)
+        assertEquals(6000.0, investmentDao.observeTotalInvestedAmount().first(), 0.001)
+        assertEquals(1000.0, investmentDao.observeTotalUnrealizedPnl().first(), 0.001)
 
         // Closed breakeven swing trade on active broker (netPnl = 0.0)
         investmentTradeDao.insertTrade(

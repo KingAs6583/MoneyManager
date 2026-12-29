@@ -108,6 +108,7 @@ data class PortfolioMetricsUiState(
     val tradingChargesPaid: Double = 0.0,
     val winningTradesCount: Int = 0,
     val losingTradesCount: Int = 0,
+    val closedSwingTradesCount: Int = 0,
     val openSwingTradesCount: Int = 0,
     val isLoading: Boolean = false
 ) {
