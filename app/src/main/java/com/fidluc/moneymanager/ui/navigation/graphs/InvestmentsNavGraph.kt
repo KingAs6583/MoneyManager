@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,7 +15,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -23,6 +23,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.core.ui.components.EntityMissingState
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -86,13 +87,17 @@ fun NavGraphBuilder.investmentsNavGraph(
                         transactionType = "EXPENSE",
                         prefilledAssetId = assetId
                     )
-                )
+                ) { launchSingleTop = true }
             },
             onNavigateToAssetHistory = { assetId ->
-                navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId))
+                navController.navigate(AppRoutes.AssetHistoryRoute(assetId = assetId)) {
+                    launchSingleTop = true
+                }
             },
             onNavigateToLiquidateAsset = { assetId ->
-                navController.navigate(AppRoutes.LiquidateAssetRoute(assetId = assetId))
+                navController.navigate(AppRoutes.LiquidateAssetRoute(assetId = assetId)) {
+                    launchSingleTop = true
+                }
             },
             onNavigateToAccountDetail = { accountId ->
                 coroutineScope.launch {
@@ -123,10 +128,14 @@ fun NavGraphBuilder.investmentsNavGraph(
                 }
             },
             onNavigateToAddAsset = {
-                navController.navigate(AppRoutes.AddCapitalizedAssetRoute())
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute()) {
+                    launchSingleTop = true
+                }
             },
             onNavigateToEditAsset = { assetId ->
-                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId)) {
+                    launchSingleTop = true
+                }
             },
             onNavigateToAddSecurity = {
                 navController.navigate(AppRoutes.AddSecurityPositionRoute())
@@ -205,18 +214,21 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        val isSubmittingAsset by investmentsViewModel.isSubmittingAsset.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { SnackbarHostState() }
         LaunchedEffect(investmentsViewModel) {
             investmentsViewModel.userMessage.collect { msg ->
                 snackbarHostState.showSnackbar(msg)
             }
         }
-        var existingAsset by remember { mutableStateOf<AssetHoldingEntity?>(null) }
-        var canEditCost by remember { mutableStateOf(false) }
-        var canEditPurchaseDate by remember { mutableStateOf(false) }
-        var linkedLoanId by remember { mutableStateOf<Long?>(null) }
+        val isEditAssetRoute = route.assetId != null && route.assetId > 0L
+        var existingAsset by remember(route.assetId) { mutableStateOf<AssetHoldingEntity?>(null) }
+        var isLoadingExistingAsset by remember(route.assetId) { mutableStateOf(isEditAssetRoute) }
+        var canEditCost by remember(route.assetId) { mutableStateOf(false) }
+        var canEditPurchaseDate by remember(route.assetId) { mutableStateOf(false) }
+        var linkedLoanId by remember(route.assetId) { mutableStateOf<Long?>(null) }
         LaunchedEffect(route.assetId) {
-            if (route.assetId != null && route.assetId > 0L) {
+            if (isEditAssetRoute) {
                 val resolved = investmentsViewModel.getAssetById(route.assetId)
                     ?: investmentsViewModel.getAssetByAccountId(route.assetId)
                 existingAsset = resolved
@@ -226,6 +238,28 @@ fun NavGraphBuilder.investmentsNavGraph(
                     resolved != null && investmentsViewModel.canEditPurchaseDate(resolved.id)
                 linkedLoanId = resolved?.let { investmentsViewModel.getLinkedLoanIdForAsset(it.id) }
             }
+            isLoadingExistingAsset = false
+        }
+
+        if (isEditAssetRoute && isLoadingExistingAsset) {
+            EntityMissingState(
+                title = "Edit Physical Asset",
+                subtitle = "Loading",
+                message = "Loading asset details...",
+                isLoading = true,
+                onNavigateBack = { navController.popBackStack() }
+            )
+            return@composable
+        }
+        if (isEditAssetRoute && existingAsset == null) {
+            EntityMissingState(
+                title = "Edit Physical Asset",
+                message = "This physical asset is no longer available.",
+                actionLabel = "Go Back",
+                onAction = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackStack() }
+            )
+            return@composable
         }
 
         AddCapitalizedAssetScreen(
@@ -246,14 +280,17 @@ fun NavGraphBuilder.investmentsNavGraph(
             canEditCost = canEditCost,
             canEditPurchaseDate = canEditPurchaseDate,
             linkedLoanId = linkedLoanId,
+            isSubmitting = isSubmittingAsset,
             onNavigateToEditLoan = { loanId ->
-                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = loanId))
+                navController.navigate(AppRoutes.CreateDebtLoanRoute(debtLoanId = loanId)) {
+                    launchSingleTop = true
+                }
             },
             snackbarHostState = snackbarHostState,
             bankAccounts = auxState.bankAccounts,
             loanAccounts = auxState.loanAccounts,
             envelopes = auxState.envelopes,
-            onUpdate = { name, category, purchaseCost, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes, purchaseDate ->
+            onUpdate = { name, category, purchaseCost, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes, purchaseDate, expectedReturnRate, opportunityCostRate ->
                 val targetId = existingAsset?.id ?: route.assetId
                 if (targetId != null) {
                     investmentsViewModel.updateCapitalizedAsset(
@@ -271,6 +308,8 @@ fun NavGraphBuilder.investmentsNavGraph(
                         reserveEnvelopeId = reserveEnvId,
                         notes = notes,
                         purchaseDate = purchaseDate,
+                        expectedReturnRate = expectedReturnRate,
+                        opportunityCostRate = opportunityCostRate,
                         onSuccess = { navController.popBackStack() }
                     )
                 }
@@ -375,10 +414,12 @@ fun NavGraphBuilder.investmentsNavGraph(
                 androidx.compose.material3.CircularProgressIndicator()
             }
         } else if (route.editPositionId != null && editingPosition == null) {
-            MissingFixedIncomePositionState(
-                onNavigateBack = { navController.popBackStack() },
+            EntityMissingState(
                 title = "Edit Position",
-                message = "This fixed-income position is no longer available."
+                message = "This fixed-income position is no longer available.",
+                actionLabel = "Go Back",
+                onAction = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackStack() }
             )
         } else {
         AddSecurityPositionScreen(
@@ -674,8 +715,11 @@ fun NavGraphBuilder.investmentsNavGraph(
                     snackbarHostState = snackbarHostState
                 )
             } else {
-                MissingFixedIncomePositionState(
+                EntityMissingState(
                     title = "Position Details",
+                    message = "This fixed-income position is no longer available.",
+                    actionLabel = "Go Back",
+                    onAction = { navController.popBackStack() },
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -738,10 +782,14 @@ fun NavGraphBuilder.investmentsNavGraph(
             viewModel = investmentsViewModel,
             onNavigateBack = { navController.popBackStack() },
             onNavigateToTransactionDetail = { journalId ->
-                navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
+                navController.navigate(AppRoutes.TransactionDetailRoute(journalId)) {
+                    launchSingleTop = true
+                }
             },
             onNavigateToEditAsset = { assetId ->
-                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId))
+                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(assetId = assetId)) {
+                    launchSingleTop = true
+                }
             },
             onNavigateToRepair = { assetId ->
                 navController.navigate(
@@ -749,13 +797,17 @@ fun NavGraphBuilder.investmentsNavGraph(
                         transactionType = "EXPENSE",
                         prefilledAssetId = assetId
                     )
-                )
+                ) { launchSingleTop = true }
             },
             onNavigateToLiquidate = { assetId ->
-                navController.navigate(AppRoutes.LiquidateAssetRoute(assetId = assetId))
+                navController.navigate(AppRoutes.LiquidateAssetRoute(assetId = assetId)) {
+                    launchSingleTop = true
+                }
             },
             onNavigateToLinkedLoan = { loanId ->
-                navController.navigate(AppRoutes.LoanDetailRoute(debtLoanId = loanId))
+                navController.navigate(AppRoutes.LoanDetailRoute(debtLoanId = loanId)) {
+                    launchSingleTop = true
+                }
             }
         )
     }
@@ -942,9 +994,11 @@ fun NavGraphBuilder.investmentsNavGraph(
         } else if (isLoadingTrade) {
             LoadingContractNoteState(onNavigateBack = { navController.popBackStack() })
         } else {
-            MissingFixedIncomePositionState(
+            EntityMissingState(
                 title = "Contract Note",
                 message = "This trade contract note is no longer available.",
+                actionLabel = "Go Back",
+                onAction = { navController.popBackStack() },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -1071,7 +1125,13 @@ fun NavGraphBuilder.investmentsNavGraph(
                 snackbarHostState = snackbarHostState
             )
         } else if (!isLoadingPosition) {
-            MissingFixedIncomePositionState(onNavigateBack = { navController.popBackStack() })
+            EntityMissingState(
+                title = "Liquidate Position",
+                message = "This fixed-income position is no longer available.",
+                actionLabel = "Go Back",
+                onAction = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackStack() }
+            )
         }
     }
 
@@ -1112,8 +1172,11 @@ fun NavGraphBuilder.investmentsNavGraph(
                 snackbarHostState = snackbarHostState
             )
         } else if (!isLoading) {
-            MissingFixedIncomePositionState(
+            EntityMissingState(
                 title = "Position Details",
+                message = "This fixed-income position is no longer available.",
+                actionLabel = "Go Back",
+                onAction = { navController.popBackStack() },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -1140,40 +1203,6 @@ private fun LoadingContractNoteState(onNavigateBack: () -> Unit) {
             contentAlignment = Alignment.Center
         ) {
             androidx.compose.material3.CircularProgressIndicator()
-        }
-    }
-}
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@androidx.compose.runtime.Composable
-private fun MissingFixedIncomePositionState(
-    onNavigateBack: () -> Unit,
-    title: String = "Liquidate Position",
-    message: String = "This fixed-income position is no longer available."
-) {
-    com.fidluc.moneymanager.core.ui.components.AppScreenContainer(
-        topBar = {
-            com.fidluc.moneymanager.core.ui.components.DrilldownTopBar(
-                title = title,
-                subtitle = "Not found",
-                onNavigateBack = onNavigateBack,
-                showPrivacyToggle = false
-            )
-        },
-        isStandalone = true
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            androidx.compose.material3.Text(
-                text = message,
-                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

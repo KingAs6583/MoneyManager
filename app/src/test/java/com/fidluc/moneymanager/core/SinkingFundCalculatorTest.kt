@@ -76,4 +76,67 @@ class SinkingFundCalculatorTest {
         // True cost = 1000 + 240 = 1240.0
         assertEquals(1240.0, trueCost, 0.001)
     }
+
+    @Test
+    fun calculateMonthlySinkingDeposit_handlesEdgeAndInvalidBounds() {
+        // Salvage >= cost returns 0
+        assertEquals(
+            0.0,
+            SinkingFundCalculator.calculateMonthlySinkingDeposit(
+                cost = 10_000.0,
+                salvage = 12_000.0,
+                usefulLifeMonths = 12,
+                annualReturnPercent = 10.0
+            ),
+            0.001
+        )
+        // Negative annual return falls back to SLM
+        assertEquals(
+            1_000.0,
+            SinkingFundCalculator.calculateMonthlySinkingDeposit(
+                cost = 12_000.0,
+                salvage = 0.0,
+                usefulLifeMonths = 12,
+                annualReturnPercent = -5.0
+            ),
+            0.001
+        )
+        // Negative cost returns 0
+        assertEquals(
+            0.0,
+            SinkingFundCalculator.calculateMonthlySinkingDeposit(
+                cost = -5_000.0,
+                salvage = 0.0,
+                usefulLifeMonths = 12,
+                annualReturnPercent = 10.0
+            ),
+            0.001
+        )
+        // Negative salvage clamps safely without returning negative deposit
+        val negSalvage = SinkingFundCalculator.calculateMonthlySinkingDeposit(
+            cost = 12_000.0,
+            salvage = -1_000.0,
+            usefulLifeMonths = 12,
+            annualReturnPercent = 0.0
+        )
+        assertTrue(negSalvage >= 0.0 && negSalvage.isFinite())
+        // Extreme values stay finite
+        val extreme = SinkingFundCalculator.calculateMonthlySinkingDeposit(
+            cost = 100_000_000.0,
+            salvage = 0.0,
+            usefulLifeMonths = 360,
+            annualReturnPercent = 50.0
+        )
+        assertTrue(extreme.isFinite() && extreme > 0.0)
+    }
+
+    @Test
+    fun calculateDynamicRebalancedDeposit_handlesNonPositiveRemainingMonths() {
+        val deposit = SinkingFundCalculator.calculateDynamicRebalancedDeposit(
+            remainingDeficit = 10_000.0,
+            remainingMonths = 0,
+            annualReturnPercent = 12.0
+        )
+        assertTrue(deposit.isFinite() && deposit >= 0.0)
+    }
 }

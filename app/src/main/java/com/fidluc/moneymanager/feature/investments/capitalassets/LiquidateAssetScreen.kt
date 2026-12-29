@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,27 +30,45 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.EntityMissingState
+import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
+import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.ui.theme.financialColors
-import kotlin.math.abs
+
+private sealed interface LiquidateAssetLoadState {
+    data object Loading : LiquidateAssetLoadState
+    data object Missing : LiquidateAssetLoadState
+    data class Loaded(val asset: AssetBookValueTuple) : LiquidateAssetLoadState
+}
+
+private val DISPOSAL_TYPE_OPTIONS = listOf(
+    "SOLD" to "Sold / Sold to Buyer",
+    "SCRAPPED" to "Scrapped / Written Off",
+    "DONATED" to "Donated"
+)
 
 /**
  * Dedicated Full-Screen Screen for Physical Asset Liquidation & Disposal.
@@ -75,32 +92,96 @@ fun LiquidateAssetScreen(
         }
     }
 
-    val capitalAssetsState by viewModel.capitalAssetsTabUiState.collectAsStateWithLifecycle()
-    val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-
-    val asset = remember(capitalAssetsState, assetId) {
-        capitalAssetsState.capitalizedAssets.find { it.assetId == assetId }
+    val assetLoadState by produceState<LiquidateAssetLoadState>(
+        initialValue = LiquidateAssetLoadState.Loading,
+        key1 = assetId,
+        key2 = viewModel
+    ) {
+        viewModel.observeAssetBookValueById(assetId).collect { loaded ->
+            value = if (loaded != null) {
+                LiquidateAssetLoadState.Loaded(loaded)
+            } else {
+                LiquidateAssetLoadState.Missing
+            }
+        }
     }
+    val asset = (assetLoadState as? LiquidateAssetLoadState.Loaded)?.asset
+    val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
+    val isDisposing by viewModel.isDisposingAsset.collectAsStateWithLifecycle()
+
     val destinationAccounts = auxiliaryState.bankAccounts
 
-    var selectedType by remember { mutableStateOf("SOLD") } // "SOLD", "SCRAPPED", "DONATED"
-    var grossPriceText by remember { mutableStateOf("") }
-    var sellingFeeText by remember { mutableStateOf("") }
-    var selectedAccountId by remember { mutableStateOf<Long?>(null) }
-    var notesText by remember { mutableStateOf("") }
+    var selectedType by rememberSaveable { mutableStateOf("SOLD") } // "SOLD", "SCRAPPED", "DONATED"
+    var grossPriceText by rememberSaveable { mutableStateOf("") }
+    var sellingFeeText by rememberSaveable { mutableStateOf("") }
+    var selectedAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var notesText by rememberSaveable { mutableStateOf("") }
+    var validationError by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDisposeConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     val netBookValue = asset?.netBookValue ?: 0.0
-    val grossPriceRaw = remember(grossPriceText) { grossPriceText.toDoubleOrNull() }
-    val sellingFeeRaw = remember(sellingFeeText) { sellingFeeText.toDoubleOrNull() }
+    val grossPriceRaw = remember(grossPriceText) {
+        FinancialMathUtils.parseDecimalInput(grossPriceText)
+    }
+    val sellingFeeRaw = remember(sellingFeeText) {
+        FinancialMathUtils.parseDecimalInput(sellingFeeText)
+    }
     val grossValid =
         grossPriceText.isBlank() || (grossPriceRaw != null && grossPriceRaw.isFinite() && grossPriceRaw >= 0.0)
     val feeValid =
         sellingFeeText.isBlank() || (sellingFeeRaw != null && sellingFeeRaw.isFinite() && sellingFeeRaw >= 0.0)
     val grossPrice = if (grossValid) grossPriceRaw ?: 0.0 else 0.0
     val sellingFee = if (feeValid) sellingFeeRaw ?: 0.0 else 0.0
-    val netProceeds =
-        if (selectedType == "SOLD") grossPrice - sellingFee else -sellingFee
+    val netProceeds = if (selectedType == "SOLD") grossPrice - sellingFee else -sellingFee
     val diff = netProceeds - netBookValue
+    val needsAccountForNetProceeds =
+        (selectedType == "SOLD" && netProceeds != 0.0) || (selectedType != "SOLD" && sellingFee > 0.0)
+
+    val currentError = when {
+        asset == null -> "Asset is still loading or no longer available."
+        selectedType == "SOLD" && (!grossValid || grossPrice <= 0.0) ->
+            "Enter a valid gross sale price greater than 0."
+
+        !feeValid ->
+            "Enter a valid fee amount."
+
+        needsAccountForNetProceeds && selectedAccountId == null ->
+            if (netProceeds > 0.0) {
+                "Select a bank account to deposit the net proceeds."
+            } else {
+                "Select a bank account to pay the disposal fees."
+            }
+
+        else -> null
+    }
+
+    LaunchedEffect(currentError) {
+        if (currentError == null) validationError = null
+    }
+
+    if (assetLoadState is LiquidateAssetLoadState.Loading) {
+        EntityMissingState(
+            title = "Liquidate Asset",
+            subtitle = "Loading",
+            message = "Loading asset details...",
+            isLoading = true,
+            onNavigateBack = onNavigateBack,
+            modifier = modifier
+        )
+        return
+    }
+    if (asset == null) {
+        EntityMissingState(
+            title = "Liquidate Asset",
+            subtitle = "Not found",
+            message = "This physical asset is no longer active or has been removed.",
+            actionLabel = "Go Back",
+            onAction = onNavigateBack,
+            onNavigateBack = onNavigateBack,
+            modifier = modifier
+        )
+        return
+    }
 
     AppScreenContainer(
         topBar = {
@@ -128,6 +209,8 @@ fun LiquidateAssetScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
+
             // Disposal Type Selector
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
@@ -141,21 +224,24 @@ fun LiquidateAssetScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(
-                        "SOLD" to "Sold / Sold to Buyer",
-                        "SCRAPPED" to "Scrapped / Written Off",
-                        "DONATED" to "Donated"
-                    ).forEach { (type, label) ->
+                    DISPOSAL_TYPE_OPTIONS.forEach { (type, label) ->
                         FilterChip(
                             selected = selectedType == type,
                             onClick = {
                                 selectedType = type
                                 if (type != "SOLD") {
                                     grossPriceText = ""
-                                    sellingFeeText = ""
                                 }
+                                validationError = null
                             },
-                            label = { Text(label, fontSize = 12.sp) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -166,7 +252,6 @@ fun LiquidateAssetScreen(
             }
 
             if (selectedType == "SOLD") {
-                val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                 MoneyManagerTextField(
                     value = grossPriceText,
                     onValueChange = {
@@ -191,10 +276,10 @@ fun LiquidateAssetScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Destination Bank Account
+                // Destination / Funding Bank Account
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Deposit Net Proceeds To",
+                        text = if (netProceeds < 0.0) "Pay Net Fees From" else "Deposit Net Proceeds To",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -208,7 +293,14 @@ fun LiquidateAssetScreen(
                             FilterChip(
                                 selected = selectedAccountId == acc.id,
                                 onClick = { selectedAccountId = acc.id },
-                                label = { Text(acc.name, fontSize = 12.sp) }
+                                label = {
+                                    Text(
+                                        text = acc.name,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -237,14 +329,18 @@ fun LiquidateAssetScreen(
                             },
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                             color = when {
                                 diff > 0.0001 -> finColors.income
                                 diff < -0.0001 -> finColors.expense
                                 else -> MaterialTheme.colorScheme.onSurface
                             }
                         )
+                        val diffText = formatter.formatSigned(diff)
                         Text(
-                            text = "${if (diff >= 0) "+" else "-"}${formatter.format(abs(diff))}",
+                            text = diffText,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = when {
@@ -270,6 +366,50 @@ fun LiquidateAssetScreen(
                         modifier = Modifier.padding(14.dp)
                     )
                 }
+
+                // S6-Q2: Optional disposal fees & funding account on SCRAPPED / DONATED.
+                MoneyManagerTextField(
+                    value = sellingFeeText,
+                    onValueChange = {
+                        sellingFeeText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    },
+                    label = "Disposal Fees (${formatter.currencySymbol}) (Optional)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (sellingFee > 0.0) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Pay Fees From",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            destinationAccounts.forEach { acc ->
+                                FilterChip(
+                                    selected = selectedAccountId == acc.id,
+                                    onClick = { selectedAccountId = acc.id },
+                                    label = {
+                                        Text(
+                                            text = acc.name,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             MoneyManagerTextField(
@@ -278,6 +418,15 @@ fun LiquidateAssetScreen(
                 label = "Disposal Notes (Optional)",
                 modifier = Modifier.fillMaxWidth()
             )
+
+            validationError?.let { msg ->
+                Text(
+                    text = msg,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -293,50 +442,52 @@ fun LiquidateAssetScreen(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Cancel", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Cancel",
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                var showDisposeConfirmDialog by remember { mutableStateOf(false) }
-                val isFeeWithinGross = sellingFee <= grossPrice
-                val saleFieldsValid = selectedType != "SOLD" ||
-                        (grossValid && feeValid && grossPrice > 0.0 && isFeeWithinGross && (netProceeds <= 0.0 || selectedAccountId != null))
-                Button(
-                    onClick = { showDisposeConfirmDialog = true },
-                    enabled = asset != null && saleFieldsValid,
+                LoadingActionButton(
+                    text = if (selectedType == "SOLD") "Confirm Sale" else "Confirm Disposal",
+                    isLoading = isDisposing,
+                    onClick = {
+                        if (currentError != null) {
+                            validationError = currentError
+                        } else {
+                            validationError = null
+                            showDisposeConfirmDialog = true
+                        }
+                    },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (selectedType == "SOLD") MaterialTheme.colorScheme.primary else finColors.expense,
                         contentColor = if (selectedType == "SOLD") MaterialTheme.colorScheme.onPrimary else finColors.onExpense
                     ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = if (selectedType == "SOLD") "Confirm Sale" else "Confirm Disposal",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                }
+                    modifier = Modifier.weight(1f)
+                )
 
-                if (showDisposeConfirmDialog && asset != null) {
+                val currentAsset = asset
+                if (showDisposeConfirmDialog) {
                     ConfirmationDialog(
                         title = if (selectedType == "SOLD") "Confirm Asset Sale" else "Confirm Asset Disposal",
                         message = if (selectedType == "SOLD") {
-                            "Record sale of '${asset.name}' and book realized gain/loss in the ledger?"
+                            "Record sale of '${currentAsset.name}' and book realized gain/loss in the ledger?"
                         } else {
-                            "Write off '${asset.name}' as $selectedType? This recognizes a 100% disposal loss and closes the asset."
+                            "Write off '${currentAsset.name}' as $selectedType? This recognizes a 100% disposal loss and closes the asset."
                         },
                         confirmButtonText = if (selectedType == "SOLD") "Confirm Sale" else "Confirm Disposal",
                         isDestructive = selectedType != "SOLD",
                         onConfirm = {
                             showDisposeConfirmDialog = false
                             viewModel.disposeAsset(
-                                assetId = asset.assetId,
+                                assetId = currentAsset.assetId,
                                 disposalType = selectedType,
                                 grossSalePrice = if (selectedType == "SOLD") grossPrice else 0.0,
-                                sellingFees = if (selectedType == "SOLD") sellingFee else 0.0,
-                                destinationAccountId = if (selectedType == "SOLD") selectedAccountId else null,
+                                sellingFees = sellingFee,
+                                destinationAccountId = if (needsAccountForNetProceeds) selectedAccountId else null,
                                 notes = notesText,
                                 onSuccess = onNavigateBack
                             )

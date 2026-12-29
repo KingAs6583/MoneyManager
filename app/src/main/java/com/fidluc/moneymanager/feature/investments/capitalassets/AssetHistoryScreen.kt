@@ -28,11 +28,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
@@ -44,6 +46,7 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.AssetStatus
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
@@ -70,7 +73,7 @@ fun AssetHistoryScreen(
     val finColors = MaterialTheme.financialColors
     val dateFormatPattern = LocalDateFormat.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
@@ -84,19 +87,17 @@ fun AssetHistoryScreen(
         .collectAsStateWithLifecycle(initialValue = SinkingFundBasketSummaryTuple())
     val maintenanceHistory by viewModel.observeAssetMaintenanceHistory(assetId)
         .collectAsStateWithLifecycle(initialValue = emptyList())
-    val capitalAssetsState by viewModel.capitalAssetsTabUiState.collectAsStateWithLifecycle()
-
-    val assetBookValue = remember(capitalAssetsState, assetId) {
-        capitalAssetsState.capitalizedAssets.find { it.assetId == assetId }
-    }
+    val assetBookValue by viewModel.observeAssetBookValueById(assetId)
+        .collectAsStateWithLifecycle(initialValue = null)
+    val isPostingDepreciation by viewModel.isPostingDepreciation.collectAsStateWithLifecycle()
+    val isUpdatingMarketRate by viewModel.isUpdatingMarketRate.collectAsStateWithLifecycle()
     val schedules = remember(assetWithSchedules) {
         assetWithSchedules?.schedules?.sortedBy { it.periodIndex } ?: emptyList()
     }
     val executedCount = remember(schedules) { schedules.count { it.isExecuted } }
     val now = remember { System.currentTimeMillis() }
     val assetEntity = assetWithSchedules?.asset
-    val isDisposed =
-        assetEntity != null && assetEntity.status != com.fidluc.moneymanager.data.database.model.AssetStatus.ACTIVE
+    val isDisposed = assetEntity != null && assetEntity.status != AssetStatus.ACTIVE
     val pendingDueSchedules = remember(schedules, now, isDisposed) {
         if (isDisposed) emptyList() else schedules.filter { !it.isExecuted && it.periodTimestamp <= now }
     }
@@ -108,10 +109,10 @@ fun AssetHistoryScreen(
         assetBookValue?.accumulatedDepreciation
             ?: schedules.filter { it.isExecuted }.sumOf { it.depreciationAmount }
     }
-    val netBookValue = when {
-        isDisposed -> 0.0
-        assetBookValue != null -> assetBookValue.netBookValue
-        else -> (purchaseCost - accumulatedDeprec).coerceAtLeast(0.0)
+    val netBookValue = if (isDisposed) {
+        0.0
+    } else {
+        assetBookValue?.netBookValue ?: (purchaseCost - accumulatedDeprec).coerceAtLeast(0.0)
     }
 
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -136,8 +137,15 @@ fun AssetHistoryScreen(
         UpdateAssetRateBottomSheet(
             assetEntity = assetEntity,
             isRealEstateAsset = isRealEstateAsset,
+            isSaving = isUpdatingMarketRate,
             onDismiss = { showUpdateRateSheet = false },
-            onSaveRate = { parsed -> viewModel.updateAssetMarketRate(assetId, parsed) }
+            onSaveRate = { parsed ->
+                viewModel.updateAssetMarketRate(
+                    assetId = assetId,
+                    newRate = parsed,
+                    onSuccess = { showUpdateRateSheet = false }
+                )
+            }
         )
     }
 
@@ -271,7 +279,9 @@ fun AssetHistoryScreen(
                                 Text(
                                     text = "Depreciation (${schedules.size})",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         )
@@ -282,7 +292,9 @@ fun AssetHistoryScreen(
                                 Text(
                                     text = "Repairs (${maintenanceHistory.size})",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         )
@@ -309,6 +321,7 @@ fun AssetHistoryScreen(
                         netBookValue = netBookValue,
                         dateFormatPattern = dateFormatPattern,
                         isDisposed = isDisposed,
+                        isPosting = isPostingDepreciation,
                         usefulLifeMonths = assetEntity?.usefulLifeMonths,
                         onApproveSingle = { viewModel.approveDepreciation(it) },
                         onApproveAll = { viewModel.approveAllPendingDepreciation(it) },

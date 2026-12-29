@@ -146,9 +146,19 @@ fun CapitalizedAssetCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
+                val isMarketValued =
+                    asset.category == AssetCategory.GOLD || asset.category == AssetCategory.REAL_ESTATE
+                val effectiveRate =
+                    if (asset.currentMarketRate > 0.0) asset.currentMarketRate else asset.unitPrice
+                val displayValue =
+                    if (isMarketValued && effectiveRate > 0.0 && asset.quantity > 0.0) {
+                        asset.quantity * effectiveRate
+                    } else {
+                        asset.netBookValue
+                    }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = formatter.formatOverview(asset.netBookValue),
+                        text = formatter.formatOverview(displayValue),
                         style = MaterialTheme.financialTypography.medium,
                         fontWeight = FontWeight.Bold,
                         color = finColors.gold,
@@ -156,7 +166,11 @@ fun CapitalizedAssetCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Net Book Value",
+                        text = if (isMarketValued && effectiveRate > 0.0 && asset.quantity > 0.0) {
+                            "Market Value"
+                        } else {
+                            "Net Book Value"
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -236,11 +250,15 @@ fun CapitalizedAssetCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val amortizedDisplay =
+                        formatter.formatNegativeOverview(asset.accumulatedDepreciation)
                     Text(
-                        text = "Amortized: -${formatter.formatOverview(asset.accumulatedDepreciation)}",
+                        text = "Amortized: $amortizedDisplay",
                         style = MaterialTheme.typography.labelSmall,
                         color = finColors.expense,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (asset.lifetimeMaintenanceCost > 0.0) {
                         Text(
@@ -296,9 +314,9 @@ fun CapitalizedAssetCard(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 34.dp)
+                        .defaultMinSize(minHeight = 44.dp)
                         .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -321,9 +339,9 @@ fun CapitalizedAssetCard(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 34.dp)
+                        .defaultMinSize(minHeight = 44.dp)
                         .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "Liquidate",
@@ -340,17 +358,17 @@ fun CapitalizedAssetCard(
                         onClick = onEditClick,
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                        modifier = Modifier.defaultMinSize(minHeight = 34.dp)
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Edit Asset",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -360,10 +378,10 @@ fun CapitalizedAssetCard(
                     onClick = onViewMaintenanceHistoryClick,
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    modifier = Modifier.defaultMinSize(minHeight = 34.dp)
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(

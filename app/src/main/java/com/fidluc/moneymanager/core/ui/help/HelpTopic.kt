@@ -340,8 +340,8 @@ enum class HelpTopic(
             "Purchase Cost: Enter the net price you actually paid (after any discounts).",
             "Frictional / Sunk Cost: Extra fees like making charges, stamp duty, or delivery. Logged as an immediate expense so your asset's true value isn't inflated.",
             "Salvage Value: Estimated resale or scrap value at the end of its useful life.",
-            "Straight-Line vs. Reducing Balance (WDV): Straight-Line spreads loss equally each month; WDV charges a higher percentage early on and tapers down toward salvage value.",
-            "Sinking Fund & Annuity: Estimate monthly replacement savings or factor in opportunity cost.",
+            "Straight-Line vs. Reducing Balance: Straight-Line spreads loss equally each month; Reducing Balance charges more early on and tapers down toward salvage value.",
+            "Sinking Fund & Annuity: Post equal Straight-Line schedules to the ledger while showing SIP replacement hedge or opportunity-cost guidance.",
             "Financing Split: Pay in full from one account, or split between a Down Payment and a Loan."
         ),
         exampleBuilder = { f ->
@@ -358,11 +358,12 @@ enum class HelpTopic(
     ASSET_LIQUIDATION(
         category = HelpCategory.WEALTH_ASSETS,
         title = "Selling / Liquidating an Asset",
-        summary = "Record the sale of a physical asset or gold item and move the proceeds into your Bank or Cash account.",
+        summary = "Record a sale, scrap write-off, or donation of a physical asset or gold item and clear its remaining book value.",
         bullets = listOf(
-            "If you sell above current book value, the difference is recorded as a Gain.",
-            "If you sell below book value, the difference is recorded as a Loss.",
-            "The asset is marked liquidated so it no longer counts toward active holdings."
+            "Sold: Proceeds move into your selected Bank/Cash account; selling above book value books a Gain, below books a Loss.",
+            "Scrapped or Donated: Writes off remaining book value as a disposal loss with optional disposal fees paid from a chosen account.",
+            "Commission / Disposal Fees: Recorded separately as an expense and factored into net proceeds.",
+            "The asset is marked disposed so it stops depreciating and leaves active holdings."
         ),
         exampleBuilder = { f ->
             "Sell an asset with ${f.formatExact(40000.0)} book value for ${f.formatExact(45000.0)} -> Bank increases by ${

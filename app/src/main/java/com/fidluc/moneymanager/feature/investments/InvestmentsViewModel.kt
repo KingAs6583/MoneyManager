@@ -153,6 +153,10 @@ class InvestmentsViewModel(
     val brokerBalancesState: StateFlow<Map<Long, Double>> = stateHolder.brokerBalancesState
     val bankAccountsState: StateFlow<List<AccountEntity>> = stateHolder.bankAccountsState
     val auxiliaryUiState: StateFlow<InvestmentsAuxiliaryUiState> = stateHolder.auxiliaryUiState
+    val isSubmittingAsset: StateFlow<Boolean> = assetDelegate.isSubmittingAsset
+    val isDisposingAsset: StateFlow<Boolean> = assetDelegate.isDisposingAsset
+    val isPostingDepreciation: StateFlow<Boolean> = assetDelegate.isPostingDepreciation
+    val isUpdatingMarketRate: StateFlow<Boolean> = assetDelegate.isUpdatingMarketRate
 
     fun selectBrokerFilter(brokerId: Long?) = portfolioTradingDelegate.selectBrokerFilter(brokerId)
 
@@ -290,14 +294,20 @@ class InvestmentsViewModel(
         reserveEnvelopeId: Long?,
         notes: String,
         purchaseDate: Long? = null,
+        expectedReturnRate: Double? = null,
+        opportunityCostRate: Double? = null,
         onSuccess: (() -> Unit)? = null
     ) = assetDelegate.updateCapitalizedAsset(
         assetId, name, category, purchaseCost, salvageValue, usefulLifeMonths, depreciationMethod,
-        quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, notes, purchaseDate, onSuccess
+        quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, notes, purchaseDate,
+        expectedReturnRate, opportunityCostRate, onSuccess
     )
 
-    fun updateAssetMarketRate(assetId: Long, newRate: Double) =
-        assetDelegate.updateAssetMarketRate(assetId, newRate)
+    fun updateAssetMarketRate(
+        assetId: Long,
+        newRate: Double,
+        onSuccess: () -> Unit = {}
+    ) = assetDelegate.updateAssetMarketRate(assetId, newRate, onSuccess)
 
     fun disposeAsset(
         assetId: Long,
@@ -398,6 +408,9 @@ class InvestmentsViewModel(
 
     fun observeAssetWithSchedules(assetId: Long): Flow<AssetWithSchedules?> =
         assetDelegate.observeAssetWithSchedules(assetId)
+
+    fun observeAssetBookValueById(assetId: Long) =
+        assetDelegate.observeAssetBookValueById(assetId)
 
     fun observeSinkingFundBasket(assetId: Long) = assetDelegate.observeSinkingFundBasket(assetId)
 

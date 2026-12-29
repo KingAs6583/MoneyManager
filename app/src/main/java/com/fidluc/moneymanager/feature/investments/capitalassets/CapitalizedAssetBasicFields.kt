@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.CurrencyAmountField
@@ -34,6 +35,7 @@ import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransfor
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -61,7 +63,13 @@ internal fun CapitalizedAssetCategorySection(
                 FilterChip(
                     selected = category == selectedCategory,
                     onClick = { onCategorySelected(category) },
-                    label = { Text(category.name.replace("_", " ")) },
+                    label = {
+                        Text(
+                            text = category.name.replace("_", " "),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = if (category == AssetCategory.GOLD) finColors.goldContainer
                         else MaterialTheme.colorScheme.primaryContainer,
@@ -173,8 +181,8 @@ internal fun CapitalizedAssetNonDepreciatingBanner(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val valuation = remember(costText, quantityText) {
-        val c = costText.toDoubleOrNull() ?: 0.0
-        val q = quantityText.toDoubleOrNull() ?: 1.0
+        val c = FinancialMathUtils.parseDecimalInput(costText) ?: 0.0
+        val q = FinancialMathUtils.parseDecimalInput(quantityText) ?: 1.0
         InitialValuationPreview(c, q, if (q > 0) c / q else 0.0)
     }
     val isGold = selectedCategory == AssetCategory.GOLD

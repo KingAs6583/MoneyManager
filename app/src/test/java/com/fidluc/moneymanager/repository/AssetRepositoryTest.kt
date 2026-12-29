@@ -3,22 +3,33 @@ package com.fidluc.moneymanager.repository
 import androidx.room.withTransaction
 import com.fidluc.moneymanager.data.database.TransactionRunner
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.AssetStatus
+import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
+import com.fidluc.moneymanager.data.database.model.SourceType
+import com.fidluc.moneymanager.data.repository.AssetDepreciationScheduleBuilder
 import com.fidluc.moneymanager.data.repository.AssetRepository
+import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.Calendar
+import kotlin.math.abs
 
 class AssetRepositoryTest : BaseDatabaseTest() {
 
@@ -360,4 +371,649 @@ class AssetRepositoryTest : BaseDatabaseTest() {
             val afterUpdateAcc = accountDao.getAccountById(asset.accountId)!!
             assertEquals("Honda City (2)", afterUpdateAcc.name)
         }
+
+    private suspend fun assertAllJournalsBalanced() {
+        val journals = ledgerDao.getAllJournalEntries()
+        for (j in journals) {
+            val legs = ledgerDao.getLedgerEntriesByJournalId(j.id)
+            val dr = legs.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount }
+            val cr = legs.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount }
+            assertEquals("Journal ${j.id} (${j.description}) unbalanced", dr, cr, 0.0001)
+        }
+    }
+
+    @Test
+    fun tc06_08_editExistingLoanAssetCost_thenVoidAndDelete_restoresExactPrincipal() = runTest {
+        val loanAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Loan: HDFC Personal",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.LOAN
+            )
+        )
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        debtLoanDao.insertDebtLoan(
+            DebtLoanEntity(
+                accountId = loanAccId,
+                debtType = DebtType.FORMAL_LOAN,
+                counterpartyName = "HDFC Personal",
+                principalAmount = 100_000.0,
+                startDate = 1000L
+            )
+        )
+        // Initial disbursement of 100,000
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 1000L, description = "Loan Disbursement"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccId,
+                    amount = 100_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = loanAccId,
+                    amount = 100_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        // Capitalize 50,000 asset onto existing loan
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Studio Camera",
+            category = AssetCategory.ELECTRONICS,
+            purchaseDate = 2000L,
+            purchaseCost = 50_000.0,
+            usefulLifeMonths = 24,
+            financedAmount = 50_000.0,
+            loanAccountId = loanAccId
+        )
+        val afterCap = debtLoanDao.getDebtLoanByAccountId(loanAccId)!!
+        assertEquals(150_000.0, afterCap.principalAmount, 0.01)
+
+        // Edit asset cost from 50,000 -> 55,000 (+5,000 delta)
+        val asset = assetRepository.getAssetById(assetId)!!
+        assetRepository.updateAsset(asset.copy(purchaseCost = 55_000.0))
+        val afterEdit = debtLoanDao.getDebtLoanByAccountId(loanAccId)!!
+        assertEquals(155_000.0, afterEdit.principalAmount, 0.01)
+        assertAllJournalsBalanced()
+
+        // Void acquisition journal, then delete already-voided journal -> zero double-reversal
+        val txRepo = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            ioDispatcher = Dispatchers.Unconfined,
+            database = db
+        )
+        val acqJournal = ledgerDao.getAllJournalEntries()
+            .first { it.linkedAssetId == assetId && it.description.startsWith("Acquisition") }
+        txRepo.voidTransaction(acqJournal.id, "Undo purchase")
+        val afterVoid = debtLoanDao.getDebtLoanByAccountId(loanAccId)!!
+        assertEquals(100_000.0, afterVoid.principalAmount, 0.01)
+
+        txRepo.deleteTransaction(acqJournal.id)
+        val afterDelete = debtLoanDao.getDebtLoanByAccountId(loanAccId)!!
+        assertEquals(100_000.0, afterDelete.principalAmount, 0.01)
+        assertAllJournalsBalanced()
+    }
+
+    @Test
+    fun canEditPurchaseCost_locksOnceLinkedLoanHasEmiRepayment() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Bike",
+            category = AssetCategory.VEHICLE,
+            purchaseDate = 1000L,
+            purchaseCost = 100_000.0,
+            usefulLifeMonths = 60,
+            financedAmount = 100_000.0,
+            loanCounterpartyName = "SBI Auto"
+        )
+        assertTrue(assetRepository.canEditPurchaseCost(assetId))
+
+        val loanId = assetRepository.getLinkedLoanIdForAsset(assetId)!!
+        val loan = debtLoanDao.getDebtLoanById(loanId)!!
+        // Record an EMI repayment against the linked loan (> 0.005)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2000L, description = "EMI #1"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = loan.accountId,
+                    amount = 2000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccId,
+                    amount = 2000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        assertFalse(assetRepository.canEditPurchaseCost(assetId))
+    }
+
+    @Test
+    fun updateAsset_enforcesInvariants_recalculatesUnitPrice_andSyncsRates() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Printer",
+            category = AssetCategory.ELECTRONICS,
+            purchaseDate = 1000L,
+            purchaseCost = 20_000.0,
+            salvageValue = 2_000.0,
+            usefulLifeMonths = 12,
+            quantity = 2.0,
+            downPaymentAmount = 20_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        val original = assetRepository.getAssetById(assetId)!!
+
+        // Invalid cost / salvage / quantity rejected
+        listOf(
+            original.copy(purchaseCost = Double.NaN),
+            original.copy(purchaseCost = Double.POSITIVE_INFINITY),
+            original.copy(purchaseCost = 0.0),
+            original.copy(salvageValue = 25_000.0),
+            original.copy(quantity = 0.0)
+        ).forEach { invalid ->
+            var threw = false
+            try {
+                assetRepository.updateAsset(invalid)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected rejection for $invalid", threw)
+        }
+
+        // Changing only quantity recalculates unitPrice and syncs rates
+        assetRepository.updateAsset(
+            original.copy(
+                quantity = 4.0,
+                expectedReturnRate = 11.5,
+                opportunityCostRate = 7.25
+            )
+        )
+        val updated = assetRepository.getAssetById(assetId)!!
+        assertEquals(5_000.0, updated.unitPrice, 0.001)
+        assertEquals(11.5, updated.expectedReturnRate, 0.001)
+        assertEquals(7.25, updated.opportunityCostRate, 0.001)
+
+        // After 1 executed schedule, changing salvage / life / method must throw
+        val sched = assetRepository.observeAssetWithSchedules(assetId).first()!!.schedules.first()
+        val depExpId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Dep Exp",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val jId = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2000L, description = "Dep"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = depExpId,
+                    amount = sched.depreciationAmount,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = updated.accountId,
+                    amount = sched.depreciationAmount,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        assetRepository.markScheduleExecuted(sched.id, jId)
+
+        listOf(
+            updated.copy(salvageValue = 4_000.0),
+            updated.copy(usefulLifeMonths = 24),
+            updated.copy(depreciationMethod = DepreciationMethod.REDUCING_BALANCE)
+        ).forEach { blocked ->
+            var threw = false
+            try {
+                assetRepository.updateAsset(blocked)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected lock after executed schedule for $blocked", threw)
+        }
+    }
+
+    @Test
+    fun capitalizeAssetWithFinancing_rejectsInvalidInputs_andBalancesAllModes() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+
+        // Reject invalid inputs (including financed > 0 without loan or lender name)
+        val invalidCalls = listOf<suspend () -> Long>(
+            {
+                assetRepository.capitalizeAssetWithFinancing(
+                    "Bad",
+                    AssetCategory.ELECTRONICS,
+                    purchaseCost = 0.0,
+                    usefulLifeMonths = 12
+                )
+            },
+            {
+                assetRepository.capitalizeAssetWithFinancing(
+                    "Bad",
+                    AssetCategory.ELECTRONICS,
+                    purchaseCost = 100.0,
+                    salvageValue = 200.0,
+                    usefulLifeMonths = 12
+                )
+            },
+            {
+                assetRepository.capitalizeAssetWithFinancing(
+                    "Bad",
+                    AssetCategory.ELECTRONICS,
+                    purchaseCost = 100.0,
+                    usefulLifeMonths = 12,
+                    quantity = 0.0
+                )
+            },
+            {
+                assetRepository.capitalizeAssetWithFinancing(
+                    "Bad",
+                    AssetCategory.ELECTRONICS,
+                    purchaseCost = Double.NaN,
+                    usefulLifeMonths = 12
+                )
+            },
+            {
+                assetRepository.capitalizeAssetWithFinancing(
+                    assetName = "No Lender",
+                    category = AssetCategory.ELECTRONICS,
+                    purchaseCost = 50_000.0,
+                    usefulLifeMonths = 12,
+                    financedAmount = 50_000.0
+                )
+            }
+        )
+        for (call in invalidCalls) {
+            var threw = false
+            try {
+                call()
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected IllegalArgumentException for invalid capitalization", threw)
+        }
+
+        // Valid modes: Cash + Frictional (Gold Rule), Opening Balance, New Loan, Split
+        assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Cash Gold",
+            category = AssetCategory.GOLD,
+            purchaseCost = 50_000.0,
+            frictionalCost = 2_000.0,
+            usefulLifeMonths = 0,
+            downPaymentAmount = 52_000.0,
+            downPaymentAccountId = bankAccId,
+            depreciationMethod = DepreciationMethod.NONE
+        )
+        assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Heirloom Watch",
+            category = AssetCategory.OTHER,
+            purchaseCost = 15_000.0,
+            usefulLifeMonths = 0,
+            isOpeningBalance = true,
+            depreciationMethod = DepreciationMethod.NONE
+        )
+        assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Loaned Fridge",
+            category = AssetCategory.OTHER,
+            purchaseCost = 40_000.0,
+            usefulLifeMonths = 60,
+            financedAmount = 40_000.0,
+            loanCounterpartyName = "Axis Consumer"
+        )
+        assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Split TV",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 60_000.0,
+            usefulLifeMonths = 36,
+            downPaymentAmount = 15_000.0,
+            downPaymentAccountId = bankAccId,
+            financedAmount = 45_000.0,
+            loanCounterpartyName = "Bajaj Finserv"
+        )
+        assertAllJournalsBalanced()
+    }
+
+    @Test
+    fun disposeAsset_coversGainLossBreakEvenFeesExceedingGross_andScrappedWithFees() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+
+        // 1. SOLD with gain
+        val gainId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Gain Asset",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 10_000.0,
+            usefulLifeMonths = 24,
+            downPaymentAmount = 10_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        assertTrue(
+            assetRepository.disposeAsset(
+                gainId,
+                "SOLD",
+                grossSalePrice = 12_000.0,
+                sellingFees = 500.0,
+                destinationAccountId = bankAccId
+            ) > 0L
+        )
+
+        // 2. SOLD with loss
+        val lossId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Loss Asset",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 10_000.0,
+            usefulLifeMonths = 24,
+            downPaymentAmount = 10_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        assertTrue(
+            assetRepository.disposeAsset(
+                lossId,
+                "SOLD",
+                grossSalePrice = 7_000.0,
+                sellingFees = 200.0,
+                destinationAccountId = bankAccId
+            ) > 0L
+        )
+
+        // 3. SOLD break-even
+        val evenId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Even Asset",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 10_000.0,
+            usefulLifeMonths = 24,
+            downPaymentAmount = 10_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        assertTrue(
+            assetRepository.disposeAsset(
+                evenId,
+                "SOLD",
+                grossSalePrice = 10_000.0,
+                sellingFees = 0.0,
+                destinationAccountId = bankAccId
+            ) > 0L
+        )
+
+        // 4. SOLD with fees > gross proceeds (signedNetProceeds < 0)
+        val negNetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Neg Net Asset",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 10_000.0,
+            usefulLifeMonths = 24,
+            downPaymentAmount = 10_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        assertTrue(
+            assetRepository.disposeAsset(
+                negNetId,
+                "SOLD",
+                grossSalePrice = 500.0,
+                sellingFees = 1_500.0,
+                destinationAccountId = bankAccId
+            ) > 0L
+        )
+
+        // 5. SCRAPPED with positive disposal fee: requires funding account
+        val scrapId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Scrap Asset",
+            category = AssetCategory.OTHER,
+            purchaseCost = 8_000.0,
+            usefulLifeMonths = 24,
+            downPaymentAmount = 8_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        var scrapNoAccThrew = false
+        try {
+            assetRepository.disposeAsset(
+                scrapId,
+                "SCRAPPED",
+                sellingFees = 500.0,
+                destinationAccountId = null
+            )
+        } catch (_: IllegalArgumentException) {
+            scrapNoAccThrew = true
+        }
+        assertTrue(scrapNoAccThrew)
+        assertTrue(
+            assetRepository.disposeAsset(
+                scrapId,
+                "SCRAPPED",
+                sellingFees = 500.0,
+                destinationAccountId = bankAccId
+            ) > 0L
+        )
+
+        // 6. Invalid disposalType & double-dispose throw
+        var badTypeThrew = false
+        try {
+            assetRepository.disposeAsset(scrapId, "GIFTED")
+        } catch (_: IllegalArgumentException) {
+            badTypeThrew = true
+        }
+        assertTrue(badTypeThrew)
+
+        var doubleDisposeThrew = false
+        try {
+            assetRepository.disposeAsset(
+                gainId,
+                "SOLD",
+                grossSalePrice = 1_000.0,
+                destinationAccountId = bankAccId
+            )
+        } catch (_: IllegalArgumentException) {
+            doubleDisposeThrew = true
+        }
+        assertTrue(doubleDisposeThrew)
+
+        // 7. Zero book value + zero fees returns 0L
+        val zeroId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Zero Asset", category = AssetCategory.OTHER,
+            purchaseCost = 1_000.0, usefulLifeMonths = 1, salvageValue = 0.0,
+            downPaymentAmount = 1_000.0, downPaymentAccountId = bankAccId
+        )
+        val sched = assetRepository.observeAssetWithSchedules(zeroId).first()!!.schedules.single()
+        val depExpId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Dep Exp Zero",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val zAsset = assetRepository.getAssetById(zeroId)!!
+        val jId = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = 2000L, description = "Full Dep"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = depExpId,
+                    amount = 1_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = zAsset.accountId,
+                    amount = 1_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        assetRepository.markScheduleExecuted(sched.id, jId)
+        assertEquals(0L, assetRepository.disposeAsset(zeroId, "SCRAPPED", sellingFees = 0.0))
+        assertEquals(AssetStatus.DEPRECIATED, assetRepository.getAssetById(zeroId)!!.status)
+        assertAllJournalsBalanced()
+    }
+
+    @Test
+    fun scheduleBuilder_handlesSlmCostLeSalvage_sinkingFundAndAnnuity_andRoundingRemainder() {
+        assertTrue(
+            AssetDepreciationScheduleBuilder.buildSchedules(
+                assetId = 1L,
+                purchaseDate = 1000L,
+                purchaseCost = 10_000.0,
+                salvageValue = 10_000.0,
+                usefulLifeMonths = 12,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+            ).isEmpty()
+        )
+        assertTrue(
+            AssetDepreciationScheduleBuilder.buildSchedules(
+                assetId = 1L,
+                purchaseDate = 1000L,
+                purchaseCost = 8_000.0,
+                salvageValue = 10_000.0,
+                usefulLifeMonths = 12,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+            ).isEmpty()
+        )
+
+        val slm = AssetDepreciationScheduleBuilder.buildSchedules(
+            assetId = 1L, purchaseDate = 1000L, purchaseCost = 100_000.0, salvageValue = 0.0,
+            usefulLifeMonths = 3, depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+        )
+        val sf = AssetDepreciationScheduleBuilder.buildSchedules(
+            assetId = 1L, purchaseDate = 1000L, purchaseCost = 100_000.0, salvageValue = 0.0,
+            usefulLifeMonths = 3, depreciationMethod = DepreciationMethod.SINKING_FUND
+        )
+        val ann = AssetDepreciationScheduleBuilder.buildSchedules(
+            assetId = 1L, purchaseDate = 1000L, purchaseCost = 100_000.0, salvageValue = 0.0,
+            usefulLifeMonths = 3, depreciationMethod = DepreciationMethod.ANNUITY
+        )
+        assertEquals(slm.map { it.depreciationAmount }, sf.map { it.depreciationAmount })
+        assertEquals(slm.map { it.depreciationAmount }, ann.map { it.depreciationAmount })
+        assertEquals(100_000.0, slm.sumOf { it.depreciationAmount }, 0.0001)
+    }
+
+    @Test
+    fun updateMarketRate_preservesUnitPriceAndMetadata() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val goldId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Gold Ring",
+            category = AssetCategory.GOLD,
+            purchaseCost = 70_000.0,
+            usefulLifeMonths = 0,
+            quantity = 10.0,
+            unit = "Grams",
+            purity = "22K",
+            depreciationMethod = DepreciationMethod.NONE,
+            downPaymentAmount = 70_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        val before = assetRepository.getAssetById(goldId)!!
+        assetRepository.updateMarketRate(goldId, 8_450.0)
+        val after = assetRepository.getAssetById(goldId)!!
+        assertEquals(8_450.0, after.currentMarketRate, 0.001)
+        assertEquals(before.unitPrice, after.unitPrice, 0.001)
+        assertEquals(before.accountId, after.accountId)
+        assertEquals(before.purity, after.purity)
+        assertTrue(abs(after.updatedAt - before.updatedAt) >= 0L)
+    }
+
+    @Test
+    fun registerAndUpdateAsset_acceptSalvageRoundingWithinHalfCent() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Rounded Salvage Item",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 100.00,
+            salvageValue = 100.004,
+            usefulLifeMonths = 12,
+            downPaymentAmount = 100.00,
+            downPaymentAccountId = bankAccId
+        )
+        val created = assetRepository.getAssetById(assetId)!!
+        assetRepository.updateAsset(
+            created.copy(
+                assetName = "Rounded Salvage Item Renamed",
+                salvageValue = 100.004
+            )
+        )
+        val updated = assetRepository.getAssetById(assetId)!!
+        assertEquals("Rounded Salvage Item Renamed", updated.assetName)
+    }
+
+    @Test
+    fun updateAsset_nameOnlyWithExecutedScheduleAndTinySalvageDiff_succeeds() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Laptop X",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 60_000.0,
+            salvageValue = 10_000.004,
+            usefulLifeMonths = 12,
+            downPaymentAmount = 60_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        val existing = assetRepository.getAssetById(assetId)!!
+        val depAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Depreciation Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val firstSchedule =
+            assetRepository.observeAssetWithSchedules(assetId).first()!!.schedules.first()
+        val depJournalId = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                timestamp = firstSchedule.periodTimestamp,
+                description = "Depreciation: Laptop X",
+                sourceType = SourceType.DEPRECIATION,
+                linkedAssetId = assetId
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = depAccId,
+                    amount = firstSchedule.depreciationAmount,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = existing.accountId,
+                    amount = firstSchedule.depreciationAmount,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        assetRepository.markScheduleExecuted(firstSchedule.id, depJournalId)
+        assetRepository.updateAsset(
+            existing.copy(
+                assetName = "Laptop X Pro",
+                salvageValue = 10_000.00
+            )
+        )
+        assertEquals("Laptop X Pro", assetRepository.getAssetById(assetId)!!.assetName)
+    }
 }

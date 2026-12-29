@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
@@ -59,6 +61,7 @@ internal fun AssetDepreciationScheduleTab(
     netBookValue: Double,
     dateFormatPattern: String,
     isDisposed: Boolean = false,
+    isPosting: Boolean = false,
     usefulLifeMonths: Int? = null,
     onApproveSingle: (DepreciationScheduleEntity) -> Unit,
     onApproveAll: (List<DepreciationScheduleEntity>) -> Unit
@@ -147,10 +150,13 @@ internal fun AssetDepreciationScheduleTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val totalDepDisplay = formatter.formatNegativeOverview(accumulatedDeprec)
                         Text(
-                            text = "Total Depreciated: -${formatter.formatOverview(accumulatedDeprec)}",
+                            text = "Total Depreciated: $totalDepDisplay",
                             style = MaterialTheme.typography.labelSmall,
-                            color = finColors.expense
+                            color = finColors.expense,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Remaining Value: ${formatter.formatOverview(netBookValue)}",
@@ -184,6 +190,7 @@ internal fun AssetDepreciationScheduleTab(
                 var showBatchConfirmDialog by remember { mutableStateOf(false) }
                 Button(
                     onClick = { showBatchConfirmDialog = true },
+                    enabled = !isPosting,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -214,7 +221,11 @@ internal fun AssetDepreciationScheduleTab(
             }
         }
 
-        items(schedules, key = { it.id }) { schedule ->
+        items(
+            items = schedules,
+            key = { it.id },
+            contentType = { "depreciation_schedule_row" }
+        ) { schedule ->
             val isDue = !isDisposed && !schedule.isExecuted && schedule.periodTimestamp <= now
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -262,8 +273,10 @@ internal fun AssetDepreciationScheduleTab(
                     }
 
                     Column(horizontalAlignment = Alignment.End) {
+                        val schedAmountDisplay =
+                            formatter.formatNegative(schedule.depreciationAmount)
                         Text(
-                            text = "-${formatter.format(schedule.depreciationAmount)}",
+                            text = schedAmountDisplay,
                             style = MaterialTheme.financialTypography.small,
                             fontWeight = FontWeight.Bold,
                             color = finColors.expense
@@ -272,17 +285,18 @@ internal fun AssetDepreciationScheduleTab(
                             Spacer(modifier = Modifier.height(4.dp))
                             Button(
                                 onClick = { onApproveSingle(schedule) },
+                                enabled = !isPosting,
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Approve",
-                                    modifier = Modifier.size(12.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
-                                Spacer(modifier = Modifier.width(3.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text("Approve", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         } else {
@@ -434,7 +448,11 @@ internal fun AssetMaintenanceTab(
             }
         }
 
-        items(maintenanceHistory, key = { it.journal.id }) { tx ->
+        items(
+            items = maintenanceHistory,
+            key = { it.journal.id },
+            contentType = { "maintenance_log_row" }
+        ) { tx ->
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -453,19 +471,24 @@ internal fun AssetMaintenanceTab(
                             text = tx.journal.description,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = formatter.titleMaxLines,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = DateUtils.formatDate(tx.journal.timestamp, dateFormatPattern),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = formatter.subtitleMaxLines,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     val debitAmount =
                         tx.legs.sumOf { if (it.entryType == EntryType.DEBIT) it.amount else 0.0 }
+                    val debitDisplay = formatter.formatNegative(debitAmount)
                     Text(
-                        text = "-${formatter.format(debitAmount)}",
+                        text = debitDisplay,
                         style = MaterialTheme.financialTypography.small,
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense

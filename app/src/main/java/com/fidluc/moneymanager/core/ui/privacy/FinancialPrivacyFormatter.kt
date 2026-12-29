@@ -291,6 +291,76 @@ data class FinancialPrivacyFormatter(
             append(suffix)
         }
     }
+
+    private fun scaledOrZero(amount: Double): Double {
+        if (!amount.isFinite()) return 0.0
+        val scaled = when (mode) {
+            PrivacyScalerMode.NORMAL -> amount
+            PrivacyScalerMode.SCALE_10X -> amount / 10.0
+            PrivacyScalerMode.SCALE_100X -> amount / 100.0
+            PrivacyScalerMode.MASKED -> amount
+        }
+        return if (!scaled.isFinite() || abs(scaled) < 0.005) 0.0 else scaled
+    }
+
+    /**
+     * Formats a signed amount (`+` for positive, `-` for negative, unsigned for zero)
+     * without prepending a sign in [PrivacyScalerMode.MASKED] mode.
+     */
+    fun formatSigned(amount: Double, currencySymbol: String = this.currencySymbol): String {
+        if (mode == PrivacyScalerMode.MASKED) return "$currencySymbol ••••••"
+        val scaled = scaledOrZero(amount)
+        return when {
+            scaled > 0.0 -> "+${format(amount, currencySymbol)}"
+            scaled < 0.0 -> format(amount, currencySymbol)
+            else -> format(0.0, currencySymbol)
+        }
+    }
+
+    /**
+     * Formats a signed overview amount (compact when [useCompactOnCards] is true)
+     * without prepending a sign in [PrivacyScalerMode.MASKED] mode.
+     */
+    fun formatSignedOverview(amount: Double, currencySymbol: String = this.currencySymbol): String {
+        if (mode == PrivacyScalerMode.MASKED) return "$currencySymbol ••••••"
+        val scaled = scaledOrZero(amount)
+        return when {
+            scaled > 0.0 -> "+${formatOverview(amount, currencySymbol)}"
+            scaled < 0.0 -> formatOverview(amount, currencySymbol)
+            else -> formatOverview(0.0, currencySymbol)
+        }
+    }
+
+    /**
+     * Formats a magnitude as an outflow/expense with a leading `-`, avoiding `-0.00`
+     * and omitting the sign in [PrivacyScalerMode.MASKED] mode.
+     */
+    fun formatNegative(amount: Double, currencySymbol: String = this.currencySymbol): String {
+        if (mode == PrivacyScalerMode.MASKED) return "$currencySymbol ••••••"
+        val mag = abs(amount)
+        return if (scaledOrZero(mag) == 0.0) {
+            format(0.0, currencySymbol)
+        } else {
+            "-${format(mag, currencySymbol)}"
+        }
+    }
+
+    /**
+     * Formats a magnitude as a compact/overview outflow with a leading `-`, avoiding `-0.00`
+     * and omitting the sign in [PrivacyScalerMode.MASKED] mode.
+     */
+    fun formatNegativeOverview(
+        amount: Double,
+        currencySymbol: String = this.currencySymbol
+    ): String {
+        if (mode == PrivacyScalerMode.MASKED) return "$currencySymbol ••••••"
+        val mag = abs(amount)
+        return if (scaledOrZero(mag) == 0.0) {
+            formatOverview(0.0, currencySymbol)
+        } else {
+            "-${formatOverview(mag, currencySymbol)}"
+        }
+    }
 }
 
 /**

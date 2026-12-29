@@ -109,6 +109,8 @@ data class AssetBookValueTuple(
     @ColumnInfo(name = "unit") val unit: String = "UNITS",
     @ColumnInfo(name = "purity") val purity: String = "",
     @ColumnInfo(name = "purchase_cost") val purchaseCost: Double,
+    @ColumnInfo(name = "unit_price") val unitPrice: Double = 0.0,
+    @ColumnInfo(name = "current_market_rate") val currentMarketRate: Double = 0.0,
     @ColumnInfo(name = "accumulated_depreciation") val accumulatedDepreciation: Double,
     @ColumnInfo(name = "net_book_value") val netBookValue: Double,
     @ColumnInfo(name = "include_in_net_worth") val includeInNetWorth: Boolean = true,

@@ -15,9 +15,12 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -35,7 +38,21 @@ internal class InvestmentsAssetDelegate(
 ) {
     private val isRegisterInFlight = AtomicBoolean(false)
     private val isUpdateAssetInFlight = AtomicBoolean(false)
+    private val isMarketRateInFlight = AtomicBoolean(false)
+    private val disposalInFlight = AtomicBoolean(false)
     private val depreciationInFlight = AtomicBoolean(false)
+
+    private val _isSubmittingAsset = MutableStateFlow(false)
+    val isSubmittingAsset: StateFlow<Boolean> = _isSubmittingAsset.asStateFlow()
+
+    private val _isDisposingAsset = MutableStateFlow(false)
+    val isDisposingAsset: StateFlow<Boolean> = _isDisposingAsset.asStateFlow()
+
+    private val _isPostingDepreciation = MutableStateFlow(false)
+    val isPostingDepreciation: StateFlow<Boolean> = _isPostingDepreciation.asStateFlow()
+
+    private val _isUpdatingMarketRate = MutableStateFlow(false)
+    val isUpdatingMarketRate: StateFlow<Boolean> = _isUpdatingMarketRate.asStateFlow()
 
     fun registerCapitalizedAsset(
         name: String,
@@ -68,6 +85,7 @@ internal class InvestmentsAssetDelegate(
         onSuccess: () -> Unit = {}
     ) {
         if (!isRegisterInFlight.compareAndSet(false, true)) return
+        _isSubmittingAsset.value = true
         coroutineScope.launch {
             try {
                 val isNonDepreciating =
@@ -113,10 +131,13 @@ internal class InvestmentsAssetDelegate(
                     }
                 )
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to register asset")
             } finally {
                 isRegisterInFlight.set(false)
+                _isSubmittingAsset.value = false
             }
         }
     }
@@ -151,9 +172,12 @@ internal class InvestmentsAssetDelegate(
         reserveEnvelopeId: Long?,
         notes: String,
         purchaseDate: Long? = null,
+        expectedReturnRate: Double? = null,
+        opportunityCostRate: Double? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         if (!isUpdateAssetInFlight.compareAndSet(false, true)) return
+        _isSubmittingAsset.value = true
         coroutineScope.launch {
             try {
                 if (purchaseCost != null && (!purchaseCost.isFinite() || purchaseCost <= 0.0)) {
@@ -170,6 +194,14 @@ internal class InvestmentsAssetDelegate(
                 }
                 if (!quantity.isFinite() || quantity <= 0.0) {
                     onMessage("Quantity must be a finite positive number.")
+                    return@launch
+                }
+                if (expectedReturnRate != null && (!expectedReturnRate.isFinite() || expectedReturnRate < 0.0)) {
+                    onMessage("Expected return rate must be a finite non-negative number.")
+                    return@launch
+                }
+                if (opportunityCostRate != null && (!opportunityCostRate.isFinite() || opportunityCostRate < 0.0)) {
+                    onMessage("Opportunity cost rate must be a finite non-negative number.")
                     return@launch
                 }
                 val existing = assetRepository.getAssetById(assetId) ?: return@launch
@@ -191,36 +223,50 @@ internal class InvestmentsAssetDelegate(
                     includeInNetWorth = includeInNetWorth,
                     reserveEnvelopeId = reserveEnvelopeId,
                     notes = notes.trim(),
-                    purchaseDate = purchaseDate ?: existing.purchaseDate
+                    purchaseDate = purchaseDate ?: existing.purchaseDate,
+                    expectedReturnRate = expectedReturnRate ?: existing.expectedReturnRate,
+                    opportunityCostRate = opportunityCostRate ?: existing.opportunityCostRate
                 )
                 assetRepository.updateAsset(updated)
                 onMessage("Asset \"$name\" updated successfully.")
                 onSuccess?.invoke()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update asset")
             } finally {
                 isUpdateAssetInFlight.set(false)
+                _isSubmittingAsset.value = false
             }
         }
     }
 
-    fun updateAssetMarketRate(assetId: Long, newRate: Double) {
+    fun updateAssetMarketRate(
+        assetId: Long,
+        newRate: Double,
+        onSuccess: () -> Unit = {}
+    ) {
         if (!newRate.isFinite() || newRate <= 0.0) {
             onMessage("Market rate must be greater than zero.")
             return
         }
+        if (!isMarketRateInFlight.compareAndSet(false, true)) return
+        _isUpdatingMarketRate.value = true
         coroutineScope.launch {
             try {
-                val existing = assetRepository.getAssetById(assetId) ?: return@launch
-                assetRepository.updateAsset(existing.copy(currentMarketRate = newRate))
+                assetRepository.updateMarketRate(assetId, newRate)
                 onMessage("Market rate updated.")
+                onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update market rate")
+            } finally {
+                isMarketRateInFlight.set(false)
+                _isUpdatingMarketRate.value = false
             }
         }
     }
-
-    private val disposalInFlight = AtomicBoolean(false)
 
     fun disposeAsset(
         assetId: Long,
@@ -232,6 +278,7 @@ internal class InvestmentsAssetDelegate(
         onSuccess: () -> Unit = {}
     ) {
         if (!disposalInFlight.compareAndSet(false, true)) return
+        _isDisposingAsset.value = true
         coroutineScope.launch {
             try {
                 assetRepository.disposeAsset(
@@ -244,16 +291,20 @@ internal class InvestmentsAssetDelegate(
                 )
                 onMessage("Asset disposal recorded ($disposalType).")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record disposal")
             } finally {
                 disposalInFlight.set(false)
+                _isDisposingAsset.value = false
             }
         }
     }
 
     fun approveDepreciation(schedule: DepreciationScheduleEntity) {
         if (!depreciationInFlight.compareAndSet(false, true)) return
+        _isPostingDepreciation.value = true
         coroutineScope.launch {
             try {
                 val expenseAccountId = resolveDepreciationExpenseAccountId()
@@ -266,16 +317,20 @@ internal class InvestmentsAssetDelegate(
                         if (result.second != null) "$baseMsg Warning: ${result.second}" else baseMsg
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to post depreciation")
             } finally {
                 depreciationInFlight.set(false)
+                _isPostingDepreciation.value = false
             }
         }
     }
 
     fun approveAllPendingDepreciation(schedules: List<DepreciationScheduleEntity>) {
         if (!depreciationInFlight.compareAndSet(false, true)) return
+        _isPostingDepreciation.value = true
         coroutineScope.launch {
             try {
                 var count = 0
@@ -294,21 +349,22 @@ internal class InvestmentsAssetDelegate(
                     ""
                 }
                 onMessage("Successfully posted $count pending depreciation period(s).$suffix")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to post all depreciation periods")
             } finally {
                 depreciationInFlight.set(false)
+                _isPostingDepreciation.value = false
             }
         }
     }
 
     private suspend fun resolveDepreciationExpenseAccountId(): Long {
-        val existingExpense = accountRepository.observeAllAccountsIncludingArchived()
-            .first()
-            .firstOrNull {
-                it.type == AccountType.EXPENSE &&
-                        it.name.equals("Depreciation Expense", ignoreCase = true)
-            }
+        val existingExpense = accountRepository.getAccountByNameAndTypeIncludingArchived(
+            name = "Depreciation Expense",
+            type = AccountType.EXPENSE
+        )
         if (existingExpense != null) {
             if (!existingExpense.isActive) {
                 accountRepository.restoreAccount(existingExpense)
@@ -369,6 +425,8 @@ internal class InvestmentsAssetDelegate(
                     notes = "Depreciation Sinking Fund: ${asset.assetName}",
                     enforcePoolLimit = false
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 reserveWarning =
                     "Sinking-fund reserve transfer failed (${e.message ?: "unexpected error"})."
@@ -383,9 +441,9 @@ internal class InvestmentsAssetDelegate(
     fun observeAssetWithSchedules(assetId: Long): Flow<AssetWithSchedules?> =
         assetRepository.observeAssetWithSchedules(assetId)
 
+    fun observeAssetBookValueById(assetId: Long) =
+        assetRepository.observeAssetBookValueById(assetId)
+
     fun observeSinkingFundBasket(assetId: Long) =
         assetRepository.observeSinkingFundBasket(assetId)
-
-    fun observeSinkingFundPositions(assetId: Long) =
-        assetRepository.observeSinkingFundPositions(assetId)
 }

@@ -273,6 +273,13 @@ class AccountRepository(
             .distinctUntilChanged()
             .flowOn(ioDispatcher)
 
+    suspend fun getAccountByNameAndTypeIncludingArchived(
+        name: String,
+        type: AccountType
+    ): AccountEntity? = withContext(ioDispatcher) {
+        accountDao.getAccountByNameAndTypeIncludingArchived(name, type)
+    }
+
     suspend fun getOrCreateAdvanceTaxAccount(currency: String = "INR"): AccountEntity =
         withContext(ioDispatcher) {
             val isTaxReceivable: (AccountEntity) -> Boolean = {

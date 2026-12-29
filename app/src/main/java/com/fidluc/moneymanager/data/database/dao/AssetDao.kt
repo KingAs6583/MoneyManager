@@ -9,7 +9,6 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
-import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
 import com.fidluc.moneymanager.data.database.model.AssetStatus
 import com.fidluc.moneymanager.data.database.model.AssetWithSchedules
@@ -59,9 +58,6 @@ interface AssetDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSchedules(schedules: List<DepreciationScheduleEntity>): List<Long>
-
-    @Update
-    suspend fun updateSchedule(schedule: DepreciationScheduleEntity)
 
     @Transaction
     @Query("SELECT * FROM asset_holdings WHERE id = :assetId LIMIT 1")
@@ -140,8 +136,13 @@ interface AssetDao {
               AND je.reversal_of_id IS NULL
               AND je.source_type != 'DEPRECIATION'
               AND je.description NOT LIKE 'Acquisition & Capitalization:%'
+              AND je.description NOT LIKE 'Disposal (%'
               AND acc.type = 'EXPENSE'
-              AND acc.name != 'Frictional & Acquisition Expenses'
+              AND acc.name NOT IN (
+                  'Frictional & Acquisition Expenses',
+                  'Loss on Asset Disposal',
+                  'Asset Disposal & Selling Fees'
+              )
               AND le.entry_type = 'DEBIT'
             GROUP BY je.linked_asset_id
         )
@@ -153,18 +154,84 @@ interface AssetDao {
             a.unit AS unit,
             a.purity AS purity,
             a.purchase_cost AS purchase_cost,
+            a.unit_price AS unit_price,
+            a.current_market_rate AS current_market_rate,
             a.include_in_net_worth AS include_in_net_worth,
             COALESCE(dt.accumulated_depreciation, 0.0) AS accumulated_depreciation,
             (a.purchase_cost - COALESCE(dt.accumulated_depreciation, 0.0)) AS net_book_value,
             COALESCE(mt.lifetime_maintenance_cost, 0.0) AS lifetime_maintenance_cost
         FROM asset_holdings a
+        LEFT JOIN accounts acc_main ON acc_main.id = a.account_id
         LEFT JOIN dep_totals dt ON a.id = dt.asset_id
         LEFT JOIN maintenance_totals mt ON a.id = mt.asset_id
         WHERE a.status = 'ACTIVE'
+          AND (a.account_id IS NULL OR acc_main.is_active = 1)
         ORDER BY a.purchase_date DESC
     """
     )
     fun observeAssetBookValues(): Flow<List<AssetBookValueTuple>>
+
+    /**
+     * Lightweight single-asset book value query for detail screens so they avoid observing
+     * the entire capital-assets list and hierarchical account tree.
+     */
+    @Query(
+        """
+        WITH dep_totals AS (
+            SELECT
+                asset_id,
+                SUM(depreciation_amount) AS accumulated_depreciation
+            FROM depreciation_schedules
+            WHERE is_executed = 1 AND asset_id = :assetId
+            GROUP BY asset_id
+        ),
+        maintenance_totals AS (
+            SELECT
+                je.linked_asset_id AS asset_id,
+                SUM(le.amount) AS lifetime_maintenance_cost
+            FROM journal_entries je
+            INNER JOIN ledger_entries le ON le.journal_id = je.id
+            INNER JOIN accounts acc ON acc.id = le.account_id
+            WHERE je.linked_asset_id = :assetId
+              AND je.is_voided = 0
+              AND je.reversal_of_id IS NULL
+              AND je.source_type != 'DEPRECIATION'
+              AND je.description NOT LIKE 'Acquisition & Capitalization:%'
+              AND je.description NOT LIKE 'Disposal (%'
+              AND acc.type = 'EXPENSE'
+              AND acc.name NOT IN (
+                  'Frictional & Acquisition Expenses',
+                  'Loss on Asset Disposal',
+                  'Asset Disposal & Selling Fees'
+              )
+              AND le.entry_type = 'DEBIT'
+            GROUP BY je.linked_asset_id
+        )
+        SELECT 
+            a.id AS asset_id,
+            a.asset_name AS name,
+            a.category AS category,
+            a.quantity AS quantity,
+            a.unit AS unit,
+            a.purity AS purity,
+            a.purchase_cost AS purchase_cost,
+            a.unit_price AS unit_price,
+            a.current_market_rate AS current_market_rate,
+            a.include_in_net_worth AS include_in_net_worth,
+            COALESCE(dt.accumulated_depreciation, 0.0) AS accumulated_depreciation,
+            (a.purchase_cost - COALESCE(dt.accumulated_depreciation, 0.0)) AS net_book_value,
+            COALESCE(mt.lifetime_maintenance_cost, 0.0) AS lifetime_maintenance_cost
+        FROM asset_holdings a
+        LEFT JOIN accounts acc_main ON acc_main.id = a.account_id
+        LEFT JOIN dep_totals dt ON a.id = dt.asset_id
+        LEFT JOIN maintenance_totals mt ON a.id = mt.asset_id
+        WHERE a.id = :assetId
+          AND a.status = 'ACTIVE'
+          AND (a.account_id IS NULL OR acc_main.is_active = 1)
+        LIMIT 1
+    """
+    )
+    fun observeAssetBookValueById(assetId: Long): Flow<AssetBookValueTuple?>
 
     /**
      * Query lifetime maintenance & repair cost for a specific asset directly from SQLite.
@@ -182,7 +249,12 @@ interface AssetDao {
           AND je.reversal_of_id IS NULL
           AND je.source_type != 'DEPRECIATION'
           AND je.description NOT LIKE 'Acquisition & Capitalization:%'
-          AND a.name != 'Frictional & Acquisition Expenses'
+          AND je.description NOT LIKE 'Disposal (%'
+          AND a.name NOT IN (
+              'Frictional & Acquisition Expenses',
+              'Loss on Asset Disposal',
+              'Asset Disposal & Selling Fees'
+          )
           AND le.entry_type = 'DEBIT'
     """
     )
@@ -203,12 +275,6 @@ interface AssetDao {
     """
     )
     fun observeSinkingFundBasket(assetId: Long): Flow<SinkingFundBasketSummaryTuple>
-
-    /**
-     * Observe the list of investment positions earmarked for a given physical asset.
-     */
-    @Query("SELECT * FROM investment_positions WHERE sinking_fund_asset_id = :assetId AND quantity > 0")
-    fun observeSinkingFundPositions(assetId: Long): Flow<List<InvestmentPositionEntity>>
 
     @Query("SELECT * FROM asset_holdings ORDER BY id ASC")
     suspend fun getAllAssets(): List<AssetHoldingEntity>

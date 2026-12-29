@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.investments.capitalassets
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,16 +12,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -35,28 +29,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
-import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
-import com.fidluc.moneymanager.core.utils.NumericInputGrouping
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
-import kotlin.math.abs
 
 /**
  * Dedicated full-screen destination for capitalizing physical property, vehicles, and bullion assets.
@@ -88,6 +82,7 @@ fun AddCapitalizedAssetScreen(
     canEditCost: Boolean = false,
     canEditPurchaseDate: Boolean = false,
     linkedLoanId: Long? = null,
+    isSubmitting: Boolean = false,
     onNavigateToEditLoan: (Long) -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
     onUpdate: ((
@@ -103,7 +98,9 @@ fun AddCapitalizedAssetScreen(
         includeInNetWorth: Boolean,
         reserveEnvelopeId: Long?,
         notes: String,
-        purchaseDate: Long?
+        purchaseDate: Long?,
+        expectedReturnRate: Double?,
+        opportunityCostRate: Double?
     ) -> Unit)? = null,
     onConfirm: (
         name: String,
@@ -137,49 +134,65 @@ fun AddCapitalizedAssetScreen(
 ) {
     val isEditMode = assetId != null && assetId > 0L
 
-    var name by remember { mutableStateOf(initialName) }
-    var selectedCategory by remember { mutableStateOf<AssetCategory?>(null) }
-    var costText by remember {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var selectedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedCategory = remember(selectedCategoryName) {
+        selectedCategoryName?.let { runCatching { AssetCategory.valueOf(it) }.getOrNull() }
+    }
+    var costText by rememberSaveable {
         val prefillCost = when {
             initialCost != null && initialCost > 0.0 -> initialCost
             initialFinancedAmount != null && initialFinancedAmount > 0.0 -> initialFinancedAmount
             else -> null
         }
         mutableStateOf(
-            if (prefillCost != null) {
-                if (prefillCost % 1.0 == 0.0) prefillCost.toLong()
-                    .toString() else prefillCost.toString()
-            } else ""
+            if (prefillCost != null) FinancialMathUtils.formatEditableAmount(prefillCost) else ""
         )
     }
-    var frictionalText by remember { mutableStateOf("") }
-    var salvageText by remember { mutableStateOf("") }
-    var yearsText by remember { mutableStateOf("3") }
-    var monthsText by remember { mutableStateOf("") }
-    val effectiveUsefulLifeMonths = remember(yearsText, monthsText, selectedCategory) {
+    var frictionalText by rememberSaveable { mutableStateOf("") }
+    var salvageText by rememberSaveable { mutableStateOf("") }
+    var yearsText by rememberSaveable { mutableStateOf("3") }
+    var monthsText by rememberSaveable { mutableStateOf("") }
+    val effectiveUsefulLifeMonths =
+        remember(yearsText, monthsText, selectedCategory, isEditMode, existingAsset) {
         if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
             0
         } else {
             val y = yearsText.toIntOrNull() ?: 0
             val m = monthsText.toIntOrNull() ?: 0
             val total = (y * 12) + m
-            if (total > 0) total else 36
+            when {
+                total > 0 -> total
+                isEditMode && existingAsset?.usefulLifeMonths == 0 -> 0
+                else -> 36
+            }
         }
     }
-    var selectedDepreciationMethod by remember { mutableStateOf(DepreciationMethod.STRAIGHT_LINE) }
-    var purchaseTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var expectedReturnRateText by remember { mutableStateOf("12.0") }
-    var opportunityCostRateText by remember { mutableStateOf("6.0") }
-    var quantityText by remember { mutableStateOf("1.0") }
-    var unitText by remember { mutableStateOf("Units") }
-    var purityText by remember { mutableStateOf("") }
-    var includeInNetWorth by remember { mutableStateOf(initialIncludeInNetWorth) }
-    var notes by remember { mutableStateOf(initialNotes) }
-    var showQuantityDetails by remember { mutableStateOf(false) }
+    var selectedDepreciationMethodName by rememberSaveable {
+        mutableStateOf(DepreciationMethod.STRAIGHT_LINE.name)
+    }
+    val selectedDepreciationMethod = remember(selectedDepreciationMethodName) {
+        runCatching { DepreciationMethod.valueOf(selectedDepreciationMethodName) }
+            .getOrDefault(DepreciationMethod.STRAIGHT_LINE)
+    }
+    var purchaseTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var expectedReturnRateText by rememberSaveable { mutableStateOf("12.0") }
+    var opportunityCostRateText by rememberSaveable { mutableStateOf("6.0") }
+    var quantityText by rememberSaveable { mutableStateOf("1.0") }
+    var unitText by rememberSaveable { mutableStateOf("Units") }
+    var purityText by rememberSaveable { mutableStateOf("") }
+    var includeInNetWorth by rememberSaveable { mutableStateOf(initialIncludeInNetWorth) }
+    var notes by rememberSaveable { mutableStateOf(initialNotes) }
+    var showQuantityDetails by rememberSaveable { mutableStateOf(false) }
 
-    var isOpeningBalance by remember { mutableStateOf(initialCost != null && initialCost > 0.0) }
-    var paymentOption by remember {
+    // S6-11: Gate opening balance default on absent initialPaymentOption so loan/split handoffs stay funded.
+    var isOpeningBalance by rememberSaveable {
+        mutableStateOf(
+            initialPaymentOption.isNullOrBlank() && initialCost != null && initialCost > 0.0
+        )
+    }
+    var paymentOption by rememberSaveable {
         mutableStateOf(
             when (initialPaymentOption?.uppercase()) {
                 "LOAN", "SPLIT" -> initialPaymentOption.uppercase()
@@ -187,89 +200,108 @@ fun AddCapitalizedAssetScreen(
             }
         )
     }
-    var selectedBankAccountId by remember { mutableStateOf<Long?>(null) }
-    var selectedLoanAccountId by remember { mutableStateOf<Long?>(null) }
-    var newLoanName by remember { mutableStateOf(initialLoanCounterpartyName) }
-    var downPaymentText by remember { mutableStateOf("") }
-    var financedText by remember {
+    var selectedBankAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedLoanAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var newLoanName by rememberSaveable { mutableStateOf(initialLoanCounterpartyName) }
+    var downPaymentText by rememberSaveable { mutableStateOf("") }
+    var financedText by rememberSaveable {
         mutableStateOf(
             if (initialFinancedAmount != null && initialFinancedAmount > 0.0) {
-                if (initialFinancedAmount % 1.0 == 0.0) initialFinancedAmount.toLong().toString()
-                else initialFinancedAmount.toString()
+                FinancialMathUtils.formatEditableAmount(initialFinancedAmount)
             } else ""
         )
     }
-    var loanInterestRateText by remember {
+    var loanInterestRateText by rememberSaveable {
         mutableStateOf(
-            if (initialInterestRate != null && initialInterestRate > 0.0) initialInterestRate.toString()
-            else ""
+            if (initialInterestRate != null && initialInterestRate > 0.0) {
+                FinancialMathUtils.formatEditableAmount(initialInterestRate)
+            } else ""
         )
     }
-    var loanInterestTypeName by remember {
+    var loanInterestTypeName by rememberSaveable {
         mutableStateOf(
-            if (initialInterestType.equals(
-                    "FLAT",
-                    ignoreCase = true
-                )
-            ) InterestCalculationType.FLAT.name
-            else InterestCalculationType.REDUCING.name
+            if (initialInterestType.equals("FLAT", ignoreCase = true)) {
+                InterestCalculationType.FLAT.name
+            } else {
+                InterestCalculationType.REDUCING.name
+            }
         )
     }
-    var loanTenureMonthsText by remember {
+    var loanTenureMonthsText by rememberSaveable {
         mutableStateOf(initialTenureMonths?.takeIf { it > 0 }?.toString() ?: "")
     }
-    var loanPaymentDueDayText by remember {
+    var loanPaymentDueDayText by rememberSaveable {
         mutableStateOf(initialPaymentDueDay?.takeIf { it in 1..31 }?.toString() ?: "")
     }
-    var loanEmiAmountText by remember {
+    var loanEmiAmountText by rememberSaveable {
         mutableStateOf(
             if (initialEmiAmount != null && initialEmiAmount > 0.0) {
-                if (initialEmiAmount % 1.0 == 0.0) initialEmiAmount.toLong().toString()
-                else initialEmiAmount.toString()
+                FinancialMathUtils.formatEditableAmount(initialEmiAmount)
             } else ""
         )
     }
-    var showOptionalLoanTerms by remember {
+    var showOptionalLoanTerms by rememberSaveable {
         mutableStateOf(
             (initialInterestRate != null && initialInterestRate > 0.0) ||
                     (initialTenureMonths != null && initialTenureMonths > 0) ||
                     (initialEmiAmount != null && initialEmiAmount > 0.0)
         )
     }
-    var enableSinkingFund by remember { mutableStateOf(false) }
-    var selectedEnvelopeId by remember { mutableStateOf<Long?>(null) }
+    var enableSinkingFund by rememberSaveable { mutableStateOf(false) }
+    var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var hasPrefilled by rememberSaveable(assetId) { mutableStateOf(false) }
 
+    // S6-10: Prefill edit form once so rotation/re-emission does not overwrite user edits.
     LaunchedEffect(existingAsset) {
-        existingAsset?.let { asset ->
-            name = asset.assetName
-            selectedCategory = asset.category
-            costText = if (asset.purchaseCost % 1.0 == 0.0) asset.purchaseCost.toLong().toString()
-            else asset.purchaseCost.toString()
-            frictionalText = if (asset.frictionalCost > 0.0) asset.frictionalCost.toString() else ""
-            salvageText = if (asset.salvageValue > 0.0) asset.salvageValue.toString() else ""
-            val totalM = asset.usefulLifeMonths
+        if (!hasPrefilled && existingAsset != null) {
+            name = existingAsset.assetName
+            selectedCategoryName = existingAsset.category.name
+            costText = FinancialMathUtils.formatEditableAmount(existingAsset.purchaseCost)
+            frictionalText = if (existingAsset.frictionalCost > 0.0) {
+                FinancialMathUtils.formatEditableAmount(existingAsset.frictionalCost)
+            } else ""
+            salvageText = if (existingAsset.salvageValue > 0.0) {
+                FinancialMathUtils.formatEditableAmount(existingAsset.salvageValue)
+            } else ""
+            val totalM = existingAsset.usefulLifeMonths
             val y = totalM / 12
             val m = totalM % 12
             yearsText = if (y > 0) y.toString() else ""
             monthsText = if (m > 0) m.toString() else ""
-            selectedDepreciationMethod = asset.depreciationMethod
-            expectedReturnRateText = asset.expectedReturnRate.toString()
-            opportunityCostRateText = asset.opportunityCostRate.toString()
-            quantityText = asset.quantity.toString()
-            unitText = asset.unit
-            purityText = asset.purity
-            includeInNetWorth = asset.includeInNetWorth
-            notes = asset.notes
-            purchaseTimestamp = asset.purchaseDate
-            if (asset.reserveEnvelopeId != null) {
+            selectedDepreciationMethodName = existingAsset.depreciationMethod.name
+            expectedReturnRateText =
+                FinancialMathUtils.formatEditableAmount(existingAsset.expectedReturnRate)
+            opportunityCostRateText =
+                FinancialMathUtils.formatEditableAmount(existingAsset.opportunityCostRate)
+            quantityText = existingAsset.quantity.toString()
+            unitText = existingAsset.unit
+            purityText = existingAsset.purity
+            includeInNetWorth = existingAsset.includeInNetWorth
+            notes = existingAsset.notes
+            purchaseTimestamp = existingAsset.purchaseDate
+            if (existingAsset.reserveEnvelopeId != null) {
                 enableSinkingFund = true
-                selectedEnvelopeId = asset.reserveEnvelopeId
+                selectedEnvelopeId = existingAsset.reserveEnvelopeId
             }
+            hasPrefilled = true
         }
     }
 
-    val isFormValid = remember(
-        name, selectedCategory, isEditMode, canEditCost, costText, frictionalText, isOpeningBalance,
+    val formInput = remember(
+        name,
+        selectedCategory,
+        isEditMode,
+        canEditCost,
+        existingAsset,
+        costText,
+        frictionalText,
+        salvageText,
+        quantityText,
+        expectedReturnRateText,
+        opportunityCostRateText,
+        enableSinkingFund,
+        selectedEnvelopeId,
+        isOpeningBalance,
         paymentOption,
         selectedBankAccountId,
         downPaymentText,
@@ -281,84 +313,41 @@ fun AddCapitalizedAssetScreen(
         loanPaymentDueDayText,
         loanEmiAmountText
     ) {
-        if (name.isBlank()) return@remember false
-        if (selectedCategory == null) return@remember false
-        if (isEditMode) {
-            if (!canEditCost) return@remember true
-            val editedCost = costText.toDoubleOrNull() ?: 0.0
-            return@remember editedCost.isFinite() && editedCost > 0.0
-        }
-        val cost = costText.toDoubleOrNull() ?: 0.0
-        if (!cost.isFinite() || cost <= 0.0) return@remember false
-        if (isOpeningBalance) return@remember true
-        val frictionalTrimmed = frictionalText.trim()
-        val frictionalAmt = if (frictionalTrimmed.isEmpty()) {
-            0.0
-        } else {
-            frictionalTrimmed.toDoubleOrNull() ?: return@remember false
-        }
-        if (!frictionalAmt.isFinite() || frictionalAmt < 0.0) return@remember false
-        if (paymentOption == "CASH") {
-            return@remember selectedBankAccountId != null
-        }
-        val rateTrimmed = loanInterestRateText.trim()
-        val rateValid = if (rateTrimmed.isEmpty()) true else {
-            val r = rateTrimmed.toDoubleOrNull()
-            r != null && r.isFinite() && r in 0.0..100.0
-        }
-        val tenureTrimmed = loanTenureMonthsText.trim()
-        val tenureValid = if (tenureTrimmed.isEmpty()) true else {
-            val t = tenureTrimmed.toIntOrNull()
-            t != null && t in 1..600
-        }
-        val dueDayTrimmed = loanPaymentDueDayText.trim()
-        val dueDayValid = if (dueDayTrimmed.isEmpty()) true else {
-            val d = dueDayTrimmed.toIntOrNull()
-            d != null && d in 1..31
-        }
-        val emiTrimmed = loanEmiAmountText.trim()
-        val emiValid = if (emiTrimmed.isEmpty()) true else {
-            val e = emiTrimmed.toDoubleOrNull()
-            e != null && e.isFinite() && e > 0.0
-        }
-        val isCreatingNewLoan = selectedLoanAccountId == null
-        val newLoanTermsValid =
-            !isCreatingNewLoan || (rateValid && tenureValid && dueDayValid && emiValid)
-        if (paymentOption == "LOAN") {
-            return@remember (selectedLoanAccountId != null || newLoanName.isNotBlank()) &&
-                    newLoanTermsValid
-        }
-        if (paymentOption != "SPLIT") return@remember true
-        val total = cost + frictionalAmt
-        val downTrimmed = downPaymentText.trim()
-        val downPaymentAmt = if (downTrimmed.isEmpty()) {
-            0.0
-        } else {
-            downTrimmed.toDoubleOrNull() ?: return@remember false
-        }
-        val financedTrimmed = financedText.trim()
-        val financedAmt = if (financedTrimmed.isEmpty()) {
-            0.0
-        } else {
-            financedTrimmed.toDoubleOrNull() ?: return@remember false
-        }
-        if (!downPaymentAmt.isFinite() || downPaymentAmt < 0.0 ||
-            !financedAmt.isFinite() || financedAmt < 0.0
-        ) {
-            return@remember false
-        }
-        val splitSum = downPaymentAmt + financedAmt
-        val hasBankSource = downPaymentAmt <= 0.0 || selectedBankAccountId != null
-        val hasLoanSource =
-            financedAmt <= 0.0 || selectedLoanAccountId != null || newLoanName.isNotBlank()
-        abs(total - splitSum) < 0.01 && hasBankSource && hasLoanSource &&
-                (financedAmt <= 0.0 || newLoanTermsValid)
+        CapitalizedAssetFormInput(
+            name = name,
+            selectedCategory = selectedCategory,
+            isEditMode = isEditMode,
+            canEditCost = canEditCost,
+            existingPurchaseCost = existingAsset?.purchaseCost,
+            costText = costText,
+            frictionalText = frictionalText,
+            salvageText = salvageText,
+            quantityText = quantityText,
+            expectedReturnRateText = expectedReturnRateText,
+            opportunityCostRateText = opportunityCostRateText,
+            enableSinkingFund = enableSinkingFund,
+            selectedEnvelopeId = selectedEnvelopeId,
+            isOpeningBalance = isOpeningBalance,
+            paymentOption = paymentOption,
+            selectedBankAccountId = selectedBankAccountId,
+            downPaymentText = downPaymentText,
+            financedText = financedText,
+            selectedLoanAccountId = selectedLoanAccountId,
+            newLoanName = newLoanName,
+            loanInterestRateText = loanInterestRateText,
+            loanTenureMonthsText = loanTenureMonthsText,
+            loanPaymentDueDayText = loanPaymentDueDayText,
+            loanEmiAmountText = loanEmiAmountText
+        )
     }
 
-    var validationErrorMessage by remember { mutableStateOf<String?>(null) }
+    val currentValidationError = remember(formInput) {
+        CapitalizedAssetFormValidation.validate(formInput)
+    }
+    var validationErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(isFormValid) {
-        if (isFormValid) validationErrorMessage = null
+    LaunchedEffect(currentValidationError) {
+        if (currentValidationError == null) validationErrorMessage = null
     }
 
     AppScreenContainer(
@@ -390,25 +379,32 @@ fun AddCapitalizedAssetScreen(
             CapitalizedAssetCategorySection(
                 selectedCategory = selectedCategory,
                 onCategorySelected = { category ->
-                    selectedCategory = category
+                    val previousCategory = selectedCategory
+                    selectedCategoryName = category.name
                     when (category) {
                         AssetCategory.GOLD -> {
                             unitText = "Grams"
                             purityText = "24K"
-                            selectedDepreciationMethod = DepreciationMethod.NONE
+                            selectedDepreciationMethodName = DepreciationMethod.NONE.name
                             showQuantityDetails = true
                         }
 
                         AssetCategory.REAL_ESTATE -> {
                             unitText = "Sq.Ft"
                             purityText = ""
-                            selectedDepreciationMethod = DepreciationMethod.NONE
+                            selectedDepreciationMethodName = DepreciationMethod.NONE.name
                             showQuantityDetails = true
                         }
 
                         else -> {
+                            // S6-13: Reset bullion/real-estate defaults when switching back to depreciating categories.
+                            if (previousCategory == AssetCategory.GOLD || previousCategory == AssetCategory.REAL_ESTATE) {
+                                if (unitText == "Grams" || unitText == "Sq.Ft") unitText = "Units"
+                                if (purityText == "24K") purityText = ""
+                            }
                             if (selectedDepreciationMethod == DepreciationMethod.NONE) {
-                                selectedDepreciationMethod = DepreciationMethod.STRAIGHT_LINE
+                                selectedDepreciationMethodName =
+                                    DepreciationMethod.STRAIGHT_LINE.name
                             }
                         }
                     }
@@ -445,25 +441,33 @@ fun AddCapitalizedAssetScreen(
                                 text = "Financed via Linked Loan",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Edit interest rate, tenure, EMI due day, or notes on the loan screen.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         TextButton(onClick = { onNavigateToEditLoan(linkedLoanId) }) {
-                            Text("Edit Loan", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Edit Loan",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
             }
 
-            val currentCategory = selectedCategory
-            if (currentCategory == AssetCategory.GOLD || currentCategory == AssetCategory.REAL_ESTATE) {
+            if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
                 CapitalizedAssetNonDepreciatingBanner(
-                    selectedCategory = currentCategory,
+                    selectedCategory = selectedCategory,
                     costText = costText,
                     quantityText = quantityText,
                     unitText = unitText
@@ -479,7 +483,7 @@ fun AddCapitalizedAssetScreen(
                     onSalvageChange = { salvageText = it },
                     effectiveUsefulLifeMonths = effectiveUsefulLifeMonths,
                     selectedDepreciationMethod = selectedDepreciationMethod,
-                    onDepreciationMethodChange = { selectedDepreciationMethod = it },
+                    onDepreciationMethodChange = { selectedDepreciationMethodName = it.name },
                     expectedReturnRateText = expectedReturnRateText,
                     onExpectedReturnRateChange = { expectedReturnRateText = it },
                     opportunityCostRateText = opportunityCostRateText,
@@ -540,8 +544,10 @@ fun AddCapitalizedAssetScreen(
                     onFinancedChange = { financedText = it }
                 )
 
-                val totalWithFriction =
-                    (costText.toDoubleOrNull() ?: 0.0) + (frictionalText.toDoubleOrNull() ?: 0.0)
+                val totalWithFriction = remember(costText, frictionalText) {
+                    (FinancialMathUtils.parseDecimalInput(costText) ?: 0.0) +
+                            (FinancialMathUtils.parseDecimalInput(frictionalText) ?: 0.0)
+                }
                 val prefillFinanced = initialFinancedAmount
                 val showSwitchToSplitBanner = !isOpeningBalance &&
                         paymentOption == "LOAN" &&
@@ -549,10 +555,9 @@ fun AddCapitalizedAssetScreen(
                         totalWithFriction > prefillFinanced + 0.005
                 if (showSwitchToSplitBanner) {
                     val downAmt = totalWithFriction - prefillFinanced
-                    val fmtAmt: (Double) -> String = { v ->
-                        if (v % 1.0 == 0.0) v.toLong().toString()
-                        else String.format(java.util.Locale.US, "%.2f", v)
-                    }
+                    val formattedTotal = FinancialMathUtils.formatEditableAmount(totalWithFriction)
+                    val formattedFinanced = FinancialMathUtils.formatEditableAmount(prefillFinanced)
+                    val formattedDown = FinancialMathUtils.formatEditableAmount(downAmt)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
@@ -563,26 +568,24 @@ fun AddCapitalizedAssetScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Asset cost (${fmtAmt(totalWithFriction)}) is higher than your loan amount (${
-                                    fmtAmt(
-                                        prefillFinanced
-                                    )
-                                }). Switch to Split to pay ${fmtAmt(downAmt)} as down payment.",
+                                text = "Asset cost ($formattedTotal) is higher than your loan amount ($formattedFinanced). Switch to Split to pay $formattedDown as down payment.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
-                            androidx.compose.material3.OutlinedButton(
+                            OutlinedButton(
                                 onClick = {
                                     paymentOption = "SPLIT"
-                                    financedText = fmtAmt(prefillFinanced)
-                                    downPaymentText = fmtAmt(downAmt)
+                                    financedText = formattedFinanced
+                                    downPaymentText = formattedDown
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = "Switch to Split (Down Payment + Loan)",
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -593,172 +596,26 @@ fun AddCapitalizedAssetScreen(
                         (paymentOption == "LOAN" || paymentOption == "SPLIT") &&
                         selectedLoanAccountId == null
                 if (isCreatingNewLoan) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { showOptionalLoanTerms = !showOptionalLoanTerms }
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "Optional loan details (for EMI schedule)",
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    Text(
-                                        "Interest rate, tenure, due day, and EMI",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(
-                                    imageVector = if (showOptionalLoanTerms) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = if (showOptionalLoanTerms) "Collapse loan details" else "Expand loan details"
-                                )
-                            }
-
-                            if (showOptionalLoanTerms) {
-                                val formatter =
-                                    com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter.current
-                                val principalPreview = when (paymentOption) {
-                                    "LOAN" -> (costText.toDoubleOrNull()
-                                        ?: 0.0) + (frictionalText.toDoubleOrNull() ?: 0.0)
-
-                                    "SPLIT" -> financedText.toDoubleOrNull() ?: 0.0
-                                    else -> 0.0
-                                }
-                                if (principalPreview > 0.0) {
-                                    Text(
-                                        text = "Financed Principal: ${
-                                            formatter.format(
-                                                principalPreview
-                                            )
-                                        }",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    MoneyManagerTextField(
-                                        value = loanInterestRateText,
-                                        onValueChange = { loanInterestRateText = it },
-                                        label = "Interest Rate (%)",
-                                        placeholder = "e.g. 9.5",
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Decimal
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MoneyManagerTextField(
-                                        value = loanTenureMonthsText,
-                                        onValueChange = { loanTenureMonthsText = it },
-                                        label = "Tenure (Months)",
-                                        placeholder = "e.g. 60",
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Number
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    listOf(
-                                        InterestCalculationType.REDUCING.name to "Reducing",
-                                        InterestCalculationType.FLAT.name to "Flat"
-                                    ).forEach { (typeName, label) ->
-                                        FilterChip(
-                                            selected = loanInterestTypeName == typeName,
-                                            onClick = { loanInterestTypeName = typeName },
-                                            label = { Text(label, fontSize = 12.sp) }
-                                        )
-                                    }
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    MoneyManagerTextField(
-                                        value = loanPaymentDueDayText,
-                                        onValueChange = { loanPaymentDueDayText = it },
-                                        label = "EMI Due Day (1-31)",
-                                        placeholder = "e.g. 5",
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Number
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MoneyManagerTextField(
-                                        value = loanEmiAmountText,
-                                        onValueChange = {
-                                            loanEmiAmountText =
-                                                NumericInputGrouping.sanitizeDecimalInput(
-                                                    it,
-                                                    maxDecimals = 2
-                                                )
-                                        },
-                                        label = "EMI Amount (Opt.)",
-                                        placeholder = "Auto / custom",
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Decimal
-                                        ),
-                                        visualTransformation = rememberCurrencyVisualTransformation(),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                val rateVal = loanInterestRateText.toDoubleOrNull() ?: 0.0
-                                val tenureVal = loanTenureMonthsText.trim().toIntOrNull() ?: 0
-                                if (principalPreview > 0.0 && tenureVal > 0 && rateVal >= 0.0) {
-                                    val estEmi =
-                                        if (loanInterestTypeName == InterestCalculationType.FLAT.name) {
-                                            val totalInterest =
-                                                principalPreview * (rateVal / 100.0) * (tenureVal / 12.0)
-                                            (principalPreview + totalInterest) / tenureVal
-                                        } else {
-                                            val monthlyRate = (rateVal / 100.0) / 12.0
-                                            if (monthlyRate <= 0.0) principalPreview / tenureVal
-                                            else {
-                                                val factor = Math.pow(
-                                                    1.0 + monthlyRate,
-                                                    tenureVal.toDouble()
-                                                )
-                                                val denom = factor - 1.0
-                                                if (denom <= 0.0 || !factor.isFinite()) {
-                                                    principalPreview / tenureVal
-                                                } else {
-                                                    principalPreview * monthlyRate * factor / denom
-                                                }
-                                            }
-                                        }
-                                    Text(
-                                        text = "Est. Monthly EMI: ${formatter.format(estEmi)} ($tenureVal mo)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    CapitalizedAssetLoanTermsCard(
+                        showOptionalLoanTerms = showOptionalLoanTerms,
+                        onToggleShowOptionalLoanTerms = {
+                            showOptionalLoanTerms = !showOptionalLoanTerms
+                        },
+                        paymentOption = paymentOption,
+                        costText = costText,
+                        frictionalText = frictionalText,
+                        financedText = financedText,
+                        loanInterestRateText = loanInterestRateText,
+                        onLoanInterestRateChange = { loanInterestRateText = it },
+                        loanTenureMonthsText = loanTenureMonthsText,
+                        onLoanTenureMonthsChange = { loanTenureMonthsText = it },
+                        loanInterestTypeName = loanInterestTypeName,
+                        onLoanInterestTypeChange = { loanInterestTypeName = it },
+                        loanPaymentDueDayText = loanPaymentDueDayText,
+                        onLoanPaymentDueDayChange = { loanPaymentDueDayText = it },
+                        loanEmiAmountText = loanEmiAmountText,
+                        onLoanEmiAmountChange = { loanEmiAmountText = it }
+                    )
                 }
             }
 
@@ -782,9 +639,11 @@ fun AddCapitalizedAssetScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    "Replacement Sinking Fund",
+                                    text = "Replacement Sinking Fund",
                                     fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 InfoIconButton(
                                     topic = HelpTopic.ASSET_REPLACEMENT_SINKING_FUND,
@@ -792,19 +651,22 @@ fun AddCapitalizedAssetScreen(
                                 )
                             }
                             Text(
-                                "Auto-reserve cash into an envelope as monthly depreciation occurs",
+                                text = "Auto-reserve cash into an envelope as monthly depreciation occurs",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Switch(
                             checked = enableSinkingFund,
-                            onCheckedChange = { enableSinkingFund = it })
+                            onCheckedChange = { enableSinkingFund = it }
+                        )
                     }
 
                     if (enableSinkingFund) {
                         Text(
-                            "Target Replacement Envelope",
+                            text = "Target Replacement Envelope",
                             style = MaterialTheme.typography.labelSmall
                         )
                         Row(
@@ -817,7 +679,14 @@ fun AddCapitalizedAssetScreen(
                                 FilterChip(
                                     selected = selectedEnvelopeId == env.id,
                                     onClick = { selectedEnvelopeId = env.id },
-                                    label = { Text(env.name, fontSize = 12.sp) }
+                                    label = {
+                                        Text(
+                                            text = env.name,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -834,14 +703,18 @@ fun AddCapitalizedAssetScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Include in Net Worth",
+                        text = "Include in Net Worth",
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        "Include this asset's book value in Net Worth totals",
+                        text = "Include this asset's book value in Net Worth totals",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Switch(checked = includeInNetWorth, onCheckedChange = { includeInNetWorth = it })
@@ -867,110 +740,64 @@ fun AddCapitalizedAssetScreen(
                 )
             }
 
-            Button(
+            LoadingActionButton(
+                text = if (isEditMode) "Save Changes" else "Capitalize Physical Asset",
+                isLoading = isSubmitting,
                 onClick = {
-                    if (!isFormValid) {
-                        val cost = costText.toDoubleOrNull() ?: 0.0
-                        val total = cost + (frictionalText.toDoubleOrNull() ?: 0.0)
-                        val splitSum =
-                            (downPaymentText.toDoubleOrNull() ?: 0.0) +
-                                    (financedText.toDoubleOrNull() ?: 0.0)
-                        validationErrorMessage = when {
-                            selectedCategory == null -> "Please select an asset category."
-                            name.isBlank() -> "Please enter an asset name."
-                            (isEditMode && canEditCost && cost <= 0.0) || (!isEditMode && cost <= 0.0) ->
-                                "Please enter a valid purchase cost greater than 0."
-
-                            !isEditMode && !isOpeningBalance && paymentOption == "CASH" &&
-                                    selectedBankAccountId == null ->
-                                "Please select a bank or cash account."
-
-                            !isEditMode && !isOpeningBalance && paymentOption == "LOAN" &&
-                                    selectedLoanAccountId == null && newLoanName.isBlank() ->
-                                "Please select an existing loan or enter a new lender name."
-
-                            !isEditMode && !isOpeningBalance && paymentOption == "SPLIT" &&
-                                    abs(total - splitSum) >= 0.01 ->
-                                "Down payment + financed amount must equal total cost."
-
-                            !isEditMode && !isOpeningBalance && paymentOption == "SPLIT" &&
-                                    (downPaymentText.toDoubleOrNull() ?: 0.0) > 0.0 &&
-                                    selectedBankAccountId == null ->
-                                "Please select a bank or cash account for the down payment."
-
-                            !isEditMode && !isOpeningBalance && paymentOption == "SPLIT" &&
-                                    (financedText.toDoubleOrNull() ?: 0.0) > 0.0 &&
-                                    selectedLoanAccountId == null && newLoanName.isBlank() ->
-                                "Please select an existing loan or enter a new lender name."
-
-                            !isEditMode && !isOpeningBalance && (paymentOption == "LOAN" || (paymentOption == "SPLIT" && (financedText.toDoubleOrNull()
-                                ?: 0.0) > 0.0)) &&
-                                    loanInterestRateText.isNotBlank() &&
-                                    (loanInterestRateText.trim().toDoubleOrNull()
-                                        ?.let { !it.isFinite() || it !in 0.0..100.0 } ?: true) ->
-                                "Interest rate must be a valid number between 0 and 100."
-
-                            !isEditMode && !isOpeningBalance && (paymentOption == "LOAN" || (paymentOption == "SPLIT" && (financedText.toDoubleOrNull()
-                                ?: 0.0) > 0.0)) &&
-                                    loanTenureMonthsText.isNotBlank() &&
-                                    (loanTenureMonthsText.trim().toIntOrNull()
-                                        ?.let { it !in 1..600 } ?: true) ->
-                                "Tenure must be a whole number between 1 and 600 months."
-
-                            !isEditMode && !isOpeningBalance && (paymentOption == "LOAN" || (paymentOption == "SPLIT" && (financedText.toDoubleOrNull()
-                                ?: 0.0) > 0.0)) &&
-                                    loanPaymentDueDayText.isNotBlank() &&
-                                    (loanPaymentDueDayText.trim().toIntOrNull()
-                                        ?.let { it !in 1..31 } ?: true) ->
-                                "EMI due day must be a whole number between 1 and 31."
-
-                            !isEditMode && !isOpeningBalance && (paymentOption == "LOAN" || (paymentOption == "SPLIT" && (financedText.toDoubleOrNull()
-                                ?: 0.0) > 0.0)) &&
-                                    loanEmiAmountText.isNotBlank() &&
-                                    (loanEmiAmountText.trim().toDoubleOrNull()
-                                        ?.let { !it.isFinite() || it <= 0.0 } ?: true) ->
-                                "EMI amount must be a valid number greater than 0."
-
-                            else -> "Please complete all required fields."
-                        }
-                        return@Button
+                    if (currentValidationError != null) {
+                        validationErrorMessage = currentValidationError
+                        return@LoadingActionButton
                     }
                     validationErrorMessage = null
 
-                    val salvage = salvageText.toDoubleOrNull() ?: 0.0
-                    val qty = quantityText.toDoubleOrNull() ?: 1.0
+                    val salvage = FinancialMathUtils.parseDecimalInput(salvageText) ?: 0.0
+                    val qty = FinancialMathUtils.parseDecimalInput(quantityText) ?: 1.0
+                    val expectedRate =
+                        FinancialMathUtils.parseDecimalInput(expectedReturnRateText) ?: 12.0
+                    val opportunityRate =
+                        FinancialMathUtils.parseDecimalInput(opportunityCostRateText) ?: 6.0
+                    val category = selectedCategory ?: return@LoadingActionButton
 
                     if (isEditMode) {
-                        val category = selectedCategory ?: return@Button
-                        val parsedEditedCost = if (canEditCost) costText.toDoubleOrNull() else null
+                        val parsedEditedCost = if (canEditCost) {
+                            FinancialMathUtils.parseDecimalInput(costText)
+                        } else null
                         if (name.isNotBlank() && (!canEditCost || (parsedEditedCost != null && parsedEditedCost > 0.0))) {
+                            val isMarketValued =
+                                category == AssetCategory.GOLD || category == AssetCategory.REAL_ESTATE
                             onUpdate?.invoke(
                                 name,
                                 category,
                                 parsedEditedCost,
                                 salvage,
                                 effectiveUsefulLifeMonths,
-                                selectedDepreciationMethod,
-                                qty, unitText.ifBlank { "Units" }, purityText, includeInNetWorth,
-                                if (enableSinkingFund) selectedEnvelopeId else null, notes,
-                                if (canEditPurchaseDate) purchaseTimestamp else null
+                                if (isMarketValued) DepreciationMethod.NONE else selectedDepreciationMethod,
+                                qty,
+                                unitText.ifBlank { "Units" },
+                                purityText,
+                                includeInNetWorth,
+                                if (enableSinkingFund) selectedEnvelopeId else null,
+                                notes,
+                                if (canEditPurchaseDate) purchaseTimestamp else null,
+                                if (isMarketValued) null else expectedRate,
+                                if (isMarketValued) null else opportunityRate
                             )
                         }
-                        return@Button
+                        return@LoadingActionButton
                     }
 
-                    val category = selectedCategory ?: return@Button
-
-                    val cost = costText.toDoubleOrNull() ?: 0.0
-                    val frictional =
-                        if (isOpeningBalance) 0.0 else (frictionalText.toDoubleOrNull() ?: 0.0)
+                    val cost = FinancialMathUtils.parseDecimalInput(costText) ?: 0.0
+                    val frictional = if (isOpeningBalance) 0.0 else {
+                        FinancialMathUtils.parseDecimalInput(frictionalText) ?: 0.0
+                    }
+                    // S6-11: Blank SPLIT down payment defaults to 0.0 (not cost + frictional).
                     val downPayment = if (isOpeningBalance) {
                         0.0
                     } else {
                         when (paymentOption) {
                             "CASH" -> cost + frictional
                             "LOAN" -> 0.0
-                            "SPLIT" -> downPaymentText.toDoubleOrNull() ?: (cost + frictional)
+                            "SPLIT" -> FinancialMathUtils.parseDecimalInput(downPaymentText) ?: 0.0
                             else -> cost + frictional
                         }
                     }
@@ -980,7 +807,7 @@ fun AddCapitalizedAssetScreen(
                         when (paymentOption) {
                             "CASH" -> 0.0
                             "LOAN" -> cost + frictional
-                            "SPLIT" -> financedText.toDoubleOrNull() ?: 0.0
+                            "SPLIT" -> FinancialMathUtils.parseDecimalInput(financedText) ?: 0.0
                             else -> 0.0
                         }
                     }
@@ -1006,19 +833,26 @@ fun AddCapitalizedAssetScreen(
                             financed,
                             if (isOpeningBalance || paymentOption == "CASH") null else selectedLoanAccountId,
                             effectiveNewLoanName,
-                            if (isOpeningBalance || paymentOption == "CASH") 0.0 else (loanInterestRateText.toDoubleOrNull()
-                                ?: 0.0),
-                            if (loanInterestTypeName == InterestCalculationType.FLAT.name) InterestCalculationType.FLAT else InterestCalculationType.REDUCING,
+                            if (isOpeningBalance || paymentOption == "CASH") 0.0 else {
+                                FinancialMathUtils.parseDecimalInput(loanInterestRateText) ?: 0.0
+                            },
+                            if (loanInterestTypeName == InterestCalculationType.FLAT.name) {
+                                InterestCalculationType.FLAT
+                            } else {
+                                InterestCalculationType.REDUCING
+                            },
                             if (isOpeningBalance || paymentOption == "CASH") null else loanTenureMonthsText.toIntOrNull(),
                             if (isOpeningBalance || paymentOption == "CASH") null else loanPaymentDueDayText.toIntOrNull(),
-                            if (isOpeningBalance || paymentOption == "CASH") null else loanEmiAmountText.toDoubleOrNull(),
-                            if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
+                            if (isOpeningBalance || paymentOption == "CASH") null else {
+                                FinancialMathUtils.parseDecimalInput(loanEmiAmountText)
+                            },
+                            if (category == AssetCategory.GOLD || category == AssetCategory.REAL_ESTATE) {
                                 DepreciationMethod.NONE
                             } else {
                                 selectedDepreciationMethod
                             },
-                            expectedReturnRateText.toDoubleOrNull() ?: 12.0,
-                            opportunityCostRateText.toDoubleOrNull() ?: 6.0,
+                            expectedRate,
+                            opportunityRate,
                             notes,
                             purchaseTimestamp
                         )
@@ -1028,13 +862,7 @@ fun AddCapitalizedAssetScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-            ) {
-                Text(
-                    text = if (isEditMode) "Save Changes" else "Capitalize Physical Asset",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
-            }
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
         }

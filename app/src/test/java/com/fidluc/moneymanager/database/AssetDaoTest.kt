@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -321,6 +322,334 @@ class AssetDaoTest : BaseDatabaseTest() {
         assertTrue(assetId2 > 0)
         assertTrue(assetId1 != assetId2)
         assertEquals(2, assetDao.observeAssetsByStatus(AssetStatus.ACTIVE).first().size)
+    }
+
+    @Test
+    fun observeAssetBookValues_andMaintenance_excludeDisposalEntries() = runTest {
+        val assetAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Workstation",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val repairExpId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Repairs",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val lossExpId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Loss on Asset Disposal",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val feeExpId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Asset Disposal & Selling Fees",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+
+        val assetId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = assetAccId,
+                assetName = "Workstation",
+                category = AssetCategory.ELECTRONICS,
+                purchaseDate = 1000L,
+                purchaseCost = 100000.0,
+                salvageValue = 10000.0,
+                usefulLifeMonths = 36,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+            )
+        )
+
+        // Legitimate repair expense: 3,000
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                timestamp = 2000L,
+                description = "RAM upgrade",
+                linkedAssetId = assetId
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = repairExpId,
+                    amount = 3000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccId,
+                    amount = 3000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // Disposal loss expense (must be excluded by both description and account name)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                timestamp = 3000L,
+                description = "Disposal (SOLD): Workstation",
+                linkedAssetId = assetId
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = lossExpId,
+                    amount = 15000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetAccId,
+                    amount = 15000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // Disposal selling fee expense (must be excluded by account name even with non-standard description)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                timestamp = 4000L,
+                description = "Auction commission",
+                linkedAssetId = assetId
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = feeExpId,
+                    amount = 2000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankAccId,
+                    amount = 2000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val bookValue = assetDao.observeAssetBookValues().first().single()
+        assertEquals(3000.0, bookValue.lifetimeMaintenanceCost, 0.001)
+        val singleMaint = assetDao.observeAssetLifetimeMaintenanceCost(assetId).first()
+        assertEquals(3000.0, singleMaint, 0.001)
+        val singleBook = assetDao.observeAssetBookValueById(assetId).first()
+        assertNotNull(singleBook)
+        assertEquals(3000.0, singleBook!!.lifetimeMaintenanceCost, 0.001)
+    }
+
+    @Test
+    fun observeAssetBookValues_excludesArchivedAccounts_andProjectsMarketRate() = runTest {
+        val activeGoldAcc = accountDao.insertAccount(
+            AccountEntity(
+                name = "Gold Active",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET,
+                isActive = true
+            )
+        )
+        val archivedAcc = accountDao.insertAccount(
+            AccountEntity(
+                name = "Old Laptop",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET,
+                isActive = false
+            )
+        )
+
+        val goldId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = activeGoldAcc,
+                assetName = "Gold Active",
+                category = AssetCategory.GOLD,
+                purchaseDate = 2000L,
+                purchaseCost = 70000.0,
+                quantity = 10.0,
+                unit = "Grams",
+                unitPrice = 7000.0,
+                currentMarketRate = 8200.0,
+                usefulLifeMonths = 0,
+                depreciationMethod = DepreciationMethod.NONE
+            )
+        )
+        val archivedId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = archivedAcc,
+                assetName = "Old Laptop",
+                category = AssetCategory.ELECTRONICS,
+                purchaseDate = 1000L,
+                purchaseCost = 50000.0,
+                usefulLifeMonths = 24,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+            )
+        )
+
+        val bookValues = assetDao.observeAssetBookValues().first()
+        assertEquals(1, bookValues.size)
+        assertEquals(goldId, bookValues[0].assetId)
+        assertEquals(7000.0, bookValues[0].unitPrice, 0.001)
+        assertEquals(8200.0, bookValues[0].currentMarketRate, 0.001)
+
+        assertNotNull(assetDao.observeAssetBookValueById(goldId).first())
+        assertNull(assetDao.observeAssetBookValueById(archivedId).first())
+    }
+
+    @Test
+    fun observeDisposedAssets_returnsSoldAndDepreciatedNewestFirst() = runTest {
+        val acc1 = accountDao.insertAccount(
+            AccountEntity(
+                name = "A1",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val acc2 = accountDao.insertAccount(
+            AccountEntity(
+                name = "A2",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val acc3 = accountDao.insertAccount(
+            AccountEntity(
+                name = "A3",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+
+        val activeId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = acc1,
+                assetName = "Active",
+                category = AssetCategory.ELECTRONICS,
+                purchaseDate = 3000L,
+                purchaseCost = 10000.0,
+                usefulLifeMonths = 12,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE,
+                status = AssetStatus.ACTIVE
+            )
+        )
+        val soldOldId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = acc2,
+                assetName = "Sold Old",
+                category = AssetCategory.ELECTRONICS,
+                purchaseDate = 1000L,
+                purchaseCost = 20000.0,
+                usefulLifeMonths = 12,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE,
+                status = AssetStatus.SOLD
+            )
+        )
+        val scrappedNewId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = acc3,
+                assetName = "Scrapped New",
+                category = AssetCategory.ELECTRONICS,
+                purchaseDate = 2000L,
+                purchaseCost = 15000.0,
+                usefulLifeMonths = 12,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE,
+                status = AssetStatus.DEPRECIATED
+            )
+        )
+
+        val disposed = assetDao.observeDisposedAssets().first()
+        assertEquals(listOf(scrappedNewId, soldOldId), disposed.map { it.id })
+        assertNull(assetDao.observeAssetBookValueById(soldOldId).first())
+        assertNotNull(assetDao.observeAssetBookValueById(activeId).first())
+    }
+
+    @Test
+    fun observePendingSchedules_excludesDisposedAndExecuted() = runTest {
+        val activeAcc = accountDao.insertAccount(
+            AccountEntity(
+                name = "Active",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val disposedAcc = accountDao.insertAccount(
+            AccountEntity(
+                name = "Disposed",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val activeId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = activeAcc,
+                assetName = "Active Asset",
+                category = AssetCategory.ELECTRONICS,
+                purchaseDate = 1000L,
+                purchaseCost = 12000.0,
+                usefulLifeMonths = 12,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE,
+                status = AssetStatus.ACTIVE
+            )
+        )
+        val disposedId = assetDao.insertAsset(
+            AssetHoldingEntity(
+                accountId = disposedAcc,
+                assetName = "Disposed Asset",
+                category = AssetCategory.ELECTRONICS,
+                purchaseDate = 1000L,
+                purchaseCost = 12000.0,
+                usefulLifeMonths = 12,
+                depreciationMethod = DepreciationMethod.STRAIGHT_LINE,
+                status = AssetStatus.SOLD
+            )
+        )
+
+        val insertedIds = assetDao.insertSchedules(
+            listOf(
+                DepreciationScheduleEntity(
+                    assetId = activeId,
+                    periodIndex = 1,
+                    periodTimestamp = 1500L,
+                    depreciationAmount = 1000.0,
+                    accumulatedDepreciation = 1000.0,
+                    bookValue = 11000.0,
+                    isExecuted = false
+                ),
+                DepreciationScheduleEntity(
+                    assetId = activeId,
+                    periodIndex = 2,
+                    periodTimestamp = 1600L,
+                    depreciationAmount = 1000.0,
+                    accumulatedDepreciation = 2000.0,
+                    bookValue = 10000.0,
+                    isExecuted = true
+                ),
+                DepreciationScheduleEntity(
+                    assetId = disposedId,
+                    periodIndex = 1,
+                    periodTimestamp = 1500L,
+                    depreciationAmount = 1000.0,
+                    accumulatedDepreciation = 1000.0,
+                    bookValue = 11000.0,
+                    isExecuted = false
+                )
+            )
+        )
+
+        val pending = assetDao.observePendingSchedules(2000L).first()
+        assertEquals(1, pending.size)
+        assertEquals(insertedIds[0], pending[0].id)
     }
 }
 
