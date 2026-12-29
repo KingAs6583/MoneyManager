@@ -35,7 +35,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
@@ -338,15 +341,18 @@ internal fun UpdateAssetRateBottomSheet(
             )
             OutlinedTextField(
                 value = rateInput,
-                onValueChange = { rateInput = it },
+                onValueChange = {
+                    rateInput = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                },
                 label = { Text("Rate per ${assetEntity.unit}") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
                 onClick = {
-                    val parsed = rateInput.toDoubleOrNull()
+                    val parsed = FinancialMathUtils.parseDecimalInput(rateInput)
                     if (parsed != null && parsed.isFinite() && parsed > 0.0) {
                         onSaveRate(parsed)
                         onDismiss()

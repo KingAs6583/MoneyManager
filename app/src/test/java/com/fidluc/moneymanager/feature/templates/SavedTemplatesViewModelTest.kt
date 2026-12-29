@@ -18,7 +18,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -98,21 +97,40 @@ class SavedTemplatesViewModelTest : BaseDatabaseTest() {
         viewModel.onUpdateBookingAmount("300,50")
         viewModel.onConfirmBooking()
 
-        val msg = viewModel.userMessage.first { it != null }
-        assertTrue(msg!!.contains("Booked"))
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("Booked"))
 
         val audit = QaIntegrityAuditor.runLedgerParityAudit(db)
         assertTrue("Ledger parity failed: ${audit.summary}", audit.passed)
+    }
 
-        viewModel.clearUserMessage()
-        assertNull(viewModel.userMessage.first { it == null })
+    @Test
+    fun onConfirmBooking_rejectsNonFiniteAndNonPositiveAmounts() = runTest {
+        val template = bookmarkRepo.getBookmarkById(templateId)!!
+        viewModel.onBookTemplateClicked(template)
+
+        viewModel.onUpdateBookingAmount("0")
+        viewModel.onConfirmBooking()
+        assertTrue(viewModel.userMessage.first().contains("greater than 0"))
+
+        viewModel.onUpdateBookingAmount("-50")
+        viewModel.onConfirmBooking()
+        assertTrue(viewModel.userMessage.first().contains("greater than 0"))
+
+        viewModel.onUpdateBookingAmount("Infinity")
+        viewModel.onConfirmBooking()
+        assertTrue(viewModel.userMessage.first().contains("greater than 0"))
+
+        viewModel.onUpdateBookingAmount("NaN")
+        viewModel.onConfirmBooking()
+        assertTrue(viewModel.userMessage.first().contains("greater than 0"))
     }
 
     @Test
     fun onDeleteTemplate_removesBookmark() = runTest {
         viewModel.onDeleteTemplate(templateId)
-        val msg = viewModel.userMessage.first { it != null }
-        assertTrue(msg!!.contains("deleted", ignoreCase = true))
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("deleted", ignoreCase = true))
         assertTrue(bookmarkRepo.observeAllBookmarks().first().isEmpty())
     }
 }

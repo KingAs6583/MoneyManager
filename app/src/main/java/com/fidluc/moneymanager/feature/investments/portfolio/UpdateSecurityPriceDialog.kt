@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 
 /**
@@ -76,9 +78,12 @@ fun UpdateSecurityPriceDialog(
 
             OutlinedTextField(
                 value = newPriceInput,
-                onValueChange = { newPriceInput = it },
+                onValueChange = {
+                    newPriceInput = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                },
                 label = { Text("Last Traded / Market Price ($currencySymbol)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 isError = newPriceInput.isNotBlank() && !isValid,
                 modifier = Modifier.fillMaxWidth()

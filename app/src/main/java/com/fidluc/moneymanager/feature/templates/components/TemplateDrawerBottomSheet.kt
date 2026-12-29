@@ -232,7 +232,11 @@ fun TemplateDrawerBottomSheet(
                         .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(filteredTemplates, key = { it.id }) { template ->
+                    items(
+                        items = filteredTemplates,
+                        key = { it.id },
+                        contentType = { "template_row" }
+                    ) { template ->
                         val fromAcc = accountsMap[template.fromAccountId]
                         val toAcc = accountsMap[template.toAccountId]
                         val envelope = template.envelopeId?.let { envelopesMap[it] }

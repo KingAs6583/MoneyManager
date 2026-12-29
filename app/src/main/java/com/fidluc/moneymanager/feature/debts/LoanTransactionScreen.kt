@@ -44,9 +44,12 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.feature.ledger.components.TransactionBottomSheetSelector
@@ -514,16 +517,19 @@ fun LoanTransactionScreen(
                 searchPlaceholder = "Search bank account..."
             )
 
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
             if (selectedTab == 0) {
                 MoneyManagerTextField(
                     value = interestText,
                     onValueChange = {
                         autoPrefilledEmi = false
-                        interestText = it
+                        interestText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
                     },
                     label = "Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -591,7 +597,8 @@ fun LoanTransactionScreen(
                     value = interestText,
                     onValueChange = {
                         autoPrefilledEmi = false
-                        interestText = it
+                        interestText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
                     },
                     label = "Accrued Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
@@ -599,16 +606,21 @@ fun LoanTransactionScreen(
                         Text("Interest accumulated since your last payment. Tracked separately from principal (no double-counting).")
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 MoneyManagerTextField(
                     value = foreclosureChargesText,
-                    onValueChange = { foreclosureChargesText = it },
+                    onValueChange = {
+                        foreclosureChargesText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    },
                     label = "Foreclosure / Prepayment Charges (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00 (e.g. 2% bank penalty + GST)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -618,9 +630,9 @@ fun LoanTransactionScreen(
                     interestText,
                     foreclosureChargesText
                 ) {
-                    val pVal = principalText.toDoubleOrNull() ?: 0.0
-                    val iVal = interestText.toDoubleOrNull() ?: 0.0
-                    val cVal = foreclosureChargesText.toDoubleOrNull() ?: 0.0
+                    val pVal = FinancialMathUtils.parseDecimalInput(principalText) ?: 0.0
+                    val iVal = FinancialMathUtils.parseDecimalInput(interestText) ?: 0.0
+                    val cVal = FinancialMathUtils.parseDecimalInput(foreclosureChargesText) ?: 0.0
                     (iVal > 0.0 || cVal > 0.0) to (pVal + iVal + cVal)
                 }
                 if (totalOutflow > 0.0 && hasExtras) {

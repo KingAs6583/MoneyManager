@@ -15,6 +15,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
@@ -177,7 +178,7 @@ class CalendarViewModel(
     private val projectedRecurringFlow = combine(
         monthWindowFlow,
         activeRecurringFlow,
-        activeAccountsFlow
+        allAccountsFlow
     ) { window, rules, accounts ->
         if (rules.isEmpty()) emptyMap()
         else projectRecurringToGrid(window, rules, accounts.associateBy { it.id })
@@ -274,27 +275,26 @@ class CalendarViewModel(
         }
     }
 
-    private data class DaySheetProjectionTuple(
-        val recMap: Map<String, List<CalendarRecurringOccurrence>>,
-        val dueMap: Map<String, List<CalendarDueEvent>>,
-        val flags: CalendarLayerFlags
-    )
-
+    @Suppress("UNCHECKED_CAST")
     val daySheetUiState: StateFlow<CalendarDaySheetUiState?> = combine(
         _selectedDayMillis,
         _selectedDateKey,
         dayTransactionsFlow,
         allAccountsFlow,
-        combine(
-            projectedRecurringFlow,
-            projectedDueEventsFlow,
-            layerFlagsFlow,
-            ::DaySheetProjectionTuple
-        )
-    ) { dayMillis, dateKey, txs, accounts, (recMap, dueMap, flags) ->
+        projectedRecurringFlow,
+        projectedDueEventsFlow,
+        layerFlagsFlow
+    ) { args: Array<Any?> ->
+        val dayMillis = args[0] as Long?
+        val dateKey = args[1] as String?
         if (dayMillis == null || dateKey == null) {
             null
         } else {
+            val txs = args[2] as List<JournalWithLegs>
+            val accounts = args[3] as List<AccountEntity>
+            val recMap = args[4] as Map<String, List<CalendarRecurringOccurrence>>
+            val dueMap = args[5] as Map<String, List<CalendarDueEvent>>
+            val flags = args[6] as CalendarLayerFlags
             CalendarDaySheetUiState(
                 dateKey = dateKey,
                 dateMillis = dayMillis,
@@ -388,16 +388,7 @@ class CalendarViewModel(
         }
         val year = monthCal.get(Calendar.YEAR)
         val month = monthCal.get(Calendar.MONTH)
-        val monthStart = monthCal.timeInMillis
-
-        val monthEndCal = (monthCal.clone() as Calendar).apply {
-            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }
-        val monthEnd = monthEndCal.timeInMillis
+        val (monthStart, monthEnd) = DateUtils.monthRangeBoundsMillis(monthCal)
 
         val desiredStartDow =
             if (firstDay == FirstDayOfWeek.SUNDAY) Calendar.SUNDAY else Calendar.MONDAY
@@ -443,7 +434,7 @@ class CalendarViewModel(
             cursor.timeInMillis = rule.nextDueDate
             normalizeStartOfDay(cursor)
 
-            if (cursor.timeInMillis < window.gridStartMillis && rule.frequency == com.fidluc.moneymanager.data.database.model.RecurrenceFrequency.DAILY) {
+            if (cursor.timeInMillis < window.gridStartMillis && rule.frequency == RecurrenceFrequency.DAILY) {
                 val stepMs = step.toLong() * 86_400_000L
                 val diffMs = window.gridStartMillis - cursor.timeInMillis
                 val jumps = (diffMs / stepMs).coerceAtLeast(0L)

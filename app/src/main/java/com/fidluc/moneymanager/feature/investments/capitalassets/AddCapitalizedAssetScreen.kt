@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -38,14 +39,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -655,8 +659,8 @@ fun AddCapitalizedAssetScreen(
                                         label = "Interest Rate (%)",
                                         placeholder = "e.g. 9.5",
                                         singleLine = true,
-                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Decimal
                                         ),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -666,8 +670,8 @@ fun AddCapitalizedAssetScreen(
                                         label = "Tenure (Months)",
                                         placeholder = "e.g. 60",
                                         singleLine = true,
-                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Number
                                         ),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -697,20 +701,27 @@ fun AddCapitalizedAssetScreen(
                                         label = "EMI Due Day (1-31)",
                                         placeholder = "e.g. 5",
                                         singleLine = true,
-                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Number
                                         ),
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
                                         value = loanEmiAmountText,
-                                        onValueChange = { loanEmiAmountText = it },
+                                        onValueChange = {
+                                            loanEmiAmountText =
+                                                NumericInputGrouping.sanitizeDecimalInput(
+                                                    it,
+                                                    maxDecimals = 2
+                                                )
+                                        },
                                         label = "EMI Amount (Opt.)",
                                         placeholder = "Auto / custom",
                                         singleLine = true,
-                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Decimal
                                         ),
+                                        visualTransformation = rememberCurrencyVisualTransformation(),
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

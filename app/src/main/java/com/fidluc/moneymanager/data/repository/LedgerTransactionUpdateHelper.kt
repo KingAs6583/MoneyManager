@@ -52,16 +52,19 @@ internal class LedgerTransactionUpdateHelper(
                     notes = "Tax split"
                 )
             )
-            if (roundedFee > 0.0 && accountDao != null) {
-                val feeAccountId =
+            if (roundedFee > 0.0) {
+                val feeAccountId = if (accountDao != null) {
                     SystemAccountResolver.getOrCreateBankingChargesAccountId(accountDao)
+                } else {
+                    categoryAccountId
+                }
                 list.add(
                     LedgerEntryEntity(
                         journalId = journalId,
                         accountId = feeAccountId,
                         amount = roundedFee,
                         entryType = EntryType.DEBIT,
-                        notes = "Transaction / Banking Sunk Fee"
+                        notes = if (accountDao != null) "Transaction / Banking Sunk Fee" else "Extra fee"
                     )
                 )
             }

@@ -46,9 +46,9 @@ enum class HelpTopic(
         title = "Transactions & Calendar",
         summary = "Your chronological record of every unit of money that entered, left, or moved between your accounts.",
         bullets = listOf(
-            "Switch between List and Calendar views to spot high-spend days at a glance.",
-            "Tap any entry to inspect its full double-entry breakdown or void it safely.",
-            "Tap the Search icon in the top bar or use filters to isolate specific categories, accounts, or date ranges."
+            "Use the Day/Month switcher at the top, or open the 3-dot menu for the Full-Screen Calendar view.",
+            "Tap any entry to inspect its full double-entry breakdown, edit it, or void it safely.",
+            "Tap Search to find entries by title, reference, or notes, or filter by Type (All, Income, Expense, Transfer, Voided) and Account."
         ),
         exampleBuilder = { f ->
             "If you earn ${f.formatExact(50000.0)} and spend ${f.formatExact(18000.0)} in a week, Transactions shows both the daily entries and your net weekly flow of +${
@@ -80,10 +80,10 @@ enum class HelpTopic(
     RECURRING_RULES(
         category = HelpCategory.BASICS,
         title = "Scheduled & Recurring Rules",
-        summary = "Automate predictable monthly income or bills-like Rent, Salary, or Subscriptions-so you never forget to log them.",
+        summary = "Automate predictable income or bills-like Rent, Salary, or Subscriptions-so you never forget to log them.",
         bullets = listOf(
-            "Set frequency (Weekly, Monthly, Yearly) and next due date.",
-            "Rules automatically create ledger entries when due without manual typing.",
+            "Set frequency (Daily, Weekly, Bi-Weekly, Monthly, Quarterly, Yearly) and next due date.",
+            "Keep Auto-Post ON to book entries automatically when due, or turn it OFF to manually Confirm & Post or Skip Cycle from due reminders.",
             "Pause or edit a rule anytime without affecting past transactions."
         ),
         exampleBuilder = { f ->
@@ -93,15 +93,19 @@ enum class HelpTopic(
 
     SAVED_TEMPLATES(
         category = HelpCategory.BASICS,
-        title = "1-Tap Saved Templates",
-        summary = "Reusable shortcuts for frequent expenses or transfers so you can log them in a single tap.",
+        title = "Saved Templates",
+        summary = "Reusable shortcuts for frequent expenses, income, or transfers so you do not have to pick accounts every time.",
         bullets = listOf(
             "Pre-fill account, category, amount, and optional envelope.",
             "Ideal for daily commutes, coffee, or fixed transfers.",
-            "You can still tweak the amount before saving."
+            "Tap Book Now to confirm or tweak the amount in the booking sheet and post immediately."
         ),
         exampleBuilder = { f ->
-            "Create a 'Daily Commute' template for ${f.formatExact(120.0)} from Cash -> tap it once to log without picking accounts every time."
+            "Create a 'Daily Commute' template for ${f.formatExact(120.0)} from Cash -> tap Book Now, confirm ${
+                f.formatExact(
+                    120.0
+                )
+            }, and post immediately."
         }
     ),
 
@@ -737,9 +741,9 @@ enum class HelpTopic(
     TAX_CHARGES(
         category = HelpCategory.BASICS,
         title = "Tax, GST & Frictional Fees",
-        summary = "Separate taxes (GST/VAT/TDS) and extra fees (making charges, convenience fees, bank charges) from your base amount.",
+        summary = "Track indirect taxes (0/5/12/18/28% slabs or custom %) and extra fees (making charges, convenience fees, bank charges) alongside your base amount.",
         bullets = listOf(
-            "For Expenses: Base amount + Tax + Fees = Total deducted from your payment account, while keeping pure tax/fee breakdowns visible.",
+            "For normal Expenses: Base amount + Tax + Fees = Total deducted from your payment account, kept inside the selected Expense category (use Multi-Leg Journal if you need GST/fees split into separate accounts).",
             "For Income: Tax / TDS records tax withheld before net pay hits your bank account.",
             "Leave both at 0.00 for everyday bills where you just want to record the final total."
         ),

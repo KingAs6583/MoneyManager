@@ -481,7 +481,7 @@ fun DistributeFreeCashSheet(
                             Spacer(modifier = Modifier.height(6.dp))
 
                             val parsedAmount = remember(allocateAmountText) {
-                                allocateAmountText.toDoubleOrNull()
+                                FinancialMathUtils.parseDecimalInput(allocateAmountText)
                             }
                             val isExceedingPool = parsedAmount != null &&
                                     parsedAmount.isFinite() &&

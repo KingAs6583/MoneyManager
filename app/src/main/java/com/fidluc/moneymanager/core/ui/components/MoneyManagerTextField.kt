@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -21,12 +22,14 @@ fun MoneyManagerTextField(
     label: String,
     modifier: Modifier = Modifier,
     placeholder: String? = null,
+    prefix: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     isError: Boolean = false,
     supportingText: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     singleLine: Boolean = true,
     readOnly: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE
@@ -55,12 +58,14 @@ fun MoneyManagerTextField(
                 )
             }
         },
+        prefix = prefix,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         isError = isError,
         supportingText = supportingText,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
+        visualTransformation = visualTransformation,
         singleLine = singleLine,
         maxLines = maxLines,
         readOnly = readOnly,

@@ -59,10 +59,12 @@ import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
@@ -293,13 +295,18 @@ fun CloseSwingTradeScreen(
                 }
 
                 // 2. Exit Quantity + Quick Split Chips
+                val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     MoneyManagerTextField(
                         value = exitQtyText,
-                        onValueChange = { exitQtyText = it },
+                        onValueChange = {
+                            exitQtyText =
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                        },
                         label = "Quantity to Exit (Max ${formatQty(currentTrade.quantity)})",
                         placeholder = formatQty(currentTrade.quantity),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -328,7 +335,10 @@ fun CloseSwingTradeScreen(
                 // 3. Exit Price
                 MoneyManagerTextField(
                     value = exitPriceText,
-                    onValueChange = { exitPriceText = it },
+                    onValueChange = {
+                        exitPriceText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                    },
                     label = "Exit Price per Share (${formatter.currencySymbol})",
                     placeholder = "e.g. ${
                         String.format(
@@ -338,6 +348,7 @@ fun CloseSwingTradeScreen(
                         )
                     }",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -465,19 +476,32 @@ fun CloseSwingTradeScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     MoneyManagerTextField(
                                         value = brokerageText,
-                                        onValueChange = { brokerageText = it },
+                                        onValueChange = {
+                                            brokerageText =
+                                                NumericInputGrouping.sanitizeDecimalInput(
+                                                    it,
+                                                    maxDecimals = 2
+                                                )
+                                        },
                                         label = "Brokerage",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
                                         value = sttText,
-                                        onValueChange = { sttText = it },
+                                        onValueChange = {
+                                            sttText = NumericInputGrouping.sanitizeDecimalInput(
+                                                it,
+                                                maxDecimals = 2
+                                            )
+                                        },
                                         label = "STT",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -485,28 +509,48 @@ fun CloseSwingTradeScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     MoneyManagerTextField(
                                         value = exchangeText,
-                                        onValueChange = { exchangeText = it },
+                                        onValueChange = {
+                                            exchangeText =
+                                                NumericInputGrouping.sanitizeDecimalInput(
+                                                    it,
+                                                    maxDecimals = 2
+                                                )
+                                        },
                                         label = "Exch + SEBI",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
                                         value = gstText,
-                                        onValueChange = { gstText = it },
+                                        onValueChange = {
+                                            gstText = NumericInputGrouping.sanitizeDecimalInput(
+                                                it,
+                                                maxDecimals = 2
+                                            )
+                                        },
                                         label = "GST",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
                                         value = dpChargesText,
-                                        onValueChange = { dpChargesText = it },
+                                        onValueChange = {
+                                            dpChargesText =
+                                                NumericInputGrouping.sanitizeDecimalInput(
+                                                    it,
+                                                    maxDecimals = 2
+                                                )
+                                        },
                                         label = "DP",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )

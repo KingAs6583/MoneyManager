@@ -46,8 +46,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.CalculatorBottomSheet
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.ui.icons.Calculate
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -173,15 +178,48 @@ fun CreateTemplateScreen(
             )
 
             // Amount input (optional)
+            var showAmountCalculator by remember { mutableStateOf(false) }
             OutlinedTextField(
                 value = uiState.amountInput,
-                onValueChange = { viewModel.onAmountChange(it) },
+                onValueChange = {
+                    viewModel.onAmountChange(
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    )
+                },
                 label = { Text("Default Amount (Optional)") },
                 placeholder = { Text("0.00 (blank for variable)") },
+                trailingIcon = {
+                    IconButton(onClick = {
+                        showAmountCalculator = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Filled.Calculate,
+                            contentDescription = "Open Calculator",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (showAmountCalculator) {
+                CalculatorBottomSheet(
+                    initialExpression = uiState.amountInput,
+                    onDismiss = { showAmountCalculator = false },
+                    onApply = { evaluated, _ ->
+                        if (evaluated.isFinite() && evaluated >= 0.0) {
+                            viewModel.onAmountChange(
+                                FinancialMathUtils.formatEditableAmount(
+                                    evaluated
+                                )
+                            )
+                        }
+                        showAmountCalculator = false
+                    }
+                )
+            }
 
             // From Account Dropdown
             val eligibleFromAccounts = remember(uiState.accounts, uiState.transactionType) {
@@ -193,7 +231,9 @@ fun CreateTemplateScreen(
                 filtered.ifEmpty { uiState.accounts }
             }
 
-            val fromAccount = uiState.accounts.firstOrNull { it.id == uiState.fromAccountId }
+            val fromAccount = remember(uiState.accounts, uiState.fromAccountId) {
+                uiState.accounts.firstOrNull { it.id == uiState.fromAccountId }
+            }
             SearchableBottomSheetSelector(
                 label = if (uiState.transactionType == "INCOME") "Income Category *" else "Paid From Account *",
                 items = eligibleFromAccounts,
@@ -216,7 +256,9 @@ fun CreateTemplateScreen(
                 filtered.ifEmpty { uiState.accounts }
             }
 
-            val toAccount = uiState.accounts.firstOrNull { it.id == uiState.toAccountId }
+            val toAccount = remember(uiState.accounts, uiState.toAccountId) {
+                uiState.accounts.firstOrNull { it.id == uiState.toAccountId }
+            }
             SearchableBottomSheetSelector(
                 label = if (uiState.transactionType == "INCOME") "Deposited To Account *" else "Expense Category / Account *",
                 items = eligibleToAccounts,
@@ -479,10 +521,12 @@ fun CreateTemplateScreen(
                             profile
                         ) {
                             val testAmount =
-                                uiState.amountInput.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1000.0
+                                FinancialMathUtils.parseDecimalInput(uiState.amountInput)
+                                    ?.takeIf { it > 0.0 } ?: 1000.0
                             val rate =
                                 if (uiState.inheritTaxFromProfile) profileDefaultRate
-                                else (uiState.taxRateInput.toDoubleOrNull() ?: 18.0)
+                                else (FinancialMathUtils.parseDecimalInput(uiState.taxRateInput)
+                                    ?: 18.0)
                             val previewTax = if (isInc) {
                                 testAmount - (testAmount / (1.0 + (rate / 100.0)))
                             } else {

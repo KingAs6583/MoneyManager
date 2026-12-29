@@ -3,7 +3,6 @@ package com.fidluc.moneymanager.feature.ledger
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
-import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -45,8 +44,7 @@ data class LedgerFilterUiState(
 data class LedgerKpiUiState(
     val monthTotalIncome: Double = 0.0,
     val monthTotalExpense: Double = 0.0,
-    val monthNetFlow: Double = 0.0,
-    val dailyCashFlow: Map<String, DailyCashFlowTuple> = emptyMap()
+    val monthNetFlow: Double = 0.0
 )
 
 /**

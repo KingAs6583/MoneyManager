@@ -43,6 +43,8 @@ import com.fidluc.moneymanager.feature.templates.SavedTemplatesScreen
 import com.fidluc.moneymanager.feature.templates.SavedTemplatesViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import com.fidluc.moneymanager.ui.navigation.navigateToTopLevel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -79,18 +81,21 @@ fun NavGraphBuilder.ledgerNavGraph(
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
-        val dueRemindersFlow = remember(app.recurringTransactionRepository, remindersAnchorMillis) {
+        val dueRemindersCountFlow =
+            remember(app.recurringTransactionRepository, remindersAnchorMillis) {
             app.recurringTransactionRepository.observeDueReminders(remindersAnchorMillis)
+                .map { it.size }
+                .distinctUntilChanged()
         }
-        val dueRemindersCount by dueRemindersFlow
-            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val dueRemindersCount by dueRemindersCountFlow
+            .collectAsStateWithLifecycle(initialValue = 0)
 
         LedgerScreen(
             viewModel = ledgerViewModel,
             streakDays = streakDays,
             isTodayLogged = isTodayLogged,
             pendingSandboxCount = pendingSandboxCount,
-            dueRemindersCount = dueRemindersCount.size,
+            dueRemindersCount = dueRemindersCount,
             onOpenSandbox = {
                 navController.navigate(AppRoutes.StatementImportRoute(openSandbox = true))
             },
@@ -161,18 +166,6 @@ fun NavGraphBuilder.ledgerNavGraph(
             onNavigateBack = { navController.popBackStack() },
             onNavigateToCalculator = { currentAmount ->
                 navController.navigate(AppRoutes.CalculatorRoute(initialExpression = currentAmount))
-            },
-            onNavigateToDebtLoan = {
-                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute(initialTab = 2))
-            },
-            onNavigateToDebtHub = {
-                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute(initialTab = 2))
-            },
-            onNavigateToAssetCreation = { query ->
-                navController.navigate(AppRoutes.AddCapitalizedAssetRoute(initialName = query))
-            },
-            onNavigateToInvestments = {
-                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute())
             },
             onNavigateToSavedTemplates = {
                 navController.navigate(AppRoutes.SavedTemplatesRoute)

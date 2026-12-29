@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -25,6 +27,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 
+@Immutable
 data class JournalLegRowUi(
     val id: Long,
     val accountId: Long? = null,
@@ -33,12 +36,13 @@ data class JournalLegRowUi(
     val notes: String = ""
 ) {
     val parsedAmount: Double?
-        get() = amountText.trim().replace(",", "").toDoubleOrNull()
-            ?.takeIf { it.isFinite() && it > 0.0 }
+        get() = FinancialMathUtils.parseDecimalInput(amountText)
+            ?.takeIf { it > 0.0 }
 }
 
 private val AMOUNT_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
 
+@Immutable
 data class MultiLegJournalUiState(
     val editJournalId: Long? = null,
     val description: String = "",
@@ -171,15 +175,7 @@ class MultiLegJournalEntryViewModel(
             AccountSubType.PHYSICAL_ASSET
         )
         if (account.subType !in protectedSubTypes) return false
-        val isTaxReceivable = account.subType == AccountSubType.RECEIVABLE && (
-                account.id == 8L ||
-                        account.id == 9L ||
-                        account.name.contains("tax withholding", ignoreCase = true) ||
-                        account.name.contains("advance tax", ignoreCase = true) ||
-                        account.name.contains("advance / estimated tax", ignoreCase = true) ||
-                        account.name.contains("tds", ignoreCase = true)
-                )
-        return !isTaxReceivable
+        return !account.isAdvanceOrTdsTaxReceivable()
     }
 
     private var initialLegEntryTypes: List<EntryType> = emptyList()
@@ -415,25 +411,32 @@ class MultiLegJournalEntryViewModel(
             return
         }
 
-        val accountMap = selectableAccountsFlow.value.associateBy { it.id }
-        val newProtectedLegs = legInputs.mapNotNull { input ->
-            if (isProtectedPrincipalAccount(accountMap[input.accountId])) {
-                Triple(input.accountId, input.entryType, FinancialMathUtils.roundFiat(input.amount))
-            } else null
-        }.sortedWith(compareBy({ it.first }, { it.second.name }, { it.third }))
-        val oldProtectedLegs = initialLegsSnapshot.filter { (accId, _, _) ->
-            isProtectedPrincipalAccount(accountMap[accId])
-        }.sortedWith(compareBy({ it.first }, { it.second.name }, { it.third }))
-        if (newProtectedLegs != oldProtectedLegs) {
-            viewModelScope.launch {
-                _userMessage.send("Loan, debt, and physical asset principal legs cannot be altered here. Use the Debt or Asset screen to keep balances synchronized.")
-            }
-            return
-        }
-
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             try {
+                val accountMap = selectableAccountsFlow.value
+                    .ifEmpty {
+                        accountRepository.observeAllAccountsIncludingArchived().first()
+                            .filterNot { it.isInternalSecurityAccount() }
+                    }
+                    .associateBy { it.id }
+                val newProtectedLegs = legInputs.mapNotNull { input ->
+                    if (isProtectedPrincipalAccount(accountMap[input.accountId])) {
+                        Triple(
+                            input.accountId,
+                            input.entryType,
+                            FinancialMathUtils.roundFiat(input.amount)
+                        )
+                    } else null
+                }.sortedWith(compareBy({ it.first }, { it.second.name }, { it.third }))
+                val oldProtectedLegs = initialLegsSnapshot.filter { (accId, _, _) ->
+                    isProtectedPrincipalAccount(accountMap[accId])
+                }.sortedWith(compareBy({ it.first }, { it.second.name }, { it.third }))
+                if (newProtectedLegs != oldProtectedLegs) {
+                    _uiState.update { it.copy(isSaving = false) }
+                    _userMessage.send("Loan, debt, and physical asset principal legs cannot be altered here. Use the Debt or Asset screen to keep balances synchronized.")
+                    return@launch
+                }
                 val journalId = if (current.editJournalId != null) {
                     transactionRepository.updateMultiLegJournal(
                         journalId = current.editJournalId,

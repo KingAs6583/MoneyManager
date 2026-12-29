@@ -37,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 
@@ -238,7 +241,8 @@ fun InlineAccountCreationSheet(
             MoneyManagerTextField(
                 value = initialBalanceText,
                 onValueChange = {
-                    initialBalanceText = it
+                    initialBalanceText =
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
                     balanceError = null
                 },
                 label = "Opening Balance (Optional)",
@@ -246,6 +250,7 @@ fun InlineAccountCreationSheet(
                 isError = balanceError != null,
                 supportingText = balanceError?.let { err -> { Text(err) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -261,7 +266,7 @@ fun InlineAccountCreationSheet(
                     val balance = if (initialBalanceText.isBlank()) {
                         0.0
                     } else {
-                        initialBalanceText.toDoubleOrNull()
+                        FinancialMathUtils.parseDecimalInput(initialBalanceText)
                     }
                     if (balance == null || !balance.isFinite() || balance < 0.0) {
                         balanceError = "Enter a valid non-negative opening balance"

@@ -44,9 +44,11 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlin.math.abs
@@ -164,19 +166,28 @@ fun LiquidateAssetScreen(
             }
 
             if (selectedType == "SOLD") {
+                val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                 MoneyManagerTextField(
                     value = grossPriceText,
-                    onValueChange = { grossPriceText = it },
+                    onValueChange = {
+                        grossPriceText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    },
                     label = "Gross Sale Price (${formatter.currencySymbol})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 MoneyManagerTextField(
                     value = sellingFeeText,
-                    onValueChange = { sellingFeeText = it },
+                    onValueChange = {
+                        sellingFeeText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    },
                     label = "Commission / Selling Fees (${formatter.currencySymbol}) (Optional)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     modifier = Modifier.fillMaxWidth()
                 )
 

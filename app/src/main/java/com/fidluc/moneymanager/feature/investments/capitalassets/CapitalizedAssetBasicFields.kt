@@ -13,24 +13,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.CalculatorBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -70,6 +80,7 @@ internal fun CapitalizedAssetCategorySection(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CapitalizedAssetIdentityFields(
     name: String,
@@ -94,12 +105,30 @@ internal fun CapitalizedAssetIdentityFields(
         modifier = Modifier.fillMaxWidth()
     )
 
+    var showCostCalculator by remember { mutableStateOf(false) }
+    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
     MoneyManagerTextField(
         value = costText,
-        onValueChange = { if (!isCostReadOnly) onCostChange(it) },
+        onValueChange = {
+            if (!isCostReadOnly) {
+                onCostChange(NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2))
+            }
+        },
         readOnly = isCostReadOnly,
         label = "Purchase Cost (${formatter.currencySymbol})",
+        trailingIcon = if (!isCostReadOnly) {
+            {
+                IconButton(onClick = { showCostCalculator = true }) {
+                    Icon(
+                        imageVector = Icons.Filled.Calculate,
+                        contentDescription = "Open Calculator",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        } else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        visualTransformation = currencyVisualTransformation,
         singleLine = true,
         supportingText = if (isCostReadOnly) {
             {
@@ -112,6 +141,19 @@ internal fun CapitalizedAssetIdentityFields(
         } else null,
         modifier = Modifier.fillMaxWidth()
     )
+    if (showCostCalculator) {
+        CalculatorBottomSheet(
+            initialExpression = costText,
+            currencySymbol = formatter.currencySymbol,
+            onDismiss = { showCostCalculator = false },
+            onApply = { evaluated, _ ->
+                if (evaluated.isFinite() && evaluated >= 0.0) {
+                    onCostChange(FinancialMathUtils.formatEditableAmount(evaluated))
+                }
+                showCostCalculator = false
+            }
+        )
+    }
 
     val isDateEditable = !isEditMode || canEditPurchaseDate
     OutlinedCard(
@@ -230,10 +272,18 @@ internal fun CapitalizedAssetQuantitySection(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MoneyManagerTextField(
                     value = quantityText,
-                    onValueChange = onQuantityChange,
+                    onValueChange = {
+                        onQuantityChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                it,
+                                maxDecimals = 4
+                            )
+                        )
+                    },
                     label = "Quantity",
                     placeholder = "1.0",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )

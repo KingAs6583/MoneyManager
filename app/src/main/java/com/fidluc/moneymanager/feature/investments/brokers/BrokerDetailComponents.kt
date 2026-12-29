@@ -42,8 +42,11 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.TradeStatus
@@ -248,9 +251,12 @@ internal fun BrokerCashTransferSheet(
 
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { amountText = it },
+                onValueChange = {
+                    amountText = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                },
                 label = { Text("Transfer Amount") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -265,7 +271,7 @@ internal fun BrokerCashTransferSheet(
 
             Button(
                 onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
+                    val amount = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
                     if (amount > 0.0 && selectedBankAccountId > 0L) {
                         onConfirm(selectedBankAccountId, amount, isDeposit, notesText)
                     }

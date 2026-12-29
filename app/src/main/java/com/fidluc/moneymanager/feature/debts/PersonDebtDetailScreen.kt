@@ -67,11 +67,13 @@ import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Restore
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.DebtStatus
@@ -731,7 +733,10 @@ fun PersonDebtDetailScreen(
                 )
                 MoneyManagerTextField(
                     value = recoverAmountText,
-                    onValueChange = { recoverAmountText = it },
+                    onValueChange = {
+                        recoverAmountText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    },
                     label = "Recovered Amount",
                     placeholder = "0.00",
                     isError = isRecoveryInputError,
@@ -747,6 +752,7 @@ fun PersonDebtDetailScreen(
                         }
                     } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

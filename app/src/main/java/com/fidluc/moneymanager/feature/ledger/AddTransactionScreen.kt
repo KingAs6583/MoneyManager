@@ -42,6 +42,7 @@ import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.ledger.components.AddTransactionBlueprintBar
@@ -56,6 +57,7 @@ import com.fidluc.moneymanager.feature.ledger.components.submitAddTransaction
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Screen for recording Income, Expense, or Account Transfer transactions.
@@ -74,10 +76,6 @@ fun AddTransactionScreen(
     viewModel: AddTransactionViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
-    onNavigateToDebtLoan: (() -> Unit)? = null,
-    onNavigateToDebtHub: (() -> Unit)? = null,
-    onNavigateToAssetCreation: ((String) -> Unit)? = null,
-    onNavigateToInvestments: (() -> Unit)? = null,
     onNavigateToSavedTemplates: () -> Unit = {},
     onNavigateToMultiLegJournal: () -> Unit = {},
     calculatorResult: Double? = null,
@@ -242,8 +240,8 @@ fun AddTransactionScreen(
         prefillJournalId
     ) {
         if (selectedTabTypeIndex == 0 && (prefillJournalId == null || prefillJournalId <= 0L)) {
-            kotlinx.coroutines.delay(150L)
-            val parsedAmount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
+            kotlinx.coroutines.delay(150L.milliseconds)
+            val parsedAmount = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
             incomeAllocationPreview = viewModel.computeIncomeAllocationPreview(
                 amount = parsedAmount,
                 taxAmount = taxAmount,
@@ -265,11 +263,16 @@ fun AddTransactionScreen(
 
     // Prefill form for editing
     var isPrefilled by rememberSaveable { mutableStateOf(false) }
+    var initialEditSnapshot by remember { mutableStateOf<TransactionEditPrefill?>(null) }
     LaunchedEffect(prefillJournalId) {
-        if (prefillJournalId != null && prefillJournalId > 0 && !isPrefilled) {
+        if (prefillJournalId != null && prefillJournalId > 0) {
             val prefill = viewModel.loadTransactionForEdit(prefillJournalId).first()
             if (prefill != null) {
-                selectedTabTypeIndex = prefill.tabIndex
+                if (initialEditSnapshot == null) {
+                    initialEditSnapshot = prefill
+                }
+                if (!isPrefilled) {
+                    selectedTabTypeIndex = prefill.tabIndex
                 descriptionText = prefill.description
                 notesText = prefill.notes
                 selectedTimestamp = prefill.timestamp
@@ -308,10 +311,11 @@ fun AddTransactionScreen(
                     }
                 }
 
-                if (prefill.taxAmount > 0.0 || prefill.frictionalCost > 0.0 || prefill.linkedAssetId != null || prefill.envelopeId != null) {
-                    showAdditionalDetails = true
+                    if (prefill.taxAmount > 0.0 || prefill.frictionalCost > 0.0 || prefill.linkedAssetId != null || prefill.envelopeId != null) {
+                        showAdditionalDetails = true
+                    }
+                    isPrefilled = true
                 }
-                isPrefilled = true
             }
         }
     }
@@ -354,16 +358,8 @@ fun AddTransactionScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.postIncomeAllocationEvent.collect {
-            onNavigateBack()
-        }
-    }
-
-    LaunchedEffect(Unit) {
         viewModel.saveSuccessEvent.collect {
-            if (prefillJournalId != null || selectedTabTypeIndex != 0) {
-                onNavigateBack()
-            }
+            onNavigateBack()
         }
     }
 
@@ -412,10 +408,45 @@ fun AddTransactionScreen(
     }
 
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
-    val isFormDirty =
-        amountText.isNotBlank() || descriptionText.isNotBlank() || notesText.isNotBlank()
+    val isFormDirty = if (isEditMode) {
+        val snap = initialEditSnapshot
+        if (snap == null) {
+            false
+        } else {
+            val currentAmt = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
+            val snapSecondary = when (snap.tabIndex) {
+                0 -> selectedIncomeCategoryId
+                1 -> selectedExpenseCategoryId
+                else -> selectedToAssetAccountId
+            }
+            kotlin.math.abs(currentAmt - snap.baseAmount) > 0.005 ||
+                    descriptionText != snap.description ||
+                    notesText != snap.notes ||
+                    selectedTimestamp != snap.timestamp ||
+                    selectedAssetAccountId != snap.primaryAccountId ||
+                    snapSecondary != snap.secondaryAccountId ||
+                    selectedEnvelopeId != snap.envelopeId ||
+                    selectedLinkedAssetId != snap.linkedAssetId ||
+                    kotlin.math.abs(taxAmount - snap.taxAmount) > 0.005 ||
+                    kotlin.math.abs(frictionalCost - snap.frictionalCost) > 0.005 ||
+                    isSplitEnabled != snap.isSplitEnabled ||
+                    splitParticipants != snap.splitParticipants
+        }
+    } else {
+        amountText.isNotBlank() ||
+                descriptionText.isNotBlank() ||
+                notesText.isNotBlank() ||
+                selectedAssetAccountId != null ||
+                selectedToAssetAccountId != null ||
+                selectedIncomeCategoryId != null ||
+                selectedExpenseCategoryId != null ||
+                selectedEnvelopeId != null ||
+                taxAmount > 0.0 ||
+                frictionalCost > 0.0 ||
+                isSplitEnabled
+    }
     val handleDismissRequest: () -> Unit = {
-        if (isFormDirty && prefillJournalId == null) {
+        if (isFormDirty) {
             showDiscardConfirmDialog = true
         } else {
             onNavigateBack()

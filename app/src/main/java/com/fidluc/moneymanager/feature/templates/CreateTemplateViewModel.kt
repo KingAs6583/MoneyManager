@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
@@ -22,6 +23,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +76,7 @@ class CreateTemplateViewModel(
 
     private val _errorChannel = Channel<String>(Channel.BUFFERED)
     val errorMessage: Flow<String> = _errorChannel.receiveAsFlow()
+    private val saveGuard = SingleFlightGuard()
 
     init {
         loadInitialData()
@@ -147,7 +150,8 @@ class CreateTemplateViewModel(
                     val journal = journalWithLegs.journal
                     val legs = journalWithLegs.legs
                     val accounts =
-                        accountRepository.observeAllActiveAccounts().first().associateBy { it.id }
+                        accountRepository.observeAllAccountsIncludingArchived().first()
+                            .associateBy { it.id }
 
                     val debitLegs = legs.filter { it.entryType == EntryType.DEBIT }
                     val creditLegs = legs.filter { it.entryType == EntryType.CREDIT }
@@ -364,7 +368,7 @@ class CreateTemplateViewModel(
                 profile?.defaultIndirectTaxRate ?: 18.0
             }
         } else if (hasTax) {
-            state.taxRateInput.toDoubleOrNull() ?: 0.0
+            FinancialMathUtils.parseDecimalInput(state.taxRateInput) ?: 0.0
         } else {
             0.0
         }
@@ -378,8 +382,8 @@ class CreateTemplateViewModel(
         val taxAccountId = if (hasTax) state.taxAccountId else null
 
         if (hasTax) {
-            if (!inheritTax && effectiveTaxRate <= 0.0) {
-                _errorChannel.trySend("Tax rate must be greater than 0%")
+            if (!inheritTax && (!effectiveTaxRate.isFinite() || effectiveTaxRate <= 0.0 || effectiveTaxRate > 100.0)) {
+                _errorChannel.trySend("Tax rate must be between 0% and 100%")
                 return
             }
             if (taxAccountId == null) {
@@ -392,8 +396,18 @@ class CreateTemplateViewModel(
             }
         }
 
-        val amount = state.amountInput.toDoubleOrNull() ?: 0.0
+        val parsedAmount = if (state.amountInput.isBlank()) {
+            0.0
+        } else {
+            FinancialMathUtils.parseDecimalInput(state.amountInput)
+        }
+        if (parsedAmount == null || parsedAmount < 0.0) {
+            _errorChannel.trySend("Please enter a valid non-negative amount")
+            return
+        }
+        val amount = FinancialMathUtils.roundFiat(parsedAmount)
 
+        if (!saveGuard.tryAcquire()) return
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
@@ -419,9 +433,13 @@ class CreateTemplateViewModel(
                     bookmarkRepository.createBookmark(entity)
                 }
                 _uiState.update { it.copy(isSaving = false, isSaved = true) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
                 _errorChannel.trySend("Failed to save: ${e.message}")
+            } finally {
+                saveGuard.release()
             }
         }
     }

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.icons.Backspace
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
@@ -116,8 +117,17 @@ fun FinancialCalculatorKeypad(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val formatter = LocalFinancialPrivacyFormatter.current
+                            val displayExpression =
+                                remember(expression, formatter.numberScaleSystem) {
+                                    if (expression.isBlank()) "0"
+                                    else NumericInputGrouping.formatGroupedExpression(
+                                        expression,
+                                        formatter.numberScaleSystem
+                                    )
+                                }
                             Text(
-                                text = expression.ifBlank { "0" },
+                                text = displayExpression,
                                 style = MaterialTheme.financialTypography.medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -132,16 +142,22 @@ fun FinancialCalculatorKeypad(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             } else if (evaluatedAmount != null && expression.any { it in "+-×*÷/%" }) {
-                                val formatter = LocalFinancialPrivacyFormatter.current
                                 val formattedAmount = if (evaluatedAmount < 0.0) {
                                     "-${formatter.currencySymbol}${
-                                        formatFixed(
+                                        NumericInputGrouping.formatGroupedAmount(
                                             -evaluatedAmount,
+                                            formatter.numberScaleSystem,
                                             2
                                         )
                                     }"
                                 } else {
-                                    "${formatter.currencySymbol}${formatFixed(evaluatedAmount, 2)}"
+                                    "${formatter.currencySymbol}${
+                                        NumericInputGrouping.formatGroupedAmount(
+                                            evaluatedAmount,
+                                            formatter.numberScaleSystem,
+                                            2
+                                        )
+                                    }"
                                 }
                                 Text(
                                     text = "= $formattedAmount",

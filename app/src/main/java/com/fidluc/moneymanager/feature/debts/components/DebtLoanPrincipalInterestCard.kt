@@ -28,6 +28,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -45,11 +46,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.CalculatorBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
@@ -124,13 +130,34 @@ fun DebtLoanPrincipalInterestCard(
 
                     else -> "Principal Amount (${formatter.currencySymbol})"
                 }
+                var showPrincipalCalc by remember { mutableStateOf(false) }
+                val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                 MoneyManagerTextField(
                     value = amountText,
-                    onValueChange = onAmountChange,
+                    onValueChange = {
+                        onAmountChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                it,
+                                maxDecimals = 2
+                            )
+                        )
+                    },
                     readOnly = isEditMode,
                     label = principalLabel,
                     placeholder = "0.00",
+                    trailingIcon = if (!isEditMode) {
+                        {
+                            IconButton(onClick = { showPrincipalCalc = true }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Calculate,
+                                    contentDescription = "Open Calculator",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     isError = amountError != null,
                     supportingText = if (isEditMode) {
                         {
@@ -145,15 +172,36 @@ fun DebtLoanPrincipalInterestCard(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (showPrincipalCalc) {
+                    CalculatorBottomSheet(
+                        initialExpression = amountText,
+                        currencySymbol = formatter.currencySymbol,
+                        onDismiss = { showPrincipalCalc = false },
+                        onApply = { evaluated, _ ->
+                            if (evaluated.isFinite() && evaluated >= 0.0) {
+                                onAmountChange(FinancialMathUtils.formatEditableAmount(evaluated))
+                            }
+                            showPrincipalCalc = false
+                        }
+                    )
+                }
 
                 if (!isEditMode && isOpeningBalance && parsedAmount > 0.0) {
                     Spacer(modifier = Modifier.height(12.dp))
                     MoneyManagerTextField(
                         value = remainingAmountText,
-                        onValueChange = onRemainingAmountChange,
+                        onValueChange = {
+                            onRemainingAmountChange(
+                                NumericInputGrouping.sanitizeDecimalInput(
+                                    it,
+                                    maxDecimals = 2
+                                )
+                            )
+                        },
                         label = "Remaining Balance Today (${formatter.currencySymbol})",
                         placeholder = "Leave blank if full amount remaining",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         isError = remainingAmountError != null,
                         supportingText = remainingAmountError?.let {
                             {
@@ -350,12 +398,20 @@ fun DebtLoanPrincipalInterestCard(
 
                     MoneyManagerTextField(
                         value = emiText,
-                        onValueChange = onEmiChange,
+                        onValueChange = {
+                            onEmiChange(
+                                NumericInputGrouping.sanitizeDecimalInput(
+                                    it,
+                                    maxDecimals = 2
+                                )
+                            )
+                        },
                         label = "Monthly EMI (${formatter.currencySymbol})",
                         placeholder = if (liveCalculatedEmi > 0.0) formatter.format(
                             liveCalculatedEmi
                         ) else "0.00",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = rememberCurrencyVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

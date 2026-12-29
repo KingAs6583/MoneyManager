@@ -95,4 +95,12 @@ class ScheduledRulesViewModelTest : BaseDatabaseTest() {
         val afterDelete = viewModel.uiState.first { !it.isLoading && it.rules.isEmpty() }
         assertTrue(afterDelete.rules.isEmpty())
     }
+
+    @Test
+    fun uiState_retainsArchivedAccountNames() = runTest {
+        val bank = accountRepo.getAccountById(bankId)!!
+        accountRepo.archiveAccount(bank)
+        val state = viewModel.uiState.first { !it.isLoading }
+        assertEquals("HDFC Bank", state.accountNameMap[bankId])
+    }
 }

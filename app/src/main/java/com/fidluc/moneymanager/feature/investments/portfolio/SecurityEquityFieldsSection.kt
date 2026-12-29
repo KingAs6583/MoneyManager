@@ -27,9 +27,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
@@ -193,13 +196,15 @@ internal fun SecurityEquityFieldsSection(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
 
+    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MoneyManagerTextField(
             value = quantityText,
             onValueChange = { newQty ->
-                onQuantityChange(newQty)
-                val q = newQty.toDoubleOrNull() ?: 0.0
-                val p = buyPriceText.toDoubleOrNull() ?: 0.0
+                val clean = NumericInputGrouping.sanitizeDecimalInput(newQty, maxDecimals = 4)
+                onQuantityChange(clean)
+                val q = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
+                val p = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: 0.0
                 if (p > 0.0 && q > 0.0) {
                     onAmountChange(String.format(Locale.US, "%.2f", q * p))
                 }
@@ -207,15 +212,17 @@ internal fun SecurityEquityFieldsSection(
             label = "Quantity",
             placeholder = "e.g. 50",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = currencyVisualTransformation,
             singleLine = true,
             modifier = Modifier.weight(1f)
         )
         MoneyManagerTextField(
             value = amountText,
             onValueChange = { newAmt ->
-                onAmountChange(newAmt)
-                val amt = newAmt.toDoubleOrNull() ?: 0.0
-                val p = buyPriceText.toDoubleOrNull() ?: 0.0
+                val clean = NumericInputGrouping.sanitizeDecimalInput(newAmt, maxDecimals = 2)
+                onAmountChange(clean)
+                val amt = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
+                val p = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: 0.0
                 if (p > 0.0 && amt > 0.0) {
                     val calculatedQty = amt / p
                     onQuantityChange(
@@ -229,8 +236,9 @@ internal fun SecurityEquityFieldsSection(
                 }
             },
             label = "Total Invested (${formatter.currencySymbol})",
-            placeholder = "e.g. 25000",
+            placeholder = "e.g. 25,000",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = currencyVisualTransformation,
             singleLine = true,
             modifier = Modifier.weight(1.2f)
         )
@@ -240,9 +248,10 @@ internal fun SecurityEquityFieldsSection(
         MoneyManagerTextField(
             value = buyPriceText,
             onValueChange = { newBuyP ->
-                onBuyPriceChange(newBuyP)
-                val p = newBuyP.toDoubleOrNull() ?: 0.0
-                val q = quantityText.toDoubleOrNull() ?: 0.0
+                val clean = NumericInputGrouping.sanitizeDecimalInput(newBuyP, maxDecimals = 4)
+                onBuyPriceChange(clean)
+                val p = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
+                val q = FinancialMathUtils.parseDecimalInput(quantityText) ?: 0.0
                 if (p > 0.0 && q > 0.0) {
                     onAmountChange(String.format(Locale.US, "%.2f", q * p))
                 }
@@ -250,15 +259,19 @@ internal fun SecurityEquityFieldsSection(
             label = "Buy Price (${formatter.currencySymbol})",
             placeholder = "e.g. 500.00",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = currencyVisualTransformation,
             singleLine = true,
             modifier = Modifier.weight(1f)
         )
         MoneyManagerTextField(
             value = currentPriceText,
-            onValueChange = onCurrentPriceChange,
+            onValueChange = {
+                onCurrentPriceChange(NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4))
+            },
             label = "Current Price (${formatter.currencySymbol})",
             placeholder = "Optional (defaults to buy price)",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = currencyVisualTransformation,
             singleLine = true,
             modifier = Modifier.weight(1f)
         )

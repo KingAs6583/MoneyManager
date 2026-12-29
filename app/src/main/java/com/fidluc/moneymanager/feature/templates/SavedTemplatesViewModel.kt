@@ -6,18 +6,25 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
+import com.fidluc.moneymanager.core.achievements.AchievementEvent
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -35,11 +42,13 @@ class SavedTemplatesViewModel(
     private data class TemplateInteractiveState(
         val pendingBookingTemplate: TransactionBookmarkEntity? = null,
         val bookingAmountInput: String = "",
-        val isBooking: Boolean = false,
-        val userMessage: String? = null
+        val isBooking: Boolean = false
     )
 
     private val _interactiveState = MutableStateFlow(TemplateInteractiveState())
+    private val bookingGuard = SingleFlightGuard()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     val templatesUiState: StateFlow<TemplatesUiState> = combine(
         bookmarkRepository.observeAllBookmarks(),
@@ -75,15 +84,6 @@ class SavedTemplatesViewModel(
             initialValue = emptyMap()
         )
 
-    val userMessage: StateFlow<String?> = _interactiveState
-        .map { it.userMessage }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = null
-        )
-
     fun onBookTemplateClicked(template: TransactionBookmarkEntity) {
         _interactiveState.update {
             it.copy(
@@ -110,12 +110,16 @@ class SavedTemplatesViewModel(
     fun onConfirmBooking() {
         val interactive = _interactiveState.value
         val template = interactive.pendingBookingTemplate ?: return
-        val amount =
-            parseBookingAmountInput(interactive.bookingAmountInput) ?: template.amount
-        if (amount <= 0.0) {
-            _interactiveState.update { it.copy(userMessage = "Please enter an amount greater than 0") }
+        val amount = if (interactive.bookingAmountInput.isBlank()) {
+            template.amount
+        } else {
+            parseBookingAmountInput(interactive.bookingAmountInput)
+        }
+        if (amount == null || !amount.isFinite() || amount <= 0.0) {
+            _userMessage.trySend("Please enter an amount greater than 0")
             return
         }
+        if (!bookingGuard.tryAcquire()) return
 
         viewModelScope.launch {
             _interactiveState.update { it.copy(isBooking = true) }
@@ -128,22 +132,22 @@ class SavedTemplatesViewModel(
                     it.copy(
                         pendingBookingTemplate = null,
                         bookingAmountInput = "",
-                        isBooking = false,
-                        userMessage = "Booked '${template.title}'"
+                        isBooking = false
                     )
                 }
+                _userMessage.trySend("Booked '${template.title}'")
                 achievementEngine?.emitEvent(
-                    com.fidluc.moneymanager.core.achievements.AchievementEvent.TransactionSaved(
-                        hasEnvelope = false
+                    AchievementEvent.TransactionSaved(
+                        hasEnvelope = template.envelopeId != null
                     )
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _interactiveState.update {
-                    it.copy(
-                        isBooking = false,
-                        userMessage = "Booking failed: ${e.message}"
-                    )
-                }
+                _interactiveState.update { it.copy(isBooking = false) }
+                _userMessage.trySend("Booking failed: ${e.message}")
+            } finally {
+                bookingGuard.release()
             }
         }
     }
@@ -152,15 +156,13 @@ class SavedTemplatesViewModel(
         viewModelScope.launch {
             try {
                 bookmarkRepository.deleteBookmark(id)
-                _interactiveState.update { it.copy(userMessage = "Template deleted") }
+                _userMessage.trySend("Template deleted")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _interactiveState.update { it.copy(userMessage = "Delete failed: ${e.message}") }
+                _userMessage.trySend("Delete failed: ${e.message}")
             }
         }
-    }
-
-    fun clearUserMessage() {
-        _interactiveState.update { it.copy(userMessage = null) }
     }
 
     companion object {
@@ -183,4 +185,4 @@ class SavedTemplatesViewModel(
 }
 
 internal fun parseBookingAmountInput(input: String): Double? =
-    input.trim().replace(',', '.').toDoubleOrNull()
+    FinancialMathUtils.parseDecimalInput(input)

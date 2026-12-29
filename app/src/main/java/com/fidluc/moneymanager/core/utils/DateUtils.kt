@@ -206,4 +206,45 @@ object DateUtils {
             set(java.util.Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
+
+    /**
+     * Returns inclusive start-of-day (00:00:00.000) and end-of-day (23:59:59.999) epoch millis
+     * for the calendar day represented by [calendar] without mutating [calendar].
+     */
+    fun dayRangeBoundsMillis(calendar: java.util.Calendar): Pair<Long, Long> {
+        val cal = calendar.clone() as java.util.Calendar
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val start = cal.timeInMillis
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+        cal.set(java.util.Calendar.MINUTE, 59)
+        cal.set(java.util.Calendar.SECOND, 59)
+        cal.set(java.util.Calendar.MILLISECOND, 999)
+        return start to cal.timeInMillis
+    }
+
+    /**
+     * Returns inclusive start-of-month (day 1, 00:00:00.000) and end-of-month (last day, 23:59:59.999)
+     * epoch millis for the month represented by [calendar] without mutating [calendar].
+     */
+    fun monthRangeBoundsMillis(calendar: java.util.Calendar): Pair<Long, Long> {
+        val cal = calendar.clone() as java.util.Calendar
+        cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val start = cal.timeInMillis
+        cal.set(
+            java.util.Calendar.DAY_OF_MONTH,
+            cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        )
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+        cal.set(java.util.Calendar.MINUTE, 59)
+        cal.set(java.util.Calendar.SECOND, 59)
+        cal.set(java.util.Calendar.MILLISECOND, 999)
+        return start to cal.timeInMillis
+    }
 }

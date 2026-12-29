@@ -35,7 +35,10 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtType
@@ -92,7 +95,7 @@ internal fun DebtDetailRepaymentModalSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val parsedAmount = amountText.toDoubleOrNull()
+            val parsedAmount = FinancialMathUtils.parseDecimalInput(amountText)
             val isAmountValid =
                 parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0
             val effectiveBankId =
@@ -101,7 +104,9 @@ internal fun DebtDetailRepaymentModalSheet(
 
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { amountText = it },
+                onValueChange = {
+                    amountText = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                },
                 label = {
                     Text(
                         if (isAdditionalPrincipal) "Amount (${formatter.currencySymbol})"
@@ -113,6 +118,7 @@ internal fun DebtDetailRepaymentModalSheet(
                     { Text("Enter a valid amount greater than 0") }
                 } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -128,12 +134,12 @@ internal fun DebtDetailRepaymentModalSheet(
                 ) {
                     QUICK_REPAYMENT_PCTS.forEach { (pct, label) ->
                         val targetAmount =
-                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                            FinancialMathUtils.roundFiat(
                                 summary.currentBalance * pct
                             )
                         val isSelected =
                             parsedAmount != null &&
-                                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                    FinancialMathUtils.roundFiat(
                                         parsedAmount
                                     ) == targetAmount
 

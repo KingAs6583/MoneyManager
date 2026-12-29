@@ -32,7 +32,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,9 +79,17 @@ internal fun UpdateLtpBottomSheet(
                 )
                 OutlinedTextField(
                     value = ltpInputText,
-                    onValueChange = onLtpInputChange,
+                    onValueChange = {
+                        onLtpInputChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                it,
+                                maxDecimals = 4
+                            )
+                        )
+                    },
                     label = { Text("Market Price (${formatter.currencySymbol})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -91,7 +102,7 @@ internal fun UpdateLtpBottomSheet(
             ) {
                 Button(
                     onClick = {
-                        val parsed = ltpInputText.toDoubleOrNull()
+                        val parsed = FinancialMathUtils.parseDecimalInput(ltpInputText)
                         if (parsed != null && parsed.isFinite() && parsed >= 0.0) {
                             if (onSave(parsed)) {
                                 onDismiss()
@@ -208,21 +219,32 @@ internal fun EditHoldingBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                     OutlinedTextField(
                         value = editAvgBuyText,
-                        onValueChange = { if (allowEditAvgBuy) editAvgBuyText = it },
+                        onValueChange = {
+                            if (allowEditAvgBuy) {
+                                editAvgBuyText =
+                                    NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                            }
+                        },
                         enabled = allowEditAvgBuy,
                         readOnly = !allowEditAvgBuy,
                         label = { Text("Avg Buy (${formatter.currencySymbol})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = editLtpText,
-                        onValueChange = { editLtpText = it },
+                        onValueChange = {
+                            editLtpText =
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                        },
                         label = { Text("Current Price (${formatter.currencySymbol})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )

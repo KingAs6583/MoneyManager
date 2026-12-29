@@ -29,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 
 /**
  * Shared modal bottom sheet for transferring an amount with optional notes to a searchable target
@@ -57,7 +59,9 @@ fun <T> AmountNotesTransferSheet(
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
-    val amountVal = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
+    val amountVal = remember(amountText) {
+        FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
+    }
     val currentSelection = selectedItem
     val canConfirm = !isSaving &&
             currentSelection != null &&
@@ -95,11 +99,15 @@ fun <T> AmountNotesTransferSheet(
                 placeholder = selectorPlaceholder
             )
 
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { amountText = it },
+                onValueChange = {
+                    amountText = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                },
                 label = { Text(amountLabel) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = currencyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

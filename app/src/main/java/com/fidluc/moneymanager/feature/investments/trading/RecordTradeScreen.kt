@@ -48,9 +48,12 @@ import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -655,12 +658,15 @@ fun RecordTradeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                 MoneyManagerTextField(
                     value = quantityText,
                     onValueChange = { newQty ->
-                        quantityText = newQty
-                        val q = newQty.toDoubleOrNull() ?: 0.0
-                        val p = priceText.toDoubleOrNull() ?: 0.0
+                        val clean =
+                            NumericInputGrouping.sanitizeDecimalInput(newQty, maxDecimals = 4)
+                        quantityText = clean
+                        val q = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
+                        val p = FinancialMathUtils.parseDecimalInput(priceText) ?: 0.0
                         if (p > 0.0 && q > 0.0) {
                             amountText = String.format(Locale.US, "%.2f", q * p)
                         }
@@ -668,15 +674,17 @@ fun RecordTradeScreen(
                     label = "Quantity",
                     placeholder = "e.g. 50",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 MoneyManagerTextField(
                     value = priceText,
                     onValueChange = { newP ->
-                        priceText = newP
-                        val p = newP.toDoubleOrNull() ?: 0.0
-                        val q = quantityText.toDoubleOrNull() ?: 0.0
+                        val clean = NumericInputGrouping.sanitizeDecimalInput(newP, maxDecimals = 4)
+                        priceText = clean
+                        val p = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
+                        val q = FinancialMathUtils.parseDecimalInput(quantityText) ?: 0.0
                         if (p > 0.0 && q > 0.0) {
                             amountText = String.format(Locale.US, "%.2f", q * p)
                         }
@@ -684,6 +692,7 @@ fun RecordTradeScreen(
                     label = if (mode == TradeEntryMode.SELL_HOLDING) "Sell Price per Share" else "Price per Share",
                     placeholder = "e.g. 950.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.weight(1.2f)
                 )
@@ -693,10 +702,11 @@ fun RecordTradeScreen(
             MoneyManagerTextField(
                 value = amountText,
                 onValueChange = { newAmt ->
-                    amountText = newAmt
-                    val amt = newAmt.toDoubleOrNull() ?: 0.0
-                    val p = priceText.toDoubleOrNull() ?: 0.0
-                    val q = quantityText.toDoubleOrNull() ?: 0.0
+                    val clean = NumericInputGrouping.sanitizeDecimalInput(newAmt, maxDecimals = 2)
+                    amountText = clean
+                    val amt = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
+                    val p = FinancialMathUtils.parseDecimalInput(priceText) ?: 0.0
+                    val q = FinancialMathUtils.parseDecimalInput(quantityText) ?: 0.0
                     if (p > 0.0 && amt > 0.0) {
                         val calculatedQty = amt / p
                         quantityText =
@@ -708,8 +718,9 @@ fun RecordTradeScreen(
                     }
                 },
                 label = "Total Amount (${formatter.currencySymbol})",
-                placeholder = "e.g. 10000",
+                placeholder = "e.g. 10,000",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -717,10 +728,14 @@ fun RecordTradeScreen(
             if (mode == TradeEntryMode.COMPLETED_SWING) {
                 MoneyManagerTextField(
                     value = exitPriceText,
-                    onValueChange = { exitPriceText = it },
+                    onValueChange = {
+                        exitPriceText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                    },
                     label = "Exit / Selling Price per Share",
-                    placeholder = "e.g. 1020.00",
+                    placeholder = "e.g. 1,020.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

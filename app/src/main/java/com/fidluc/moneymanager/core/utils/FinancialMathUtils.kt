@@ -1,6 +1,6 @@
 package com.fidluc.moneymanager.core.utils
 
-import java.text.DecimalFormat
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import kotlin.math.pow
 import kotlin.math.round
 
@@ -9,10 +9,6 @@ import kotlin.math.round
  * Enforces zero-drift rounding and financial percentage arithmetic.
  */
 object FinancialMathUtils {
-
-    private val currencyFormatThreadLocal = object : ThreadLocal<DecimalFormat>() {
-        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.00")
-    }
 
     /**
      * Standard round-half-up utility to prevent IEEE 754 floating-point precision drifts.
@@ -28,6 +24,24 @@ object FinancialMathUtils {
      */
     fun roundFiat(value: Double): Double = roundTo(value, 2)
 
+    private val EUROPEAN_DECIMAL_REGEX = Regex("""^-?\d+,\d{1,2}$""")
+
+    /**
+     * Parses a user-entered numeric string handling grouping commas (e.g. "1,500", "1,00,000.50")
+     * and single European decimal commas (e.g. "300,50").
+     * Returns null for blank, malformed, or non-finite inputs (NaN / Infinity).
+     */
+    fun parseDecimalInput(input: String): Double? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return null
+        val cleaned = when {
+            ',' in trimmed && '.' in trimmed -> trimmed.replace(",", "")
+            EUROPEAN_DECIMAL_REGEX.matches(trimmed) -> trimmed.replace(',', '.')
+            else -> trimmed.replace(",", "")
+        }
+        return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
+
     /**
      * Formats a numeric value for editable text inputs without grouping separators or locale commas.
      * Returns an integer string for whole values and up to 2 decimals otherwise.
@@ -42,13 +56,19 @@ object FinancialMathUtils {
     }
 
     /**
-     * Formats a financial amount with grouping separators and 2 decimal places.
-     * Uses a thread-local DecimalFormat to eliminate lock contention on hot calculation paths.
+     * Formats a financial amount with grouping separators and 2 decimal places using
+     * [NumericInputGrouping]'s lock-free, stack-scoped `StringBuilder` engine.
      */
-    fun formatCurrency(amount: Double): String {
+    fun formatCurrency(
+        amount: Double,
+        scaleSystem: NumberScaleSystem = NumberScaleSystem.INTERNATIONAL
+    ): String {
         val rounded = roundTo(amount, 2)
-        val formatter = currencyFormatThreadLocal.get() ?: DecimalFormat("#,##0.00")
-        return formatter.format(rounded)
+        return NumericInputGrouping.formatGroupedAmount(
+            amount = rounded,
+            scaleSystem = scaleSystem,
+            decimals = 2
+        )
     }
 
     /**

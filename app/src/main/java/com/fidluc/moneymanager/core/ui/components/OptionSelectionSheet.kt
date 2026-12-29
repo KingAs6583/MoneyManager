@@ -80,7 +80,11 @@ fun <T> OptionSelectionSheet(
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                items(options, key = { it.value?.toString() ?: it.title }) { item ->
+                items(
+                    items = options,
+                    key = { it.value?.toString() ?: it.title },
+                    contentType = { "selection_option" }
+                ) { item ->
                     val isSelected = item.value == selectedOption
                     Surface(
                         onClick = {

@@ -140,10 +140,13 @@ class CategoryDetailViewModelTest : BaseDatabaseTest() {
     @Test
     fun periodAndMonthNavigation_coerceFutureOffsetToZero() = runTest {
         viewModel.stepMonth(5)
-        assertEquals(0, viewModel.monthOffset.value)
+        assertEquals(0, viewModel.summaryUiState.first { !it.isLoading }.monthOffset)
 
         viewModel.stepMonth(-2)
-        assertEquals(-2, viewModel.monthOffset.value)
+        assertEquals(
+            -2,
+            viewModel.summaryUiState.first { !it.isLoading && it.monthOffset == -2 }.monthOffset
+        )
 
         viewModel.setSelectedPeriod(CategoryPeriodScope.THIS_FISCAL_YEAR)
         assertEquals(CategoryPeriodScope.THIS_FISCAL_YEAR, viewModel.selectedPeriod.value)

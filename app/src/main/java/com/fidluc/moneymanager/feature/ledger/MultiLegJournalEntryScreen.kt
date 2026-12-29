@@ -70,10 +70,12 @@ import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
@@ -532,7 +534,14 @@ private fun JournalLegRowCard(
             ) {
                 OutlinedTextField(
                     value = leg.amountText,
-                    onValueChange = onAmountChange,
+                    onValueChange = { raw ->
+                        onAmountChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                raw,
+                                maxDecimals = 2
+                            )
+                        )
+                    },
                     label = { Text("Amount") },
                     prefix = {
                         Text(
@@ -548,6 +557,7 @@ private fun JournalLegRowCard(
                         keyboardType = KeyboardType.Decimal,
                         imeAction = ImeAction.Next
                     ),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -663,7 +673,11 @@ private fun AccountPickerSheet(
                                     .padding(top = 12.dp, bottom = 4.dp, start = 4.dp)
                             )
                         }
-                        items(groupItems, key = { it.id }) { account ->
+                        items(
+                            items = groupItems,
+                            key = { it.id },
+                            contentType = { "account_option" }
+                        ) { account ->
                             val isSelected = account.id == selectedAccountId
                             Row(
                                 modifier = Modifier

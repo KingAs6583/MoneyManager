@@ -34,7 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -113,6 +115,7 @@ internal fun RecordTradeChargesCard(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HorizontalDivider(color = DividerDefaults.color.copy(alpha = 0.5f))
+                    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -120,19 +123,35 @@ internal fun RecordTradeChargesCard(
                     ) {
                         MoneyManagerTextField(
                             value = customBrokerageText,
-                            onValueChange = onBrokerageChange,
+                            onValueChange = {
+                                onBrokerageChange(
+                                    NumericInputGrouping.sanitizeDecimalInput(
+                                        it,
+                                        maxDecimals = 2
+                                    )
+                                )
+                            },
                             label = "Brokerage",
                             placeholder = "0.00",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = currencyVisualTransformation,
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         MoneyManagerTextField(
                             value = customSttText,
-                            onValueChange = onSttChange,
+                            onValueChange = {
+                                onSttChange(
+                                    NumericInputGrouping.sanitizeDecimalInput(
+                                        it,
+                                        maxDecimals = 2
+                                    )
+                                )
+                            },
                             label = "STT",
                             placeholder = "0.00",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = currencyVisualTransformation,
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -144,19 +163,35 @@ internal fun RecordTradeChargesCard(
                     ) {
                         MoneyManagerTextField(
                             value = customStampDutyText,
-                            onValueChange = onStampDutyChange,
+                            onValueChange = {
+                                onStampDutyChange(
+                                    NumericInputGrouping.sanitizeDecimalInput(
+                                        it,
+                                        maxDecimals = 2
+                                    )
+                                )
+                            },
                             label = "Stamp Duty",
                             placeholder = "0.00",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = currencyVisualTransformation,
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         MoneyManagerTextField(
                             value = customExchangeText,
-                            onValueChange = onExchangeChange,
+                            onValueChange = {
+                                onExchangeChange(
+                                    NumericInputGrouping.sanitizeDecimalInput(
+                                        it,
+                                        maxDecimals = 2
+                                    )
+                                )
+                            },
                             label = "Exchange + SEBI",
                             placeholder = "0.00",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = currencyVisualTransformation,
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -168,19 +203,35 @@ internal fun RecordTradeChargesCard(
                     ) {
                         MoneyManagerTextField(
                             value = customGstText,
-                            onValueChange = onGstChange,
+                            onValueChange = {
+                                onGstChange(
+                                    NumericInputGrouping.sanitizeDecimalInput(
+                                        it,
+                                        maxDecimals = 2
+                                    )
+                                )
+                            },
                             label = "GST (18%)",
                             placeholder = "0.00",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = currencyVisualTransformation,
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         MoneyManagerTextField(
                             value = customDpChargesText,
-                            onValueChange = onDpChargesChange,
+                            onValueChange = {
+                                onDpChargesChange(
+                                    NumericInputGrouping.sanitizeDecimalInput(
+                                        it,
+                                        maxDecimals = 2
+                                    )
+                                )
+                            },
                             label = "DP Charges",
                             placeholder = "0.00",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = currencyVisualTransformation,
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )

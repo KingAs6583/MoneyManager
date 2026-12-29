@@ -81,19 +81,26 @@ class TransactionDetailViewModel(
         }
     }
 
+    private val envelopesFlow = combine(
+        envelopeRepository.observeActiveEnvelopes(),
+        envelopeRepository.observeArchivedEnvelopes()
+    ) { active, archived -> active + archived }
+
+    @Suppress("UNCHECKED_CAST")
     val uiState: StateFlow<TransactionDetailUiState> = combine(
-        combine(
-            transactionFlow,
-            importBatchFlow
-        ) { tx, batch -> tx to batch },
+        transactionFlow,
+        importBatchFlow,
         accountRepository.observeAllAccountsIncludingArchived(),
         envelopeRepository.observeEnvelopeTransactionsForJournal(journalId),
-        combine(
-            envelopeRepository.observeActiveEnvelopes(),
-            envelopeRepository.observeArchivedEnvelopes()
-        ) { active, archived -> active + archived },
+        envelopesFlow,
         transactionRepository.observeLinkedChildTransactions(journalId)
-    ) { (tx, batch), accounts, envTxs, envelopes, childTxs ->
+    ) { args: Array<Any?> ->
+        val tx = args[0] as JournalWithLegs?
+        val batch = args[1] as ImportBatchEntity?
+        val accounts = args[2] as List<AccountEntity>
+        val envTxs = args[3] as List<EnvelopeTransactionEntity>
+        val envelopes = args[4] as List<EnvelopeEntity>
+        val childTxs = args[5] as List<JournalWithLegs>
         val accountMap = accounts.associateBy { it.id }
         val activeAccounts = accounts.filter { it.isActive && !it.isInternalSecurityAccount() }
         val expenseCategories = activeAccounts.filter { it.type == AccountType.EXPENSE }

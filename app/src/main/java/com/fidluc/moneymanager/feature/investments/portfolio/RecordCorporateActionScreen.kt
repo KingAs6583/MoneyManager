@@ -45,7 +45,9 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -339,11 +341,16 @@ fun RecordCorporateActionScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
+                    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                     OutlinedTextField(
                         value = grossDividendInput,
-                        onValueChange = { grossDividendInput = it },
+                        onValueChange = {
+                            grossDividendInput =
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        },
                         label = { Text("Gross Dividend (${formatter.currencySymbol}) *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -352,9 +359,13 @@ fun RecordCorporateActionScreen(
 
                     OutlinedTextField(
                         value = tdsInput,
-                        onValueChange = { tdsInput = it },
+                        onValueChange = {
+                            tdsInput =
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        },
                         label = { Text("TDS / Tax (${formatter.currencySymbol})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

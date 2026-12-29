@@ -25,9 +25,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -169,10 +171,13 @@ internal fun CapitalizedAssetDepreciationSection(
 
     MoneyManagerTextField(
         value = salvageText,
-        onValueChange = onSalvageChange,
+        onValueChange = {
+            onSalvageChange(NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2))
+        },
         label = "Salvage / Scrap Value (${formatter.currencySymbol}) (Optional)",
         placeholder = "e.g. 0",
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        visualTransformation = rememberCurrencyVisualTransformation(),
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )

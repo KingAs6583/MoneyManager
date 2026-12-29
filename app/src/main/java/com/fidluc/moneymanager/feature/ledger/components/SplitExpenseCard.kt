@@ -36,14 +36,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlin.math.abs
-
-private val SPLIT_AMOUNT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
 
 enum class SplitMode {
     EQUAL,
@@ -103,7 +103,9 @@ fun computeSplitShares(
 
         SplitMode.EXACT -> {
             val friendShares = participants.map { p ->
-                val share = FinancialMathUtils.roundFiat(p.exactShareText.toDoubleOrNull() ?: 0.0)
+                val share = FinancialMathUtils.roundFiat(
+                    FinancialMathUtils.parseDecimalInput(p.exactShareText) ?: 0.0
+                )
                 p.name to share
             }
             val friendsSum = FinancialMathUtils.roundFiat(friendShares.sumOf { it.second })
@@ -304,16 +306,18 @@ fun SplitExpenseCard(
                                     OutlinedTextField(
                                         value = participant.exactShareText,
                                         onValueChange = { next ->
-                                            if (next.isEmpty() || next.matches(SPLIT_AMOUNT_REGEX)) {
-                                                onParticipantExactShareChange(
-                                                    participant.name,
-                                                    next
+                                            onParticipantExactShareChange(
+                                                participant.name,
+                                                NumericInputGrouping.sanitizeDecimalInput(
+                                                    next,
+                                                    maxDecimals = 2
                                                 )
-                                            }
+                                            )
                                         },
                                         placeholder = { Text("0.00") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = rememberCurrencyVisualTransformation(),
                                         modifier = Modifier.widthIn(min = 104.dp, max = 140.dp)
                                     )
                                 }

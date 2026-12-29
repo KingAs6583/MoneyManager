@@ -185,7 +185,11 @@ fun EditImportedRuleSheet(
                     .fillMaxWidth()
                     .heightIn(max = 220.dp)
             ) {
-                items(activeList, key = { it.id }) { acc ->
+                items(
+                    items = activeList,
+                    key = { it.id },
+                    contentType = { "account_option" }
+                ) { acc ->
                     val isSelected = acc.id == selectedCategoryId
                     Row(
                         modifier = Modifier

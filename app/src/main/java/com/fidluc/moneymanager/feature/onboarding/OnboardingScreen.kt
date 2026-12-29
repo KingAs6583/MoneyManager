@@ -68,9 +68,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.security.BiometricStatus
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.icons.Envelope
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.safeNavigationBarsPadding
 import com.fidluc.moneymanager.core.utils.safeStatusBarPadding
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -92,10 +95,10 @@ data class OnboardingStep(
  * Returns null for negative, non-finite (NaN/Infinity), or unparseable values.
  */
 internal fun parseOptionalOpeningBalance(raw: String): Double? {
-    val cleaned = raw.replace(",", "").replace("_", "").trim()
+    val cleaned = raw.replace("_", "").trim()
     if (cleaned.isEmpty()) return 0.0
-    val value = cleaned.toDoubleOrNull() ?: return null
-    if (!value.isFinite() || value < 0.0) return null
+    val value = FinancialMathUtils.parseDecimalInput(cleaned) ?: return null
+    if (value < 0.0) return null
     return if (value == 0.0) 0.0 else value
 }
 
@@ -453,6 +456,14 @@ private fun QuickSetupContent(
                 }
             }
 
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
+            val updateOpeningBalanceInput: (String) -> String = { input ->
+                val isSanitizable = input.all {
+                    it in '0'..'9' || it == '.' || it == ',' || it == '_' || it.isWhitespace()
+                }
+                if (isSanitizable) NumericInputGrouping.sanitizeDecimalInput(input, maxDecimals = 2)
+                else input
+            }
             // Primary Bank Account
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -474,7 +485,7 @@ private fun QuickSetupContent(
                 OutlinedTextField(
                     value = bankBalanceText,
                     onValueChange = {
-                        bankBalanceText = it
+                        bankBalanceText = updateOpeningBalanceInput(it)
                         bankBalanceError = null
                     },
                     label = { Text("Opening Bank Balance") },
@@ -484,6 +495,7 @@ private fun QuickSetupContent(
                     supportingText = bankBalanceError?.let { err -> { Text(err) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -500,7 +512,7 @@ private fun QuickSetupContent(
                 OutlinedTextField(
                     value = cashBalanceText,
                     onValueChange = {
-                        cashBalanceText = it
+                        cashBalanceText = updateOpeningBalanceInput(it)
                         cashBalanceError = null
                     },
                     label = { Text("Physical Cash Amount") },
@@ -510,6 +522,7 @@ private fun QuickSetupContent(
                     supportingText = cashBalanceError?.let { err -> { Text(err) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )

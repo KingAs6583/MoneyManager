@@ -38,7 +38,9 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -261,15 +263,20 @@ fun LiquidateFixedIncomeScreen(
                 }
             }
 
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
             MoneyManagerTextField(
                 value = settlementAmountText,
-                onValueChange = { settlementAmountText = it },
+                onValueChange = {
+                    settlementAmountText =
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                },
                 label = if (isEarlyBreak) {
                     "Net Bank Proceeds (${formatter.currencySymbol})"
                 } else {
                     "Final Settlement Proceeds (${formatter.currencySymbol})"
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = currencyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -277,11 +284,15 @@ fun LiquidateFixedIncomeScreen(
             if (isEarlyBreak) {
                 MoneyManagerTextField(
                     value = penaltyAmountText,
-                    onValueChange = { penaltyAmountText = it },
+                    onValueChange = {
+                        penaltyAmountText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    },
                     label = "Premature Break Penalty / Charges (${formatter.currencySymbol}, optional)",
                     placeholder = "e.g. 500",
                     isError = penaltyError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

@@ -13,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import kotlin.math.round
 
 /**
@@ -177,7 +179,11 @@ fun CalculatorBottomSheet(
     onApply: (evaluated: Double, expression: String) -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
-    var expression by remember { mutableStateOf(initialExpression) }
+    val scaleSystem = LocalFinancialPrivacyFormatter.current.numberScaleSystem
+    val sanitizedInitial = remember(initialExpression) {
+        if (',' in initialExpression) initialExpression.replace(",", "") else initialExpression
+    }
+    var expression by remember { mutableStateOf(sanitizedInitial) }
     val unclosedBrackets by remember(expression) {
         derivedStateOf { MathExpressionEvaluator.getUnclosedBracketCount(expression) }
     }
@@ -207,22 +213,20 @@ fun CalculatorBottomSheet(
             expression = expression,
             onExpressionChange = { expression = it },
             onSaveTransaction = {
-                val finalEval = finalEvalAmount ?: expression.toDoubleOrNull() ?: 0.0
+                val finalEval = finalEvalAmount
+                    ?: FinancialMathUtils.parseDecimalInput(expression)
+                    ?: 0.0
                 onApply(finalEval, expression)
             },
             showPreviewDisplay = true,
             actionButtonText = if (finalEvalAmount != null && finalEvalAmount != 0.0 && unclosedBrackets == 0) {
                 val formattedActionAmount = if (finalEvalAmount < 0.0) {
                     "-$currencySymbol${
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(
-                            -finalEvalAmount
-                        )
+                        FinancialMathUtils.formatCurrency(-finalEvalAmount, scaleSystem)
                     }"
                 } else {
                     "$currencySymbol${
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(
-                            finalEvalAmount
-                        )
+                        FinancialMathUtils.formatCurrency(finalEvalAmount, scaleSystem)
                     }"
                 }
                 "Apply $formattedActionAmount"

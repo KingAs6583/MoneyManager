@@ -6,12 +6,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
+import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.RecurrenceFrequency
@@ -19,6 +21,7 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -60,30 +63,55 @@ class CreateRecurringTransactionViewModel(
     private val _isSaving = MutableStateFlow(false)
     private val _isSaved = MutableStateFlow(false)
 
-    private data class RecurringEditFlags(
-        val rule: RecurringTransactionEntity?,
-        val isSaving: Boolean,
-        val isSaved: Boolean
-    )
-
+    @Suppress("UNCHECKED_CAST")
     val uiState: StateFlow<CreateRecurringUiState> = combine(
         accountRepo.observeAllActiveAccounts(),
         envelopeRepo.observeActiveEnvelopes(),
-        debtLoanRepo?.observeDebtsByType(DebtType.FORMAL_LOAN) ?: flowOf(emptyList()),
+        debtLoanRepo?.observeDebtsByType(DebtType.FORMAL_LOAN)
+            ?: flowOf(emptyList<DebtLoanEntity>()),
         _existingLinkedLoan,
-        combine(_existingRule, _isSaving, _isSaved) { rule, saving, saved ->
-            RecurringEditFlags(rule, saving, saved)
-        }
-    ) { accounts, envelopes, formalLoans, existingLinkedLoan, (existingRule, isSaving, isSaved) ->
-        val assetAccounts =
-            accounts.filter { it.type == AccountType.ASSET && !it.isInternalSecurityAccount() }
-        val creditCardAccounts = accounts.filter {
-            it.type == AccountType.LIABILITY && it.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD
-        }
-        val expenseAccounts = accounts.filter { it.type == AccountType.EXPENSE }
-        val incomeAccounts = accounts.filter { it.type == AccountType.INCOME }
-        val categoryAccounts = accounts.filter {
-            it.type == AccountType.EXPENSE || it.type == AccountType.INCOME
+        _existingRule,
+        _isSaving,
+        _isSaved
+    ) { args: Array<Any?> ->
+        val accounts = args[0] as List<AccountEntity>
+        val envelopes = args[1] as List<EnvelopeEntity>
+        val formalLoans = args[2] as List<DebtLoanEntity>
+        val existingLinkedLoan = args[3] as DebtLoanEntity?
+        val existingRule = args[4] as RecurringTransactionEntity?
+        val isSaving = args[5] as Boolean
+        val isSaved = args[6] as Boolean
+
+        val assetAccounts = ArrayList<AccountEntity>()
+        val creditCardAccounts = ArrayList<AccountEntity>()
+        val expenseAccounts = ArrayList<AccountEntity>()
+        val incomeAccounts = ArrayList<AccountEntity>()
+        val categoryAccounts = ArrayList<AccountEntity>()
+        for (i in accounts.indices) {
+            val acc = accounts[i]
+            when (acc.type) {
+                AccountType.ASSET -> {
+                    if (!acc.isInternalSecurityAccount()) assetAccounts.add(acc)
+                }
+
+                AccountType.LIABILITY -> {
+                    if (acc.subType == AccountSubType.CREDIT_CARD) {
+                        creditCardAccounts.add(acc)
+                    }
+                }
+
+                AccountType.EXPENSE -> {
+                    expenseAccounts.add(acc)
+                    categoryAccounts.add(acc)
+                }
+
+                AccountType.INCOME -> {
+                    incomeAccounts.add(acc)
+                    categoryAccounts.add(acc)
+                }
+
+                else -> {}
+            }
         }
         CreateRecurringUiState(
             assetAccounts = assetAccounts,
@@ -137,7 +165,7 @@ class CreateRecurringTransactionViewModel(
             _errorChannel.trySend("Title cannot be blank")
             return
         }
-        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
         if (!amount.isFinite() || !roundedAmount.isFinite() || roundedAmount <= 0.0) {
             _errorChannel.trySend("Amount must be greater than zero")
             return
@@ -197,6 +225,8 @@ class CreateRecurringTransactionViewModel(
                     )
                 }
                 _isSaved.value = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _errorChannel.trySend(e.message ?: "Failed to save recurring rule")
             } finally {

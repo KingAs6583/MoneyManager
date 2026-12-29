@@ -35,7 +35,7 @@ internal fun submitAddTransaction(
 ) {
     if (isSubmitting) return
 
-    val finalAmount = amountText.toDoubleOrNull()
+    val finalAmount = FinancialMathUtils.parseDecimalInput(amountText)
     if (finalAmount == null || !finalAmount.isFinite() || finalAmount <= 0.0) {
         coroutineScope.launch {
             snackbarHostState.showSnackbar("Please enter a valid amount greater than 0")
@@ -264,7 +264,10 @@ internal fun resolveAppliedTemplate(
     activeTaxProfile: TaxProfileModel?
 ): AppliedTemplateResult {
     var updatedAmountText = currentAmountText
-    if (currentAmountText.isBlank() || currentAmountText == "0" || currentAmountText.toDoubleOrNull() == null) {
+    if (currentAmountText.isBlank() || currentAmountText == "0" || FinancialMathUtils.parseDecimalInput(
+            currentAmountText
+        ) == null
+    ) {
         if (template.amount > 0.0) {
             updatedAmountText = if (template.amount % 1.0 == 0.0) {
                 template.amount.toLong().toString()
@@ -292,7 +295,7 @@ internal fun resolveAppliedTemplate(
     var updatedTaxAmount = currentTaxAmount
     var updatedShowAdditionalDetails = currentShowAdditionalDetails
     if ((template.hasTax || template.inheritTaxFromProfile) && effectiveRate > 0.0) {
-        val baseAmt = updatedAmountText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+        val baseAmt = FinancialMathUtils.parseDecimalInput(updatedAmountText)?.takeIf { it > 0.0 }
             ?: template.amount
         if (baseAmt.isFinite() && baseAmt > 0.0) {
             val isIncomeTemplate = template.transactionType.equals("INCOME", ignoreCase = true)

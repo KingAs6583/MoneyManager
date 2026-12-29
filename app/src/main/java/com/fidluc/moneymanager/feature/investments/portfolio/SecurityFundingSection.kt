@@ -32,7 +32,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -237,19 +239,36 @@ internal fun SecurityFundingSection(
 
                 if (!isOpeningBalance) {
                     if (!isFixedIncome) {
+                        val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MoneyManagerTextField(
                                 value = brokerageFeeText,
-                                onValueChange = onBrokerageFeeChange,
+                                onValueChange = {
+                                    onBrokerageFeeChange(
+                                        NumericInputGrouping.sanitizeDecimalInput(
+                                            it,
+                                            maxDecimals = 2
+                                        )
+                                    )
+                                },
                                 label = "Brokerage Fee (${formatter.currencySymbol})",
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                visualTransformation = currencyVisualTransformation,
                                 modifier = Modifier.weight(1f)
                             )
                             MoneyManagerTextField(
                                 value = taxesText,
-                                onValueChange = onTaxesChange,
+                                onValueChange = {
+                                    onTaxesChange(
+                                        NumericInputGrouping.sanitizeDecimalInput(
+                                            it,
+                                            maxDecimals = 2
+                                        )
+                                    )
+                                },
                                 label = "STT & Taxes (${formatter.currencySymbol})",
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                visualTransformation = currencyVisualTransformation,
                                 modifier = Modifier.weight(1f)
                             )
                         }

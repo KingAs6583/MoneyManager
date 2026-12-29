@@ -23,7 +23,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
@@ -155,17 +158,23 @@ internal fun CapitalizedAssetFinancingSection(
                         MoneyManagerTextField(
                             value = downPaymentText,
                             onValueChange = { newVal ->
-                                onDownPaymentChange(newVal)
-                                val dp = newVal.toDoubleOrNull()
-                                val tot = (costText.toDoubleOrNull() ?: 0.0) +
-                                        (frictionalText.toDoubleOrNull() ?: 0.0)
+                                val clean = NumericInputGrouping.sanitizeDecimalInput(
+                                    newVal,
+                                    maxDecimals = 2
+                                )
+                                onDownPaymentChange(clean)
+                                val dp = FinancialMathUtils.parseDecimalInput(clean)
+                                val tot = (FinancialMathUtils.parseDecimalInput(costText) ?: 0.0) +
+                                        (FinancialMathUtils.parseDecimalInput(frictionalText)
+                                            ?: 0.0)
                                 if (dp != null && tot >= dp) {
                                     onFinancedChange(String.format(Locale.US, "%.2f", tot - dp))
                                 }
                             },
                             label = "Down Payment Amount (${formatter.currencySymbol})",
-                            placeholder = "e.g. 50000",
+                            placeholder = "e.g. 50,000",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = rememberCurrencyVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -207,17 +216,23 @@ internal fun CapitalizedAssetFinancingSection(
                         MoneyManagerTextField(
                             value = financedText,
                             onValueChange = { newVal ->
-                                onFinancedChange(newVal)
-                                val fin = newVal.toDoubleOrNull()
-                                val tot = (costText.toDoubleOrNull() ?: 0.0) +
-                                        (frictionalText.toDoubleOrNull() ?: 0.0)
+                                val clean = NumericInputGrouping.sanitizeDecimalInput(
+                                    newVal,
+                                    maxDecimals = 2
+                                )
+                                onFinancedChange(clean)
+                                val fin = FinancialMathUtils.parseDecimalInput(clean)
+                                val tot = (FinancialMathUtils.parseDecimalInput(costText) ?: 0.0) +
+                                        (FinancialMathUtils.parseDecimalInput(frictionalText)
+                                            ?: 0.0)
                                 if (fin != null && tot >= fin) {
                                     onDownPaymentChange(String.format(Locale.US, "%.2f", tot - fin))
                                 }
                             },
                             label = "Financed / Loan Principal (${formatter.currencySymbol})",
-                            placeholder = "e.g. 150000",
+                            placeholder = "e.g. 1,50,000",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = rememberCurrencyVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         val (tot, discrepancy) = remember(
@@ -248,9 +263,17 @@ internal fun CapitalizedAssetFinancingSection(
 
                 MoneyManagerTextField(
                     value = frictionalText,
-                    onValueChange = onFrictionalChange,
+                    onValueChange = {
+                        onFrictionalChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                it,
+                                maxDecimals = 2
+                            )
+                        )
+                    },
                     label = "Frictional Costs: GST / Registration / Delivery (${formatter.currencySymbol}) (Optional)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
             }

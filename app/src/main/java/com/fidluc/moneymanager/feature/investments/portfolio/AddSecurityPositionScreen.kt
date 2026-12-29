@@ -33,6 +33,7 @@ import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
@@ -209,20 +210,20 @@ fun AddSecurityPositionScreen(
         selectedPayoutBankAccountId,
         selectedBrokerAccountId
     ) {
-        val price = buyPriceText.toDoubleOrNull()
-        val qty = quantityText.toDoubleOrNull()
+        val price = FinancialMathUtils.parseDecimalInput(buyPriceText)
+        val qty = FinancialMathUtils.parseDecimalInput(quantityText)
         val rateValid = !isFixedIncome || interestRateText.isBlank() ||
-                (interestRateText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
+                (FinancialMathUtils.parseDecimalInput(interestRateText)?.let { it >= 0.0 } == true)
         val tenureValid = !isFixedIncome || tenureMonthsText.isBlank() ||
                 (tenureMonthsText.trim().toIntOrNull()?.let { it > 0 } == true)
         val faceValueValid = !isBond || faceValueText.isBlank() ||
-                (faceValueText.toDoubleOrNull()?.let {
-                    it.isFinite() && (it > 0.0 || (isEditMode && it == 0.0 && editingPosition.faceValue == 0.0))
+                (FinancialMathUtils.parseDecimalInput(faceValueText)?.let {
+                    it > 0.0 || (isEditMode && it == 0.0 && editingPosition.faceValue == 0.0)
                 } == true)
         val feeValid = isOpeningBalance || isFixedIncome || brokerageFeeText.isBlank() ||
-                (brokerageFeeText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
+                (FinancialMathUtils.parseDecimalInput(brokerageFeeText)?.let { it >= 0.0 } == true)
         val taxValid = isOpeningBalance || isFixedIncome || taxesText.isBlank() ||
-                (taxesText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
+                (FinancialMathUtils.parseDecimalInput(taxesText)?.let { it >= 0.0 } == true)
         if (isEditMode && isFixedIncome) {
             symbol.isNotBlank() && rateValid && tenureValid && faceValueValid
         } else if (isFixedDeposit) {
@@ -387,7 +388,8 @@ fun AddSecurityPositionScreen(
                 onClick = {
                     val rate =
                         if (!isFixedIncome || interestRateText.isBlank()) 0.0
-                        else (interestRateText.toDoubleOrNull() ?: return@Button)
+                        else (FinancialMathUtils.parseDecimalInput(interestRateText)
+                            ?: return@Button)
                     val tenureMonths =
                         if (!isFixedIncome || tenureMonthsText.isBlank()) 12
                         else (tenureMonthsText.trim().toIntOrNull()?.takeIf { it > 0 }
@@ -398,11 +400,11 @@ fun AddSecurityPositionScreen(
                     }.timeInMillis
                     val fees =
                         if (isOpeningBalance || isFixedIncome || brokerageFeeText.isBlank()) 0.0
-                        else (brokerageFeeText.toDoubleOrNull()
-                            ?.takeIf { it.isFinite() && it >= 0.0 } ?: return@Button)
+                        else (FinancialMathUtils.parseDecimalInput(brokerageFeeText)
+                            ?.takeIf { it >= 0.0 } ?: return@Button)
                     val taxes =
                         if (isOpeningBalance || isFixedIncome || taxesText.isBlank()) 0.0
-                        else (taxesText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                        else (FinancialMathUtils.parseDecimalInput(taxesText)?.takeIf { it >= 0.0 }
                             ?: return@Button)
 
                     if (editingPosition != null) {
@@ -412,7 +414,8 @@ fun AddSecurityPositionScreen(
                             maturityDate
                         }
                         val faceVal =
-                            faceValueText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                            FinancialMathUtils.parseDecimalInput(faceValueText)
+                                ?.takeIf { it >= 0.0 }
                                 ?: editingPosition.faceValue
                         if (symbol.isNotBlank()) {
                             onUpdateFixedIncome(
@@ -435,7 +438,8 @@ fun AddSecurityPositionScreen(
                     when {
                         isFixedDeposit -> {
                             val principal =
-                                buyPriceText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                                FinancialMathUtils.parseDecimalInput(buyPriceText)
+                                    ?.takeIf { it > 0.0 }
                                     ?: return@Button
                             val fdFundingAccountId =
                                 if (isOpeningBalance) null else (selectedPayoutBankAccountId
@@ -465,11 +469,13 @@ fun AddSecurityPositionScreen(
                         }
 
                         isBond -> {
-                            val faceVal = faceValueText.toDoubleOrNull() ?: 1000.0
-                            val bondQty = quantityText.toDoubleOrNull() ?: 1.0
-                            val buyP = buyPriceText.toDoubleOrNull() ?: faceVal
+                            val faceVal =
+                                FinancialMathUtils.parseDecimalInput(faceValueText) ?: 1000.0
+                            val bondQty = FinancialMathUtils.parseDecimalInput(quantityText) ?: 1.0
+                            val buyP = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: faceVal
                             val currP =
-                                currentPriceText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: buyP
+                                FinancialMathUtils.parseDecimalInput(currentPriceText)
+                                    ?.takeIf { it > 0.0 } ?: buyP
                             if (symbol.isNotBlank() && bondQty > 0.0 && buyP > 0.0) {
                                 onConfirm(
                                     symbol,
@@ -495,10 +501,11 @@ fun AddSecurityPositionScreen(
                         }
 
                         else -> {
-                            val qty = quantityText.toDoubleOrNull() ?: 0.0
-                            val buyP = buyPriceText.toDoubleOrNull() ?: 0.0
+                            val qty = FinancialMathUtils.parseDecimalInput(quantityText) ?: 0.0
+                            val buyP = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: 0.0
                             val currP =
-                                currentPriceText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: buyP
+                                FinancialMathUtils.parseDecimalInput(currentPriceText)
+                                    ?.takeIf { it > 0.0 } ?: buyP
                             if (symbol.isNotBlank() && qty > 0.0 && buyP > 0.0) {
                                 onConfirm(
                                     symbol,

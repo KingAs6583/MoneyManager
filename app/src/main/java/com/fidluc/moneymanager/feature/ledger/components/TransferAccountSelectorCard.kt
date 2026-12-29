@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -22,12 +23,16 @@ fun TransferAccountSelectorCard(
     onToAccountSelected: (Long) -> Unit,
     onAddNewAccountClick: (field: String) -> Unit
 ) {
-    val selectedToAccount = transferAccounts.find { it.id == selectedToAccountId }
+    val selectedToAccount = remember(transferAccounts, selectedToAccountId) {
+        transferAccounts.find { it.id == selectedToAccountId }
+    }
     val isCardBillPayment = selectedToAccount?.subType == AccountSubType.CREDIT_CARD
-    val fromAccounts = if (isCardBillPayment) {
-        transferAccounts.filter { it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH }
-    } else {
-        transferAccounts
+    val fromAccounts = remember(transferAccounts, isCardBillPayment) {
+        if (isCardBillPayment) {
+            transferAccounts.filter { it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH }
+        } else {
+            transferAccounts
+        }
     }
     Column(
         modifier = modifier.fillMaxWidth(),

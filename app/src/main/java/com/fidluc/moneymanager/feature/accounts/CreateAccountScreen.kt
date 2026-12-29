@@ -45,14 +45,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.CalculatorBottomSheet
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.icons.Calculate
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -299,30 +304,62 @@ fun CreateAccountScreen(
             }
 
             // Opening Balance (available on both creation and edit)
+            var showOpeningBalanceCalc by remember { mutableStateOf(false) }
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
             MoneyManagerTextField(
                 value = initialBalanceText,
-                onValueChange = { initialBalanceText = it },
+                onValueChange = {
+                    initialBalanceText =
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                },
                 label = if (accountId != null) "Opening Balance (${formatter.currencySymbol})" else "Initial Opening Balance (${formatter.currencySymbol})",
                 placeholder = "0.00",
                 trailingIcon = {
-                    InfoIconButton(
-                        topic = HelpTopic.OPENING_BALANCE,
-                        compact = true
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { showOpeningBalanceCalc = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Calculate,
+                                contentDescription = "Open Calculator",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        InfoIconButton(
+                            topic = HelpTopic.OPENING_BALANCE,
+                            compact = true
+                        )
+                    }
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = currencyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (showOpeningBalanceCalc) {
+                CalculatorBottomSheet(
+                    initialExpression = initialBalanceText,
+                    currencySymbol = formatter.currencySymbol,
+                    onDismiss = { showOpeningBalanceCalc = false },
+                    onApply = { evaluated, _ ->
+                        if (evaluated.isFinite() && evaluated >= 0.0) {
+                            initialBalanceText = FinancialMathUtils.formatEditableAmount(evaluated)
+                        }
+                        showOpeningBalanceCalc = false
+                    }
+                )
+            }
 
             // Credit Card Metadata Fields
             if (selectedTypeOption.subType == AccountSubType.CREDIT_CARD) {
                 MoneyManagerTextField(
                     value = creditLimitText,
-                    onValueChange = { creditLimitText = it },
+                    onValueChange = {
+                        creditLimitText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    },
                     label = "Credit Card Limit (${formatter.currencySymbol})",
-                    placeholder = "100000.00",
+                    placeholder = "100,000.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

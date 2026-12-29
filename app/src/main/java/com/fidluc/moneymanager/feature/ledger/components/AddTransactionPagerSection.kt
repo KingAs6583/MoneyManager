@@ -309,7 +309,8 @@ internal fun AddTransactionPagerSection(
                             splitMode = splitMode,
                             onSplitModeChange = onSplitModeChange,
                             totalBillAmount = FinancialMathUtils.roundFiat(
-                                (amountText.toDoubleOrNull() ?: 0.0) + taxAmount + frictionalCost
+                                (FinancialMathUtils.parseDecimalInput(amountText)
+                                    ?: 0.0) + taxAmount + frictionalCost
                             ),
                             participants = splitParticipants,
                             onParticipantExactShareChange = onParticipantExactShareChange,
