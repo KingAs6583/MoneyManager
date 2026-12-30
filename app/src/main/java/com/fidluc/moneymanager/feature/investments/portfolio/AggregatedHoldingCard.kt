@@ -225,7 +225,7 @@ fun AggregatedHoldingCard(
                 } else {
                     val formattedPnl = when {
                         isNeutral -> formatter.formatOverview(0.0)
-                        isPositive -> "+" + formatter.formatOverview(holding.unrealizedPnl)
+                        isPositive -> formatter.formatSignedOverview(holding.unrealizedPnl)
                         else -> formatter.formatOverview(holding.unrealizedPnl)
                     }
                     "$formattedPnl ($returnPctStr)"

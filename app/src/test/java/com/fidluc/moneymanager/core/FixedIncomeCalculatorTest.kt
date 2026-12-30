@@ -79,4 +79,30 @@ class FixedIncomeCalculatorTest {
         )
         assertEquals(4000.0, accrued, 1.0)
     }
+
+    @Test
+    fun calculators_nonFiniteInputs_returnZeroSafely() {
+        assertEquals(0.0, FixedIncomeCalculator.calculateFDMaturityAmount(Double.NaN, 7.0, 12), 0.0)
+        assertEquals(
+            1000.0,
+            FixedIncomeCalculator.calculateFDMaturityAmount(1000.0, Double.POSITIVE_INFINITY, 12),
+            0.0
+        )
+        assertEquals(
+            0.0,
+            FixedIncomeCalculator.calculateAccruedInterest(1000.0, Double.NaN, 0L, 1000L),
+            0.0
+        )
+        assertEquals(
+            0.0,
+            FixedIncomeCalculator.calculateSimpleAccruedInterest(
+                Double.POSITIVE_INFINITY,
+                7.0,
+                0L,
+                1000L
+            ),
+            0.0
+        )
+        assertEquals(0.0, FixedIncomeCalculator.calculateBondCoupon(10000.0, Double.NaN), 0.0)
+    }
 }

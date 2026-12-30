@@ -209,7 +209,8 @@ fun TradingHistoryScreen(
                         }
                         items(
                             items = auxiliaryState.brokerageAccounts,
-                            key = { "broker_${it.id}" }
+                            key = { "broker_${it.id}" },
+                            contentType = { "broker_filter_chip" }
                         ) { broker ->
                             FilterChip(
                                 selected = selectedBrokerId == broker.id,

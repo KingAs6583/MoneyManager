@@ -127,7 +127,7 @@ fun PortfolioHeroCard(
                         } else 0.0
                         val pnlText = when {
                             isNeutral -> formatter.formatOverview(0.0)
-                            isPositive -> "+" + formatter.formatOverview(displayPnl)
+                            isPositive -> formatter.formatSignedOverview(displayPnl)
                             else -> formatter.formatOverview(displayPnl)
                         }
                         val pctText = if (abs(returnPct) <= 0.005) {
@@ -355,7 +355,7 @@ fun PortfolioHeroCard(
                         Text(
                             text = when {
                                 isNeutral -> formatter.formatOverview(0.0)
-                                isProf -> "+" + formatter.formatOverview(metrics.tradingNetPnl)
+                                isProf -> formatter.formatSignedOverview(metrics.tradingNetPnl)
                                 else -> formatter.formatOverview(metrics.tradingNetPnl)
                             },
                             style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
@@ -447,7 +447,7 @@ fun PortfolioHeroCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "-${formatter.formatOverview(metrics.tradingChargesPaid)}",
+                            text = formatter.formatNegativeOverview(metrics.tradingChargesPaid),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             color = finColors.expense,

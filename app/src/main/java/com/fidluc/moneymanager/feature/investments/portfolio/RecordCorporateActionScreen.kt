@@ -47,6 +47,7 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -95,16 +96,17 @@ fun RecordCorporateActionScreen(
 
     var notesInput by remember { mutableStateOf("") }
 
-    val grossAmount = grossDividendInput.toDoubleOrNull() ?: 0.0
-    val tdsAmount = if (tdsInput.isBlank()) 0.0 else tdsInput.toDoubleOrNull() ?: Double.NaN
+    val grossAmount = FinancialMathUtils.parseDecimalInput(grossDividendInput) ?: 0.0
+    val tdsAmount = if (tdsInput.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(tdsInput)
+        ?: Double.NaN
     val netCashReceived = if (grossAmount.isFinite() && tdsAmount.isFinite()) {
         (grossAmount - tdsAmount).coerceAtLeast(0.0)
     } else {
         0.0
     }
 
-    val ratioNum = ratioNumeratorInput.toDoubleOrNull() ?: 0.0
-    val ratioDen = ratioDenominatorInput.toDoubleOrNull() ?: 0.0
+    val ratioNum = FinancialMathUtils.parseDecimalInput(ratioNumeratorInput) ?: 0.0
+    val ratioDen = FinancialMathUtils.parseDecimalInput(ratioDenominatorInput) ?: 0.0
 
     val displayedQuantity = selectedBrokerId?.let { brokerQuantities[it] } ?: currentQuantity
 

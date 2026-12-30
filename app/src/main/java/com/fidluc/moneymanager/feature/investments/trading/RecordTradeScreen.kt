@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
@@ -48,13 +47,11 @@ import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
-import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
-import com.fidluc.moneymanager.core.utils.NumericInputGrouping
-import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -67,29 +64,12 @@ import com.fidluc.moneymanager.feature.investments.trading.components.RecordTrad
 import com.fidluc.moneymanager.feature.investments.trading.components.TradeEntryMode
 import com.fidluc.moneymanager.feature.investments.trading.components.TradeVoidConfirmationSheet
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 /**
  * Dedicated full-screen destination for executing and journaling stock, ETF, mutual fund,
  * and swing trades with institutional statutory charges computation (STT, stamp duty, GST).
  * Eliminates soft-keyboard jitter, prevents accidental dismissals, and avoids text-wrapping.
  */
-private data class ParsedTradeInputs(
-    val qty: Double,
-    val entryPrice: Double,
-    val exitPrice: Double
-)
-
-private data class ParsedTradeCharges(
-    val brokerage: Double,
-    val stt: Double,
-    val stampDuty: Double,
-    val exchange: Double,
-    val gst: Double,
-    val dpCharges: Double,
-    val total: Double
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordTradeScreen(
@@ -153,30 +133,25 @@ fun RecordTradeScreen(
         }
     }
 
+    val prefillHolding = if (!isNewScripMode) selectedHolding else null
     var symbol by remember(initialSymbol) {
-        mutableStateOf(if (!isNewScripMode && selectedHolding != null) selectedHolding!!.symbol else initialSymbol)
+        mutableStateOf(prefillHolding?.symbol ?: initialSymbol)
     }
     var companyName by remember(initialCompanyName) {
-        mutableStateOf(if (!isNewScripMode && selectedHolding != null) selectedHolding!!.name else initialCompanyName)
+        mutableStateOf(prefillHolding?.name ?: initialCompanyName)
     }
     var assetType by remember(initialAssetType) {
-        mutableStateOf(if (!isNewScripMode && selectedHolding != null) selectedHolding!!.assetType else initialAssetType)
+        mutableStateOf(prefillHolding?.assetType ?: initialAssetType)
     }
     var priceText by remember(initialPrice) {
         mutableStateOf(
             when {
-                initialPrice != null && initialPrice > 0.0 -> String.format(
-                    Locale.US,
-                    "%.2f",
+                initialPrice != null && initialPrice > 0.0 -> TradeQuantityMath.formatPrice(
                     initialPrice
                 )
 
-                !isNewScripMode && selectedHolding != null && selectedHolding!!.currentPrice > 0.0 -> String.format(
-                    Locale.US,
-                    "%.2f",
-                    selectedHolding!!.currentPrice
-                )
-
+                prefillHolding != null && prefillHolding.currentPrice > 0.0 ->
+                    TradeQuantityMath.formatPrice(prefillHolding.currentPrice)
                 else -> ""
             }
         )
@@ -187,11 +162,7 @@ fun RecordTradeScreen(
     var notes by remember { mutableStateOf("") }
 
     val parsedInputs = remember(quantityText, priceText, exitPriceText) {
-        ParsedTradeInputs(
-            qty = quantityText.toDoubleOrNull() ?: 0.0,
-            entryPrice = priceText.toDoubleOrNull() ?: 0.0,
-            exitPrice = exitPriceText.toDoubleOrNull() ?: 0.0
-        )
+        parseTradeInputs(quantityText, priceText, exitPriceText)
     }
     val qty = parsedInputs.qty
     val entryPrice = parsedInputs.entryPrice
@@ -225,7 +196,7 @@ fun RecordTradeScreen(
                 companyName = matched.name
                 assetType = matched.assetType
                 if (priceText.isBlank() && matched.currentPrice > 0.0) {
-                    priceText = String.format(Locale.US, "%.2f", matched.currentPrice)
+                    priceText = formatFixed(matched.currentPrice, 2)
                 }
             }
             hasInitializedFromHoldings = true
@@ -246,12 +217,8 @@ fun RecordTradeScreen(
             trade.tradeType == TradeType.SELL -> TradeEntryMode.SELL_HOLDING
             else -> TradeEntryMode.BUY_HOLDING
         }
-        val formattedQty = if (trade.quantity % 1.0 == 0.0) {
-            trade.quantity.toLong().toString()
-        } else {
-            trade.quantity.toString()
-        }
-        val formattedPrice = String.format(Locale.US, "%.2f", trade.entryPrice)
+        val formattedQty = TradeQuantityMath.formatQuantity(trade.quantity)
+        val formattedPrice = TradeQuantityMath.formatPrice(trade.entryPrice)
         mode = resolvedMode
         isNewScripMode = true
         selectedBrokerId = trade.accountId
@@ -261,16 +228,20 @@ fun RecordTradeScreen(
         assetType = trade.assetType
         quantityText = formattedQty
         priceText = formattedPrice
-        amountText = String.format(Locale.US, "%.2f", trade.quantity * trade.entryPrice)
+        amountText = TradeQuantityMath.formatTotal(trade.quantity, trade.entryPrice)
         notes = trade.notes
-        customBrokerageText = String.format(Locale.US, "%.2f", trade.brokerageFee)
-        customSttText = String.format(Locale.US, "%.2f", trade.stt)
-        customStampDutyText = String.format(Locale.US, "%.2f", trade.stampDuty)
-        customExchangeText = String.format(Locale.US, "%.2f", trade.exchangeTurnoverFee)
-        customGstText = String.format(Locale.US, "%.2f", trade.gst)
-        customDpChargesText = String.format(Locale.US, "%.2f", trade.dpCharges)
+        customBrokerageText = formatFixed(trade.brokerageFee, 2)
+        customSttText = formatFixed(trade.stt, 2)
+        customStampDutyText = formatFixed(trade.stampDuty, 2)
+        customExchangeText = formatFixed(trade.exchangeTurnoverFee, 2)
+        customGstText = formatFixed(trade.gst, 2)
+        customDpChargesText = formatFixed(trade.dpCharges, 2)
         prefilledEditChargeSignature =
-            "${resolvedMode.name}|${formattedQty.toDoubleOrNull() ?: 0.0}|${formattedPrice.toDoubleOrNull() ?: 0.0}|0.0"
+            "${resolvedMode.name}|${FinancialMathUtils.parseDecimalInput(formattedQty) ?: 0.0}|${
+                FinancialMathUtils.parseDecimalInput(
+                    formattedPrice
+                ) ?: 0.0
+            }|0.0"
     }
 
     // Live auto calculator for fees (wait until user edits inputs when editing an existing trade)
@@ -282,47 +253,13 @@ fun RecordTradeScreen(
             }
             preserveInitialEditCharges = false
         }
-        val breakdown = when (mode) {
-            TradeEntryMode.BUY_HOLDING -> TradingChargesCalculator.calculateLegCharges(
-                qty,
-                entryPrice,
-                TradeType.BUY,
-                IntentTag.LONG_TERM
-            )
-
-            TradeEntryMode.SELL_HOLDING -> TradingChargesCalculator.calculateLegCharges(
-                qty,
-                entryPrice,
-                TradeType.SELL,
-                IntentTag.LONG_TERM
-            )
-
-            TradeEntryMode.OPEN_SWING -> TradingChargesCalculator.calculateLegCharges(
-                qty,
-                entryPrice,
-                TradeType.BUY,
-                IntentTag.TRADING
-            )
-
-            TradeEntryMode.COMPLETED_SWING -> {
-                val roundTrip =
-                    TradingChargesCalculator.calculateSwingRoundTrip(qty, entryPrice, exitPrice)
-                roundTrip.entryCharges.copy(
-                    brokerageFee = roundTrip.entryCharges.brokerageFee + roundTrip.exitCharges.brokerageFee,
-                    stt = roundTrip.entryCharges.stt + roundTrip.exitCharges.stt,
-                    exchangeTurnoverFee = roundTrip.entryCharges.exchangeTurnoverFee + roundTrip.exitCharges.exchangeTurnoverFee,
-                    gst = roundTrip.entryCharges.gst + roundTrip.exitCharges.gst,
-                    totalCharges = roundTrip.totalCharges
-                )
-            }
-        }
-        customBrokerageText = String.format(Locale.US, "%.2f", breakdown.brokerageFee)
-        customSttText = String.format(Locale.US, "%.2f", breakdown.stt)
-        customStampDutyText = String.format(Locale.US, "%.2f", breakdown.stampDuty)
-        customExchangeText =
-            String.format(Locale.US, "%.2f", breakdown.exchangeTurnoverFee + breakdown.sebiFee)
-        customGstText = String.format(Locale.US, "%.2f", breakdown.gst)
-        customDpChargesText = String.format(Locale.US, "%.2f", breakdown.dpCharges)
+        val breakdown = calculateTradeChargesBreakdown(mode, qty, entryPrice, exitPrice)
+        customBrokerageText = formatFixed(breakdown.brokerageFee, 2)
+        customSttText = formatFixed(breakdown.stt, 2)
+        customStampDutyText = formatFixed(breakdown.stampDuty, 2)
+        customExchangeText = formatFixed(breakdown.exchangeTurnoverFee + breakdown.sebiFee, 2)
+        customGstText = formatFixed(breakdown.gst, 2)
+        customDpChargesText = formatFixed(breakdown.dpCharges, 2)
     }
 
     val parsedCharges = remember(
@@ -333,23 +270,13 @@ fun RecordTradeScreen(
         customGstText,
         customDpChargesText
     ) {
-        val parseFee: (String) -> Double = { raw ->
-            if (raw.isBlank()) 0.0 else raw.trim().toDoubleOrNull() ?: Double.NaN
-        }
-        val brok = parseFee(customBrokerageText)
-        val stt = parseFee(customSttText)
-        val stamp = parseFee(customStampDutyText)
-        val exch = parseFee(customExchangeText)
-        val gst = parseFee(customGstText)
-        val dp = parseFee(customDpChargesText)
-        ParsedTradeCharges(
-            brokerage = brok,
-            stt = stt,
-            stampDuty = stamp,
-            exchange = exch,
-            gst = gst,
-            dpCharges = dp,
-            total = brok + stt + stamp + exch + gst + dp
+        parseTradeCharges(
+            brokerageText = customBrokerageText,
+            sttText = customSttText,
+            stampDutyText = customStampDutyText,
+            exchangeText = customExchangeText,
+            gstText = customGstText,
+            dpChargesText = customDpChargesText
         )
     }
     val finalBrokerage = parsedCharges.brokerage
@@ -510,7 +437,7 @@ fun RecordTradeScreen(
                                     companyName = h.name
                                     assetType = h.assetType
                                     if (h.currentPrice > 0.0) {
-                                        priceText = String.format(Locale.US, "%.2f", h.currentPrice)
+                                        priceText = formatFixed(h.currentPrice, 2)
                                     }
                                 }
                             },
@@ -653,93 +580,19 @@ fun RecordTradeScreen(
                 }
             }
 
-            // 6. Quantity & Execution Price (Side-by-side)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val currencyVisualTransformation = rememberCurrencyVisualTransformation()
-                MoneyManagerTextField(
-                    value = quantityText,
-                    onValueChange = { newQty ->
-                        val clean =
-                            NumericInputGrouping.sanitizeDecimalInput(newQty, maxDecimals = 4)
-                        quantityText = clean
-                        val q = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
-                        val p = FinancialMathUtils.parseDecimalInput(priceText) ?: 0.0
-                        if (p > 0.0 && q > 0.0) {
-                            amountText = String.format(Locale.US, "%.2f", q * p)
-                        }
-                    },
-                    label = "Quantity",
-                    placeholder = "e.g. 50",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    visualTransformation = currencyVisualTransformation,
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                MoneyManagerTextField(
-                    value = priceText,
-                    onValueChange = { newP ->
-                        val clean = NumericInputGrouping.sanitizeDecimalInput(newP, maxDecimals = 4)
-                        priceText = clean
-                        val p = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
-                        val q = FinancialMathUtils.parseDecimalInput(quantityText) ?: 0.0
-                        if (p > 0.0 && q > 0.0) {
-                            amountText = String.format(Locale.US, "%.2f", q * p)
-                        }
-                    },
-                    label = if (mode == TradeEntryMode.SELL_HOLDING) "Sell Price per Share" else "Price per Share",
-                    placeholder = "e.g. 950.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    visualTransformation = currencyVisualTransformation,
-                    singleLine = true,
-                    modifier = Modifier.weight(1.2f)
-                )
-            }
-
-            // 7. Total Amount (Bidirectional sync)
-            MoneyManagerTextField(
-                value = amountText,
-                onValueChange = { newAmt ->
-                    val clean = NumericInputGrouping.sanitizeDecimalInput(newAmt, maxDecimals = 2)
-                    amountText = clean
-                    val amt = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
-                    val p = FinancialMathUtils.parseDecimalInput(priceText) ?: 0.0
-                    val q = FinancialMathUtils.parseDecimalInput(quantityText) ?: 0.0
-                    if (p > 0.0 && amt > 0.0) {
-                        val calculatedQty = amt / p
-                        quantityText =
-                            if (calculatedQty % 1.0 == 0.0) calculatedQty.toLong().toString()
-                            else String.format(Locale.US, "%.4f", calculatedQty).trimEnd('0')
-                                .trimEnd('.')
-                    } else if (q > 0.0 && amt > 0.0) {
-                        priceText = String.format(Locale.US, "%.2f", amt / q)
-                    }
-                },
-                label = "Total Amount (${formatter.currencySymbol})",
-                placeholder = "e.g. 10,000",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                visualTransformation = rememberCurrencyVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+            // 6–7. Quantity, Execution Price, Total Amount & Swing Exit Price
+            RecordTradeQuantityAndAmountFields(
+                mode = mode,
+                currencySymbol = formatter.currencySymbol,
+                quantityText = quantityText,
+                onQuantityChange = { quantityText = it },
+                priceText = priceText,
+                onPriceChange = { priceText = it },
+                amountText = amountText,
+                onAmountChange = { amountText = it },
+                exitPriceText = exitPriceText,
+                onExitPriceChange = { exitPriceText = it }
             )
-
-            if (mode == TradeEntryMode.COMPLETED_SWING) {
-                MoneyManagerTextField(
-                    value = exitPriceText,
-                    onValueChange = {
-                        exitPriceText =
-                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
-                    },
-                    label = "Exit / Selling Price per Share",
-                    placeholder = "e.g. 1,020.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    visualTransformation = rememberCurrencyVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
 
             // 8. Auto-Calculated Taxes & Fees Card (Expandable)
             RecordTradeChargesCard(
@@ -781,12 +634,7 @@ fun RecordTradeScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             // 11. Submit Button
-            val chargesValid = finalBrokerage.isFinite() && finalBrokerage >= 0.0 &&
-                    finalStt.isFinite() && finalStt >= 0.0 &&
-                    finalStampDuty.isFinite() && finalStampDuty >= 0.0 &&
-                    finalExchange.isFinite() && finalExchange >= 0.0 &&
-                    finalGst.isFinite() && finalGst >= 0.0 &&
-                    finalDpCharges.isFinite() && finalDpCharges >= 0.0
+            val chargesValid = parsedCharges.allValid
             val isFormValid = symbol.isNotBlank() &&
                     qty.isFinite() && qty > 0.0 &&
                     entryPrice.isFinite() && entryPrice > 0.0 &&
@@ -893,16 +741,10 @@ fun RecordTradeScreen(
                 companyName = h.name
                 assetType = h.assetType
                 if (h.currentPrice > 0.0) {
-                    priceText = String.format(Locale.US, "%.2f", h.currentPrice)
+                    priceText = TradeQuantityMath.formatPrice(h.currentPrice)
                 }
-                val amt = amountText.toDoubleOrNull() ?: 0.0
-                if (amt > 0.0 && h.currentPrice > 0.0) {
-                    val calculatedQty = amt / h.currentPrice
-                    quantityText =
-                        if (calculatedQty % 1.0 == 0.0) calculatedQty.toLong().toString()
-                        else String.format(Locale.US, "%.4f", calculatedQty)
-                            .trimEnd('0').trimEnd('.')
-                }
+                TradeQuantityMath.computeQtyFromTotalAndPrice(amountText, h.currentPrice)
+                    ?.let { quantityText = it }
                 showHoldingPickerSheet = false
             },
             onDismiss = { showHoldingPickerSheet = false }

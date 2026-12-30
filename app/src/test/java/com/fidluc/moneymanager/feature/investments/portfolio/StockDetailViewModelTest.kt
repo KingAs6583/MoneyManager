@@ -163,4 +163,28 @@ class StockDetailViewModelTest : BaseDatabaseTest() {
         // Unrealized = 10 * (1600 - 1500) = 1000; Total = 1000 + 280 + 200 = 1480
         assertEquals(1_480.0, state.totalReturn, 0.001)
     }
+
+    @Test
+    fun convertToSwingTrade_filtersStrictlyBySymbolAndAssetType() = runTest {
+        investmentDao.insertPosition(
+            InvestmentPositionEntity(
+                accountId = brokerId,
+                symbol = "INFY",
+                name = "Infosys Token",
+                assetType = "CRYPTO",
+                quantity = 2.0,
+                averageBuyPrice = 1_500.0,
+                currentPrice = 1_600.0,
+                intentTag = IntentTag.LONG_TERM
+            )
+        )
+        viewModel.uiState.first { it.holding?.assetType == "EQUITY" }
+
+        assertTrue(viewModel.convertToSwingTrade())
+        viewModel.convertedToSwingEvent.first()
+
+        val remaining = investmentDao.getPositionsBySymbol("INFY")
+        assertEquals(1, remaining.size)
+        assertEquals("CRYPTO", remaining.first().assetType)
+    }
 }

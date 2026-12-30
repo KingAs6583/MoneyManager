@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments
 
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Domain delegate handling capitalized asset registration, updates, disposal,
@@ -36,11 +36,11 @@ internal class InvestmentsAssetDelegate(
     private val coroutineScope: CoroutineScope,
     private val onMessage: (String) -> Unit
 ) {
-    private val isRegisterInFlight = AtomicBoolean(false)
-    private val isUpdateAssetInFlight = AtomicBoolean(false)
-    private val isMarketRateInFlight = AtomicBoolean(false)
-    private val disposalInFlight = AtomicBoolean(false)
-    private val depreciationInFlight = AtomicBoolean(false)
+    private val registerGuard = SingleFlightGuard()
+    private val updateAssetGuard = SingleFlightGuard()
+    private val marketRateGuard = SingleFlightGuard()
+    private val disposalGuard = SingleFlightGuard()
+    private val depreciationGuard = SingleFlightGuard()
 
     private val _isSubmittingAsset = MutableStateFlow(false)
     val isSubmittingAsset: StateFlow<Boolean> = _isSubmittingAsset.asStateFlow()
@@ -84,7 +84,7 @@ internal class InvestmentsAssetDelegate(
         purchaseDate: Long = System.currentTimeMillis(),
         onSuccess: () -> Unit = {}
     ) {
-        if (!isRegisterInFlight.compareAndSet(false, true)) return
+        if (!registerGuard.tryAcquire()) return
         _isSubmittingAsset.value = true
         coroutineScope.launch {
             try {
@@ -136,7 +136,7 @@ internal class InvestmentsAssetDelegate(
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to register asset")
             } finally {
-                isRegisterInFlight.set(false)
+                registerGuard.release()
                 _isSubmittingAsset.value = false
             }
         }
@@ -176,7 +176,7 @@ internal class InvestmentsAssetDelegate(
         opportunityCostRate: Double? = null,
         onSuccess: (() -> Unit)? = null
     ) {
-        if (!isUpdateAssetInFlight.compareAndSet(false, true)) return
+        if (!updateAssetGuard.tryAcquire()) return
         _isSubmittingAsset.value = true
         coroutineScope.launch {
             try {
@@ -235,7 +235,7 @@ internal class InvestmentsAssetDelegate(
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update asset")
             } finally {
-                isUpdateAssetInFlight.set(false)
+                updateAssetGuard.release()
                 _isSubmittingAsset.value = false
             }
         }
@@ -250,7 +250,7 @@ internal class InvestmentsAssetDelegate(
             onMessage("Market rate must be greater than zero.")
             return
         }
-        if (!isMarketRateInFlight.compareAndSet(false, true)) return
+        if (!marketRateGuard.tryAcquire()) return
         _isUpdatingMarketRate.value = true
         coroutineScope.launch {
             try {
@@ -262,7 +262,7 @@ internal class InvestmentsAssetDelegate(
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update market rate")
             } finally {
-                isMarketRateInFlight.set(false)
+                marketRateGuard.release()
                 _isUpdatingMarketRate.value = false
             }
         }
@@ -277,7 +277,7 @@ internal class InvestmentsAssetDelegate(
         notes: String = "",
         onSuccess: () -> Unit = {}
     ) {
-        if (!disposalInFlight.compareAndSet(false, true)) return
+        if (!disposalGuard.tryAcquire()) return
         _isDisposingAsset.value = true
         coroutineScope.launch {
             try {
@@ -296,14 +296,14 @@ internal class InvestmentsAssetDelegate(
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record disposal")
             } finally {
-                disposalInFlight.set(false)
+                disposalGuard.release()
                 _isDisposingAsset.value = false
             }
         }
     }
 
     fun approveDepreciation(schedule: DepreciationScheduleEntity) {
-        if (!depreciationInFlight.compareAndSet(false, true)) return
+        if (!depreciationGuard.tryAcquire()) return
         _isPostingDepreciation.value = true
         coroutineScope.launch {
             try {
@@ -322,14 +322,14 @@ internal class InvestmentsAssetDelegate(
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to post depreciation")
             } finally {
-                depreciationInFlight.set(false)
+                depreciationGuard.release()
                 _isPostingDepreciation.value = false
             }
         }
     }
 
     fun approveAllPendingDepreciation(schedules: List<DepreciationScheduleEntity>) {
-        if (!depreciationInFlight.compareAndSet(false, true)) return
+        if (!depreciationGuard.tryAcquire()) return
         _isPostingDepreciation.value = true
         coroutineScope.launch {
             try {
@@ -354,7 +354,7 @@ internal class InvestmentsAssetDelegate(
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to post all depreciation periods")
             } finally {
-                depreciationInFlight.set(false)
+                depreciationGuard.release()
                 _isPostingDepreciation.value = false
             }
         }

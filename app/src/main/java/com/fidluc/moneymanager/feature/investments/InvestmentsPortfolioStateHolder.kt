@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.feature.investments.trading.PortfolioTradingDelegate
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -293,7 +294,7 @@ internal class InvestmentsPortfolioStateHolder(
                 assetAccounts = aux.assetAccounts.toImmutableList(),
                 envelopes = aux.envelopes.toImmutableList(),
                 physicalAssets = aux.physicalAssets.toImmutableList(),
-                brokerBalances = aux.brokerBalances
+                brokerBalances = aux.brokerBalances.toImmutableMap()
             )
         }.flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000L), InvestmentsAuxiliaryUiState())

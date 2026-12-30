@@ -273,9 +273,9 @@ internal fun EditHoldingBottomSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (validationError != null) {
+                validationError?.let { errorMsg ->
                     Text(
-                        text = validationError!!,
+                        text = errorMsg,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -297,7 +297,8 @@ internal fun EditHoldingBottomSheet(
                         val curr = if (trimmedLtp.isEmpty()) {
                             holding.currentPrice
                         } else {
-                            trimmedLtp.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                            FinancialMathUtils.parseDecimalInput(trimmedLtp)
+                                ?.takeIf { it.isFinite() && it >= 0.0 }
                         }
                         if (curr == null) {
                             validationError = "Current price must be a valid non-negative number."
@@ -310,7 +311,7 @@ internal fun EditHoldingBottomSheet(
                             if (trimmedAvg.isEmpty()) {
                                 null
                             } else {
-                                val parsedAvg = trimmedAvg.toDoubleOrNull()
+                                val parsedAvg = FinancialMathUtils.parseDecimalInput(trimmedAvg)
                                     ?.takeIf { it.isFinite() && it >= 0.0 }
                                 if (parsedAvg == null) {
                                     validationError =

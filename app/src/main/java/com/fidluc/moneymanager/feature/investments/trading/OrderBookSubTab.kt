@@ -135,7 +135,7 @@ internal fun LazyListScope.orderBookSubTabItems(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "-${formatter.formatOverview(metrics.tradingChargesPaid)}",
+                            text = formatter.formatNegativeOverview(metrics.tradingChargesPaid),
                             style = MaterialTheme.financialTypography.medium,
                             fontWeight = FontWeight.Bold,
                             color = finColors.expense

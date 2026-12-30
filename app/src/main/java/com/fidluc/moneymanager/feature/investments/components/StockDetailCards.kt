@@ -65,7 +65,7 @@ internal fun StockHeroCard(
     }
     val pnlText = when {
         isNeutral -> formatter.formatOverview(0.0)
-        isPositive -> "+" + formatter.formatOverview(pnl)
+        isPositive -> formatter.formatSignedOverview(pnl)
         else -> formatter.formatOverview(pnl)
     }
 
@@ -141,15 +141,13 @@ internal fun StockHeroCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 val parts = buildList {
                     if (abs(realizedPnl) > 0.005) {
-                        val sign = if (realizedPnl > 0.0) "+" else ""
-                        add("Realized: $sign${formatter.formatOverview(realizedPnl)}")
+                        add("Realized: ${formatter.formatSignedOverview(realizedPnl)}")
                     }
                     if (totalDividends > 0.005) {
-                        add("Dividends: +${formatter.formatOverview(totalDividends)}")
+                        add("Dividends: ${formatter.formatSignedOverview(totalDividends)}")
                     }
-                    val totalSign = if (totalReturn > 0.005) "+" else ""
                     val totalVal = if (abs(totalReturn) <= 0.005) 0.0 else totalReturn
-                    add("Total Return: $totalSign${formatter.formatOverview(totalVal)}")
+                    add("Total Return: ${formatter.formatSignedOverview(totalVal)}")
                 }
                 Text(
                     text = parts.joinToString(" • "),
@@ -362,7 +360,7 @@ internal fun CorporateActionCard(
             if (isDividend && action.cashAmount > 0.0) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "+${formatter.formatOverview(action.cashAmount)}",
+                    text = formatter.formatSignedOverview(action.cashAmount),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = finColors.income,

@@ -31,11 +31,10 @@ import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransfor
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
-import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.feature.investments.trading.TradeQuantityMath
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 @Composable
 internal fun SecurityHeaderInputsSection(
@@ -100,7 +99,11 @@ internal fun SecurityHeaderInputsSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(assetTypes, key = { it }) { type ->
+            items(
+                items = assetTypes,
+                key = { it },
+                contentType = { "asset_type_chip" }
+            ) { type ->
                 FilterChip(
                     selected = type == selectedAssetType,
                     onClick = { onSelectAssetType(type) },
@@ -203,11 +206,7 @@ internal fun SecurityEquityFieldsSection(
             onValueChange = { newQty ->
                 val clean = NumericInputGrouping.sanitizeDecimalInput(newQty, maxDecimals = 4)
                 onQuantityChange(clean)
-                val q = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
-                val p = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: 0.0
-                if (p > 0.0 && q > 0.0) {
-                    onAmountChange(String.format(Locale.US, "%.2f", q * p))
-                }
+                TradeQuantityMath.computeTotalFromInputs(clean, buyPriceText)?.let(onAmountChange)
             },
             label = "Quantity",
             placeholder = "e.g. 50",
@@ -221,19 +220,8 @@ internal fun SecurityEquityFieldsSection(
             onValueChange = { newAmt ->
                 val clean = NumericInputGrouping.sanitizeDecimalInput(newAmt, maxDecimals = 2)
                 onAmountChange(clean)
-                val amt = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
-                val p = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: 0.0
-                if (p > 0.0 && amt > 0.0) {
-                    val calculatedQty = amt / p
-                    onQuantityChange(
-                        if (calculatedQty % 1.0 == 0.0) {
-                            calculatedQty.toLong().toString()
-                        } else {
-                            String.format(Locale.US, "%.4f", calculatedQty).trimEnd('0')
-                                .trimEnd('.')
-                        }
-                    )
-                }
+                TradeQuantityMath.computeQtyFromTotalAndPrice(clean, buyPriceText)
+                    ?.let(onQuantityChange)
             },
             label = "Total Invested (${formatter.currencySymbol})",
             placeholder = "e.g. 25,000",
@@ -250,11 +238,7 @@ internal fun SecurityEquityFieldsSection(
             onValueChange = { newBuyP ->
                 val clean = NumericInputGrouping.sanitizeDecimalInput(newBuyP, maxDecimals = 4)
                 onBuyPriceChange(clean)
-                val p = FinancialMathUtils.parseDecimalInput(clean) ?: 0.0
-                val q = FinancialMathUtils.parseDecimalInput(quantityText) ?: 0.0
-                if (p > 0.0 && q > 0.0) {
-                    onAmountChange(String.format(Locale.US, "%.2f", q * p))
-                }
+                TradeQuantityMath.computeTotalFromInputs(quantityText, clean)?.let(onAmountChange)
             },
             label = "Buy Price (${formatter.currencySymbol})",
             placeholder = "e.g. 500.00",

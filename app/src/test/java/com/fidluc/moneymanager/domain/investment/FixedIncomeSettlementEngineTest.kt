@@ -124,4 +124,24 @@ class FixedIncomeSettlementEngineTest : BaseDatabaseTest() {
                 legs.find { it.entryType == EntryType.CREDIT && it.amount == 100000.0 }
             assertNotNull(creditHolding)
         }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun liquidateFixedIncomePosition_rejectsNaNSettlement() = runTest(testDispatcher) {
+        engine.liquidateFixedIncomePosition(
+            positionId = 1L,
+            destinationBankAccountId = bankAccountId,
+            finalSettlementAmount = Double.NaN
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun liquidateFixedIncomePosition_rejectsNegativePenalty() = runTest(testDispatcher) {
+        engine.liquidateFixedIncomePosition(
+            positionId = 1L,
+            destinationBankAccountId = bankAccountId,
+            finalSettlementAmount = 1_000.0,
+            isEarlyBreak = true,
+            penaltyAmount = -10.0
+        )
+    }
 }

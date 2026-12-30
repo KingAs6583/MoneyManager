@@ -58,6 +58,13 @@ class SecurityTradeExecutionEngine(
         faceValue: Double = 0.0,
         payoutBankAccountId: Long? = null
     ): Long = withContext(ioDispatcher) {
+        FinancialMathUtils.requireFinitePositive(quantity, "Quantity")
+        FinancialMathUtils.requireFinitePositive(buyPrice, "Buy price")
+        FinancialMathUtils.requireFiniteNonNegative(currentPrice, "Current price")
+        FinancialMathUtils.requireFiniteNonNegative(brokerageFee, "Brokerage fee")
+        FinancialMathUtils.requireFiniteNonNegative(taxes, "Taxes")
+        FinancialMathUtils.requireFiniteNonNegative(interestRate, "Interest rate")
+        FinancialMathUtils.requireFiniteNonNegative(faceValue, "Face value")
         val sym = symbol.trim().uppercase()
         val effectiveCurrentPrice = if (currentPrice > 0.0) currentPrice else buyPrice
         val existing =
@@ -302,9 +309,13 @@ class SecurityTradeExecutionEngine(
         destinationAccountId: Long,
         saleDate: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
+        FinancialMathUtils.requireFinitePositive(sharesToSell, "Shares to sell")
+        FinancialMathUtils.requireFinitePositive(sellPrice, "Sell price")
+        FinancialMathUtils.requireFiniteNonNegative(brokerageFee, "Brokerage fee")
+        FinancialMathUtils.requireFiniteNonNegative(taxes, "Taxes")
         val pos = investmentDao.getPositionById(positionId)
             ?: throw IllegalArgumentException("Position not found: $positionId")
-        require(sharesToSell > 0.0 && sharesToSell <= pos.quantity) {
+        require(sharesToSell <= pos.quantity) {
             "Invalid shares to sell: $sharesToSell (Held: ${pos.quantity})"
         }
 
@@ -482,6 +493,14 @@ class SecurityTradeExecutionEngine(
         notes: String = "",
         sinkingFundAssetId: Long? = null
     ): Long = withContext(ioDispatcher) {
+        FinancialMathUtils.requireFinitePositive(quantity, "Quantity")
+        FinancialMathUtils.requireFinitePositive(price, "Price")
+        FinancialMathUtils.requireFiniteNonNegative(brokerageFee, "Brokerage fee")
+        FinancialMathUtils.requireFiniteNonNegative(stt, "STT")
+        FinancialMathUtils.requireFiniteNonNegative(stampDuty, "Stamp duty")
+        FinancialMathUtils.requireFiniteNonNegative(exchangeCharges, "Exchange charges")
+        FinancialMathUtils.requireFiniteNonNegative(gst, "GST")
+        FinancialMathUtils.requireFiniteNonNegative(dpCharges, "DP charges")
         val sym = symbol.trim().uppercase()
         val roundedFee = FinancialMathUtils.roundTo(brokerageFee, 2)
         val roundedStt = FinancialMathUtils.roundTo(stt, 2)

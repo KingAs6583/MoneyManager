@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 
@@ -46,7 +47,7 @@ fun UpdateSecurityPriceDialog(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var newPriceInput by remember(holding) { mutableStateOf(holding.currentPrice.toString()) }
-    val parsedPrice = newPriceInput.toDoubleOrNull()
+    val parsedPrice = FinancialMathUtils.parseDecimalInput(newPriceInput)
     val isValid = parsedPrice != null && parsedPrice.isFinite() && parsedPrice > 0.0
 
     MoneyManagerModalBottomSheet(

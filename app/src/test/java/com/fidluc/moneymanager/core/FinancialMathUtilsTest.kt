@@ -5,6 +5,8 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -96,5 +98,37 @@ class FinancialMathUtilsTest {
         assertNull(FinancialMathUtils.parseDecimalInput("Infinity"))
         assertNull(FinancialMathUtils.parseDecimalInput("-Infinity"))
         assertNull(FinancialMathUtils.parseDecimalInput("abc"))
+    }
+
+    @Test
+    fun requireFinitePositive_acceptsPositiveAndRejectsZeroNegativeOrNonFinite() {
+        FinancialMathUtils.requireFinitePositive(0.01, "Quantity")
+        val invalid =
+            listOf(0.0, -0.0, -5.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
+        for (value in invalid) {
+            try {
+                FinancialMathUtils.requireFinitePositive(value, "Quantity")
+                fail("Expected IllegalArgumentException for $value")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message?.contains("Quantity") == true)
+                assertTrue(e.message?.contains("finite positive") == true)
+            }
+        }
+    }
+
+    @Test
+    fun requireFiniteNonNegative_acceptsZeroAndPositiveAndRejectsNegativeOrNonFinite() {
+        FinancialMathUtils.requireFiniteNonNegative(0.0, "Brokerage fee")
+        FinancialMathUtils.requireFiniteNonNegative(20.0, "Brokerage fee")
+        val invalid = listOf(-0.01, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
+        for (value in invalid) {
+            try {
+                FinancialMathUtils.requireFiniteNonNegative(value, "Brokerage fee")
+                fail("Expected IllegalArgumentException for $value")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message?.contains("Brokerage fee") == true)
+                assertTrue(e.message?.contains("finite and non-negative") == true)
+            }
+        }
     }
 }

@@ -1,9 +1,6 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,8 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -387,7 +382,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        val snackbarHostState = remember { SnackbarHostState() }
         val coroutineScope = rememberCoroutineScope()
         var editingPosition by remember(route.editPositionId) {
             mutableStateOf<InvestmentPositionEntity?>(null)
@@ -407,12 +402,12 @@ fun NavGraphBuilder.investmentsNavGraph(
             }
         }
         if (isLoadingEdit) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                androidx.compose.material3.CircularProgressIndicator()
-            }
+            EntityMissingState(
+                title = "Edit Position",
+                message = "",
+                isLoading = true,
+                onNavigateBack = { navController.popBackStack() }
+            )
         } else if (route.editPositionId != null && editingPosition == null) {
             EntityMissingState(
                 title = "Edit Position",
@@ -550,7 +545,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        val snackbarHostState = remember { SnackbarHostState() }
         LaunchedEffect(investmentsViewModel) {
             investmentsViewModel.userMessage.collect { msg ->
                 snackbarHostState.showSnackbar(msg)
@@ -693,7 +688,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             val allAccounts by app.accountRepository.observeAllActiveAccounts()
                 .collectAsStateWithLifecycle(initialValue = emptyList())
             if (matchedPos != null) {
-                val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+                val snackbarHostState = remember { SnackbarHostState() }
                 val payoutBankName = matchedPos.payoutBankAccountId?.let { bankId ->
                     allAccounts.firstOrNull { it.id == bankId }?.name
                 }
@@ -906,6 +901,9 @@ fun NavGraphBuilder.investmentsNavGraph(
             },
             onNavigateToEditBroker = { brokerId ->
                 navController.navigate(AppRoutes.CreateAccountRoute(accountId = brokerId))
+            },
+            onNavigateToContractNote = { tradeId ->
+                navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
             }
         )
     }
@@ -929,7 +927,7 @@ fun NavGraphBuilder.investmentsNavGraph(
                 ?.mapValues { (_, badges) -> badges.sumOf { it.quantity } }
                 .orEmpty()
         }
-        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        val snackbarHostState = remember { SnackbarHostState() }
         var submissionResetKey by remember { mutableIntStateOf(0) }
         LaunchedEffect(stockViewModel) {
             stockViewModel.corporateActionCompletedEvent.collect {
@@ -992,7 +990,12 @@ fun NavGraphBuilder.investmentsNavGraph(
                 }
             )
         } else if (isLoadingTrade) {
-            LoadingContractNoteState(onNavigateBack = { navController.popBackStack() })
+            EntityMissingState(
+                title = "Contract Note",
+                message = "",
+                isLoading = true,
+                onNavigateBack = { navController.popBackStack() }
+            )
         } else {
             EntityMissingState(
                 title = "Contract Note",
@@ -1019,7 +1022,7 @@ fun NavGraphBuilder.investmentsNavGraph(
             )
         )
         val auxiliaryState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
-        val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+        val snackbarHostState = remember { SnackbarHostState() }
         LaunchedEffect(investmentsViewModel) {
             investmentsViewModel.userMessage.collect { msg ->
                 snackbarHostState.showSnackbar(msg)
@@ -1150,7 +1153,7 @@ fun NavGraphBuilder.investmentsNavGraph(
         }
         val pos = loadedPosition
         if (pos != null) {
-            val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+            val snackbarHostState = remember { SnackbarHostState() }
             val payoutBankName = pos.payoutBankAccountId?.let { bankId ->
                 allAccounts.firstOrNull { it.id == bankId }?.name
             }
@@ -1179,30 +1182,6 @@ fun NavGraphBuilder.investmentsNavGraph(
                 onAction = { navController.popBackStack() },
                 onNavigateBack = { navController.popBackStack() }
             )
-        }
-    }
-}
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@androidx.compose.runtime.Composable
-private fun LoadingContractNoteState(onNavigateBack: () -> Unit) {
-    com.fidluc.moneymanager.core.ui.components.AppScreenContainer(
-        topBar = {
-            com.fidluc.moneymanager.core.ui.components.DrilldownTopBar(
-                title = "Contract Note",
-                onNavigateBack = onNavigateBack,
-                showPrivacyToggle = false
-            )
-        },
-        isStandalone = true
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center
-        ) {
-            androidx.compose.material3.CircularProgressIndicator()
         }
     }
 }

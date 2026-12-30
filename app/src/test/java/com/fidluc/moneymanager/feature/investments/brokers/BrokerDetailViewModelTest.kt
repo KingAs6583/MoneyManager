@@ -116,4 +116,18 @@ class BrokerDetailViewModelTest : BaseDatabaseTest() {
         val afterWithdraw = viewModel.summaryUiState.first { it.cashBalance == 15_000.0 }
         assertEquals(15_000.0, afterWithdraw.cashBalance, 0.001)
     }
+
+    @Test
+    fun transferFunds_rejectsNonFiniteAndNegativeAmountsAndDerivesHasMoreLedger() = runTest {
+        viewModel.transferFunds(bankId, Double.NaN, isDeposit = true, notes = "NaN")
+        assertTrue(viewModel.userMessage.first().contains("greater than zero", ignoreCase = true))
+
+        viewModel.transferFunds(bankId, Double.POSITIVE_INFINITY, isDeposit = true, notes = "Inf")
+        assertTrue(viewModel.userMessage.first().contains("greater than zero", ignoreCase = true))
+
+        viewModel.transferFunds(bankId, -500.0, isDeposit = false, notes = "Neg")
+        assertTrue(viewModel.userMessage.first().contains("greater than zero", ignoreCase = true))
+
+        assertEquals(false, viewModel.hasMoreLedger.first())
+    }
 }

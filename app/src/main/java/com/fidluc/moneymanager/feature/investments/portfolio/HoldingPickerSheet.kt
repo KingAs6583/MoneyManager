@@ -110,7 +110,11 @@ internal fun HoldingPickerBottomSheet(
                         .fillMaxWidth()
                         .heightIn(max = 360.dp)
                 ) {
-                    items(filtered, key = { it.symbol }) { h ->
+                    items(
+                        items = filtered,
+                        key = { it.symbol },
+                        contentType = { "holding_picker_row" }
+                    ) { h ->
                         val isSelected = h.symbol.equals(selectedSymbol, ignoreCase = true)
                         Surface(
                             onClick = { onSelect(h) },

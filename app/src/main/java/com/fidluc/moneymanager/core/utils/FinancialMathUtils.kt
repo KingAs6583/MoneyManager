@@ -24,6 +24,24 @@ object FinancialMathUtils {
      */
     fun roundFiat(value: Double): Double = roundTo(value, 2)
 
+    /**
+     * Validates that [value] is finite and strictly greater than 0.0.
+     */
+    fun requireFinitePositive(value: Double, label: String) {
+        require(value.isFinite() && value > 0.0) {
+            "$label must be a finite positive number"
+        }
+    }
+
+    /**
+     * Validates that [value] is finite and greater than or equal to 0.0.
+     */
+    fun requireFiniteNonNegative(value: Double, label: String) {
+        require(value.isFinite() && value >= 0.0) {
+            "$label must be finite and non-negative"
+        }
+    }
+
     private val EUROPEAN_DECIMAL_REGEX = Regex("""^-?\d+,\d{1,2}$""")
 
     /**

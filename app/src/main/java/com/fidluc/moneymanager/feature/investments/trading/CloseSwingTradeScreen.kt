@@ -66,6 +66,7 @@ import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
@@ -127,14 +128,12 @@ fun CloseSwingTradeScreen(
     var gstText by remember { mutableStateOf("0.00") }
     var dpChargesText by remember { mutableStateOf("0.00") }
 
-    val parsedExit = remember(exitPriceText, exitQtyText) {
-        Pair(
-            exitPriceText.toDoubleOrNull() ?: 0.0,
-            exitQtyText.toDoubleOrNull() ?: 0.0
-        )
+    val exitPrice = remember(exitPriceText) {
+        FinancialMathUtils.parseDecimalInput(exitPriceText) ?: 0.0
     }
-    val exitPrice = parsedExit.first
-    val exitQty = parsedExit.second
+    val exitQty = remember(exitQtyText) {
+        FinancialMathUtils.parseDecimalInput(exitQtyText) ?: 0.0
+    }
 
     LaunchedEffect(exitPrice, exitQty, isDeliverySwing) {
         if (exitPrice > 0.0 && exitQty > 0.0) {
@@ -145,24 +144,20 @@ fun CloseSwingTradeScreen(
                 tradeType = TradeType.SELL,
                 intentTag = intent
             )
-            brokerageText = String.format(Locale.US, "%.2f", exitLeg.brokerageFee)
-            sttText = String.format(Locale.US, "%.2f", exitLeg.stt)
-            exchangeText =
-                String.format(Locale.US, "%.2f", exitLeg.exchangeTurnoverFee + exitLeg.sebiFee)
-            gstText = String.format(Locale.US, "%.2f", exitLeg.gst)
-            dpChargesText = String.format(Locale.US, "%.2f", exitLeg.dpCharges)
+            brokerageText = formatFixed(exitLeg.brokerageFee, 2)
+            sttText = formatFixed(exitLeg.stt, 2)
+            exchangeText = formatFixed(exitLeg.exchangeTurnoverFee + exitLeg.sebiFee, 2)
+            gstText = formatFixed(exitLeg.gst, 2)
+            dpChargesText = formatFixed(exitLeg.dpCharges, 2)
         }
     }
 
     val parsedExitCharges = remember(brokerageText, sttText, exchangeText, gstText, dpChargesText) {
-        val parseFee: (String) -> Double = { raw ->
-            if (raw.isBlank()) 0.0 else raw.trim().toDoubleOrNull() ?: Double.NaN
-        }
-        val brok = parseFee(brokerageText)
-        val stt = parseFee(sttText)
-        val exch = parseFee(exchangeText)
-        val gst = parseFee(gstText)
-        val dp = parseFee(dpChargesText)
+        val brok = parseOptionalFee(brokerageText)
+        val stt = parseOptionalFee(sttText)
+        val exch = parseOptionalFee(exchangeText)
+        val gst = parseOptionalFee(gstText)
+        val dp = parseOptionalFee(dpChargesText)
         val allFinite =
             brok.isFinite() && stt.isFinite() && exch.isFinite() && gst.isFinite() && dp.isFinite()
         val total =
@@ -445,7 +440,7 @@ fun CloseSwingTradeScreen(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "-${formatter.formatExact(exitChargesTotal)}",
+                                    text = formatter.formatNegative(exitChargesTotal),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = finColors.expense,
@@ -580,7 +575,7 @@ fun CloseSwingTradeScreen(
                             )
                             SummaryMetricRow(
                                 "Entry + Exit Charges",
-                                "-${formatter.formatExact(totalRoundTripCharges)}",
+                                formatter.formatNegative(totalRoundTripCharges),
                                 finColors.expense
                             )
                             HorizontalDivider(

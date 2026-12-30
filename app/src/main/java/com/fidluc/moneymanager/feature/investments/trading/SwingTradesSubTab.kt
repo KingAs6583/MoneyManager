@@ -34,6 +34,7 @@ import kotlin.math.round
 
 internal fun LazyListScope.swingTradesSubTabItems(
     swingTrades: List<InvestmentTradeEntity>,
+    filteredSwings: List<InvestmentTradeEntity>,
     openSwingTradesCount: Int,
     searchQuery: String,
     swingSubFilter: TradeStatus?,
@@ -70,12 +71,6 @@ internal fun LazyListScope.swingTradesSubTabItems(
                 label = { Text("Closed", fontSize = 11.sp) }
             )
         }
-    }
-
-    val filteredSwings = if (swingSubFilter == null) {
-        swingTrades
-    } else {
-        swingTrades.filter { it.tradeStatus == swingSubFilter }
     }
 
     if (filteredSwings.isEmpty()) {

@@ -276,7 +276,8 @@ internal fun BrokerCashTransferSheet(
                         onConfirm(selectedBankAccountId, amount, isDeposit, notesText)
                     }
                 },
-                enabled = (amountText.toDoubleOrNull() ?: 0.0) > 0.0 && selectedBankAccountId > 0L,
+                enabled = (FinancialMathUtils.parseDecimalInput(amountText)
+                    ?.let { it.isFinite() && it > 0.0 } == true) && selectedBankAccountId > 0L,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()

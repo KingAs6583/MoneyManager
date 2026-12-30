@@ -60,6 +60,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -138,6 +139,8 @@ fun ImportPortfolioScreen(
                         csvTable = table
                         mapping = PortfolioHoldingsCsvParser.autoDetectMapping(table.first())
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     parseError = e.message ?: "Unable to read CSV file"
                     csvTable = emptyList()

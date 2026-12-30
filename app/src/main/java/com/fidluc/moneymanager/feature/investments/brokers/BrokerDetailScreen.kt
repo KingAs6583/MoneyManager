@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.investments.brokers
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -44,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,11 +65,11 @@ import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.feature.investments.portfolio.AggregatedHoldingCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
-import java.util.Calendar
 import java.util.Locale
 
 private enum class BrokerTradeWindow(val label: String) {
@@ -467,19 +470,17 @@ fun BrokerDetailScreen(
                                     onActionClick = { onNavigateToRecordTrade(viewModel.brokerId) }
                                 )
                             } else {
-                                var tradeWindow by remember { mutableStateOf(BrokerTradeWindow.DAYS_30) }
+                                var tradeWindow by rememberSaveable {
+                                    mutableStateOf(
+                                        BrokerTradeWindow.DAYS_30
+                                    )
+                                }
                                 val filteredTrades = remember(trades, tradeWindow) {
                                     if (tradeWindow == BrokerTradeWindow.ALL) {
                                         trades
                                     } else {
                                         val cutoff = when (tradeWindow) {
-                                            BrokerTradeWindow.TODAY -> Calendar.getInstance()
-                                                .apply {
-                                                    set(Calendar.HOUR_OF_DAY, 0)
-                                                    set(Calendar.MINUTE, 0)
-                                                    set(Calendar.SECOND, 0)
-                                                    set(Calendar.MILLISECOND, 0)
-                                                }.timeInMillis
+                                            BrokerTradeWindow.TODAY -> DateUtils.startOfTodayMillis()
 
                                             BrokerTradeWindow.DAYS_7 -> System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
                                             BrokerTradeWindow.DAYS_30 -> System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
@@ -498,7 +499,9 @@ fun BrokerDetailScreen(
                                 ) {
                                     item(key = "broker_trade_window_chips") {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             BrokerTradeWindow.entries.forEach { window ->
@@ -508,7 +511,9 @@ fun BrokerDetailScreen(
                                                     label = {
                                                         Text(
                                                             text = if (window == BrokerTradeWindow.ALL) "All (${trades.size})" else window.label,
-                                                            fontSize = 11.sp
+                                                            fontSize = 11.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 )

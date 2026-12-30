@@ -46,6 +46,13 @@ class SwingTradeLifecycleEngine(
         tradeDate: Long = System.currentTimeMillis(),
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
+        FinancialMathUtils.requireFinitePositive(quantity, "Quantity")
+        FinancialMathUtils.requireFinitePositive(entryPrice, "Entry price")
+        FinancialMathUtils.requireFiniteNonNegative(brokerageFee, "Brokerage fee")
+        FinancialMathUtils.requireFiniteNonNegative(stt, "STT")
+        FinancialMathUtils.requireFiniteNonNegative(stampDuty, "Stamp duty")
+        FinancialMathUtils.requireFiniteNonNegative(exchangeCharges, "Exchange charges")
+        FinancialMathUtils.requireFiniteNonNegative(gst, "GST")
         val sym = symbol.trim().uppercase()
         val roundedBrokerage = FinancialMathUtils.roundTo(brokerageFee, 2)
         val otherTaxes = FinancialMathUtils.roundTo(stt + stampDuty + exchangeCharges + gst, 2)
@@ -162,6 +169,16 @@ class SwingTradeLifecycleEngine(
         exitGst: Double = 0.0,
         exitDpCharges: Double = 0.0
     ): Long = withContext(ioDispatcher) {
+        FinancialMathUtils.requireFinitePositive(exitPrice, "Exit price")
+        if (exitQuantity != null) {
+            FinancialMathUtils.requireFinitePositive(exitQuantity, "Exit quantity")
+        }
+        FinancialMathUtils.requireFiniteNonNegative(exitBrokerage, "Exit brokerage")
+        FinancialMathUtils.requireFiniteNonNegative(exitStt, "Exit STT")
+        FinancialMathUtils.requireFiniteNonNegative(exitOtherCharges, "Exit other charges")
+        FinancialMathUtils.requireFiniteNonNegative(exitExchangeCharges, "Exit exchange charges")
+        FinancialMathUtils.requireFiniteNonNegative(exitGst, "Exit GST")
+        FinancialMathUtils.requireFiniteNonNegative(exitDpCharges, "Exit DP charges")
         val tDao = investmentTradeDao ?: throw IllegalStateException("InvestmentTradeDao required")
         val trade = tDao.getTradeById(tradeId)
             ?: throw IllegalArgumentException("Trade not found: $tradeId")
@@ -383,6 +400,10 @@ class SwingTradeLifecycleEngine(
         totalCharges: Double,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
+        FinancialMathUtils.requireFinitePositive(quantity, "Quantity")
+        FinancialMathUtils.requireFinitePositive(entryPrice, "Entry price")
+        FinancialMathUtils.requireFinitePositive(exitPrice, "Exit price")
+        FinancialMathUtils.requireFiniteNonNegative(totalCharges, "Total charges")
         val sym = symbol.trim().uppercase()
         val lDao = ledgerDao ?: throw IllegalStateException("LedgerDao required")
         val accDao = accountDao ?: throw IllegalStateException("AccountDao required")

@@ -37,6 +37,7 @@ import com.fidluc.moneymanager.core.ui.icons.ArrowDropDown
 import com.fidluc.moneymanager.core.ui.icons.ArrowDropUp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
@@ -137,7 +138,7 @@ internal fun TradingHeroCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "-${formatter.formatOverview(analytics.realizedChargesPaid)}",
+                        text = formatter.formatNegativeOverview(analytics.realizedChargesPaid),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense,
@@ -233,7 +234,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     val pfStr = if (analytics.profitFactor.isInfinite()) "∞"
-                    else String.format(Locale.US, "%.2fx", analytics.profitFactor)
+                    else "${formatFixed(analytics.profitFactor, 2)}x"
                     Text(
                         text = pfStr,
                         style = MaterialTheme.typography.titleMedium,
@@ -267,7 +268,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     val payoffStr = if (analytics.payoffRatio.isInfinite()) "∞"
-                    else String.format(Locale.US, "%.2f:1", analytics.payoffRatio)
+                    else "${formatFixed(analytics.payoffRatio, 2)}:1"
                     Text(
                         text = payoffStr,
                         style = MaterialTheme.typography.titleMedium,

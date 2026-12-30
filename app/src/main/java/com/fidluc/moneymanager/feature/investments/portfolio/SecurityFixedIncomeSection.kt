@@ -249,7 +249,7 @@ internal fun FixedDepositFieldsSection(
                 ) {
                     Text("Total Estimated Interest:", style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "+${formatter.format(interestEarned)}",
+                        formatter.formatSigned(interestEarned),
                         fontWeight = FontWeight.Bold,
                         color = finColors.income,
                         style = MaterialTheme.typography.bodySmall

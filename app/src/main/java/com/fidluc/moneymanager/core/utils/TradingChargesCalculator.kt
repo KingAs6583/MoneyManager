@@ -43,7 +43,7 @@ object TradingChargesCalculator {
         intentTag: IntentTag = IntentTag.LONG_TERM,
         isCustomBrokerageZero: Boolean = (intentTag == IntentTag.LONG_TERM)
     ): ChargesBreakdown {
-        if (quantity <= 0.0 || price <= 0.0) {
+        if (!quantity.isFinite() || !price.isFinite() || quantity <= 0.0 || price <= 0.0) {
             return ChargesBreakdown(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         }
 
@@ -120,6 +120,12 @@ object TradingChargesCalculator {
         entryPrice: Double,
         exitPrice: Double
     ): SwingPnlResult {
+        if (!quantity.isFinite() || !entryPrice.isFinite() || !exitPrice.isFinite() ||
+            quantity <= 0.0 || entryPrice <= 0.0 || exitPrice <= 0.0
+        ) {
+            val zeroCharges = ChargesBreakdown(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return SwingPnlResult(0.0, 0.0, 0.0, 0.0, zeroCharges, zeroCharges, 0.0, 0.0, 0.0)
+        }
         val entryCharges =
             calculateLegCharges(quantity, entryPrice, TradeType.BUY, IntentTag.TRADING)
         val exitCharges =

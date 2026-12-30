@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
@@ -19,6 +20,13 @@ import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -37,11 +45,11 @@ import kotlinx.coroutines.launch
 @Immutable
 data class StockDetailUiState(
     val holding: AggregatedHolding? = null,
-    val trades: List<InvestmentTradeEntity> = emptyList(),
-    val corporateActions: List<CorporateActionEntity> = emptyList(),
-    val brokerAccounts: List<AccountEntity> = emptyList(),
-    val bankAccounts: List<AccountEntity> = emptyList(),
-    val accountNameMap: Map<Long, String> = emptyMap(),
+    val trades: ImmutableList<InvestmentTradeEntity> = persistentListOf(),
+    val corporateActions: ImmutableList<CorporateActionEntity> = persistentListOf(),
+    val brokerAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val bankAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val accountNameMap: ImmutableMap<Long, String> = persistentMapOf(),
     val realizedPnl: Double = 0.0,
     val totalDividends: Double = 0.0,
     val hasLinkedTrades: Boolean = false,
@@ -69,7 +77,7 @@ class StockDetailViewModel(
 
     private val _corporateActionCompletedEvent = Channel<Unit>(Channel.BUFFERED)
     val corporateActionCompletedEvent = _corporateActionCompletedEvent.receiveAsFlow()
-    private val isMutationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mutationGuard = SingleFlightGuard()
 
     private val holdingFlow = combine(_activeSymbol, _activeAssetType) { activeSym, activeType ->
         activeSym to activeType
@@ -130,11 +138,11 @@ class StockDetailViewModel(
             .sumOf { it.cashAmount }
         StockDetailUiState(
             holding = holding,
-            trades = trades,
-            corporateActions = corporateActions,
-            brokerAccounts = brokers,
-            bankAccounts = banks,
-            accountNameMap = allAccounts.associate { it.id to it.name },
+            trades = trades.toImmutableList(),
+            corporateActions = corporateActions.toImmutableList(),
+            brokerAccounts = brokers.toImmutableList(),
+            bankAccounts = banks.toImmutableList(),
+            accountNameMap = allAccounts.associate { it.id to it.name }.toImmutableMap(),
             realizedPnl = realizedPnl,
             totalDividends = totalDividends,
             hasLinkedTrades = trades.isNotEmpty(),
@@ -147,7 +155,7 @@ class StockDetailViewModel(
     )
 
     fun updateLtp(newPrice: Double): Boolean {
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -161,10 +169,12 @@ class StockDetailViewModel(
                     assetType = currentType
                 )
                 _userMessage.trySend("Updated $activeSym price to $newPrice")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update price")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
@@ -177,7 +187,7 @@ class StockDetailViewModel(
         newCurrentPrice: Double,
         newAverageBuyPrice: Double?
     ): Boolean {
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -198,17 +208,19 @@ class StockDetailViewModel(
                 _activeSymbol.value = cleanNew
                 _activeAssetType.value = newAssetType
                 _userMessage.trySend("Updated $cleanNew holding details")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update holding")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
     }
 
     fun convertToSwingTrade(): Boolean {
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -218,10 +230,12 @@ class StockDetailViewModel(
                 val currentType = _activeAssetType.value ?: uiState.value.holding?.assetType
                 investmentRepository.convertHoldingToSwingTrade(activeSym, currentType)
                 _convertedToSwingEvent.send(Unit)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to convert holding to swing trade")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
@@ -234,7 +248,7 @@ class StockDetailViewModel(
         taxWithheld: Double,
         notes: String
     ) {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+        if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
                 investmentRepository.recordDividendForSymbolWithDoubleEntry(
@@ -249,10 +263,12 @@ class StockDetailViewModel(
                 )
                 _userMessage.trySend("Dividend of $grossAmount recorded successfully.")
                 _corporateActionCompletedEvent.send(Unit)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record dividend")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
     }
@@ -263,7 +279,7 @@ class StockDetailViewModel(
         ratioDenominator: Double,
         notes: String
     ) {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+        if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
                 investmentRepository.recordStockSplit(
@@ -279,10 +295,12 @@ class StockDetailViewModel(
                     "Stock split ${ratioNumerator.toInt()}:${ratioDenominator.toInt()} applied."
                 )
                 _corporateActionCompletedEvent.send(Unit)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record stock split")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
     }
@@ -293,7 +311,7 @@ class StockDetailViewModel(
         bonusRatioDenominator: Double,
         notes: String
     ) {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+        if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
                 investmentRepository.recordBonusShares(
@@ -309,10 +327,12 @@ class StockDetailViewModel(
                     "Bonus shares ${bonusRatioNumerator.toInt()}:${bonusRatioDenominator.toInt()} credited."
                 )
                 _corporateActionCompletedEvent.send(Unit)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record bonus shares")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
     }

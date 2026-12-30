@@ -33,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.TradeStatus
@@ -60,7 +60,6 @@ import com.fidluc.moneymanager.feature.investments.trading.components.OrderBookW
 import com.fidluc.moneymanager.feature.investments.trading.components.orderBookSubTabItems
 import com.fidluc.moneymanager.feature.investments.trading.components.swingTradesSubTabItems
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Calendar
 
 @Composable
 fun InvestmentsPortfolioTab(
@@ -119,12 +118,7 @@ fun InvestmentsPortfolioTab(
             orderBookTrades
         } else {
             val cutoffMillis = when (orderWindow) {
-                OrderBookWindow.TODAY -> Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
+                OrderBookWindow.TODAY -> DateUtils.startOfTodayMillis()
 
                 OrderBookWindow.DAYS_7 -> System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
                 OrderBookWindow.DAYS_30 -> System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
@@ -134,65 +128,68 @@ fun InvestmentsPortfolioTab(
         }
     }
 
-    val activeSummary by remember(
+    val activeSummary = remember(
         selectedChip,
         equityHoldings,
         mutualFunds,
         fixedIncomeHoldings,
         metrics
     ) {
-        derivedStateOf {
-            when (selectedChip) {
-                PortfolioChip.HOLDINGS -> sumHoldingsSinglePass(
-                    equityHoldings,
-                    useAccruedFallback = false
-                )
+        when (selectedChip) {
+            PortfolioChip.HOLDINGS -> sumHoldingsSinglePass(
+                equityHoldings,
+                useAccruedFallback = false
+            )
 
-                PortfolioChip.MUTUAL_FUNDS -> sumHoldingsSinglePass(
-                    mutualFunds,
-                    useAccruedFallback = false
-                )
+            PortfolioChip.MUTUAL_FUNDS -> sumHoldingsSinglePass(
+                mutualFunds,
+                useAccruedFallback = false
+            )
 
-                PortfolioChip.FIXED_INCOME -> sumHoldingsSinglePass(
-                    fixedIncomeHoldings,
-                    useAccruedFallback = true
-                )
+            PortfolioChip.FIXED_INCOME -> sumHoldingsSinglePass(
+                fixedIncomeHoldings,
+                useAccruedFallback = true
+            )
 
-                PortfolioChip.TRADING -> PortfolioSummaryTotals(
-                    metrics.tradingNetPnl,
-                    0.0,
-                    metrics.tradingNetPnl
-                )
+            PortfolioChip.TRADING -> PortfolioSummaryTotals(
+                metrics.tradingNetPnl,
+                0.0,
+                metrics.tradingNetPnl
+            )
 
-                PortfolioChip.ORDER_BOOK -> PortfolioSummaryTotals(
-                    metrics.totalPortfolioValue,
-                    metrics.totalInvestedAmount,
-                    metrics.totalUnrealizedPnl
-                )
-            }
+            PortfolioChip.ORDER_BOOK -> PortfolioSummaryTotals(
+                metrics.totalPortfolioValue,
+                metrics.totalInvestedAmount,
+                metrics.totalUnrealizedPnl
+            )
         }
     }
-    val stockVal by remember(equityHoldings) {
-        derivedStateOf { equityHoldings.sumOf { it.currentMarketValue } }
+    val stockVal = remember(equityHoldings) {
+        equityHoldings.sumOf { it.currentMarketValue }
     }
-    val mfVal by remember(mutualFunds) {
-        derivedStateOf { mutualFunds.sumOf { it.currentMarketValue } }
+    val mfVal = remember(mutualFunds) {
+        mutualFunds.sumOf { it.currentMarketValue }
     }
-    val fiVal by remember(fixedIncomeHoldings) {
-        derivedStateOf { fixedIncomeHoldings.sumOf { it.currentMarketValue } }
+    val fiVal = remember(fixedIncomeHoldings) {
+        fixedIncomeHoldings.sumOf { it.currentMarketValue }
     }
-    val openSwingCapital by remember(swingTrades) {
-        derivedStateOf {
+    val openSwingCapital = remember(swingTrades) {
+        swingTrades
+            .filter { it.tradeStatus == TradeStatus.OPEN }
+            .sumOf { it.quantity * it.entryPrice }
+    }
+    val sortedEquityHoldings = remember(equityHoldings, holdingFilter, holdingSort) {
+        filterAndSortHoldings(equityHoldings, holdingFilter, holdingSort)
+    }
+    val sortedMutualFunds = remember(mutualFunds, holdingFilter, holdingSort) {
+        filterAndSortHoldings(mutualFunds, holdingFilter, holdingSort)
+    }
+    val filteredSwings = remember(swingTrades, swingSubFilter) {
+        if (swingSubFilter == null) {
             swingTrades
-                .filter { it.tradeStatus == TradeStatus.OPEN }
-                .sumOf { it.quantity * it.entryPrice }
+        } else {
+            swingTrades.filter { it.tradeStatus == swingSubFilter }
         }
-    }
-    val sortedEquityHoldings by remember(equityHoldings, holdingFilter, holdingSort) {
-        derivedStateOf { filterAndSortHoldings(equityHoldings, holdingFilter, holdingSort) }
-    }
-    val sortedMutualFunds by remember(mutualFunds, holdingFilter, holdingSort) {
-        derivedStateOf { filterAndSortHoldings(mutualFunds, holdingFilter, holdingSort) }
     }
 
     LazyColumn(
@@ -317,17 +314,18 @@ fun InvestmentsPortfolioTab(
         }
 
         // Demat Cash Balance Strip when a specific broker is selected
-        if (selectedBrokerId != null) {
+        val activeBrokerId = selectedBrokerId
+        if (activeBrokerId != null) {
             item(key = "demat_cash_strip") {
-                val brokerName = accountNameMap[selectedBrokerId] ?: "Demat"
-                val cashBalance = brokerBalances[selectedBrokerId] ?: 0.0
+                val brokerName = accountNameMap[activeBrokerId] ?: "Demat"
+                val cashBalance = brokerBalances[activeBrokerId] ?: 0.0
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = finColors.walletBlue.copy(alpha = 0.08f),
                     border = BorderStroke(1.dp, finColors.walletBlue.copy(alpha = 0.25f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onNavigateToAccountDetail(selectedBrokerId!!) }
+                        .clickable { onNavigateToAccountDetail(activeBrokerId) }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -476,6 +474,7 @@ fun InvestmentsPortfolioTab(
 
             PortfolioChip.TRADING -> swingTradesSubTabItems(
                 swingTrades = swingTrades,
+                filteredSwings = filteredSwings,
                 openSwingTradesCount = metrics.openSwingTradesCount,
                 searchQuery = searchQuery,
                 swingSubFilter = swingSubFilter,

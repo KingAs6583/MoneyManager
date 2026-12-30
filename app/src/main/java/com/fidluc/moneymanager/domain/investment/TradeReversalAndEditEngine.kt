@@ -69,6 +69,14 @@ class TradeReversalAndEditEngine(
         notes: String = "",
         sinkingFundAssetId: Long? = null
     ): Long = withContext(ioDispatcher) {
+        FinancialMathUtils.requireFinitePositive(quantity, "Quantity")
+        FinancialMathUtils.requireFinitePositive(price, "Price")
+        FinancialMathUtils.requireFiniteNonNegative(brokerageFee, "Brokerage fee")
+        FinancialMathUtils.requireFiniteNonNegative(stt, "STT")
+        FinancialMathUtils.requireFiniteNonNegative(stampDuty, "Stamp duty")
+        FinancialMathUtils.requireFiniteNonNegative(exchangeCharges, "Exchange charges")
+        FinancialMathUtils.requireFiniteNonNegative(gst, "GST")
+        FinancialMathUtils.requireFiniteNonNegative(dpCharges, "DP charges")
         val tDao = investmentTradeDao ?: throw IllegalStateException("InvestmentTradeDao required")
         val oldTrade = tDao.getTradeById(oldTradeId)
             ?: throw IllegalStateException("Original trade not found.")
