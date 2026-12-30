@@ -139,4 +139,29 @@ class DateUtilsTest {
         assertFalse(beyond.isOverdue)
         assertEquals(10, beyond.daysDiff)
     }
+
+    @Test
+    fun formatFileTimestamp_usesAsciiDigitsUnderNonLatinLocales() {
+        val sampleCal = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 15, 9, 4, 7)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val sampleMillis = sampleCal.timeInMillis
+        val originalLocale = Locale.getDefault()
+        try {
+            val locales = listOf(
+                Locale.forLanguageTag("ar-EG"),
+                Locale.forLanguageTag("th-TH-u-ca-buddhist")
+            )
+            for (locale in locales) {
+                Locale.setDefault(locale)
+                val shortStamp = DateUtils.formatFileTimestamp(sampleMillis)
+                val longStamp = DateUtils.formatFileTimestamp(sampleMillis, includeSeconds = true)
+                assertEquals("20260515_0904", shortStamp)
+                assertEquals("20260515_090407", longStamp)
+            }
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
+    }
 }

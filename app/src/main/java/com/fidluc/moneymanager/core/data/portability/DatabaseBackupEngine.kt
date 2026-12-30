@@ -10,15 +10,13 @@ import android.os.Process
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import com.fidluc.moneymanager.core.utils.AppLogger
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import kotlin.system.exitProcess
 
@@ -230,7 +228,7 @@ object DatabaseBackupEngine {
 
         val backupsDir = File(context.filesDir, BACKUP_DIR_NAME).apply { mkdirs() }
         val timestamp = System.currentTimeMillis()
-        val timeString = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(timestamp))
+        val timeString = DateUtils.formatFileTimestamp(timestamp, includeSeconds = true)
         val isEncrypted = !password.isNullOrBlank()
         val extension = if (isEncrypted) "db.enc" else "db"
         val backupFile = File(backupsDir, "QuickBackup_$timeString.$extension")

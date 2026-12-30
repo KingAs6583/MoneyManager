@@ -274,8 +274,9 @@ class StatementSandboxRepository(
         val allAccounts = database.accountDao().getAllAccounts()
         val loanAccounts = allAccounts.filter { it.subType == AccountSubType.LOAN && it.isActive }
         val categoryDefaultAssetMap = allAccounts
-            .filter { it.type == AccountType.EXPENSE && it.defaultAssetId != null }
-            .associate { it.id to it.defaultAssetId!! }
+            .filter { it.type == AccountType.EXPENSE }
+            .mapNotNull { account -> account.defaultAssetId?.let { account.id to it } }
+            .toMap()
         val learnedRules = database.stagedImportDao().getAllMerchantRules()
 
         val batchId = database.importBatchDao().insertBatch(
@@ -852,7 +853,8 @@ class StatementSandboxRepository(
         accountIdFilter: Long? = null,
         titleMode: LedgerTitleMode = LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
-        includeRawInNotesForUncategorized: Boolean = true
+        includeRawInNotesForUncategorized: Boolean = true,
+        onSkippedMissingAccount: ((Int) -> Unit)? = null
     ): Int = commitDelegate.bulkMoveStagedToLedger(
         batchId = batchId,
         targetAccountId = targetAccountId,
@@ -864,7 +866,8 @@ class StatementSandboxRepository(
         accountIdFilter = accountIdFilter,
         titleMode = titleMode,
         includeRawInNotesForClassified = includeRawInNotesForClassified,
-        includeRawInNotesForUncategorized = includeRawInNotesForUncategorized
+        includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
+        onSkippedMissingAccount = onSkippedMissingAccount
     )
 
     suspend fun importStatementTransactions(

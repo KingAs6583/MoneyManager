@@ -327,9 +327,10 @@ private fun BankChargesTriageCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    val selectedCategory = customSelectedCategory
                     Text(
-                        text = if (customSelectedCategory != null) {
-                            customSelectedCategory!!.name
+                        text = if (selectedCategory != null) {
+                            selectedCategory.name
                         } else {
                             "${SystemCategoryProvisioner.PARENT_BANK_CARD_CHARGES} → $suggestedCategoryName (Auto-created under ${targetAccountName})"
                         },
@@ -426,6 +427,13 @@ private fun BankChargesTriageCard(
     }
 }
 
+private data class ActiveLoanOption(
+    val accountId: Long,
+    val name: String,
+    val interestRate: Double,
+    val currentBalance: Double
+)
+
 @Composable
 private fun EmiLoansTriageCard(
     rows: List<ParsedStatementRow>,
@@ -455,14 +463,24 @@ private fun EmiLoansTriageCard(
         val base =
             formalLoanSummaries.filter { it.debtType == DebtType.FORMAL_LOAN && it.status == DebtStatus.ACTIVE }
         base.map {
-            it.accountId to Triple(it.counterpartyName, it.interestRate, it.currentBalance)
+            ActiveLoanOption(
+                accountId = it.accountId,
+                name = it.counterpartyName,
+                interestRate = it.interestRate,
+                currentBalance = it.currentBalance
+            )
         } + extraLoanAccs.map {
-            it.id to Triple(it.name, 0.0, 0.0)
+            ActiveLoanOption(
+                accountId = it.id,
+                name = it.name,
+                interestRate = 0.0,
+                currentBalance = 0.0
+            )
         }
     }
 
     var selectedLoanAccountId by remember(suggestedLoan, activeLoans) {
-        mutableStateOf(suggestedLoan?.accountId ?: activeLoans.firstOrNull()?.first)
+        mutableStateOf(suggestedLoan?.accountId ?: activeLoans.firstOrNull()?.accountId)
     }
     var splitLoanPrincipal by remember(suggestedLoan) {
         mutableStateOf((suggestedLoan?.interestRate ?: 0.0) > 0.0)
@@ -483,7 +501,7 @@ private fun EmiLoansTriageCard(
     val totalAmount by remember(rows) {
         derivedStateOf { selectedRows.sumOf { it.debitAmount } }
     }
-    val chosenLoanInfo = activeLoans.firstOrNull { it.first == selectedLoanAccountId }
+    val chosenLoanInfo = activeLoans.firstOrNull { it.accountId == selectedLoanAccountId }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -551,11 +569,11 @@ private fun EmiLoansTriageCard(
                 }
             } else {
                 val loanItems = remember(loanAccounts, activeLoans) {
-                    activeLoans.map { (accId, triple) ->
-                        val acc = loanAccounts.firstOrNull { it.id == accId }
+                    activeLoans.map { option ->
+                        val acc = loanAccounts.firstOrNull { it.id == option.accountId }
                         acc ?: AccountEntity(
-                            id = accId,
-                            name = triple.first,
+                            id = option.accountId,
+                            name = option.name,
                             type = com.fidluc.moneymanager.data.database.model.AccountType.LIABILITY,
                             subType = AccountSubType.LOAN
                         )
@@ -568,13 +586,14 @@ private fun EmiLoansTriageCard(
                     selectedItem = selectedItem,
                     onSelect = { acc ->
                         selectedLoanAccountId = acc.id
-                        val matchedMeta = activeLoans.firstOrNull { it.first == acc.id }?.second
-                        splitLoanPrincipal = (matchedMeta?.second ?: 0.0) > 0.0
+                        val matchedMeta = activeLoans.firstOrNull { it.accountId == acc.id }
+                        splitLoanPrincipal = (matchedMeta?.interestRate ?: 0.0) > 0.0
                     },
                     itemLabel = { it.name },
                     itemSecondaryLabel = { acc ->
                         val bal =
-                            activeLoans.firstOrNull { it.first == acc.id }?.second?.third ?: 0.0
+                            activeLoans.firstOrNull { it.accountId == acc.id }?.currentBalance
+                                ?: 0.0
                         if (bal > 0.0) "Outstanding: ${privacy.formatExact(bal)}" else "Loan Liability"
                     },
                     itemKey = { it.id },
@@ -582,7 +601,7 @@ private fun EmiLoansTriageCard(
                     placeholder = "Select Loan Account"
                 )
 
-                val interestRate = chosenLoanInfo?.second?.second ?: 0.0
+                val interestRate = chosenLoanInfo?.interestRate ?: 0.0
                 if (interestRate > 0.0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -664,7 +683,7 @@ private fun EmiLoansTriageCard(
                 Button(
                     onClick = {
                         val id = selectedLoanAccountId ?: return@Button
-                        val name = chosenLoanInfo?.second?.first ?: "Loan"
+                        val name = chosenLoanInfo?.name ?: "Loan"
                         onConfirm(
                             selectedRows,
                             unselectedRows,

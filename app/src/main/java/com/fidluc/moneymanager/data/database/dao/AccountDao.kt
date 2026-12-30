@@ -42,6 +42,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     suspend fun getAccountById(id: Long): AccountEntity?
 
+    @Query("SELECT id FROM accounts WHERE id IN (:ids)")
+    suspend fun getExistingAccountIds(ids: List<Long>): List<Long>
+
     @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     fun observeAccountById(id: Long): Flow<AccountEntity?>
 

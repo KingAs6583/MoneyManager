@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.openOutputStreamTruncated
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -220,8 +221,7 @@ class TaxRegimesViewModel(
                     applyCessToCapitalGains = profile.applyCessToCapitalGains
                 )
                 val rowCount = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    (appContext.contentResolver.openOutputStream(uri, "wt")
-                        ?: appContext.contentResolver.openOutputStream(uri))?.use { os ->
+                    appContext.contentResolver.openOutputStreamTruncated(uri)?.use { os ->
                         repo.exportFiscalYearWorkbookXlsx(
                             startTime = boundary.startTime,
                             endTime = boundary.endTime,

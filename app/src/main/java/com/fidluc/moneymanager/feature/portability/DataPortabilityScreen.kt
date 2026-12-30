@@ -38,7 +38,6 @@ import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.data.portability.BackupVersionRelation
 import com.fidluc.moneymanager.core.data.portability.CreateDocumentInFolderRequest
 import com.fidluc.moneymanager.core.data.portability.CreateDocumentWithInitialUriContract
-import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergePreview
 import com.fidluc.moneymanager.core.data.portability.OpenDocumentWithInitialUriContract
 import com.fidluc.moneymanager.core.data.portability.OpenFolderWithHintContract
@@ -55,6 +54,7 @@ import com.fidluc.moneymanager.core.ui.util.shareExportedFile
 import com.fidluc.moneymanager.core.ui.util.startChooserSafely
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.portability.components.BackupPasswordDialog
+import com.fidluc.moneymanager.feature.portability.components.BackupPasswordPurpose
 import com.fidluc.moneymanager.feature.portability.components.BackupRestoreTabContent
 import com.fidluc.moneymanager.feature.portability.components.DbRestoreModeBottomSheet
 import com.fidluc.moneymanager.feature.portability.components.DeleteLocalBackupDialog
@@ -87,7 +87,7 @@ fun DataPortabilityScreen(
 
     // Dialog & Interaction States for Quick Backup, DB Export/Restore
     var showPasswordPromptDialog by remember { mutableStateOf(false) }
-    var passwordPromptPurpose by remember { mutableStateOf<String?>(null) }
+    var passwordPromptPurpose by remember { mutableStateOf<BackupPasswordPurpose?>(null) }
     var targetLocalBackupFile by remember { mutableStateOf<File?>(null) }
     var targetSafUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -104,42 +104,43 @@ fun DataPortabilityScreen(
     var targetDeleteFileName by remember { mutableStateOf("") }
     var pendingDriveBackupItem by remember { mutableStateOf<DriveBackupMetadata?>(null) }
 
-    val triggerDatabaseAction: (Boolean, Uri?, File?) -> Unit = { isMerge, uri, file ->
-        val isEncrypted = if (uri != null) {
-            try {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    DatabaseBackupEngine.isStreamEncrypted(stream)
-                } ?: false
-            } catch (_: Exception) {
-                uri.path?.endsWith(".enc", ignoreCase = true) == true
-            }
-        } else {
-            file != null && (file.extension.equals("enc", ignoreCase = true) ||
-                    DatabaseBackupEngine.isEncryptedArchive(file))
-        }
-
-        if (isEncrypted) {
-            targetSafUri = uri
-            targetLocalBackupFile = file
-            passwordPromptPurpose = when {
-                uri != null && isMerge -> "MERGE_URI"
-                uri != null -> "RESTORE_URI"
-                isMerge -> "MERGE_LOCAL"
-                else -> "RESTORE_LOCAL"
-            }
-            showPasswordPromptDialog = true
-        } else if (isMerge) {
-            if (uri != null) viewModel.prepareMergeFromUri(uri, password = null)
-            else file?.let { viewModel.prepareMergeFromLocalBackup(it, password = null) }
-        } else {
-            pendingRestoreTitle = "Confirm Database Full Restore"
-            pendingRestoreMessage =
-                "Restoring this database snapshot will overwrite your current active database tables. Money Manager will automatically restart to load the restored data. Are you sure you want to proceed?"
-            pendingRestoreAction = {
-                if (uri != null) viewModel.restoreDatabaseFromUri(uri, password = null)
-                else file?.let { viewModel.restoreLocalBackup(it, password = null) }
-            }
+    val showRestoreConfirmation: (title: String, message: String, onConfirm: () -> Unit) -> Unit =
+        { title, message, onConfirm ->
+            pendingRestoreTitle = title
+            pendingRestoreMessage = message
+            pendingRestoreAction = onConfirm
             showRestoreConfirmDialog = true
+        }
+    val confirmOverwriteMessage: (subject: String) -> String = { subject ->
+        "Restoring $subject will overwrite your current active database tables. Money Manager will restart to load the restored data. Continue?"
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.databaseActionEvent.collect { event ->
+            val uri = event.uri
+            val file = event.file
+            if (event.isEncrypted) {
+                targetSafUri = uri
+                targetLocalBackupFile = file
+                passwordPromptPurpose = when {
+                    uri != null && event.isMerge -> BackupPasswordPurpose.MERGE_URI
+                    uri != null -> BackupPasswordPurpose.RESTORE_URI
+                    event.isMerge -> BackupPasswordPurpose.MERGE_LOCAL
+                    else -> BackupPasswordPurpose.RESTORE_LOCAL
+                }
+                showPasswordPromptDialog = true
+            } else if (event.isMerge) {
+                if (uri != null) viewModel.prepareMergeFromUri(uri, password = null)
+                else file?.let { viewModel.prepareMergeFromLocalBackup(it, password = null) }
+            } else {
+                showRestoreConfirmation(
+                    "Confirm Database Full Restore",
+                    confirmOverwriteMessage("this database snapshot")
+                ) {
+                    if (uri != null) viewModel.restoreDatabaseFromUri(uri, password = null)
+                    else file?.let { viewModel.restoreLocalBackup(it, password = null) }
+                }
+            }
         }
     }
 
@@ -181,7 +182,7 @@ fun DataPortabilityScreen(
         uri?.let {
             if (backupSummaryState.isEncryptionEnabled) {
                 targetSafUri = it
-                passwordPromptPurpose = "EXPORT_DB"
+                passwordPromptPurpose = BackupPasswordPurpose.EXPORT_DB
                 showPasswordPromptDialog = true
             } else {
                 viewModel.exportDatabaseToUri(it, password = null)
@@ -235,7 +236,7 @@ fun DataPortabilityScreen(
         ) {
             LastExportedFileBanner(
                 exportedFile = lastExportedFile,
-                onOpen = {},
+                onOpen = null,
                 onShare = { file ->
                     shareExportedFile(context, file.uri, file.mimeType, "Share ${file.fileName}")
                 },
@@ -250,15 +251,14 @@ fun DataPortabilityScreen(
                     userFolderStateFlow = viewModel.userFolderBackupState,
                     onQuickBackupClick = {
                         if (backupSummaryState.isEncryptionEnabled) {
-                            passwordPromptPurpose = "QUICK_BACKUP"
+                            passwordPromptPurpose = BackupPasswordPurpose.QUICK_BACKUP
                             showPasswordPromptDialog = true
                         } else {
                             viewModel.createQuickDatabaseBackup(password = null)
                         }
                     },
                     onExportDbClick = {
-                        val timestamp =
-                            DateUtils.formatDate(System.currentTimeMillis(), "yyyyMMdd_HHmm")
+                        val timestamp = DateUtils.formatFileTimestamp()
                         val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "money_manager_db_$timestamp.$ext"
                         launchWithAutoLockSuppression(context) {
@@ -271,8 +271,7 @@ fun DataPortabilityScreen(
                         }
                     },
                     onExportFyDbClick = {
-                        val timestamp =
-                            DateUtils.formatDate(System.currentTimeMillis(), "yyyyMMdd_HHmm")
+                        val timestamp = DateUtils.formatFileTimestamp()
                         val fyLabelClean = backupSummaryState.fiscalYearLabel.replace(" ", "_")
                         val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"
@@ -331,7 +330,7 @@ fun DataPortabilityScreen(
                     },
                     onBackupToGoogleDriveClick = {
                         if (backupSummaryState.isEncryptionEnabled) {
-                            passwordPromptPurpose = "DRIVE_BACKUP"
+                            passwordPromptPurpose = BackupPasswordPurpose.DRIVE_BACKUP
                             showPasswordPromptDialog = true
                         } else {
                             viewModel.backupToGoogleDrive(password = null)
@@ -340,17 +339,16 @@ fun DataPortabilityScreen(
                     onRestoreGoogleDriveClick = { driveItem ->
                         pendingDriveBackupItem = driveItem
                         if (driveItem.isEncrypted) {
-                            passwordPromptPurpose = "DRIVE_RESTORE"
+                            passwordPromptPurpose = BackupPasswordPurpose.DRIVE_RESTORE
                             showPasswordPromptDialog = true
                         } else {
-                            pendingRestoreTitle = "Confirm Cloud Database Restore"
-                            pendingRestoreMessage =
-                                "Restoring '${driveItem.name}' from Google Drive will overwrite your current active database tables. Money Manager will restart to load the restored data. Continue?"
-                            pendingRestoreAction = {
+                            showRestoreConfirmation(
+                                "Confirm Cloud Database Restore",
+                                confirmOverwriteMessage("'${driveItem.name}' from Google Drive")
+                            ) {
                                 viewModel.restoreFromGoogleDrive(driveItem, password = null)
                                 pendingDriveBackupItem = null
                             }
-                            showRestoreConfirmDialog = true
                         }
                     },
                     onDeleteGoogleDriveClick = { driveItem ->
@@ -380,7 +378,7 @@ fun DataPortabilityScreen(
                     },
                     onBackupToUserFolderNowClick = {
                         if (backupSummaryState.isEncryptionEnabled) {
-                            passwordPromptPurpose = "USER_FOLDER_BACKUP"
+                            passwordPromptPurpose = BackupPasswordPurpose.USER_FOLDER_BACKUP
                             showPasswordPromptDialog = true
                         } else {
                             viewModel.backupToUserFolderNow(password = null)
@@ -404,7 +402,7 @@ fun DataPortabilityScreen(
             onDismissRequest = { showDbRestoreModeSheet = false },
             onOptionSelected = { isMerge ->
                 showDbRestoreModeSheet = false
-                triggerDatabaseAction(isMerge, pendingRestoreDbUri, pendingRestoreDbFile)
+                viewModel.requestDatabaseAction(isMerge, pendingRestoreDbUri, pendingRestoreDbFile)
             }
         )
     }
@@ -448,59 +446,64 @@ fun DataPortabilityScreen(
             onConfirm = { password ->
                 showPasswordPromptDialog = false
                 when (passwordPromptPurpose) {
-                    "QUICK_BACKUP" -> viewModel.createQuickDatabaseBackup(password)
-                    "USER_FOLDER_BACKUP" -> viewModel.backupToUserFolderNow(password)
-                    "EXPORT_DB" -> targetSafUri?.let {
+                    BackupPasswordPurpose.QUICK_BACKUP -> viewModel.createQuickDatabaseBackup(
+                        password
+                    )
+
+                    BackupPasswordPurpose.USER_FOLDER_BACKUP -> viewModel.backupToUserFolderNow(
+                        password
+                    )
+
+                    BackupPasswordPurpose.EXPORT_DB -> targetSafUri?.let {
                         viewModel.exportDatabaseToUri(
                             it,
                             password
                         )
                     }
 
-                    "DRIVE_BACKUP" -> viewModel.backupToGoogleDrive(password)
-                    "RESTORE_URI" -> targetSafUri?.let { uri ->
-                        pendingRestoreTitle = "Confirm Encrypted Database Restore"
-                        pendingRestoreMessage =
-                            "Restoring this encrypted backup will overwrite your current active database tables. Money Manager will restart to load the restored data. Continue?"
-                        pendingRestoreAction = {
+                    BackupPasswordPurpose.DRIVE_BACKUP -> viewModel.backupToGoogleDrive(password)
+                    BackupPasswordPurpose.RESTORE_URI -> targetSafUri?.let { uri ->
+                        showRestoreConfirmation(
+                            "Confirm Encrypted Database Restore",
+                            confirmOverwriteMessage("this encrypted backup")
+                        ) {
                             viewModel.restoreDatabaseFromUri(uri, password)
                         }
-                        showRestoreConfirmDialog = true
                     }
 
-                    "MERGE_URI" -> targetSafUri?.let {
+                    BackupPasswordPurpose.MERGE_URI -> targetSafUri?.let {
                         viewModel.prepareMergeFromUri(
                             it,
                             password
                         )
                     }
 
-                    "RESTORE_LOCAL" -> targetLocalBackupFile?.let { file ->
-                        pendingRestoreTitle = "Confirm Encrypted Database Restore"
-                        pendingRestoreMessage =
-                            "Restoring '${file.name}' will overwrite your current active database tables. Money Manager will restart to load the restored data. Continue?"
-                        pendingRestoreAction = {
+                    BackupPasswordPurpose.RESTORE_LOCAL -> targetLocalBackupFile?.let { file ->
+                        showRestoreConfirmation(
+                            "Confirm Encrypted Database Restore",
+                            confirmOverwriteMessage("'${file.name}'")
+                        ) {
                             viewModel.restoreLocalBackup(file, password)
                         }
-                        showRestoreConfirmDialog = true
                     }
 
-                    "MERGE_LOCAL" -> targetLocalBackupFile?.let {
+                    BackupPasswordPurpose.MERGE_LOCAL -> targetLocalBackupFile?.let {
                         viewModel.prepareMergeFromLocalBackup(
                             it,
                             password
                         )
                     }
 
-                    "DRIVE_RESTORE" -> pendingDriveBackupItem?.let { driveItem ->
-                        pendingRestoreTitle = "Confirm Cloud Database Restore"
-                        pendingRestoreMessage =
-                            "Restoring '${driveItem.name}' from Google Drive will overwrite your current active database tables. Money Manager will restart to load the restored data. Continue?"
-                        pendingRestoreAction = {
+                    BackupPasswordPurpose.DRIVE_RESTORE -> pendingDriveBackupItem?.let { driveItem ->
+                        showRestoreConfirmation(
+                            "Confirm Cloud Database Restore",
+                            confirmOverwriteMessage("'${driveItem.name}' from Google Drive")
+                        ) {
                             viewModel.restoreFromGoogleDrive(driveItem, password)
                         }
-                        showRestoreConfirmDialog = true
                     }
+
+                    null -> Unit
                 }
                 passwordPromptPurpose = null
                 targetSafUri = null

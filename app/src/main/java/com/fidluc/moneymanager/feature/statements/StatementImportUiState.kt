@@ -18,7 +18,9 @@ import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.domain.statements.IncomeTriageKind
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 
 @Immutable
 data class IncomeStageConfirmInput(
@@ -118,7 +120,7 @@ data class StatementWizardUiState(
     val activeFilter: SandboxRowFilter = SandboxRowFilter.ALL,
     val advancedOptionsEnabled: Boolean = false,
     val isMultiSelectMode: Boolean = false,
-    val selectedStagedIds: Set<Long> = emptySet(),
+    val selectedStagedIds: ImmutableSet<Long> = persistentSetOf(),
     val statementClosingBalanceInput: String = "",
     val targetAccountBalance: Double = 0.0,
     val isAllSandboxMode: Boolean = false,

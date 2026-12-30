@@ -6,20 +6,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.SheetActionButtonRow
 import com.fidluc.moneymanager.feature.settings.FyCloseProgressUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,23 +64,85 @@ fun ResetTransactionsKeepAccountsSheet(
                     modifier = Modifier.padding(12.dp)
                 )
             }
+            SheetActionButtonRow(
+                confirmLabel = "Backup & Reset",
+                onConfirm = onConfirmReset,
+                onDismiss = onDismiss,
+                isDestructive = true
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CloseFiscalYearSheet(
+    fiscalYearLabel: String,
+    cutoffDateLabel: String,
+    onChooseDestinationAndClose: (pruneAfterExport: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var pruneAfterExport by rememberSaveable { mutableStateOf(true) }
+
+    MoneyManagerModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Close & Archive $fiscalYearLabel?",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Exports a standalone archive snapshot for $fiscalYearLabel (through $cutoffDateLabel) and records closing balances for all accounts.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f)
-                ) { Text("Cancel") }
-                Button(
-                    onClick = onConfirmReset,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Backup & Reset") }
+                Column(modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)) {
+                    Text(
+                        text = "Prune archived entries",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Remove unlinked entries up to cutoff and post carry-forward opening balances",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = pruneAfterExport,
+                    onCheckedChange = { pruneAfterExport = it }
+                )
             }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            ) {
+                Text(
+                    text = "Safety Guarantee: A local 5-day rollback backup is saved automatically before any ledger pruning. Trade, depreciation, and bad-debt links are preserved.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            SheetActionButtonRow(
+                confirmLabel = "Save & Close FY",
+                onConfirm = { onChooseDestinationAndClose(pruneAfterExport) },
+                onDismiss = onDismiss
+            )
         }
     }
 }
@@ -88,7 +155,7 @@ fun FyOperationProgressSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { target -> target == androidx.compose.material3.SheetValue.Expanded }
+        confirmValueChange = { target -> target == SheetValue.Expanded }
     )
     MoneyManagerModalBottomSheet(
         onDismissRequest = {},

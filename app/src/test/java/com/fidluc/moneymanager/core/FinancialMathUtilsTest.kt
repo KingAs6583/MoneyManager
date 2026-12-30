@@ -91,6 +91,7 @@ class FinancialMathUtilsTest {
     fun parseDecimalInput_handlesGroupingEuropeanAndInvalidInputs() {
         assertEquals(1500.0, FinancialMathUtils.parseDecimalInput("1,500")!!, 0.001)
         assertEquals(100000.5, FinancialMathUtils.parseDecimalInput("1,00,000.50")!!, 0.001)
+        assertEquals(125000.0, FinancialMathUtils.parseDecimalInput("1,25,000.00")!!, 0.001)
         assertEquals(300.5, FinancialMathUtils.parseDecimalInput("300,50")!!, 0.001)
         assertEquals(12.5, FinancialMathUtils.parseDecimalInput(" 12,5 ")!!, 0.001)
         assertNull(FinancialMathUtils.parseDecimalInput(""))

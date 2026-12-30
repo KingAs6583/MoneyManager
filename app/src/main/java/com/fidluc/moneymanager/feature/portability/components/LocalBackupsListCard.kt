@@ -165,7 +165,9 @@ fun LocalBackupsListCard(
                                             )
                                         }",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = formatter.subtitleMaxLines,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (item.isEncrypted) {
                                         Text(

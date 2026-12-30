@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.icons.Archive
@@ -151,10 +152,11 @@ fun ExternalFileBackupCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (fiscalYearLabel.isNotBlank()) "Archive $fiscalYearLabel Snapshot (.db)" else "Archive Fiscal Year Snapshot (.db)",
+                    text = if (fiscalYearLabel.isNotBlank()) "Export Full Backup ($fiscalYearLabel)" else "Export Full Backup (FY)",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

@@ -46,7 +46,7 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @Composable
 fun LastExportedFileBanner(
     exportedFile: LastExportedFile?,
-    onOpen: (LastExportedFile) -> Unit,
+    onOpen: ((LastExportedFile) -> Unit)? = null,
     onShare: (LastExportedFile) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -105,7 +105,7 @@ fun LastExportedFileBanner(
                         }
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
@@ -121,11 +121,11 @@ fun LastExportedFileBanner(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (exportedFile.canOpenDirectly) {
+                        if (exportedFile.canOpenDirectly && onOpen != null) {
                             FilledTonalButton(
                                 onClick = { onOpen(exportedFile) },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.heightIn(min = 34.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.PrivacyEye,
@@ -143,7 +143,7 @@ fun LastExportedFileBanner(
                         OutlinedButton(
                             onClick = { onShare(exportedFile) },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 34.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Share,

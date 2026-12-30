@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.settings
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -18,6 +19,8 @@ import com.fidluc.moneymanager.core.security.BiometricAuthManager
 import com.fidluc.moneymanager.core.security.BiometricStatus
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.openOutputStreamTruncated
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -28,6 +31,7 @@ import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -94,7 +98,7 @@ class SettingsViewModel(
     private val envelopeRepository: EnvelopeRepository? = null
 ) : ViewModel() {
 
-    private val activeDbOperation = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val activeDbOperation = SingleFlightGuard()
 
     private val _isOptimizingDatabase = MutableStateFlow(false)
     val isOptimizingDatabase: StateFlow<Boolean> = _isOptimizingDatabase.asStateFlow()
@@ -322,7 +326,7 @@ class SettingsViewModel(
     }
 
     fun optimizeDatabase() {
-        if (!activeDbOperation.compareAndSet(false, true)) return
+        if (!activeDbOperation.tryAcquire()) return
         _isDbMaintenanceBusy.value = true
         _isOptimizingDatabase.value = true
         viewModelScope.launch {
@@ -338,7 +342,7 @@ class SettingsViewModel(
             } finally {
                 _isOptimizingDatabase.value = false
                 _isDbMaintenanceBusy.value = false
-                activeDbOperation.set(false)
+                activeDbOperation.release()
             }
         }
     }
@@ -348,7 +352,7 @@ class SettingsViewModel(
             try {
                 accountRepository?.restoreAccount(account)
                 _userMessage.trySend("Restored account \"${account.name}\"")
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to restore account")
@@ -361,7 +365,7 @@ class SettingsViewModel(
             try {
                 envelopeRepository?.restoreEnvelope(envelope)
                 _userMessage.trySend("Restored envelope \"${envelope.name}\"")
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to restore envelope")
@@ -378,7 +382,7 @@ class SettingsViewModel(
                 } else {
                     _userMessage.trySend("Only archived envelopes can be permanently deleted.")
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete envelope")
@@ -387,25 +391,80 @@ class SettingsViewModel(
     }
 
     fun resetAllDataToDefaults() {
-        if (!activeDbOperation.compareAndSet(false, true)) return
+        if (!activeDbOperation.tryAcquire()) return
         _isDbMaintenanceBusy.value = true
         viewModelScope.launch {
             try {
                 database.resetToProductionDefaults()
                 _userMessage.trySend("All data cleared and reset to clean defaults.")
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to reset data")
             } finally {
                 _isDbMaintenanceBusy.value = false
-                activeDbOperation.set(false)
+                activeDbOperation.release()
+            }
+        }
+    }
+
+    fun closeFiscalYearAndArchive(
+        context: Context,
+        fiscalYearLabel: String,
+        fyStartMillis: Long,
+        fyEndMillis: Long,
+        exportUri: Uri,
+        pruneAfterExport: Boolean,
+        password: String? = null
+    ) {
+        if (!activeDbOperation.tryAcquire()) return
+        _isDbMaintenanceBusy.value = true
+        val appContext = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            _fyCloseProgress.value = FyCloseProgressUiState(
+                isRunning = true,
+                stepLabel = "Preparing $fiscalYearLabel archive...",
+                progress = 0.05f
+            )
+            try {
+                val outStream = appContext.contentResolver.openOutputStreamTruncated(exportUri)
+                    ?: throw IllegalStateException("Unable to open destination file for archive export.")
+                val result = outStream.use { stream ->
+                    FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                        context = appContext,
+                        database = database,
+                        fiscalYearLabel = fiscalYearLabel,
+                        fyStartMillis = fyStartMillis,
+                        fyEndMillis = fyEndMillis,
+                        exportOutputStream = stream,
+                        password = password,
+                        pruneAfterExport = pruneAfterExport,
+                        onProgress = { step, progress ->
+                            _fyCloseProgress.value = FyCloseProgressUiState(
+                                isRunning = true,
+                                stepLabel = step,
+                                progress = progress
+                            )
+                        }
+                    )
+                }
+                _userMessage.trySend(
+                    "Archived ${result.fiscalYear}: ${result.snapshotsSaved} snapshots saved, ${result.prunedJournalCount} entries pruned."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Fiscal Year archive failed. No data was pruned.")
+            } finally {
+                _fyCloseProgress.value = FyCloseProgressUiState()
+                _isDbMaintenanceBusy.value = false
+                activeDbOperation.release()
             }
         }
     }
 
     fun resetTransactionsKeepingAccounts(context: Context) {
-        if (!activeDbOperation.compareAndSet(false, true)) return
+        if (!activeDbOperation.tryAcquire()) return
         _isDbMaintenanceBusy.value = true
         viewModelScope.launch {
             _fyCloseProgress.value = FyCloseProgressUiState(
@@ -421,14 +480,14 @@ class SettingsViewModel(
                 _userMessage.trySend(
                     "Transactions cleared & balances reset to 0. Safety backup saved: ${backup.fileName}"
                 )
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Reset aborted: failed to create safety backup.")
             } finally {
                 _fyCloseProgress.value = FyCloseProgressUiState()
                 _isDbMaintenanceBusy.value = false
-                activeDbOperation.set(false)
+                activeDbOperation.release()
             }
         }
     }

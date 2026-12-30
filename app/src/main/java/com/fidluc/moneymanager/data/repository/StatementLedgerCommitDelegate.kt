@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.data.portability.BankStatementParser
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.core.data.portability.StatementNarrationExtractor
+import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
@@ -171,7 +172,8 @@ internal class StatementLedgerCommitDelegate(
         accountIdFilter: Long? = null,
         titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
-        includeRawInNotesForUncategorized: Boolean = true
+        includeRawInNotesForUncategorized: Boolean = true,
+        onSkippedMissingAccount: ((Int) -> Unit)? = null
     ): Int = withContext(ioDispatcher) {
         val stagedRows = if (batchId != null) {
             database.stagedImportDao().getPendingByBatch(batchId)
@@ -198,6 +200,7 @@ internal class StatementLedgerCommitDelegate(
         var movedCount = 0
         val now = System.currentTimeMillis()
         val oneDayMs = 86_400_000L
+        var skippedMissingAccountCount = 0
 
         // Paged commit (200 rows/page) keeps peak RAM flat on low-budget devices
         for (page in stagedRows.chunked(200)) {
@@ -208,8 +211,20 @@ internal class StatementLedgerCommitDelegate(
                 .map { it.targetAccountId.takeIf { id -> id > 0L } ?: targetAccountId }
                 .distinct()
 
+            val existingAccountIds = HashSet<Long>(distinctAccountIds.size)
+            for (idChunk in distinctAccountIds.chunked(500)) {
+                existingAccountIds.addAll(database.accountDao().getExistingAccountIds(idChunk))
+            }
+
             val accountWindows = HashMap<Long, AccountLedgerDupWindow>(distinctAccountIds.size)
             for (accId in distinctAccountIds) {
+                if (accId !in existingAccountIds) {
+                    AppLogger.w(
+                        "StatementLedgerCommit",
+                        "Skipping staged rows for missing account $accId"
+                    )
+                    continue
+                }
                 val windowTx = database.ledgerDao().getTransactionsForAccountInRange(
                     accountId = accId,
                     startTime = minTs - oneDayMs,
@@ -272,7 +287,15 @@ internal class StatementLedgerCommitDelegate(
 
                         val rowTargetAccountId =
                             row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
-                        val accWindow = accountWindows[rowTargetAccountId]!!
+                        val accWindow = accountWindows[rowTargetAccountId]
+                        if (accWindow == null) {
+                            skippedMissingAccountCount++
+                            AppLogger.w(
+                                "StatementLedgerCommit",
+                                "Skipping staged row ${row.id}: missing ledger window for account $rowTargetAccountId"
+                            )
+                            continue
+                        }
                         val mapDetails = rawDetailsByFingerprint[row.fingerprint]
                         val resolvedRawText = row.rawDescription ?: mapDetails?.first
                         val resolvedRef = row.extractedReference ?: mapDetails?.second
@@ -586,6 +609,9 @@ internal class StatementLedgerCommitDelegate(
                 }
             }
         }
+        if (skippedMissingAccountCount > 0) {
+            onSkippedMissingAccount?.invoke(skippedMissingAccountCount)
+        }
         movedCount
     }
 
@@ -826,13 +852,13 @@ internal class StatementLedgerCommitDelegate(
 
     private suspend fun syncDebtStatusIfLinked(accountId: Long) {
         val debtRecord = database.debtLoanDao().getDebtLoanByAccountId(accountId) ?: return
-        if (debtRecord.status == com.fidluc.moneymanager.data.database.model.DebtStatus.DEFAULTED) {
+        if (debtRecord.status == DebtStatus.DEFAULTED) {
             return
         }
         val bal = database.debtLoanDao().getOutstandingBalance(accountId)
         val nextStatus =
-            if (abs(bal) <= 0.005) com.fidluc.moneymanager.data.database.model.DebtStatus.SETTLED
-            else com.fidluc.moneymanager.data.database.model.DebtStatus.ACTIVE
+            if (abs(bal) <= 0.005) DebtStatus.SETTLED
+            else DebtStatus.ACTIVE
         if (nextStatus != debtRecord.status) {
             database.debtLoanDao().updateDebtStatus(debtRecord.id, nextStatus)
         }

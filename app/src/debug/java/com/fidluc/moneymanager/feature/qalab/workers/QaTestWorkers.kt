@@ -11,6 +11,7 @@ import com.fidluc.moneymanager.MainActivity
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
 import com.fidluc.moneymanager.core.data.portability.UserFolderBackupHelper
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NotificationUtils
 import com.fidluc.moneymanager.core.utils.PermissionManager
@@ -21,9 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private fun maybeSimulateFailure(
     inputData: Data,
@@ -144,7 +142,7 @@ class QaDriveBackupTestWorker(
                 context = applicationContext,
                 password = null
             )
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+            val stamp = DateUtils.formatFileTimestamp()
             val remoteName = "mmbackup_qa_test_${stamp}.db"
             val uploadResult = manager.uploadBackup(
                 file = snapshot.file,

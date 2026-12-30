@@ -315,4 +315,56 @@ class StatementSandboxRepositoryTest : BaseDatabaseTest() {
         assertEquals(1, cleared)
         assertEquals(0, repository.getPendingCount())
     }
+
+    @Test
+    fun bulkMoveStagedToLedger_skipsRowWithMissingAccountWindowGracefully() = runTest {
+        val ts = 1_700_000_000_000L
+        val batchId = repository.stageStatementRows(
+            targetAccountId = bankId,
+            fileName = "detached_account.csv",
+            rows = listOf(
+                parsedRow(
+                    timestamp = ts,
+                    description = "VALID ROW",
+                    debit = 250.0,
+                    suggestedCatId = diningCatId,
+                    suggestedCatName = "Dining"
+                ),
+                parsedRow(
+                    timestamp = ts + 5_000L,
+                    description = "DETACHED ACCOUNT ROW",
+                    debit = 100.0,
+                    suggestedCatId = diningCatId,
+                    suggestedCatName = "Dining"
+                )
+            ),
+            existingCandidates = emptyList()
+        )
+        val rows = repository.observeStagedRows(batchId).first()
+        val detachedRow = rows.first { it.description == "DETACHED ACCOUNT ROW" }
+
+        val sdb = db.openHelper.writableDatabase
+        sdb.execSQL("PRAGMA foreign_keys = OFF")
+        try {
+            sdb.execSQL(
+                "UPDATE staged_transactions SET target_account_id = 999999 WHERE id = ?",
+                arrayOf<Any>(detachedRow.id)
+            )
+        } finally {
+            sdb.execSQL("PRAGMA foreign_keys = ON")
+        }
+
+        var skippedMissingCount = 0
+        val moved = repository.bulkMoveStagedToLedger(
+            batchId = batchId,
+            targetAccountId = bankId,
+            onlyCategorized = true,
+            onSkippedMissingAccount = { skippedMissingCount = it }
+        )
+        assertTrue(moved >= 1)
+        assertEquals(1, skippedMissingCount)
+
+        val audit = QaIntegrityAuditor.runLedgerParityAudit(db)
+        assertTrue("Ledger parity failed: ${audit.summary}", audit.passed)
+    }
 }

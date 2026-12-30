@@ -7,12 +7,14 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -416,6 +418,7 @@ internal class StatementSandboxActionsDelegate(
 
         scope.launch(Dispatchers.IO) {
             try {
+                var skippedMissingCount = 0
                 val count = parsingDelegate.commitToLedger(
                     batchId = effectiveBatchId,
                     isAllSandbox = effectiveBatchId == null,
@@ -428,9 +431,15 @@ internal class StatementSandboxActionsDelegate(
                     accountIdFilter = accountFilter,
                     titleMode = wizardState.value.ledgerTitleMode,
                     includeRawInNotesForClassified = wizardState.value.includeRawInNotesForClassified,
-                    includeRawInNotesForUncategorized = wizardState.value.includeRawInNotesForUncategorized
+                    includeRawInNotesForUncategorized = wizardState.value.includeRawInNotesForUncategorized,
+                    onSkippedMissingAccount = { skippedMissingCount = it }
                 )
 
+                val skippedSuffix = if (skippedMissingCount > 0) {
+                    " ($skippedMissingCount skipped — target account missing)"
+                } else {
+                    ""
+                }
                 lastImportedCount.value = count
                 if (!onlyCategorized) {
                     val remainingPending = sandboxRepository.getPendingCount()
@@ -448,14 +457,14 @@ internal class StatementSandboxActionsDelegate(
                             showUncategorizedOnly = false
                         )
                     }
-                    userMessage.trySend("Moved $count transaction(s) into double-entry ledger.")
+                    userMessage.trySend("Moved $count transaction(s) into double-entry ledger.$skippedSuffix")
                 } else {
                     wizardState.update {
                         it.copy(preferredSandboxTab = null)
                     }
-                    userMessage.trySend("Confirmed & moved $count ready transaction(s) to ledger.")
+                    userMessage.trySend("Confirmed & moved $count ready transaction(s) to ledger.$skippedSuffix")
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 wizardState.update {
@@ -520,9 +529,11 @@ internal class StatementSandboxActionsDelegate(
                     subType = subType,
                     parentId = parentId
                 )
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                withContext(Dispatchers.Main) {
                     onCreated(id, trimmed)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 userMessage.trySend(e.localizedMessage ?: "Could not create category")
             }
@@ -550,9 +561,11 @@ internal class StatementSandboxActionsDelegate(
                     subType = subType,
                     initialBalance = initialBalance
                 )
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                withContext(Dispatchers.Main) {
                     onCreated(id, trimmed)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 userMessage.trySend(e.localizedMessage ?: "Could not create account")
             }

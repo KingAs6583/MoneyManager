@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.ui.util.LastExportedFile
 import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
+import com.fidluc.moneymanager.core.utils.openOutputStreamTruncated
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
@@ -273,8 +274,7 @@ class FinancialReportsViewModel(
                         taxProfile = activeProfile,
                         taxPolicyConfig = taxPolicyConfig
                     )
-                    (appContext.contentResolver.openOutputStream(uri, "wt")
-                        ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
+                    appContext.contentResolver.openOutputStreamTruncated(uri)?.use { out ->
                         exportedCount = dataPortabilityRepository.exportFiscalYearWorkbookXlsx(
                             startTime = startTime,
                             endTime = endTime,
@@ -332,8 +332,7 @@ class FinancialReportsViewModel(
                         ReportType.FISCAL_YEAR_WORKBOOK -> ""
                     }
 
-                    (appContext.contentResolver.openOutputStream(uri, "wt")
-                        ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
+                    appContext.contentResolver.openOutputStreamTruncated(uri)?.use { out ->
                         out.bufferedWriter().use { it.write(csvContent) }
                     } ?: throw IllegalStateException("Unable to open destination file.")
                     val fileName = resolveExportDisplayName(

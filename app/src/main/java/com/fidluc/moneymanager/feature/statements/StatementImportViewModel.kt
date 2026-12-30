@@ -5,10 +5,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.fidluc.moneymanager.core.data.portability.EncryptedStatementFileException
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementKind
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
+import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -67,6 +67,17 @@ class StatementImportViewModel(
             auxStateProvider = { triageAuxState.value }
         )
     }
+    private val sessionDelegate by lazy {
+        StatementImportSessionDelegate(
+            scope = viewModelScope,
+            parsingDelegate = parsingDelegate,
+            wizardState = _wizardState,
+            isLoading = _isLoading,
+            rawDescriptionMap = rawDescriptionMap,
+            wizardStateProvider = { wizardUiState.value },
+            auxStateProvider = { triageAuxState.value }
+        )
+    }
 
     private val rawDescriptionMap = ConcurrentHashMap<String, Pair<String, String?>>()
 
@@ -86,7 +97,25 @@ class StatementImportViewModel(
     val userMessage = _userMessage.receiveAsFlow()
 
     val statementsFolderInitialUri: StateFlow<Uri?> =
-        MutableStateFlow(UserWorkspaceFolders.buildDefaultDownloadsInitialUri()).asStateFlow()
+        appSettingsDataStore.userWorkspaceTreeUriFlow
+            .map { raw ->
+                val treeUri = raw?.let(Uri::parse)
+                if (treeUri != null) {
+                    UserWorkspaceFolders.findSubfolderReadOnly(
+                        context = appContext,
+                        treeUri = treeUri,
+                        subfolder = WorkspaceSubfolder.STATEMENTS
+                    )?.uri ?: UserWorkspaceFolders.buildDefaultDownloadsInitialUri()
+                } else {
+                    UserWorkspaceFolders.buildDefaultDownloadsInitialUri()
+                }
+            }
+            .flowOn(Dispatchers.IO)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UserWorkspaceFolders.buildDefaultDownloadsInitialUri()
+            )
 
     private val triageRowsFlow = _wizardState
         .map { StagedQueryKey(it.activeBatchId, it.isAllSandboxMode) }
@@ -681,7 +710,13 @@ class StatementImportViewModel(
     }
 
     fun dismissPasswordPrompt() {
-        _wizardState.update { it.copy(isPasswordPromptVisible = false, passwordError = null) }
+        _wizardState.update {
+            it.copy(
+                pdfPassword = null,
+                isPasswordPromptVisible = false,
+                passwordError = null
+            )
+        }
     }
 
     fun submitPdfPassword(password: String) {
@@ -705,77 +740,8 @@ class StatementImportViewModel(
      * Inspects the selected bank statement file (CSV, Excel, or digital PDF) to auto-detect
      * header columns and format via streaming readers.
      */
-    fun onStatementFileSelected(uri: Uri, password: String? = null) {
-        if (!_isLoading.compareAndSet(expect = false, update = true)) return
-        _wizardState.update { it.copy(errorMessage = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            val displayName = parsingDelegate.resolveDisplayName(uri)
-            try {
-                val auxSnapshot = triageAuxState.value
-                val wizardSnapshot = wizardUiState.value
-                val wizard = _wizardState.value
-                val result = parsingDelegate.inspectFile(
-                    uri = uri,
-                    password = password,
-                    activeAccounts = auxSnapshot.activeAccounts,
-                    selectedTargetAccountId = wizard.selectedTargetAccountId
-                        ?: wizardSnapshot.selectedTargetAccountId,
-                    isStatementKindOverridden = wizard.isStatementKindOverridden,
-                    currentKind = wizard.columnMapping.statementKind
-                )
-                when (result) {
-                    StatementInspectResult.EmptyTable -> {
-                        _wizardState.update {
-                            it.copy(
-                                errorMessage = "No readable table rows found. For PDFs, please use a digital (text-based) PDF, Excel, or CSV."
-                            )
-                        }
-                    }
-
-                    is StatementInspectResult.Success -> {
-                        _wizardState.update {
-                            it.copy(
-                                selectedFileUri = uri,
-                                selectedFileName = result.displayName,
-                                detectedFileFormat = result.formatLabel,
-                                sampleRows = result.sampleRows,
-                                columnMapping = result.effectiveMapping,
-                                selectedTargetAccountId = result.autoTargetAccountId,
-                                importStep = 2,
-                                encryptedFileMessage = null,
-                                pdfPassword = password,
-                                isPasswordPromptVisible = false,
-                                passwordError = null
-                            )
-                        }
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: EncryptedStatementFileException) {
-                if (displayName.endsWith(".pdf", ignoreCase = true)) {
-                    _wizardState.update {
-                        it.copy(
-                            selectedFileUri = uri,
-                            selectedFileName = displayName,
-                            isPasswordPromptVisible = true,
-                            passwordError = if (password != null) "Incorrect password. Please try again." else null
-                        )
-                    }
-                } else {
-                    _wizardState.update { it.copy(encryptedFileMessage = e.message) }
-                }
-            } catch (e: Exception) {
-                _wizardState.update {
-                    it.copy(
-                        errorMessage = "Failed to inspect statement: ${e.localizedMessage ?: "Unknown error"}"
-                    )
-                }
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
+    fun onStatementFileSelected(uri: Uri, password: String? = null) =
+        sessionDelegate.onStatementFileSelected(uri, password)
 
     fun onStatementKindSelected(kind: StatementKind) {
         _wizardState.update { state ->
@@ -798,103 +764,12 @@ class StatementImportViewModel(
      * Switches the active sheet in a multi-sheet Excel workbook and immediately re-runs
      * header & column auto-detection for that sheet.
      */
-    fun selectSheet(sheetIndex: Int) {
-        val uri = _wizardState.value.selectedFileUri ?: return
-        if (!_isLoading.compareAndSet(expect = false, update = true)) return
-        _wizardState.update { it.copy(errorMessage = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val (mapping, sampleRows) = parsingDelegate.detectSheet(uri, sheetIndex)
-                _wizardState.update {
-                    val mergedMapping = mapping.copy(
-                        statementKind = if (it.isStatementKindOverridden) {
-                            it.columnMapping.statementKind
-                        } else {
-                            mapping.statementKind
-                        },
-                        flipSigns = it.columnMapping.flipSigns
-                    )
-                    it.copy(
-                        sampleRows = sampleRows,
-                        columnMapping = mergedMapping
-                    )
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _wizardState.update {
-                    it.copy(
-                        errorMessage = "Failed to switch sheet: ${e.localizedMessage ?: "Unknown error"}"
-                    )
-                }
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
+    fun selectSheet(sheetIndex: Int) = sessionDelegate.selectSheet(sheetIndex)
 
     /**
      * Performs a streaming dry-run parse on the statement file to compute preview metrics and deduplicate.
      */
-    fun generateImportPreview(uri: Uri) {
-        if (!_isLoading.compareAndSet(expect = false, update = true)) return
-        _wizardState.update { it.copy(errorMessage = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val result = parsingDelegate.parseAndStage(
-                    uri = uri,
-                    wizard = wizardUiState.value,
-                    aux = triageAuxState.value,
-                    pdfPassword = _wizardState.value.pdfPassword,
-                    rawDescriptionMap = rawDescriptionMap
-                )
-                when (result) {
-                    StatementStageResult.EmptyRows -> {
-                        _wizardState.update {
-                            it.copy(
-                                errorMessage = "No transaction rows matched your mapping. Check Header Row or Column selection."
-                            )
-                        }
-                    }
-
-                    is StatementStageResult.Success -> {
-                        _wizardState.update { state ->
-                            state.copy(
-                                activeBatchId = result.batchId,
-                                importPreview = result.preview,
-                                sandboxAccountFilterId = wizardUiState.value.selectedTargetAccountId,
-                                preferredSandboxTab = null,
-                                sandboxPageLimit = 60,
-                                activeSubScreen = SandboxSubScreen.WIZARD,
-                                activeTriageStage = TriageStage.CHARGES,
-                                importStep = if (result.hasTriageItems) 3 else 4,
-                                pdfPassword = null
-                            )
-                        }
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: EncryptedStatementFileException) {
-                if (_wizardState.value.selectedFileName.endsWith(".pdf", ignoreCase = true)) {
-                    _wizardState.update {
-                        it.copy(
-                            isPasswordPromptVisible = true,
-                            passwordError = if (it.pdfPassword != null) "Incorrect password. Please try again." else null
-                        )
-                    }
-                } else {
-                    _wizardState.update { it.copy(encryptedFileMessage = e.message) }
-                }
-            } catch (e: Exception) {
-                _wizardState.update {
-                    it.copy(errorMessage = "Parsing failed: ${e.localizedMessage ?: "Check format"}")
-                }
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
+    fun generateImportPreview(uri: Uri) = sessionDelegate.generateImportPreview(uri)
 
     fun commitCategorizedOnly() = commitImportedTransactions(onlyCategorized = true)
 

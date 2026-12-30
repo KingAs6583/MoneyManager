@@ -19,7 +19,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.data.portability.OpenFolderWithHintContract
@@ -42,7 +40,7 @@ import com.fidluc.moneymanager.core.data.portability.UserFolderBackupHelper
 import com.fidluc.moneymanager.core.data.portability.UserFolderBackupItem
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.security.securityManager
-import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.components.PasswordPromptDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
@@ -78,7 +76,6 @@ fun OnboardingRestoreCard(
     var isScanning by remember { mutableStateOf(false) }
     var scanErrorMessage by remember { mutableStateOf<String?>(null) }
     var passwordPromptItem by remember { mutableStateOf<UserFolderBackupItem?>(null) }
-    var passwordInput by remember { mutableStateOf("") }
 
     suspend fun scanFolder(uri: Uri) {
         isScanning = true
@@ -244,7 +241,6 @@ fun OnboardingRestoreCard(
                         onClick = {
                             onDismissRestoreError()
                             if (latest.isEncrypted) {
-                                passwordInput = ""
                                 passwordPromptItem = latest
                             } else {
                                 pickedTreeUri?.let { tree ->
@@ -269,52 +265,20 @@ fun OnboardingRestoreCard(
     }
 
     passwordPromptItem?.let { item ->
-        MoneyManagerAlertDialog(
-            onDismissRequest = { passwordPromptItem = null },
-            title = {
-                Text(
-                    "Enter Backup Password",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            text = {
-                OutlinedTextField(
-                    value = passwordInput,
-                    onValueChange = { passwordInput = it },
-                    label = {
-                        Text(
-                            "Password for ${item.fileName}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    placeholder = { Text("Backup password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = passwordInput.isNotBlank() && !isRestoring,
-                    onClick = {
-                        val tree = pickedTreeUri
-                        val pass = passwordInput
-                        passwordPromptItem = null
-                        if (tree != null) {
-                            onRestoreLocalBackup(tree, item.uri, pass)
-                        }
-                    }
-                ) {
-                    Text("Restore", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        PasswordPromptDialog(
+            title = "Enter Backup Password",
+            label = "Password for ${item.fileName}",
+            placeholder = "Backup password",
+            confirmLabel = "Restore",
+            isConfirmEnabled = !isRestoring,
+            onConfirm = { pass ->
+                val tree = pickedTreeUri
+                passwordPromptItem = null
+                if (tree != null) {
+                    onRestoreLocalBackup(tree, item.uri, pass)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { passwordPromptItem = null }) {
-                    Text("Cancel", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            onDismiss = { passwordPromptItem = null }
         )
     }
 }

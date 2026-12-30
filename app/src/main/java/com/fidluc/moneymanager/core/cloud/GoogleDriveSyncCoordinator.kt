@@ -6,16 +6,15 @@ import android.content.Intent
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.data.portability.BackupCryptoHelper
 import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Coordinator managing Google Identity authorization, cloud backup upload,
@@ -112,8 +111,7 @@ class GoogleDriveSyncCoordinator(
             )
             try {
                 val isEncrypted = !password.isNullOrBlank()
-                val timeStamp =
-                    SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                val timeStamp = DateUtils.formatFileTimestamp()
                 val fileName = if (isEncrypted) {
                     "mmbackup_${timeStamp}.db.enc"
                 } else {
@@ -179,6 +177,8 @@ class GoogleDriveSyncCoordinator(
                     )
                     onError("Cloud backup upload failed: $err")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val err = e.localizedMessage ?: "Unknown error"
                 onProgressUpdate(
@@ -268,6 +268,8 @@ class GoogleDriveSyncCoordinator(
                     )
                 )
                 onSuccess(restoreResult.message.ifBlank { "Restored database from Google Drive: ${item.name}" })
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val err = e.localizedMessage ?: "Invalid file or wrong password"
                 onProgressUpdate(

@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableSet
 import java.util.concurrent.ConcurrentHashMap
 
 internal data class WizardState(
@@ -181,7 +182,7 @@ internal fun buildWizardUiState(
         activeFilter = wizard.activeFilter,
         advancedOptionsEnabled = wizard.advancedOptionsEnabled,
         isMultiSelectMode = wizard.isMultiSelectMode,
-        selectedStagedIds = wizard.selectedStagedIds,
+        selectedStagedIds = wizard.selectedStagedIds.toImmutableSet(),
         statementClosingBalanceInput = wizard.statementClosingBalanceInput,
         targetAccountBalance = targetBalance,
         isAllSandboxMode = wizard.isAllSandboxMode,

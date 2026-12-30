@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.Immutable
 import androidx.core.database.sqlite.transaction
 import androidx.room.withTransaction
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -22,7 +23,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -625,7 +625,7 @@ object FiscalYearArchiveEngine {
         data: ArchiveLoadedData,
         outputStream: OutputStream
     ) = withContext(Dispatchers.IO) {
-        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val dateFmt = DateUtils.getFormatter("yyyy-MM-dd HH:mm", Locale.US)
         outputStream.bufferedWriter().use { writer ->
             writer.appendLine("ArchiveType,FiscalYear,Date,Description,Type,Routing,Amount,Voided")
             for (row in data.transactions) {

@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.dao.AccountPeriodFlowTuple
@@ -21,7 +22,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.OutputStream
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -255,7 +255,7 @@ object ExcelWorkbookGenerator {
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
 
-        val dateFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val dateFormatter = DateUtils.getFormatter("yyyy-MM-dd", Locale.US)
         val reusableDate = Date()
         val debitBuilder = StringBuilder(64)
         val creditBuilder = StringBuilder(64)
@@ -678,7 +678,7 @@ object ExcelWorkbookGenerator {
     ): List<MonthSlice> {
         if (endTime < startTime) return emptyList()
         val result = ArrayList<MonthSlice>(12)
-        val sheetFmt = SimpleDateFormat("MMM_yyyy", Locale.US)
+        val sheetFmt = DateUtils.getFormatter("MMM_yyyy", Locale.US)
         val cal = Calendar.getInstance()
         cal.timeInMillis = startTime
         cal.set(Calendar.DAY_OF_MONTH, 1)

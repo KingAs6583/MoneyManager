@@ -310,4 +310,16 @@ object DateUtils {
         pattern: String = "dd MMM yyyy",
         nowMillis: Long = System.currentTimeMillis()
     ): String = formatDueDateStatus(timestamp, pattern, nowMillis).label
+
+    /**
+     * Formats an epoch timestamp for safe ASCII filenames using [Locale.US].
+     * Defaults to `"yyyyMMdd_HHmm"`, or `"yyyyMMdd_HHmmss"` when [includeSeconds] is true.
+     */
+    fun formatFileTimestamp(
+        timestampMillis: Long = System.currentTimeMillis(),
+        includeSeconds: Boolean = false
+    ): String {
+        val pattern = if (includeSeconds) "yyyyMMdd_HHmmss" else "yyyyMMdd_HHmm"
+        return formatDate(timestampMillis, pattern, Locale.US)
+    }
 }

@@ -46,6 +46,7 @@ import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.SandboxAccountSummaryTuple
 import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
@@ -571,7 +572,7 @@ fun StatementPreviewCommitStep(
                         }
                     } else if (advancedOptionsEnabled) {
                         val enteredClosing = remember(statementClosingBalanceInput) {
-                            statementClosingBalanceInput.trim().toDoubleOrNull()
+                            FinancialMathUtils.parseDecimalInput(statementClosingBalanceInput)
                                 ?.takeIf { it.isFinite() }
                         }
                         val projectedBalance =
@@ -659,8 +660,9 @@ fun StatementPreviewCommitStep(
                 }
             } else {
                 items(
-                    uncategorizedGroups,
-                    key = { "grp_${it.patternKey}_${if (it.isMajorityExpense) "dr" else "cr"}" }
+                    items = uncategorizedGroups,
+                    key = { "grp_${it.patternKey}_${if (it.isMajorityExpense) "dr" else "cr"}" },
+                    contentType = { "uncat_group" }
                 ) { group ->
                     SandboxDescriptionGroupCard(
                         group = group,

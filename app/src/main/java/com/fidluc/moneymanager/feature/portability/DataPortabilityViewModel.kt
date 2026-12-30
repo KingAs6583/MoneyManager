@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.core.cloud.GoogleDriveSyncCoordinator
 import com.fidluc.moneymanager.core.cloud.model.DriveBackupMetadata
 import com.fidluc.moneymanager.core.cloud.worker.GoogleDriveAutoBackupScheduler
 import com.fidluc.moneymanager.core.data.portability.BackupProgressUiState
+import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergePreview
 import com.fidluc.moneymanager.core.data.portability.LocalAutoBackupScheduler
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
@@ -23,12 +24,15 @@ import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.ui.util.LastExportedFile
 import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.openOutputStreamTruncated
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -46,7 +50,13 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileInputStream
 import java.util.Calendar
-import java.util.Locale
+
+data class DatabaseActionInspectionResult(
+    val isMerge: Boolean,
+    val uri: Uri?,
+    val file: File?,
+    val isEncrypted: Boolean
+)
 
 /**
  * Dedicated ViewModel for Data Portability, Encrypted Backups & Cloud Sync.
@@ -190,7 +200,7 @@ class DataPortabilityViewModel(
         val fyLabel = if (isAprilFy) {
             val fyStartYear = if (currentMonth >= Calendar.APRIL) currentYear else currentYear - 1
             val nextYearShort = (fyStartYear + 1) % 100
-            "FY ${fyStartYear}-${String.format(Locale.getDefault(), "%02d", nextYearShort)}"
+            "FY ${fyStartYear}-${nextYearShort.toString().padStart(2, '0')}"
         } else {
             "FY $currentYear"
         }
@@ -272,6 +282,8 @@ class DataPortabilityViewModel(
                     progress = 1.0f
                 )
                 _userMessage.trySend(successMsg)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val errorMsg = e.localizedMessage ?: "Operation failed"
                 _backupProgress.value = BackupProgressUiState(
@@ -305,8 +317,7 @@ class DataPortabilityViewModel(
             initialStep = "Writing database export...",
             onError = { "Database export failed: $it" }
         ) { progressCallback ->
-            (appContext.contentResolver.openOutputStream(uri, "wt")
-                ?: appContext.contentResolver.openOutputStream(uri))?.use { out ->
+            appContext.contentResolver.openOutputStreamTruncated(uri)?.use { out ->
                 dataPortabilityRepository.exportDatabaseToStream(
                     appContext,
                     out,
@@ -332,6 +343,43 @@ class DataPortabilityViewModel(
 
     private val _restartRequiredEvent = Channel<Unit>(Channel.BUFFERED)
     val restartRequiredEvent = _restartRequiredEvent.receiveAsFlow()
+
+    private val inspectActionGuard = SingleFlightGuard()
+
+    private val _databaseActionEvent = Channel<DatabaseActionInspectionResult>(Channel.BUFFERED)
+    val databaseActionEvent = _databaseActionEvent.receiveAsFlow()
+
+    fun requestDatabaseAction(isMerge: Boolean, uri: Uri?, file: File?) {
+        if (!inspectActionGuard.tryAcquire()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val isEncrypted = if (uri != null) {
+                    try {
+                        appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                            DatabaseBackupEngine.isStreamEncrypted(stream)
+                        } ?: false
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        uri.path?.endsWith(".enc", ignoreCase = true) == true
+                    }
+                } else {
+                    file != null && (file.extension.equals("enc", ignoreCase = true) ||
+                            DatabaseBackupEngine.isEncryptedArchive(file))
+                }
+                _databaseActionEvent.trySend(
+                    DatabaseActionInspectionResult(
+                        isMerge = isMerge,
+                        uri = uri,
+                        file = file,
+                        isEncrypted = isEncrypted
+                    )
+                )
+            } finally {
+                inspectActionGuard.release()
+            }
+        }
+    }
 
     fun restoreDatabaseFromUri(uri: Uri, password: String? = null) {
         runDatabaseOperation(
@@ -374,7 +422,7 @@ class DataPortabilityViewModel(
     }
 
     fun prepareMergeFromUri(uri: Uri, password: String? = null) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _backupProgress.value = BackupProgressUiState(
                 isProcessing = true,
                 currentStep = "Inspecting backup snapshot...",
@@ -397,6 +445,8 @@ class DataPortabilityViewModel(
                 } ?: throw IllegalStateException("Unable to open selected backup file.")
                 _backupProgress.value = BackupProgressUiState()
                 _pendingMergePreview.value = preview
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _backupProgress.value = BackupProgressUiState(
                     isProcessing = false,
@@ -408,7 +458,7 @@ class DataPortabilityViewModel(
     }
 
     fun prepareMergeFromLocalBackup(file: File, password: String? = null) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _backupProgress.value = BackupProgressUiState(
                 isProcessing = true,
                 currentStep = "Inspecting local backup...",
@@ -431,6 +481,8 @@ class DataPortabilityViewModel(
                 }
                 _backupProgress.value = BackupProgressUiState()
                 _pendingMergePreview.value = preview
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _backupProgress.value = BackupProgressUiState(
                     isProcessing = false,

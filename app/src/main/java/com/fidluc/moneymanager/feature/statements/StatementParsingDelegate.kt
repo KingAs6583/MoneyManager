@@ -15,6 +15,7 @@ import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import kotlinx.coroutines.CancellationException
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -45,10 +46,35 @@ internal sealed interface StatementStageResult {
  * Stateless helper encapsulating streaming statement file inspection, sheet switching,
  * auto-categorization, and sandbox staging for [StatementImportViewModel].
  */
+internal interface StatementParserGateway {
+    fun resolveDisplayName(uri: Uri): String
+    fun inspectFile(
+        uri: Uri,
+        password: String?,
+        activeAccounts: List<AccountEntity>,
+        selectedTargetAccountId: Long?,
+        isStatementKindOverridden: Boolean,
+        currentKind: StatementKind
+    ): StatementInspectResult
+
+    fun detectSheet(
+        uri: Uri,
+        sheetIndex: Int
+    ): Pair<StatementColumnMapping, List<List<String>>>
+
+    suspend fun parseAndStage(
+        uri: Uri,
+        wizard: StatementWizardUiState,
+        aux: StatementTriageAuxUiState,
+        pdfPassword: String?,
+        rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
+    ): StatementStageResult
+}
+
 internal class StatementParsingDelegate(
     private val appContext: Context,
     private val sandboxRepository: StatementSandboxRepository
-) {
+) : StatementParserGateway {
 
     fun buildPreviewFromStaged(
         staged: List<StagedTransactionEntity>,
@@ -121,7 +147,8 @@ internal class StatementParsingDelegate(
         accountIdFilter: Long? = null,
         titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
-        includeRawInNotesForUncategorized: Boolean = true
+        includeRawInNotesForUncategorized: Boolean = true,
+        onSkippedMissingAccount: ((Int) -> Unit)? = null
     ): Int {
         return if (batchId != null || isAllSandbox) {
             sandboxRepository.bulkMoveStagedToLedger(
@@ -135,7 +162,8 @@ internal class StatementParsingDelegate(
                 accountIdFilter = accountIdFilter,
                 titleMode = titleMode,
                 includeRawInNotesForClassified = includeRawInNotesForClassified,
-                includeRawInNotesForUncategorized = includeRawInNotesForUncategorized
+                includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
+                onSkippedMissingAccount = onSkippedMissingAccount
             )
         } else if (preview != null) {
             val (defaultUncatExpenseId, _) = sandboxRepository.ensureUncategorizedCategoryIds()
@@ -153,18 +181,20 @@ internal class StatementParsingDelegate(
         }
     }
 
-    fun resolveDisplayName(uri: Uri): String {
+    override fun resolveDisplayName(uri: Uri): String {
         return try {
             appContext.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
             } ?: uri.lastPathSegment ?: "statement"
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             uri.lastPathSegment ?: "statement"
         }
     }
 
-    fun inspectFile(
+    override fun inspectFile(
         uri: Uri,
         password: String?,
         activeAccounts: List<AccountEntity>,
@@ -219,7 +249,7 @@ internal class StatementParsingDelegate(
         )
     }
 
-    fun detectSheet(
+    override fun detectSheet(
         uri: Uri,
         sheetIndex: Int
     ): Pair<StatementColumnMapping, List<List<String>>> = BankStatementParser.detectHeaderMapping(
@@ -230,7 +260,7 @@ internal class StatementParsingDelegate(
         preferredSheetIndex = sheetIndex
     )
 
-    suspend fun parseAndStage(
+    override suspend fun parseAndStage(
         uri: Uri,
         wizard: StatementWizardUiState,
         aux: StatementTriageAuxUiState,

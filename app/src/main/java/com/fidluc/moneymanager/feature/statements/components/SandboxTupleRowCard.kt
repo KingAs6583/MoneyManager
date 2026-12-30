@@ -186,7 +186,7 @@ internal fun SandboxTupleRowCard(
                         text = "Bank: ${row.description}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = privacyFormatter.subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -297,7 +297,7 @@ internal fun SandboxTupleRowCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = privacyFormatter.subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

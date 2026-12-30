@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.portability
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
@@ -12,12 +13,18 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
+import com.fidluc.moneymanager.feature.portability.components.BackupPasswordPurpose
+import com.fidluc.moneymanager.testutil.CancellingContentProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -121,4 +128,89 @@ class DataPortabilityViewModelTest : BaseDatabaseTest() {
         viewModel.clearLastExportedFile()
         assertNull(viewModel.lastExportedFile.value)
     }
+
+    @Test
+    fun backupPasswordPurpose_classifiesSettingVsDecryptionAccurately() {
+        assertTrue(BackupPasswordPurpose.QUICK_BACKUP.isSettingPassword)
+        assertTrue(BackupPasswordPurpose.EXPORT_DB.isSettingPassword)
+        assertTrue(BackupPasswordPurpose.DRIVE_BACKUP.isSettingPassword)
+        assertTrue(BackupPasswordPurpose.USER_FOLDER_BACKUP.isSettingPassword)
+        assertFalse(BackupPasswordPurpose.RESTORE_URI.isSettingPassword)
+        assertFalse(BackupPasswordPurpose.MERGE_URI.isSettingPassword)
+        assertFalse(BackupPasswordPurpose.RESTORE_LOCAL.isSettingPassword)
+        assertFalse(BackupPasswordPurpose.MERGE_LOCAL.isSettingPassword)
+        assertFalse(BackupPasswordPurpose.DRIVE_RESTORE.isSettingPassword)
+    }
+
+    @Test
+    fun requestDatabaseAction_singleFlightGuardEmitsInspectionResult() = runTest {
+        val dummyFile = File(application.cacheDir, "s9_missing_backup.db")
+        viewModel.requestDatabaseAction(isMerge = false, uri = null, file = dummyFile)
+        val event = withContext(Dispatchers.IO) {
+            withTimeout(5_000L) {
+                viewModel.databaseActionEvent.first()
+            }
+        }
+        assertFalse(event.isMerge)
+        assertEquals(dummyFile, event.file)
+        assertFalse(event.isEncrypted)
+
+        // Guard releases in finally so a subsequent request succeeds cleanly
+        viewModel.requestDatabaseAction(isMerge = true, uri = null, file = dummyFile)
+        val second = withContext(Dispatchers.IO) {
+            withTimeout(5_000L) {
+                viewModel.databaseActionEvent.first()
+            }
+        }
+        assertTrue(second.isMerge)
+    }
+
+    @Test
+    fun prepareMergeFromLocalBackup_missingFile_runsOffMainAndReportsError() = runTest {
+        val missingFile = File(application.cacheDir, "non_existent_merge_snapshot.db")
+        viewModel.prepareMergeFromLocalBackup(missingFile, password = null)
+
+        val progress = withContext(Dispatchers.IO) {
+            withTimeout(5_000L) {
+                viewModel.backupProgressState.first { it.isError && !it.isProcessing }
+            }
+        }
+        assertTrue(progress.isError)
+        assertFalse(progress.isProcessing)
+    }
+
+    @Test
+    fun requestDatabaseAction_cancellationException_doesNotEmitFallbackEventAndResetsGuard() =
+        runTest {
+            val authority = "com.fidluc.moneymanager.test.cancel.portability"
+            val cancelUri = CancellingContentProvider.register(
+                context = application,
+                authority = authority,
+                message = "Simulated inspection cancellation",
+                path = "backup.enc"
+            )
+
+            viewModel.requestDatabaseAction(isMerge = false, uri = cancelUri, file = null)
+
+            val cancelledEvent = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(300L) {
+                    viewModel.databaseActionEvent.first()
+                }
+            }
+            assertNull(
+                "CancellationException must not fall back to emitting a DatabaseActionInspectionResult",
+                cancelledEvent
+            )
+
+            // Guard must be released in finally so a subsequent request succeeds cleanly
+            val dummyFile = File(application.cacheDir, "s9_after_cancel_backup.db")
+            viewModel.requestDatabaseAction(isMerge = true, uri = null, file = dummyFile)
+            val followUp = withContext(Dispatchers.IO) {
+                withTimeout(5_000L) {
+                    viewModel.databaseActionEvent.first()
+                }
+            }
+            assertTrue(followUp.isMerge)
+            assertEquals(dummyFile, followUp.file)
+        }
 }

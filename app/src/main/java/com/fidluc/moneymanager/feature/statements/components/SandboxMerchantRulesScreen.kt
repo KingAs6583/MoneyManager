@@ -360,7 +360,11 @@ fun SandboxMerchantRulesScreen(
                     }
                 }
             } else {
-                items(filteredRules, key = { it.id }) { rule ->
+                items(
+                    items = filteredRules,
+                    key = { it.id },
+                    contentType = { "merchant_rule" }
+                ) { rule ->
                     val targetAcc = allAccountsById[rule.categoryId]
                     val targetLabel = when {
                         targetAcc == null -> "Archived Target (#${rule.categoryId})"

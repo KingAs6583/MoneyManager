@@ -78,9 +78,10 @@ class GoogleDriveBackupManager(
 
             authClient.authorize(request)
                 .addOnSuccessListener { result ->
-                    if (!result.hasResolution() && !result.accessToken.isNullOrBlank()) {
+                    val token = result.accessToken
+                    if (!result.hasResolution() && !token.isNullOrBlank()) {
                         AppLogger.i(TAG, "Restored active Google Identity session")
-                        connectWithToken(result.accessToken!!)
+                        connectWithToken(token)
                     }
                 }
                 .addOnFailureListener { e ->

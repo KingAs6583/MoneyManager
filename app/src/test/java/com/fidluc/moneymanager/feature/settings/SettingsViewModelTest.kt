@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.settings
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
@@ -15,6 +16,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.testutil.CancellingContentProvider
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,10 +25,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -162,6 +166,98 @@ class SettingsViewModelTest : BaseDatabaseTest() {
                 "failed",
                 ignoreCase = true
             )
+        )
+    }
+
+    @Test
+    fun closeFiscalYearAndArchive_invalidUri_resetsBusyAndProgressAndRejectsConcurrent() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val invalidUri = Uri.parse("content://com.fidluc.moneymanager.invalid/archive.db")
+
+        viewModel.closeFiscalYearAndArchive(
+            context = context,
+            fiscalYearLabel = "FY 2025-26",
+            fyStartMillis = 1_743_465_600_000L,
+            fyEndMillis = 1_775_001_599_000L,
+            exportUri = invalidUri,
+            pruneAfterExport = false
+        )
+        // Second concurrent call should be ignored by single-flight guard
+        viewModel.closeFiscalYearAndArchive(
+            context = context,
+            fiscalYearLabel = "FY 2025-26",
+            fyStartMillis = 1_743_465_600_000L,
+            fyEndMillis = 1_775_001_599_000L,
+            exportUri = invalidUri,
+            pruneAfterExport = false
+        )
+
+        withContext(Dispatchers.IO) {
+            withTimeout(5_000L) {
+                assertFalse(viewModel.isDbMaintenanceBusy.first { !it })
+                assertFalse(viewModel.fyCloseProgress.first { !it.isRunning }.isRunning)
+            }
+        }
+        val msg = viewModel.userMessage.first()
+        assertTrue(
+            "Expected failure message for invalid URI, got: $msg",
+            msg.contains("archive", ignoreCase = true) ||
+                    msg.contains("open", ignoreCase = true) ||
+                    msg.contains("No content provider", ignoreCase = true) ||
+                    msg.contains("pruned", ignoreCase = true)
+        )
+    }
+
+    @Test
+    fun closeFiscalYearAndArchive_cancellationException_notSwallowedAndResetsGuard() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val authority = "com.fidluc.moneymanager.test.cancel.settings"
+        val cancelUri = CancellingContentProvider.register(
+            context = context,
+            authority = authority,
+            message = "Simulated archive export cancellation",
+            path = "archive.db"
+        )
+
+        viewModel.closeFiscalYearAndArchive(
+            context = context,
+            fiscalYearLabel = "FY 2025-26",
+            fyStartMillis = 1_743_465_600_000L,
+            fyEndMillis = 1_775_001_599_000L,
+            exportUri = cancelUri,
+            pruneAfterExport = false
+        )
+
+        withContext(Dispatchers.IO) {
+            withTimeout(5_000L) {
+                assertFalse(viewModel.isDbMaintenanceBusy.first { !it })
+                assertFalse(viewModel.fyCloseProgress.first { !it.isRunning }.isRunning)
+            }
+        }
+        val cancelledMsg = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(300L) { viewModel.userMessage.first() }
+        }
+        assertNull(
+            "CancellationException must not emit an error snackbar, got: $cancelledMsg",
+            cancelledMsg
+        )
+
+        // Follow-up call must execute (proving SingleFlightGuard was released in finally)
+        val invalidUri = Uri.parse("content://com.fidluc.moneymanager.invalid/archive2.db")
+        viewModel.closeFiscalYearAndArchive(
+            context = context,
+            fiscalYearLabel = "FY 2025-26",
+            fyStartMillis = 1_743_465_600_000L,
+            fyEndMillis = 1_775_001_599_000L,
+            exportUri = invalidUri,
+            pruneAfterExport = false
+        )
+        val followUpMsg = withContext(Dispatchers.IO) {
+            withTimeout(5_000L) { viewModel.userMessage.first() }
+        }
+        assertTrue(
+            "Expected follow-up failure message, got: $followUpMsg",
+            followUpMsg.isNotBlank()
         )
     }
 }

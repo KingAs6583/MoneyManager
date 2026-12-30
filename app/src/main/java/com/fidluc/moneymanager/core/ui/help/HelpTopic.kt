@@ -681,7 +681,7 @@ enum class HelpTopic(
         bullets = listOf(
             "Credit Card Detection: Picking a Credit Card switches to card mode automatically; switch back anytime.",
             "Guided Sorting: Groups bank fees, EMIs, salary, dividends, interest, cashback, and utility bills into clean categories (or skip straight to review).",
-            "Organized Review Area: Pending rows stay grouped by account with fast scrolling for large files, separate Ready vs Uncategorized tabs, and optional clean titles while keeping the original bank description in Notes.",
+            "Organized Review Area: Pending rows stay grouped by account with fast scrolling for large files, separate Ready vs Uncategorized tabs, and optional clean titles, optionally storing original bank narration separately (keeping Notes clean & excluded from FTS search).",
             "Smart Rules: Save keyword rules once to automatically match future entries to Categories, Brokerage accounts, Loans, or Friends.",
             "Duplicate Protection: Automatically checks date, amount, and account against both your Ledger and pending imports."
         ),
@@ -693,12 +693,11 @@ enum class HelpTopic(
     ZERO_KNOWLEDGE_BACKUP(
         category = HelpCategory.TAX_REPORTS,
         title = "Encrypted Vault & Cloud Backup",
-        summary = "Manual backups support optional AES-256-GCM passphrase encryption before leaving your device. Scheduled daily Google Drive and folder auto-backups upload unencrypted database snapshots.",
+        summary = "Manual backups support optional AES-256-GCM passphrase encryption before leaving your device. Scheduled daily Google Drive and folder auto-backups upload unencrypted .db snapshots.",
         bullets = listOf(
-            "Manual Encrypted Backups: When you choose a passphrase, your backup file is encrypted with AES-256-GCM so others cannot read it without the passphrase.",
-            "Scheduled Auto-Backups: Daily Google Drive and user-folder snapshots are uploaded as unencrypted .db files for hands-free recovery.",
-            "Export locally to your phone storage or optionally sync to your own cloud drive.",
-            "Never lose your passphrase: encrypted backups cannot be recovered without it."
+            "Zero-Knowledge Storage: Passphrase-encrypted exports cannot be read without your exact passphrase.",
+            "Local or Cloud: Save rolling backups on your device, pick a local workspace folder, or sync to your own Google Drive.",
+            "Passphrase Safety: Never lose your passphrase—encrypted backups cannot be recovered without it."
         ),
         exampleBuilder = { _ ->
             "If you export a manual backup with a passphrase, anyone opening the file only sees scrambled ciphertext unless they enter your exact passphrase."

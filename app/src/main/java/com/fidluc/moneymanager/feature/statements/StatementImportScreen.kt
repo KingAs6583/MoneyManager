@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -41,8 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +51,7 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
+import com.fidluc.moneymanager.core.ui.components.PasswordPromptDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
@@ -628,76 +628,45 @@ fun StatementImportScreen(
     }
 
     if (wizardState.isPasswordPromptVisible) {
-        var passwordInput by remember { mutableStateOf("") }
-        MoneyManagerAlertDialog(
-            onDismissRequest = { viewModel.dismissPasswordPrompt() },
-            title = { Text("Unlock Protected PDF") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Enter the password for ${wizardState.selectedFileName.ifBlank { "this PDF" }}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = passwordInput,
-                        onValueChange = { passwordInput = it },
-                        label = { Text("PDF Password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        isError = wizardState.passwordError != null,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    wizardState.passwordError?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
+        PasswordPromptDialog(
+            title = "Unlock Protected PDF",
+            description = "Enter the password for ${wizardState.selectedFileName.ifBlank { "this PDF" }}.",
+            label = "PDF Password",
+            confirmLabel = "Unlock",
+            errorMessage = wizardState.passwordError,
+            allowWhitespace = true,
+            onConfirm = { passwordInput ->
+                viewModel.submitPdfPassword(passwordInput)
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (passwordInput.isNotEmpty()) {
-                            viewModel.submitPdfPassword(passwordInput)
-                        }
-                    },
-                    enabled = passwordInput.isNotEmpty()
-                ) {
-                    Text("Unlock")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.dismissPasswordPrompt() }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { viewModel.dismissPasswordPrompt() }
         )
     }
 }
+
+private val WIZARD_STEPS = listOf(
+    "1. Account",
+    "2. Columns",
+    "3. Triage",
+    "4. Sandbox"
+)
 
 @Composable
 private fun StepProgressHeader(currentStep: Int) {
     val finColors = MaterialTheme.financialColors
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        listOf(
-            "1. Account",
-            "2. Columns",
-            "3. Triage",
-            "4. Sandbox"
-        ).forEachIndexed { index, label ->
+        WIZARD_STEPS.forEachIndexed { index, label ->
             val stepNumber = index + 1
             val isCurrent = currentStep == stepNumber
             val isDone = currentStep > stepNumber
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Box(
                     modifier = Modifier
                         .size(28.dp)
@@ -730,7 +699,10 @@ private fun StepProgressHeader(currentStep: Int) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
         }

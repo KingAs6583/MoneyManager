@@ -1,6 +1,8 @@
 package com.fidluc.moneymanager.feature.settings
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,11 +70,13 @@ import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.core.ui.icons.Timeline
+import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.feature.settings.components.CloseFiscalYearSheet
 import com.fidluc.moneymanager.feature.settings.components.FyOperationProgressSheet
 import com.fidluc.moneymanager.feature.settings.components.ResetTransactionsKeepAccountsSheet
 import com.fidluc.moneymanager.feature.settings.components.SettingsHeaderSummaryCard
@@ -79,6 +84,12 @@ import com.fidluc.moneymanager.feature.settings.components.SettingsPickerSheetDi
 import com.fidluc.moneymanager.feature.settings.components.SettingsSheetType
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
+
+private data class PreviousFyInfo(
+    val label: String,
+    val startMillis: Long,
+    val endMillis: Long
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,6 +127,34 @@ fun SettingsScreen(
     var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showResetKeepAccountsSheet by remember { mutableStateOf(false) }
+    var showCloseFySheet by rememberSaveable { mutableStateOf(false) }
+    var pendingFyPruneAfterExport by rememberSaveable { mutableStateOf(false) }
+
+    val previousFy = remember(fiscalYearContext) {
+        val (currentStart, _) = fiscalYearContext.getFiscalYearRange()
+        val prevTimestamp = currentStart - 1L
+        val (prevStart, prevEnd) = fiscalYearContext.getFiscalYearRange(prevTimestamp)
+        PreviousFyInfo(
+            label = fiscalYearContext.getFiscalYearLabel(prevTimestamp),
+            startMillis = prevStart,
+            endMillis = prevEnd
+        )
+    }
+
+    val closeFyArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.closeFiscalYearAndArchive(
+                context = context,
+                fiscalYearLabel = previousFy.label,
+                fyStartMillis = previousFy.startMillis,
+                fyEndMillis = previousFy.endMillis,
+                exportUri = uri,
+                pruneAfterExport = pendingFyPruneAfterExport
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect {
@@ -402,6 +441,22 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
+                        title = "Close & Archive Fiscal Year",
+                        subtitle = if (isDbMaintenanceBusy) {
+                            "Another database operation is in progress..."
+                        } else {
+                            "Archive ${previousFy.label} snapshot & carry forward opening balances"
+                        },
+                        icon = Icons.Filled.Archive,
+                        showArrow = !isDbMaintenanceBusy,
+                        onClick = {
+                            if (!isDbMaintenanceBusy) {
+                                showCloseFySheet = true
+                            }
+                        }
+                    )
+
+                    SettingsNavigationItem(
                         title = "Reset Transactions (Keep Accounts)",
                         subtitle = if (isDbMaintenanceBusy) {
                             "Another database operation is in progress..."
@@ -545,6 +600,23 @@ fun SettingsScreen(
         viewModel = viewModel,
         onDismiss = { activeSheet = null }
     )
+
+    if (showCloseFySheet) {
+        CloseFiscalYearSheet(
+            fiscalYearLabel = previousFy.label,
+            cutoffDateLabel = DateUtils.formatDate(previousFy.endMillis, displayPrefs.dateFormat),
+            onChooseDestinationAndClose = { pruneAfterExport ->
+                pendingFyPruneAfterExport = pruneAfterExport
+                showCloseFySheet = false
+                val safeLabel = previousFy.label.replace(" ", "_")
+                val ts = DateUtils.formatFileTimestamp()
+                launchWithAutoLockSuppression(context) {
+                    closeFyArchiveLauncher.launch("${safeLabel}_archive_${ts}.db")
+                }
+            },
+            onDismiss = { showCloseFySheet = false }
+        )
+    }
 
     if (showResetKeepAccountsSheet) {
         ResetTransactionsKeepAccountsSheet(
