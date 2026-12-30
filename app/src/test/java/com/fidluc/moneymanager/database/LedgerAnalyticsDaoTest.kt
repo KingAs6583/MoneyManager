@@ -736,4 +736,192 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
         assertEquals(0.0, result.investedAmount, 0.001)
         assertEquals(800.0, result.debtPaidAmount, 0.001)
     }
+
+    @Test
+    fun observeAccountCategorySlicesInRange_includesRefundOnlyAndExcludesZeroNet() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Main Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val refundExpId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Refund Only Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val zeroExpId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Zero Net Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val chargebackIncId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Chargeback Income",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+
+        val ts = localTime(2026, Calendar.NOVEMBER, 10, 12, 0)
+        // Refund-only expense: CREDIT expense 300, DEBIT bank 300
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Store Refund"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 300.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = refundExpId,
+                    amount = 300.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // Chargeback-only income: DEBIT income 120, CREDIT bank 120
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Income Chargeback"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = chargebackIncId,
+                    amount = 120.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 120.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // Zero-net expense: +200 then -200
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Buy"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = zeroExpId,
+                    amount = 200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts + 60_000L, description = "Full Return"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = zeroExpId,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val slices = ledgerAnalyticsDao.observeAccountCategorySlicesInRange(
+            accountId = bankId,
+            startTime = localTime(2026, Calendar.NOVEMBER, 1, 0, 0),
+            endTime = localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+        ).first()
+
+        assertEquals(2, slices.size)
+        assertFalse(slices.any { it.categoryId == zeroExpId })
+        assertEquals(-300.0, slices.first { it.categoryId == refundExpId }.totalAmount, 0.001)
+        assertEquals(-120.0, slices.first { it.categoryId == chargebackIncId }.totalAmount, 0.001)
+    }
+
+    @Test
+    fun observePrepaidTaxTotalsBetween_advanceTaxAndTdsMutuallyExclusive() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val taxExpId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Advance Tax & TDS",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val tdsOnlyId = accountDao.insertAccount(
+            AccountEntity(
+                name = "TDS Receivable",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+
+        val ts = localTime(2026, Calendar.NOVEMBER, 15, 10, 0)
+        // Matches both advance tax and TDS keywords -> must be counted only once as advanceTaxPaid
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Q3 Advance Tax"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = taxExpId,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT,
+                    notes = "Challan 280 TDS adj"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // Matches TDS only -> counted in tdsWithheld
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Salary TDS"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = tdsOnlyId,
+                    amount = 1200.0,
+                    entryType = EntryType.DEBIT,
+                    notes = "Tax deducted at source"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 1200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val totals = ledgerAnalyticsDao.observePrepaidTaxTotalsBetween(
+            localTime(2026, Calendar.NOVEMBER, 1, 0, 0),
+            localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+        ).first()
+        assertEquals(5000.0, totals.advanceTaxPaid, 0.001)
+        assertEquals(1200.0, totals.tdsWithheld, 0.001)
+    }
 }

@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.portability
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,7 +50,9 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.core.ui.util.shareExportedFile
+import com.fidluc.moneymanager.core.ui.util.startChooserSafely
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.portability.components.BackupPasswordDialog
 import com.fidluc.moneymanager.feature.portability.components.BackupRestoreTabContent
@@ -260,16 +261,13 @@ fun DataPortabilityScreen(
                             DateUtils.formatDate(System.currentTimeMillis(), "yyyyMMdd_HHmm")
                         val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "money_manager_db_$timestamp.$ext"
-                        context.securityManager.suppressNextAutoLock()
-                        try {
+                        launchWithAutoLockSuppression(context) {
                             exportDbLauncher.launch(
                                 CreateDocumentInFolderRequest(
                                     defaultName,
                                     backupsInitialUri
                                 )
                             )
-                        } catch (_: ActivityNotFoundException) {
-                            context.securityManager.clearAutoLockSuppression()
                         }
                     },
                     onExportFyDbClick = {
@@ -278,24 +276,18 @@ fun DataPortabilityScreen(
                         val fyLabelClean = backupSummaryState.fiscalYearLabel.replace(" ", "_")
                         val ext = if (backupSummaryState.isEncryptionEnabled) "enc" else "db"
                         val defaultName = "${fyLabelClean}_snapshot_$timestamp.$ext"
-                        context.securityManager.suppressNextAutoLock()
-                        try {
+                        launchWithAutoLockSuppression(context) {
                             exportDbLauncher.launch(
                                 CreateDocumentInFolderRequest(
                                     defaultName,
                                     backupsInitialUri
                                 )
                             )
-                        } catch (_: ActivityNotFoundException) {
-                            context.securityManager.clearAutoLockSuppression()
                         }
                     },
                     onRestoreDbClick = {
-                        context.securityManager.suppressNextAutoLock()
-                        try {
+                        launchWithAutoLockSuppression(context) {
                             restoreDbLauncher.launch(backupsInitialUri)
-                        } catch (_: ActivityNotFoundException) {
-                            context.securityManager.clearAutoLockSuppression()
                         }
                     },
                     onRestoreLocalClick = { backupItem ->
@@ -305,17 +297,12 @@ fun DataPortabilityScreen(
                     },
                     onShareLocalClick = { backupItem ->
                         val intent = viewModel.createShareIntent(backupItem.file)
-                        context.securityManager.suppressNextAutoLock()
-                        try {
-                            context.startActivity(
-                                Intent.createChooser(
-                                    intent,
-                                    "Share Database Backup"
-                                )
-                            )
-                        } catch (_: ActivityNotFoundException) {
-                            context.securityManager.clearAutoLockSuppression()
-                        }
+                        startChooserSafely(
+                            context = context,
+                            intent = intent,
+                            title = "Share Database Backup",
+                            suppressAutoLock = true
+                        )
                     },
                     onDeleteLocalClick = { backupItem ->
                         targetDeleteFileName = backupItem.fileName
@@ -330,14 +317,11 @@ fun DataPortabilityScreen(
                     onConnectGoogleDriveClick = {
                         viewModel.startGoogleDriveAuthorization(
                             onResolutionRequired = { pendingIntent ->
-                                context.securityManager.suppressNextAutoLock()
-                                try {
+                                launchWithAutoLockSuppression(context) {
                                     googleAuthLauncher.launch(
                                         IntentSenderRequest.Builder(pendingIntent.intentSender)
                                             .build()
                                     )
-                                } catch (_: ActivityNotFoundException) {
-                                    context.securityManager.clearAutoLockSuppression()
                                 }
                             }
                         )
@@ -387,11 +371,8 @@ fun DataPortabilityScreen(
                         viewModel.setAutoDriveBackupEnabled(enabled)
                     },
                     onChooseWorkspaceFolderClick = {
-                        context.securityManager.suppressNextAutoLock()
-                        try {
+                        launchWithAutoLockSuppression(context) {
                             workspaceFolderLauncher.launch(backupsInitialUri)
-                        } catch (_: ActivityNotFoundException) {
-                            context.securityManager.clearAutoLockSuppression()
                         }
                     },
                     onToggleLocalAutoBackup = { enabled ->

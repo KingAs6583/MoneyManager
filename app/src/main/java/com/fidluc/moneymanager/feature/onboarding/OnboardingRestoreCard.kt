@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.onboarding
 
-import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
@@ -46,6 +45,7 @@ import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -157,12 +157,14 @@ fun OnboardingRestoreCard(
                 }
                 Button(
                     onClick = {
-                        context.securityManager.suppressNextAutoLock()
-                        try {
+                        launchWithAutoLockSuppression(
+                            context = context,
+                            onNotFound = {
+                                scanErrorMessage =
+                                    "No folder picker app is available on this device."
+                            }
+                        ) {
                             folderPickerLauncher.launch(null)
-                        } catch (_: ActivityNotFoundException) {
-                            context.securityManager.clearAutoLockSuppression()
-                            scanErrorMessage = "No folder picker app is available on this device."
                         }
                     },
                     enabled = !isBusy,

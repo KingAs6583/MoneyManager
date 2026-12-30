@@ -27,7 +27,9 @@ object UniversalCapitalGainsEngine {
         val closedTrades = trades.filter { it.tradeStatus == TradeStatus.CLOSED }
 
         for (trade in closedTrades) {
-            val netPnl = FinancialMathUtils.roundFiat(trade.netPnl)
+            val rawPnl = trade.netPnl
+            if (!rawPnl.isFinite()) continue
+            val netPnl = FinancialMathUtils.roundFiat(rawPnl)
 
             if (trade.intentTag == IntentTag.TRADING) {
                 tradingGains += netPnl
@@ -37,6 +39,7 @@ object UniversalCapitalGainsEngine {
             val holdingDays =
                 if (trade.tradeTimestamp > 0 && trade.exitTimestamp != null && trade.exitTimestamp > 0) {
                     TimeUnit.MILLISECONDS.toDays(trade.exitTimestamp - trade.tradeTimestamp)
+                        .coerceAtLeast(0L)
                 } else {
                     0L
                 }
@@ -107,7 +110,8 @@ object UniversalCapitalGainsEngine {
         }
 
         // 2. Prior-year carried-forward STCL (offsets STCG first, then LTCG if allowed)
-        var remainingPriorStcl = priorYearStcl.coerceAtLeast(0.0)
+        var remainingPriorStcl =
+            if (priorYearStcl.isFinite()) priorYearStcl.coerceAtLeast(0.0) else 0.0
         var priorStclUsed = 0.0
         if (remainingPriorStcl > 0.0 && netStcg > 0.0) {
             val used = minOf(remainingPriorStcl, netStcg)
@@ -122,7 +126,8 @@ object UniversalCapitalGainsEngine {
         }
 
         // 3. Prior-year carried-forward LTCL (offsets LTCG only)
-        var remainingPriorLtcl = priorYearLtcl.coerceAtLeast(0.0)
+        var remainingPriorLtcl =
+            if (priorYearLtcl.isFinite()) priorYearLtcl.coerceAtLeast(0.0) else 0.0
         var priorLtclUsed = 0.0
         if (remainingPriorLtcl > 0.0 && (netEquityLtcg + netOtherLtcg) > 0.0) {
             val used = absorbLtcg(remainingPriorLtcl)

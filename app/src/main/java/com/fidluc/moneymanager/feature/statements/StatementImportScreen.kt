@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.statements
 
-import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -55,6 +54,7 @@ import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.feature.accounts.components.InlineAccountCreationSheet
 import com.fidluc.moneymanager.feature.statements.components.SandboxClassificationScreen
@@ -405,11 +405,8 @@ fun StatementImportScreen(
                                     onStatementKindSelected = { viewModel.onStatementKindSelected(it) },
                                     onAccountSelected = { viewModel.setSelectedTargetAccount(it) },
                                     onSelectFileClick = {
-                                        context.securityManager.suppressNextAutoLock()
-                                        try {
+                                        launchWithAutoLockSuppression(context) {
                                             filePickerLauncher.launch(statementsInitialUri)
-                                        } catch (_: ActivityNotFoundException) {
-                                            context.securityManager.clearAutoLockSuppression()
                                         }
                                     },
                                     onOpenSandbox = { viewModel.openPersistentSandbox() },
@@ -527,11 +524,8 @@ fun StatementImportScreen(
                             confirmButtonText = "Pick Another File",
                             onConfirm = {
                                 viewModel.dismissEncryptedFilePrompt()
-                                context.securityManager.suppressNextAutoLock()
-                                try {
+                                launchWithAutoLockSuppression(context) {
                                     filePickerLauncher.launch(statementsInitialUri)
-                                } catch (_: ActivityNotFoundException) {
-                                    context.securityManager.clearAutoLockSuppression()
                                 }
                             },
                             onDismiss = { viewModel.dismissEncryptedFilePrompt() }

@@ -1,6 +1,6 @@
 package com.fidluc.moneymanager.feature.analytics
 
-import java.text.SimpleDateFormat
+import com.fidluc.moneymanager.core.utils.DateUtils
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -81,32 +81,6 @@ internal data class SixMonthSchedule(
  */
 internal object StatsDateHelper {
 
-    private val monthFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMMM yyyy", Locale.US)
-    }
-    private val dateSubtitleFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("d MMM yyyy", Locale.US)
-    }
-    private val shortMonthFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM", Locale.US)
-    }
-    private val shortDayFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("d MMM", Locale.US)
-    }
-    private val keyFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
-    }
-    private val dayKeyFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    }
-
-    private fun ThreadLocal<SimpleDateFormat>.synced(): SimpleDateFormat {
-        val fmt = get()!!
-        val tz = java.util.TimeZone.getDefault()
-        if (fmt.timeZone != tz) fmt.timeZone = tz
-        return fmt
-    }
-
     private fun computeSinglePeriodRange(
         preset: SplitPeriodPreset,
         offset: Int,
@@ -121,7 +95,7 @@ internal object StatsDateHelper {
                 set(Calendar.DAY_OF_MONTH, 1)
             }
             val s = cal.timeInMillis
-            val lbl = monthFormat.synced().format(cal.time)
+            val lbl = DateUtils.getFormatter("MMMM yyyy", Locale.US).format(cal.time)
             cal.add(Calendar.MONTH, 1)
             val e = cal.timeInMillis - 1
             Triple(s, e, lbl)
@@ -189,7 +163,7 @@ internal object StatsDateHelper {
         fyStartMonth: Int = Calendar.APRIL,
         nowMillis: Long = System.currentTimeMillis()
     ): PeriodBoundary {
-        val subFmt = dateSubtitleFormat.synced()
+        val subFmt = DateUtils.getFormatter("d MMM yyyy", Locale.US)
         val (start, end, label) = computeSinglePeriodRange(
             preset = preset,
             offset = offset,
@@ -204,14 +178,18 @@ internal object StatsDateHelper {
 
         val (prevStart, prevEnd, prevLabel) = when (comparisonBaseline) {
             ComparisonBaseline.LAST_YEAR -> {
-                val pStart = Calendar.getInstance().apply {
-                    timeInMillis = start
-                    add(Calendar.YEAR, -1)
-                }.timeInMillis
-                val pEnd = Calendar.getInstance().apply {
-                    timeInMillis = end
-                    add(Calendar.YEAR, -1)
-                }.timeInMillis
+                val pStart = startOfDayCalendar(
+                    Calendar.getInstance().apply {
+                        timeInMillis = start
+                        add(Calendar.YEAR, -1)
+                    }.timeInMillis
+                ).timeInMillis
+                val pEnd = endOfDayCalendar(
+                    Calendar.getInstance().apply {
+                        timeInMillis = end
+                        add(Calendar.YEAR, -1)
+                    }.timeInMillis
+                ).timeInMillis
                 Triple(pStart, pEnd, "vs last year")
             }
 
@@ -226,8 +204,8 @@ internal object StatsDateHelper {
                 Triple(
                     pStart,
                     pEnd,
-                    "vs ${shortDayFormat.synced().format(pStart)}-${
-                        shortDayFormat.synced().format(pEnd)
+                    "vs ${DateUtils.getFormatter("d MMM", Locale.US).format(pStart)}-${
+                        DateUtils.getFormatter("d MMM", Locale.US).format(pEnd)
                     }"
                 )
             }
@@ -311,16 +289,16 @@ internal object StatsDateHelper {
         fyStartMonth: Int = Calendar.APRIL,
         nowMillis: Long = System.currentTimeMillis()
     ): SixMonthSchedule {
-        val keyFmt = keyFormat.synced()
-        val shortFmt = shortMonthFormat.synced()
-        val dKeyFmt = dayKeyFormat.synced()
-        val sDayFmt = shortDayFormat.synced()
+        val keyFmt = DateUtils.getFormatter("yyyy-MM", Locale.US)
+        val shortFmt = DateUtils.getFormatter("MMM", Locale.US)
+        val dKeyFmt = DateUtils.getFormatter("yyyy-MM-dd", Locale.US)
+        val sDayFmt = DateUtils.getFormatter("d MMM", Locale.US)
 
         if (timeframe == TrendsTimeframe.CUSTOM && customStart != null && customEnd != null) {
             val s = startOfDayCalendar(minOf(customStart, customEnd)).timeInMillis
             val e = endOfDayCalendar(maxOf(customStart, customEnd)).timeInMillis
             val days = localDaysBetweenInclusive(s, e)
-            val subFmt = dateSubtitleFormat.synced()
+            val subFmt = DateUtils.getFormatter("d MMM yyyy", Locale.US)
             val rangeLabel = "${subFmt.format(s)} - ${subFmt.format(e)}"
 
             if (days <= 45) {
@@ -463,7 +441,7 @@ internal object StatsDateHelper {
         )
     }
 
-    private fun startOfDayCalendar(millis: Long): Calendar = Calendar.getInstance().apply {
+    internal fun startOfDayCalendar(millis: Long): Calendar = Calendar.getInstance().apply {
         timeInMillis = millis
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)
@@ -471,12 +449,34 @@ internal object StatsDateHelper {
         set(Calendar.MILLISECOND, 0)
     }
 
-    private fun endOfDayCalendar(millis: Long): Calendar = Calendar.getInstance().apply {
+    internal fun endOfDayCalendar(millis: Long): Calendar = Calendar.getInstance().apply {
         timeInMillis = millis
         set(Calendar.HOUR_OF_DAY, 23)
         set(Calendar.MINUTE, 59)
         set(Calendar.SECOND, 59)
         set(Calendar.MILLISECOND, 999)
+    }
+
+    internal fun formatCompareLabel(
+        start: Long,
+        end: Long,
+        otherStart: Long,
+        otherEnd: Long
+    ): String {
+        val cal = Calendar.getInstance()
+        val startYear = cal.apply { timeInMillis = start }.get(Calendar.YEAR)
+        val endYear = cal.apply { timeInMillis = end }.get(Calendar.YEAR)
+        val otherStartYear = cal.apply { timeInMillis = otherStart }.get(Calendar.YEAR)
+        val otherEndYear = cal.apply { timeInMillis = otherEnd }.get(Calendar.YEAR)
+        val includeYear = startYear != endYear ||
+                startYear != otherStartYear ||
+                endYear != otherEndYear
+        val fmt = if (includeYear) {
+            DateUtils.getFormatter("d MMM ''yy", Locale.US)
+        } else {
+            DateUtils.getFormatter("d MMM", Locale.US)
+        }
+        return "${fmt.format(start)}-${fmt.format(end)}"
     }
 
     fun computeMonthBoundary(
@@ -494,11 +494,11 @@ internal object StatsDateHelper {
         }
 
         val start = calendar.timeInMillis
-        val label = monthFormat.synced().format(calendar.time)
+        val label = DateUtils.getFormatter("MMMM yyyy", Locale.US).format(calendar.time)
 
         calendar.add(Calendar.MONTH, 1)
         val end = calendar.timeInMillis - 1
-        val subFmt = dateSubtitleFormat.synced()
+        val subFmt = DateUtils.getFormatter("d MMM yyyy", Locale.US)
         val dateSub = "${subFmt.format(start)} - ${subFmt.format(end)}"
 
         val prevCal = (calendar.clone() as Calendar).apply {
@@ -533,8 +533,8 @@ internal object StatsDateHelper {
         }
         val start = startCal.timeInMillis
 
-        val keyFmt = keyFormat.synced()
-        val shortFmt = shortMonthFormat.synced()
+        val keyFmt = DateUtils.getFormatter("yyyy-MM", Locale.US)
+        val shortFmt = DateUtils.getFormatter("MMM", Locale.US)
         val windows = ArrayList<MonthWindow>(6)
         val iterCal = startCal.clone() as Calendar
         repeat(6) {

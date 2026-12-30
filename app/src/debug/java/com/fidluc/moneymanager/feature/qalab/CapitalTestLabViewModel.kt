@@ -24,7 +24,9 @@ import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.domain.tax.toFallbackProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,7 +142,10 @@ class CapitalTestLabViewModel(
             }
         }
 
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades)
+        val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(
+            trades = trades,
+            profile = TaxPolicyConfig().toFallbackProfile()
+        )
         CapitalTestLabUiState(
             equityAccounts = equityAccounts,
             totalEquityBalance = totalEquity,

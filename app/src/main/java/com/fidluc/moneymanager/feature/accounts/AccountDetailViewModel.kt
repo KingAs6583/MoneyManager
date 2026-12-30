@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -132,10 +131,6 @@ class AccountDetailViewModel(
 ) : ViewModel() {
 
     private val dateFormatPatternDistinct = dateFormatPatternFlow.distinctUntilChanged()
-    private val monthFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat =
-            SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-    }
 
     private val _calendar = MutableStateFlow(Calendar.getInstance())
     private val _viewMode = MutableStateFlow(AccountDetailViewMode.DAY)
@@ -197,7 +192,11 @@ class AccountDetailViewModel(
             Triple(
                 monthCal.timeInMillis,
                 endCal.timeInMillis,
-                monthFormat.get()!!.format(monthCal.time)
+                DateUtils.formatDate(
+                    monthCal.timeInMillis,
+                    DateUtils.MONTH_YEAR_FORMAT,
+                    Locale.getDefault()
+                )
             )
         }
 
@@ -408,13 +407,13 @@ class AccountDetailViewModel(
 
     val categorySlicesTabUiState: StateFlow<AccountCategorySlicesTabUiState> =
         categorySlicesTransactionsFlow.map { tuples ->
-            val grandTotal = tuples.sumOf { it.totalAmount }.coerceAtLeast(0.01)
+            val grandTotal = tuples.sumOf { abs(it.totalAmount) }.coerceAtLeast(0.01)
             val slices = tuples.map { row ->
                 AccountCategorySlice(
                     categoryId = row.categoryId,
                     categoryName = row.categoryName,
                     totalAmount = row.totalAmount,
-                    percentageOfTotal = (row.totalAmount / grandTotal) * 100.0,
+                    percentageOfTotal = (abs(row.totalAmount) / grandTotal) * 100.0,
                     isExpense = row.accountType == AccountType.EXPENSE.name
                 )
             }

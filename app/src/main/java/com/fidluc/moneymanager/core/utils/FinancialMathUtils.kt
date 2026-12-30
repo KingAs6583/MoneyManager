@@ -61,6 +61,20 @@ object FinancialMathUtils {
     }
 
     /**
+     * Parses [raw] via [parseDecimalInput] and returns the finite value only if it falls within
+     * `[min, max]` (inclusive). Returns `null` for blank, non-numeric, non-finite, or out-of-range input.
+     */
+    fun parseBoundedDecimal(
+        raw: String,
+        min: Double = 0.0,
+        max: Double? = null
+    ): Double? {
+        val value = parseDecimalInput(raw) ?: return null
+        if (!value.isFinite() || value < min || (max != null && value > max)) return null
+        return value
+    }
+
+    /**
      * Formats a numeric value for editable text inputs without grouping separators or locale commas.
      * Returns an integer string for whole values and up to 2 decimals otherwise.
      */

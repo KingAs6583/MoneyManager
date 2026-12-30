@@ -163,7 +163,11 @@ fun AchievementsScreen(
                         )
                     }
 
-                    items(AchievementCategory.entries, key = { it.name }) { category ->
+                    items(
+                        items = AchievementCategory.entries,
+                        key = { it.name },
+                        contentType = { "ACHIEVEMENT_CATEGORY_CHIP" }
+                    ) { category ->
                         val count = achievements.count { it.category == category }
                         FilterChip(
                             selected = selectedCategory == category,
@@ -182,7 +186,11 @@ fun AchievementsScreen(
             }
 
             // 3. Adaptive Grid of Metallic Gamified Badges
-            items(displayedAchievements, key = { "grid_badge_${it.badge.name}" }) { item ->
+            items(
+                items = displayedAchievements,
+                key = { "grid_badge_${it.badge.name}" },
+                contentType = { "ACHIEVEMENT_BADGE_CARD" }
+            ) { item ->
                 GamifiedBadgeCard(
                     item = item,
                     onClick = {

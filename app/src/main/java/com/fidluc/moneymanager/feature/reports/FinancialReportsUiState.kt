@@ -38,5 +38,6 @@ data class FinancialReportsUiState(
     val currencySymbol: String = "₹",
     val preview: ReportPreviewSummary = ReportPreviewSummary(),
     val isLoadingPreview: Boolean = false,
+    val previewError: String? = null,
     val isExporting: Boolean = false
 )

@@ -36,9 +36,11 @@ import com.fidluc.moneymanager.domain.tax.UniversalAdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
 import com.fidluc.moneymanager.domain.tax.UniversalTaxAssessment
 import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
+import com.fidluc.moneymanager.domain.tax.resolveItemizedDeductions
 import com.fidluc.moneymanager.domain.tax.toPolicyConfig
 import com.fidluc.moneymanager.domain.tax.toTaxAssessmentResult
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -130,7 +132,7 @@ class TaxRegimesViewModel(
     private val _annualizeYtd = MutableStateFlow(true)
     private val _taxpayerType = MutableStateFlow(TaxpayerType.SALARIED)
     private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
-    private val isExporting = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val isExporting = AtomicBoolean(false)
     private val _isExporting = MutableStateFlow(false)
     val isExportingFlow: StateFlow<Boolean> = _isExporting.asStateFlow()
 
@@ -174,16 +176,20 @@ class TaxRegimesViewModel(
                     return@launch
                 }
                 val boundary = fyBoundaryFlow.first()
-                val profile = activeTaxProfile.value
+                val profile = taxTemplateRepository.activeProfileFlow.first()
+                val policyConfig = appSettingsDataStore.taxPolicyConfigFlow.first()
                 val incomeCats = activeFyIncomeCategoriesFlow.first()
                 val spendingCats = activeFySpendingCategoriesFlow.first()
                 val ytdGross = incomeCats.sumOf { it.totalAmount }
-                val deductions = _userDeductions.value ?: extractAutoTaxDeductions(
-                    spendingCats,
-                    incomeCats
+                val userDeductions = _userDeductions.value
+                val deductions = resolveItemizedDeductions(
+                    profile = profile,
+                    spendingCats = spendingCats,
+                    incomeCats = incomeCats,
+                    userDeductions = userDeductions
                 )
                 val allowableDeductions =
-                    if (profile.allowItemizedDeductions) deductions.totalAllowable else 0.0
+                    if (profile.allowItemizedDeductions) deductions.totalAllowable(policyConfig) else 0.0
                 val cgSummary = sharedCapitalGainsSummaryFlow.first()
                 val prepaid = sharedPrepaidTaxesFlow.first()
                 val ytdAssessment = UniversalTaxEngine.calculateTax(
@@ -205,7 +211,11 @@ class TaxRegimesViewModel(
                     profileName = profile.displayName,
                     estimatedIncomeTax = ytdIncomeTaxOnly,
                     allowableDeductions = ytdAssessment.allowableDeductions,
-                    taxPolicyConfig = profile.toPolicyConfig(taxPolicyConfig.value),
+                    standardDeduction = profile.standardDeduction,
+                    priorYearStcl = userDeductions?.priorYearStcl ?: 0.0,
+                    priorYearLtcl = userDeductions?.priorYearLtcl ?: 0.0,
+                    taxProfile = profile,
+                    taxPolicyConfig = profile.toPolicyConfig(policyConfig),
                     cessOrSurtaxPct = profile.cessOrSurtaxPct,
                     applyCessToCapitalGains = profile.applyCessToCapitalGains
                 )
@@ -232,7 +242,7 @@ class TaxRegimesViewModel(
                     canOpenDirectly = true
                 )
                 _userMessage.send("Exported ${boundary.label} Excel workbook ($rowCount transactions).")
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.send("Excel export failed: ${e.message ?: "Unknown error"}")
@@ -424,7 +434,8 @@ class TaxRegimesViewModel(
         val cgSummary: CapitalGainsSummary,
         val prepaid: PrepaidTaxTotalsTuple,
         val activeProfile: TaxProfileModel,
-        val deductions: TaxDeductions
+        val deductions: TaxDeductions,
+        val policyConfig: TaxPolicyConfig
     )
 
     private val baseTaxInputsFlow = combine(
@@ -436,8 +447,15 @@ class TaxRegimesViewModel(
         ),
         combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::BaseTaxCgPrepaidTuple),
         activeTaxProfile,
-        _userDeductions
-    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions ->
+        _userDeductions,
+        taxPolicyConfig
+    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions, policyConfig ->
+        val resolvedDeductions = resolveItemizedDeductions(
+            profile = activeProfile,
+            spendingCats = flowInputs.spendingCats,
+            incomeCats = flowInputs.incomeCats,
+            userDeductions = customDeductions
+        )
         BaseTaxInputs(
             grossIncome = flowInputs.grossIncome,
             incomeCats = flowInputs.incomeCats,
@@ -445,22 +463,19 @@ class TaxRegimesViewModel(
             cgSummary = cgAndPrepaid.cgSummary,
             prepaid = cgAndPrepaid.prepaid,
             activeProfile = activeProfile,
-            deductions = customDeductions ?: extractAutoTaxDeductions(
-                flowInputs.spendingCats,
-                flowInputs.incomeCats
-            )
+            deductions = resolvedDeductions,
+            policyConfig = policyConfig
         )
     }
-
-    private data class RegimeTemplateSelectionTuple(
-        val allTemplates: List<TaxTemplateEntity>,
-        val comparisonId: String?
-    )
 
     val universalTaxAssessmentUiState: StateFlow<UniversalTaxAssessment?> =
         baseTaxInputsFlow.map { inputs ->
             val allowableDeductions =
-                if (inputs.activeProfile.allowItemizedDeductions) inputs.deductions.totalAllowable else 0.0
+                if (inputs.activeProfile.allowItemizedDeductions) {
+                    inputs.deductions.totalAllowable(inputs.policyConfig)
+                } else {
+                    0.0
+                }
             val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
             UniversalTaxEngine.calculateTax(
                 grossIncome = inputs.grossIncome,
@@ -477,9 +492,10 @@ class TaxRegimesViewModel(
 
     val regimeComparisonUiState: StateFlow<RegimeComparisonUiState> = combine(
         baseTaxInputsFlow,
-        combine(allTaxTemplates, _comparisonProfileId, ::RegimeTemplateSelectionTuple),
+        allTaxTemplates,
+        _comparisonProfileId,
         _selectedRegime
-    ) { inputs, (allTemplates, comparisonId), chosenRegime ->
+    ) { inputs, allTemplates, comparisonId, chosenRegime ->
         val activeProfile = inputs.activeProfile
         val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
         val deductions = inputs.deductions
@@ -496,7 +512,11 @@ class TaxRegimesViewModel(
         val compProfile = compEntity?.let { TaxProfileParser.toDomain(it) } ?: activeProfile
 
         val activeAllowable =
-            if (activeProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
+            if (activeProfile.allowItemizedDeductions) {
+                deductions.totalAllowable(inputs.policyConfig)
+            } else {
+                0.0
+            }
         val activeUniversal = UniversalTaxEngine.calculateTax(
             grossIncome = inputs.grossIncome,
             allowableDeductions = activeAllowable,
@@ -509,7 +529,11 @@ class TaxRegimesViewModel(
             activeUniversal
         } else {
             val compAllowable =
-                if (compProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
+                if (compProfile.allowItemizedDeductions) {
+                    deductions.totalAllowable(inputs.policyConfig)
+                } else {
+                    0.0
+                }
             UniversalTaxEngine.calculateTax(
                 grossIncome = inputs.grossIncome,
                 allowableDeductions = compAllowable,
@@ -547,6 +571,7 @@ class TaxRegimesViewModel(
                 recommendedProfileName = if (recommended == TaxRegime.NEW) activeProfile.displayName else compProfile.displayName
             ),
             deductions = deductions,
+            allowableDeductions = activeAllowable,
             isCustomComparison = compProfile.id != activeProfile.id,
             isLoading = false
         )
@@ -631,7 +656,7 @@ class TaxRegimesViewModel(
                 currentTimestamp = System.currentTimeMillis()
                     .coerceIn(boundary.startTime, boundary.endTime),
                 fyContext = boundary.fyContext,
-                config = config
+                config = profile.toPolicyConfig(config)
             )
         } else {
             UniversalAdvanceTaxEngine.computeMilestones(
@@ -664,7 +689,8 @@ class TaxRegimesViewModel(
             nextDueMilestone = nextDue,
             daysUntilNextDue = daysUntil,
             recentPayments = recentPayments.toImmutableList(),
-            showAdvanceTaxNotice = taxpayerType == TaxpayerType.BUSINESS || netPayableOrRefund >= profile.advanceTaxThreshold,
+            showAdvanceTaxNotice = taxpayerType == TaxpayerType.BUSINESS ||
+                    (liability - prepaid.tdsWithheld) >= profile.advanceTaxThreshold,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -690,7 +716,7 @@ class TaxRegimesViewModel(
         viewModelScope.launch {
             try {
                 appSettingsDataStore.setTaxpayerType(type.name)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend("Failed to save taxpayer type: ${e.message ?: "Unknown error"}")
@@ -756,6 +782,8 @@ class TaxRegimesViewModel(
                     timestamp = timestamp
                 )
                 _userMessage.trySend("Tax payment of ${FinancialMathUtils.formatCurrency(rounded)} recorded.")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to record tax payment")
             } finally {
@@ -852,47 +880,4 @@ class TaxRegimesViewModel(
             }
         }
     }
-}
-
-internal fun extractAutoTaxDeductions(
-    spendingCats: List<CategorySpendingTuple>,
-    incomeCats: List<CategorySpendingTuple>
-): TaxDeductions {
-    var sec80C = 0.0
-    var sec80D = 0.0
-    var sec80CCD = 0.0
-    var sec24b = 0.0
-    var sec80TTA = 0.0
-    val licRegex = Regex("\\blic\\b")
-    for (cat in spendingCats) {
-        val name = cat.categoryName.lowercase()
-        when {
-            name.contains("nps") || name.contains("national pension") || name.contains("80ccd") -> sec80CCD += cat.totalAmount
-            name.contains("80c") || name.contains("ppf") || name.contains("epf") ||
-                    name.contains("elss") || licRegex.containsMatchIn(name) || name.contains("life insurance") ||
-                    name.contains("provident fund") -> sec80C += cat.totalAmount
-
-            name.contains("80d") || name.contains("health insurance") ||
-                    name.contains("medical insurance") || name.contains("mediclaim") -> sec80D += cat.totalAmount
-
-            name.contains("home loan interest") || name.contains("housing loan interest") ||
-                    name.contains("sec 24") || name.contains("section 24") -> sec24b += cat.totalAmount
-        }
-    }
-    for (cat in incomeCats) {
-        val name = cat.categoryName.lowercase()
-        if (name.contains("savings interest") || name.contains("bank interest") || name.contains(
-                "80tta"
-            )
-        ) {
-            sec80TTA += cat.totalAmount
-        }
-    }
-    return TaxDeductions(
-        section80C = FinancialMathUtils.roundTo(sec80C, 2),
-        section80D = FinancialMathUtils.roundTo(sec80D, 2),
-        section80CCD1B = FinancialMathUtils.roundTo(sec80CCD, 2),
-        section24b = FinancialMathUtils.roundTo(sec24b, 2),
-        section80TTA = FinancialMathUtils.roundTo(sec80TTA, 2)
-    )
 }

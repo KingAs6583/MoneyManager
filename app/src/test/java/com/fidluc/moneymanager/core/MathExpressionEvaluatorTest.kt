@@ -77,5 +77,32 @@ class MathExpressionEvaluatorTest {
     fun testDivideByZero() {
         assertNull(MathExpressionEvaluator.evaluate("100 ÷ 0"))
         assertNull(MathExpressionEvaluator.evaluate("100 / 0"))
+        assertNull(MathExpressionEvaluator.evaluate("100 ÷ 0.0"))
+    }
+
+    @Test
+    fun testOverflowAndMalformedExpressions() {
+        assertNull(MathExpressionEvaluator.evaluate("1e307 + 1e307"))
+        assertNull(MathExpressionEvaluator.evaluate("9999999999999999"))
+        assertNull(MathExpressionEvaluator.evaluate("50%%"))
+        assertNull(MathExpressionEvaluator.evaluate("100(2)"))
+        assertNull(MathExpressionEvaluator.evaluate("100+"))
+        assertNull(MathExpressionEvaluator.evaluate("100..5"))
+    }
+
+    @Test
+    fun testFormatResultAndDivideByZeroDetection() {
+        assertEquals("42", MathExpressionEvaluator.formatResult(42.0))
+        assertEquals("12.35", MathExpressionEvaluator.formatResult(12.345))
+        assertEquals(
+            "9000000000000000.00",
+            MathExpressionEvaluator.formatResult(MathExpressionEvaluator.MAX_SAFE_DISPLAY_VALUE)
+        )
+
+        assertTrue(MathExpressionEvaluator.isLikelyDivideByZero("10÷0"))
+        assertTrue(MathExpressionEvaluator.isLikelyDivideByZero("10 / 0.0"))
+        assertTrue(MathExpressionEvaluator.isLikelyDivideByZero("10/0+5"))
+        assertFalse(MathExpressionEvaluator.isLikelyDivideByZero("10/0.5 + * 2"))
+        assertFalse(MathExpressionEvaluator.isLikelyDivideByZero("10/05"))
     }
 }

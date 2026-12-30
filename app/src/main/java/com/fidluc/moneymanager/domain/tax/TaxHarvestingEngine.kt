@@ -40,8 +40,10 @@ object TaxHarvestingEngine {
         var totalUnrealizedLosses = 0.0
 
         var currentRemainingExemption = remainingLtcgExemption
-        val equityThreshold = profile?.equityHoldingPeriodDays?.toLong() ?: 365L
-        val otherThreshold = profile?.otherAssetHoldingPeriodDays?.toLong() ?: 730L
+        val equityThreshold =
+            (profile?.equityHoldingPeriodDays ?: config.equityHoldingPeriodDays).toLong()
+        val otherThreshold =
+            (profile?.otherAssetHoldingPeriodDays ?: config.otherAssetHoldingPeriodDays).toLong()
         val isIndia = profile == null || profile.countryCode.equals("IN", ignoreCase = true) ||
                 profile.id.startsWith("in_") || profile.id.contains("_in_")
 
@@ -67,7 +69,10 @@ object TaxHarvestingEngine {
 
             if (pnl > 0.0) {
                 // Exemption Harvesting: Open profit in long-term holding
-                if (isEquityOrMutualFund && isLongTerm && currentRemainingExemption > 0.0) {
+                // In India, Sec 112A exemption applies only to equity/mutual funds/ETFs;
+                // non-IN profiles allow harvesting on any long-term capital asset.
+                val eligibleAssetClass = if (isIndia) isEquityOrMutualFund else true
+                if (eligibleAssetClass && isLongTerm && currentRemainingExemption > 0.0) {
                     val eligibleAmount =
                         FinancialMathUtils.roundTo(min(pnl, currentRemainingExemption), 2)
                     totalHarvestableGains += eligibleAmount

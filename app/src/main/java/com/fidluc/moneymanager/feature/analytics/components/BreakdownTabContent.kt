@@ -366,15 +366,7 @@ private fun SplitPeriodControlsRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val presets = remember {
-            listOf(
-                SplitPeriodPreset.MONTH to "Month",
-                SplitPeriodPreset.QUARTER to "Quarter",
-                SplitPeriodPreset.FY to "FY",
-                SplitPeriodPreset.CUSTOM to "Custom"
-            )
-        }
-        presets.forEach { (item, label) ->
+        SPLIT_PERIOD_PRESETS.forEach { (item, label) ->
             FilterChip(
                 selected = preset == item,
                 onClick = {
@@ -450,3 +442,10 @@ private fun SplitPeriodControlsRow(
         }
     }
 }
+
+private val SPLIT_PERIOD_PRESETS = listOf(
+    SplitPeriodPreset.MONTH to "Month",
+    SplitPeriodPreset.QUARTER to "Quarter",
+    SplitPeriodPreset.FY to "FY",
+    SplitPeriodPreset.CUSTOM to "Custom"
+)

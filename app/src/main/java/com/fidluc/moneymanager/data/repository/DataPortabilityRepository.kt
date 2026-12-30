@@ -11,14 +11,22 @@ import com.fidluc.moneymanager.core.data.portability.DatabaseRestoreResult
 import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.data.portability.ReportType
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
-import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
+import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
+import com.fidluc.moneymanager.domain.tax.resolveAllowableDeductions
+import com.fidluc.moneymanager.domain.tax.toFallbackProfile
+import com.fidluc.moneymanager.domain.tax.toPolicyConfig
 import com.fidluc.moneymanager.feature.reports.ReportPreviewSummary
+import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -234,19 +242,98 @@ class DataPortabilityRepository(
         startTime: Long,
         endTime: Long,
         currencySymbol: String,
-        config: TaxPolicyConfig = TaxPolicyConfig()
+        config: TaxPolicyConfig = TaxPolicyConfig(),
+        profile: TaxProfileModel? = null
     ): String = withContext(ioDispatcher) {
         val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaid =
             database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades, config)
+        val effectiveProfile = profile ?: config.toFallbackProfile()
+        val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(trades, effectiveProfile)
+        val stcgPct = formatFixed(effectiveProfile.stcgRate * 100.0, 1)
+        val ltcgPct = formatFixed(effectiveProfile.ltcgRate * 100.0, 1)
+        val ltcgLabel = if (effectiveProfile.ltcgAnnualExemption > 0.0) {
+            "Equity LTCG ($ltcgPct% above $currencySymbol${
+                formatFixed(
+                    effectiveProfile.ltcgAnnualExemption,
+                    0
+                )
+            } exemption)"
+        } else {
+            "Equity LTCG ($ltcgPct% flat)"
+        }
         CsvReportGenerator.generateTaxCapitalGainsCsv(
             startTime = startTime,
             endTime = endTime,
             currencySymbol = currencySymbol,
             summary = cgSummary,
             advanceTaxPaid = prepaid.advanceTaxPaid,
-            tdsWithheld = prepaid.tdsWithheld
+            tdsWithheld = prepaid.tdsWithheld,
+            stcgLabel = "Equity STCG ($stcgPct% flat)",
+            ltcgLabel = ltcgLabel
+        )
+    }
+
+    /**
+     * Computes a tax export context matching [com.fidluc.moneymanager.feature.tax.TaxRegimesViewModel]
+     * so Fiscal-Year Workbook exports from Financial Reports carry accurate income tax, deductions, and cess.
+     */
+    suspend fun computeFiscalYearTaxContext(
+        startTime: Long,
+        endTime: Long,
+        taxpayerType: TaxpayerType,
+        taxProfile: TaxProfileModel?,
+        taxPolicyConfig: TaxPolicyConfig
+    ): ExcelWorkbookGenerator.TaxWorkbookExportContext = withContext(ioDispatcher) {
+        if (taxProfile == null) {
+            return@withContext ExcelWorkbookGenerator.TaxWorkbookExportContext(
+                taxpayerType = taxpayerType,
+                taxPolicyConfig = taxPolicyConfig,
+                cessOrSurtaxPct = taxPolicyConfig.cessOrSurtaxPct,
+                applyCessToCapitalGains = taxPolicyConfig.applyCessToCapitalGains
+            )
+        }
+        val analyticsDao = database.ledgerAnalyticsDao()
+        val incomeCats = analyticsDao.observeCategoryIncomeBetween(startTime, endTime).first()
+        val spendingCats = analyticsDao.observeCategorySpendingBetween(startTime, endTime).first()
+        val ytdGross = incomeCats.sumOf { it.totalAmount }
+        val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
+        val prepaid = analyticsDao.observePrepaidTaxTotalsBetween(startTime, endTime).first()
+        val effectivePolicy = taxProfile.toPolicyConfig(taxPolicyConfig)
+        val allowableDeductions = resolveAllowableDeductions(
+            profile = taxProfile,
+            policyConfig = effectivePolicy,
+            spendingCats = spendingCats,
+            incomeCats = incomeCats
+        )
+        val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(
+            trades = trades,
+            profile = taxProfile
+        )
+        val ytdAssessment = UniversalTaxEngine.calculateTax(
+            grossIncome = ytdGross,
+            allowableDeductions = allowableDeductions,
+            capitalGainsTax = cgSummary.totalCapitalGainsTax,
+            prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
+            profile = taxProfile
+        )
+        val ytdIncomeTaxOnly = if (taxProfile.cessOrSurtaxPct > 0.0) {
+            FinancialMathUtils.roundFiat(
+                ytdAssessment.taxAfterRebate * (1.0 + taxProfile.cessOrSurtaxPct / 100.0)
+            )
+        } else {
+            FinancialMathUtils.roundFiat(ytdAssessment.taxAfterRebate)
+        }
+        ExcelWorkbookGenerator.TaxWorkbookExportContext(
+            taxpayerType = taxpayerType,
+            profileName = taxProfile.displayName,
+            estimatedIncomeTax = ytdIncomeTaxOnly,
+            allowableDeductions = ytdAssessment.allowableDeductions,
+            standardDeduction = taxProfile.standardDeduction,
+            taxProfile = taxProfile,
+            taxPolicyConfig = effectivePolicy,
+            cessOrSurtaxPct = taxProfile.cessOrSurtaxPct,
+            applyCessToCapitalGains = taxProfile.applyCessToCapitalGains
         )
     }
 
@@ -275,7 +362,8 @@ class DataPortabilityRepository(
         reportType: ReportType,
         startTime: Long,
         endTime: Long,
-        taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig()
+        taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig(),
+        taxProfile: TaxProfileModel? = null
     ): ReportPreviewSummary = withContext(ioDispatcher) {
         when (reportType) {
             ReportType.PNL -> {
@@ -342,7 +430,11 @@ class DataPortabilityRepository(
                 val prepaid =
                     database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime)
                         .first()
-                val cg = CapitalGainsTaxEngine.computeCapitalGains(trades, config = taxPolicyConfig)
+                val effectiveProfile = taxProfile ?: taxPolicyConfig.toFallbackProfile()
+                val cg = UniversalCapitalGainsEngine.computeCapitalGains(
+                    trades,
+                    profile = effectiveProfile
+                )
                 val totalGains = cg.totalRealizedGains
                 val netDue =
                     cg.totalCapitalGainsTax - (prepaid.advanceTaxPaid + prepaid.tdsWithheld)

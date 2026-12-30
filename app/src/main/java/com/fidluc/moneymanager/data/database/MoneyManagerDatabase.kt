@@ -45,6 +45,7 @@ import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.entity.TransactionFtsEntity
 import com.fidluc.moneymanager.data.database.migration.DatabaseMigrations
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -214,13 +215,18 @@ abstract class MoneyManagerDatabase : RoomDatabase() {
      * - Runs VACUUM outside active transactions to defragment SQLite pages.
      */
     suspend fun optimizeDatabase(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             withMaintenanceMutex {
                 val db = openHelper.writableDatabase
                 db.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
                 db.query("PRAGMA optimize").close()
                 db.execSQL("VACUUM")
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

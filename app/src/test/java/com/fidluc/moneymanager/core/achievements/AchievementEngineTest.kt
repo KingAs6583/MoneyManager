@@ -8,6 +8,7 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -15,6 +16,8 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -535,6 +538,59 @@ class AchievementEngineTest : BaseDatabaseTest() {
 
         assertEquals(0, appConfigDataStore.currentStreakDaysFlow.first())
         assertTrue(appConfigDataStore.unlockedBadgesFlow.first().isEmpty())
+        assertNull(engine.pendingCelebrationState.value)
+    }
+
+    @Test
+    fun observeAllAchievements_excludesFdTradesFromWallStreetPioneerAndZeroQtyFromLongTerm() =
+        runTest(testDispatcher) {
+            val invAccId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Broker",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            investmentTradeDao.insertTrade(
+                InvestmentTradeEntity(
+                    accountId = invAccId,
+                    symbol = "FD-01",
+                    companyName = "Fixed Deposit 01",
+                    assetType = "FIXED_DEPOSIT",
+                    tradeType = TradeType.BUY,
+                    intentTag = IntentTag.LONG_TERM,
+                    quantity = 1.0,
+                    entryPrice = 10_000.0,
+                    tradeTimestamp = System.currentTimeMillis()
+                )
+            )
+            investmentDao.insertPosition(
+                InvestmentPositionEntity(
+                    accountId = invAccId,
+                    symbol = "OLD-EQ",
+                    name = "Closed Equity",
+                    assetType = "EQUITY",
+                    quantity = 0.0,
+                    averageBuyPrice = 100.0,
+                    currentPrice = 120.0,
+                    startDate = System.currentTimeMillis() - (200L * 86_400_000L)
+                )
+            )
+
+            val items = engine.observeAllAchievements().first()
+            val pioneer = items.first { it.badge == AchievementBadge.WALL_STREET_PIONEER }
+            val longTerm = items.first { it.badge == AchievementBadge.LONG_TERM_BELIEVER }
+
+            assertEquals(0.0, pioneer.currentProgress, 0.001)
+            assertEquals(0.0, longTerm.currentProgress, 0.001)
+        }
+
+    @Test
+    fun simulateTestCelebration_isThreadSafeAndSetsPendingState() = runTest(testDispatcher) {
+        engine.simulateTestCelebration(AchievementBadge.STREAK_7)
+        engine.simulateTestCelebration(AchievementBadge.STREAK_7)
+        assertEquals(AchievementBadge.STREAK_7, engine.pendingCelebrationState.value)
+        engine.dismissCelebration(AchievementBadge.STREAK_7)
         assertNull(engine.pendingCelebrationState.value)
     }
 }

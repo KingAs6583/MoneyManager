@@ -187,7 +187,10 @@ fun NavGraphBuilder.accountsNavGraph(
                 navController.navigate(AppRoutes.EnvelopeRulesRoute())
             },
             onNavigateToDebtLoans = {
-                navController.navigateToTopLevel(AppRoutes.InvestmentsRoute(initialTab = 2))
+                navController.navigateToTopLevel(
+                    route = AppRoutes.InvestmentsRoute(initialTab = 2),
+                    restoreState = false
+                )
             },
             onNavigateToTransfer = {
                 navController.navigate(AppRoutes.AddTransactionRoute(transactionType = "TRANSFER"))

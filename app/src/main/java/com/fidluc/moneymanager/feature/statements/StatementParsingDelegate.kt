@@ -8,13 +8,13 @@ import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.core.data.portability.StatementKind
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -50,16 +50,12 @@ internal class StatementParsingDelegate(
     private val sandboxRepository: StatementSandboxRepository
 ) {
 
-    private val previewDateFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
-    }
-
     fun buildPreviewFromStaged(
         staged: List<StagedTransactionEntity>,
         capitalAssetsById: Map<Long, AssetHoldingEntity>,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
     ): StatementImportPreview {
-        val fmt = previewDateFormat.get()!!
+        val fmt = DateUtils.getFormatter("dd MMM yyyy", Locale.US)
         var totalInflow = 0.0
         var totalOutflow = 0.0
         var dupCount = 0

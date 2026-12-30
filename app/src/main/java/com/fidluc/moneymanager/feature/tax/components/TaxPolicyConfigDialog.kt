@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 
 @Composable
@@ -251,8 +252,11 @@ fun TaxPolicyConfigDialog(
                             if (text.isBlank()) {
                                 fallback
                             } else {
-                                val parsed = text.trim().toDoubleOrNull()
-                                    ?.takeIf { it.isFinite() && it >= 0.0 && (max == null || it <= max) }
+                                val parsed = FinancialMathUtils.parseBoundedDecimal(
+                                    text,
+                                    min = 0.0,
+                                    max = max
+                                )
                                 if (parsed == null) {
                                     validationError = if (max != null) {
                                         "$label must be a valid number between 0 and $max."
@@ -322,7 +326,7 @@ fun TaxPolicyConfigDialog(
                         sanitize(cap80TTA, currentConfig.cap80TTA, null, "Section 80TTA cap")
                             ?: return@Button
 
-                    val parsedConfig = TaxPolicyConfig(
+                    val parsedConfig = currentConfig.copy(
                         ltcgExemptionLimit = ltcgEx,
                         stcgRate = stcgPct / 100.0,
                         ltcgRate = ltcgPct / 100.0,

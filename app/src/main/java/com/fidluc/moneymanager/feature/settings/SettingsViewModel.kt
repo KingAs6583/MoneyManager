@@ -17,6 +17,7 @@ import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.security.BiometricAuthManager
 import com.fidluc.moneymanager.core.security.BiometricStatus
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -24,6 +25,9 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -41,7 +45,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class DisplayPreferencesUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val currencySymbol: String = "₹",
+    val currencySymbol: String = LocaleCurrencyHelper.getDefaultCurrencySymbol(),
     val dateFormat: String = "EEE, dd MMMM yyyy",
     val firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
     val fiscalYearStartMonth: String = "APRIL",
@@ -77,8 +81,8 @@ data class FyCloseProgressUiState(
 
 @Immutable
 data class ArchivedItemsUiState(
-    val archivedAccounts: List<AccountEntity> = emptyList(),
-    val archivedEnvelopes: List<EnvelopeEntity> = emptyList()
+    val archivedAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val archivedEnvelopes: ImmutableList<EnvelopeEntity> = persistentListOf()
 )
 
 class SettingsViewModel(
@@ -191,8 +195,8 @@ class SettingsViewModel(
         envelopeRepository?.observeArchivedEnvelopes() ?: flowOf(emptyList())
     ) { accounts, envelopes ->
         ArchivedItemsUiState(
-            archivedAccounts = accounts,
-            archivedEnvelopes = envelopes
+            archivedAccounts = accounts.toImmutableList(),
+            archivedEnvelopes = envelopes.toImmutableList()
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,

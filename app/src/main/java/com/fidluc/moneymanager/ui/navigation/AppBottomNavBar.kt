@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.icons.BarChart
@@ -60,13 +61,16 @@ val TOP_LEVEL_DESTINATIONS = listOf(
 /**
  * Shared memory-safe navigation helper for switching between top-level hub destinations.
  */
-fun NavController.navigateToTopLevel(route: AppRoutes) {
+fun NavController.navigateToTopLevel(
+    route: AppRoutes,
+    restoreState: Boolean = true
+) {
     navigate(route) {
-        popUpTo(AppRoutes.LedgerRoute) {
+        popUpTo(graph.findStartDestination().id) {
             saveState = true
         }
         launchSingleTop = true
-        restoreState = true
+        this.restoreState = restoreState
     }
 }
 

@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,7 @@ import com.fidluc.moneymanager.feature.settings.components.SettingsHeaderSummary
 import com.fidluc.moneymanager.feature.settings.components.SettingsPickerSheetDispatcher
 import com.fidluc.moneymanager.feature.settings.components.SettingsSheetType
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,6 +108,7 @@ fun SettingsScreen(
     val fyCloseProgress by viewModel.fyCloseProgress.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val finColors = MaterialTheme.financialColors
     val fiscalYearContext = LocalFiscalYearContext.current
@@ -279,6 +282,11 @@ fun SettingsScreen(
                                 )
                                 context.startActivity(intent)
                             } catch (_: Exception) {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        "Unable to open browser. Please check your default browser app."
+                                    )
+                                }
                             }
                         }
                     )

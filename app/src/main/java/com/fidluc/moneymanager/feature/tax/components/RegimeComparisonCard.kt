@@ -234,7 +234,7 @@ fun RegimeComparisonCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "80C, 80D, 24b: ${formatter.formatOverview(state.deductions.totalAllowable)}",
+                            text = "80C, 80D, 24b: ${formatter.formatOverview(state.allowableDeductions)}",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface

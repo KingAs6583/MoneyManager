@@ -5,12 +5,11 @@ import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.documentfile.provider.DocumentFile
 import com.fidluc.moneymanager.core.utils.AppLogger
+import com.fidluc.moneymanager.core.utils.DateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Immutable
@@ -34,16 +33,12 @@ object UserFolderBackupHelper {
 
     const val MAX_ROLLING_BACKUPS = 5
     private const val BUFFER_SIZE = 64 * 1024
-    private val fileNameTimeFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat =
-            SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-    }
 
     fun buildAutoBackupFileName(
         isEncrypted: Boolean,
         nowMillis: Long = System.currentTimeMillis()
     ): String {
-        val stamp = fileNameTimeFormat.get()!!.format(Date(nowMillis))
+        val stamp = DateUtils.formatDate(nowMillis, "yyyyMMdd_HHmmss", Locale.US)
         val ext = if (isEncrypted) "enc" else "db"
         return "mmbackup_$stamp.$ext"
     }

@@ -121,7 +121,8 @@ class StatsSplitViewModel(
         .flatMapLatest { (boundary, domain, sp, fyCalMonth) ->
             val sparklineSchedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = TrendsTimeframe.SIX_M,
-                fyStartMonth = fyCalMonth
+                fyStartMonth = fyCalMonth,
+                nowMillis = boundary.endTime
             )
             val isExpense = domain == BreakdownDomain.EXPENSES
             val activeCurrentFlow = if (isExpense) {

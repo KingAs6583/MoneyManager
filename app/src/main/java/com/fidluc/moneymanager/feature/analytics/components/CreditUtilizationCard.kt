@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
@@ -182,8 +183,10 @@ fun CreditUtilizationCard(
 
             if (unconfiguredBalance > 0.0) {
                 Spacer(modifier = Modifier.height(6.dp))
+                val unconfiguredPrefix =
+                    if (formatter.mode == PrivacyScalerMode.MASKED) "" else "+ "
                 Text(
-                    text = "+ ${formatter.format(unconfiguredBalance)} on cards without limit",
+                    text = "${unconfiguredPrefix}${formatter.format(unconfiguredBalance)} on cards without limit",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -240,7 +243,27 @@ fun CreditUtilizationCard(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             Column(horizontalAlignment = Alignment.End) {
-                                if (formatter.useCompactOnCards) {
+                                if (!cardHasLimit) {
+                                    Text(
+                                        text = if (formatter.useCompactOnCards) {
+                                            formatter.formatOverview(card.currentBalance)
+                                        } else {
+                                            formatter.formatExact(card.currentBalance)
+                                        },
+                                        style = MaterialTheme.financialTypography.small,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = "No limit",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                } else if (formatter.useCompactOnCards) {
                                     Text(
                                         text = "${formatter.formatOverview(card.currentBalance)} / ${
                                             formatter.formatOverview(

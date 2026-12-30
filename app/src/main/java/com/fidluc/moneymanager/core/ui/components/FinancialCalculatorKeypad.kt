@@ -314,11 +314,7 @@ fun FinancialCalculatorKeypad(
                 }
                 val result = MathExpressionEvaluator.evaluate(expToEval)
                 if (result != null) {
-                    val formatted = if (result % 1.0 == 0.0) {
-                        result.toLong().toString()
-                    } else {
-                        formatFixed(result, 2)
-                    }
+                    val formatted = MathExpressionEvaluator.formatResult(result)
                     onEqualsEvaluated?.invoke(expToEval, result)
                     onExpressionChange(formatted)
                     justEvaluated = true

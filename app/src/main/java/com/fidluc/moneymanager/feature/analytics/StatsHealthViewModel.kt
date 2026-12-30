@@ -126,7 +126,9 @@ class StatsHealthViewModel(
             ) { mtdInc, mtdExp -> mtdInc to mtdExp }
         ) { lastIncome, lastExpenses, prevIncome, prevExpenses, (mtdIncome, mtdExpenses) ->
             val useMtd =
-                lastIncome == 0.0 && lastExpenses == 0.0 && (mtdIncome > 0.0 || mtdExpenses > 0.0)
+                lastIncome == 0.0 && lastExpenses == 0.0 && (abs(mtdIncome) > 0.0001 || abs(
+                    mtdExpenses
+                ) > 0.0001)
             if (useMtd) {
                 MonthComparisonSnapshot(
                     label = currentMtd.label,
@@ -172,7 +174,7 @@ class StatsHealthViewModel(
     }.flowOn(Dispatchers.Default)
 
     private val _trajectoryTimeframe =
-        kotlinx.coroutines.flow.MutableStateFlow(TrendsTimeframe.SIX_M)
+        MutableStateFlow(TrendsTimeframe.SIX_M)
 
     fun setTrajectoryTimeframe(timeframe: TrendsTimeframe) {
         if (timeframe == TrendsTimeframe.SIX_M || timeframe == TrendsTimeframe.TWELVE_M || timeframe == TrendsTimeframe.FY) {
@@ -273,7 +275,7 @@ class StatsHealthViewModel(
             creditUtilizationPct = creditUtilizationPct,
             hasCreditCards = creditCards.isNotEmpty(),
             hasFinancialActivity = hasActivity,
-            hasConfiguredCreditLimit = configuredCards.isNotEmpty() && configuredCards.size == creditCards.size
+            hasConfiguredCreditLimit = configuredCards.isNotEmpty()
         )
 
         StatsOverviewUiState(

@@ -1,12 +1,12 @@
 package com.fidluc.moneymanager.feature.analytics
 
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.CategoryMonthlyTuple
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.LongTermSummaryTuple
 import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
 import kotlinx.collections.immutable.toImmutableList
-import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.pow
@@ -25,9 +25,6 @@ internal object StatsHealthCalculator {
 
     private const val MILLIS_PER_DAY = 1000.0 * 60.0 * 60.0 * 24.0
     private const val DAYS_PER_YEAR = 365.25
-    private val dayKeyFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    }
 
     fun computeLiquidRunwayDays(liquidCash: Double, monthlyExpenses: Double): Double {
         if (liquidCash <= 0.0 || monthlyExpenses <= 0.0) return 0.0
@@ -372,7 +369,7 @@ internal object StatsHealthCalculator {
         investedTotal: Double = 0.0,
         debtPaidTotal: Double = 0.0
     ): StatsTrendsUiState {
-        val dayFmt = dayKeyFormat.get()!!
+        val dayFmt = DateUtils.getFormatter("yyyy-MM-dd", Locale.US)
         val spendingMap = HashMap<String, Double>(schedule.windows.size)
         val incomeMap = HashMap<String, Double>(schedule.windows.size)
         for (flow in dailyFlows) {

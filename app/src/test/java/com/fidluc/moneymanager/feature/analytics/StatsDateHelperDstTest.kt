@@ -64,4 +64,62 @@ class StatsDateHelperDstTest {
             TimeZone.setDefault(original)
         }
     }
+
+    @Test
+    fun computePeriodBoundary_lastYearOnLeapDay_returnsNormalizedMidnightBounds() {
+        val original = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            val leapStart = Calendar.getInstance().apply {
+                clear()
+                set(2024, Calendar.FEBRUARY, 29, 0, 0, 0)
+            }.timeInMillis
+            val leapEnd = Calendar.getInstance().apply {
+                clear()
+                set(2024, Calendar.FEBRUARY, 29, 23, 59, 59)
+            }.timeInMillis
+
+            val boundary = StatsDateHelper.computePeriodBoundary(
+                preset = SplitPeriodPreset.CUSTOM,
+                offset = 0,
+                comparisonBaseline = ComparisonBaseline.LAST_YEAR,
+                customStart = leapStart,
+                customEnd = leapEnd,
+                nowMillis = leapEnd + 86_400_000L
+            )
+
+            val prevStart = Calendar.getInstance().apply { timeInMillis = boundary.prevStartTime }
+            val prevEnd = Calendar.getInstance().apply { timeInMillis = boundary.prevEndTime }
+            assertEquals(2023, prevStart.get(Calendar.YEAR))
+            assertEquals(0, prevStart.get(Calendar.HOUR_OF_DAY))
+            assertEquals(0, prevStart.get(Calendar.MINUTE))
+            assertEquals(23, prevEnd.get(Calendar.HOUR_OF_DAY))
+            assertEquals(59, prevEnd.get(Calendar.MINUTE))
+            assertEquals(999, prevEnd.get(Calendar.MILLISECOND))
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
+    @Test
+    fun formatCompareLabel_sameYearOmitsYear_crossYearIncludesYear() {
+        val jan2026 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.JANUARY, 1, 12, 0, 0)
+        }.timeInMillis
+        val feb2026 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.FEBRUARY, 1, 12, 0, 0)
+        }.timeInMillis
+        val dec2025 = Calendar.getInstance().apply {
+            clear()
+            set(2025, Calendar.DECEMBER, 1, 12, 0, 0)
+        }.timeInMillis
+
+        val sameYear = StatsDateHelper.formatCompareLabel(jan2026, feb2026, jan2026, feb2026)
+        assertEquals("1 Jan-1 Feb", sameYear)
+
+        val crossYear = StatsDateHelper.formatCompareLabel(jan2026, feb2026, dec2025, dec2025)
+        assertEquals("1 Jan '26-1 Feb '26", crossYear)
+    }
 }

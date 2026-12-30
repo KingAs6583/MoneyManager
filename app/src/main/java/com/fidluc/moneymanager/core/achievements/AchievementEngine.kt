@@ -461,8 +461,8 @@ class AchievementEngine(
         }
 
         val hasEquities =
-            trades.any { it.assetType == "EQUITY" || it.assetType == "MUTUAL_FUND" || it.assetType == "ETF" } ||
-                    positions.any { it.assetType == "EQUITY" || it.assetType == "MUTUAL_FUND" || it.assetType == "ETF" }
+            trades.any { isEquityOrFundTrade(it.assetType) } ||
+                    positions.any { it.quantity > 0.0 && isEquityOrFundTrade(it.assetType) }
         if (needPioneer && hasEquities) {
             record(
                 unlockAndQueueCelebration(
@@ -489,7 +489,10 @@ class AchievementEngine(
         if (needLongTerm) {
             val nowMs = System.currentTimeMillis()
             val hasLongTerm = positions.any { position ->
-                position.startDate > 0 && (nowMs - position.startDate) >= 180L * DAY_IN_MILLIS_LONG
+                position.quantity > 0.0 &&
+                        isEquityOrFundTrade(position.assetType) &&
+                        position.startDate > 0 &&
+                        (nowMs - position.startDate) >= 180L * DAY_IN_MILLIS_LONG
             }
             if (hasLongTerm) {
                 record(
@@ -539,10 +542,12 @@ class AchievementEngine(
 
         if (!alreadyUnlocked && celebrationsEnabled && !celebratedBadges.contains(badge.name)) {
             celebrationMutex.withLock {
-                if (!celebrationQueue.contains(badge)) {
-                    celebrationQueue.addLast(badge)
+                synchronized(celebrationQueue) {
+                    if (!celebrationQueue.contains(badge)) {
+                        celebrationQueue.addLast(badge)
+                    }
+                    _pendingCelebrationState.value = celebrationQueue.firstOrNull()
                 }
-                _pendingCelebrationState.value = celebrationQueue.firstOrNull()
             }
             return badge
         }
@@ -555,8 +560,10 @@ class AchievementEngine(
     suspend fun dismissCelebration(badge: AchievementBadge) = withContext(dispatcher) {
         appConfigDataStore.markBadgeCelebrated(badge.name)
         celebrationMutex.withLock {
-            celebrationQueue.remove(badge)
-            _pendingCelebrationState.value = celebrationQueue.firstOrNull()
+            synchronized(celebrationQueue) {
+                celebrationQueue.remove(badge)
+                _pendingCelebrationState.value = celebrationQueue.firstOrNull()
+            }
         }
     }
 
@@ -567,10 +574,12 @@ class AchievementEngine(
         if (!BuildConfig.DEBUG) {
             throw SecurityException("QA milestone simulation is disabled in release builds")
         }
-        if (!celebrationQueue.contains(badge)) {
-            celebrationQueue.addFirst(badge)
+        synchronized(celebrationQueue) {
+            if (!celebrationQueue.contains(badge)) {
+                celebrationQueue.addFirst(badge)
+            }
+            _pendingCelebrationState.value = badge
         }
-        _pendingCelebrationState.value = badge
     }
 
     /**
@@ -624,8 +633,8 @@ class AchievementEngine(
             val activeDebtCount = debts.count { it.status == DebtStatus.ACTIVE }
 
             val hasEquities =
-                trades.any { it.assetType == "EQUITY" || it.assetType == "MUTUAL_FUND" } ||
-                        positions.any { it.assetType == "EQUITY" || it.assetType == "MUTUAL_FUND" || it.assetType == "ETF" }
+                trades.any { isEquityOrFundTrade(it.assetType) } ||
+                        positions.any { it.quantity > 0.0 && isEquityOrFundTrade(it.assetType) }
             val hasFixedIncome = positions.any {
                 it.assetType == "FIXED_DEPOSIT" || it.assetType == "BOND" || it.assetType == "SGB"
             } || trades.any {
@@ -634,9 +643,11 @@ class AchievementEngine(
             val hasPhysical = assets.isNotEmpty()
 
             val nowMs = System.currentTimeMillis()
-            val maxHoldingDays = positions.maxOfOrNull {
-                if (it.startDate > 0) ((nowMs - it.startDate) / DAY_IN_MILLIS_LONG).toDouble() else 0.0
-            } ?: 0.0
+            val maxHoldingDays = positions
+                .filter { it.quantity > 0.0 && isEquityOrFundTrade(it.assetType) }
+                .maxOfOrNull {
+                    if (it.startDate > 0) ((nowMs - it.startDate) / DAY_IN_MILLIS_LONG).toDouble() else 0.0
+                } ?: 0.0
 
             AchievementBadge.entries.map { badge ->
                 val isUnlocked = unlockedSet.contains(badge.name)
@@ -666,9 +677,8 @@ class AchievementEngine(
                     }
 
                     AchievementBadge.WALL_STREET_PIONEER -> {
-                        val count = trades.size + positions.count {
-                            it.assetType == "EQUITY" || it.assetType == "MUTUAL_FUND" || it.assetType == "ETF"
-                        }
+                        val count = trades.count { isEquityOrFundTrade(it.assetType) } +
+                                positions.count { it.quantity > 0.0 && isEquityOrFundTrade(it.assetType) }
                         Pair(if (isUnlocked) 1.0 else count.toDouble(), 1.0)
                     }
 
@@ -734,10 +744,16 @@ class AchievementEngine(
     }
 
     suspend fun lockAllBadges() = withContext(dispatcher) {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("QA milestone overrides are disabled in release builds")
+        }
         appConfigDataStore.setUnlockedBadges(emptySet())
     }
 
     suspend fun resetCelebratedBadges() = withContext(dispatcher) {
+        if (!BuildConfig.DEBUG) {
+            throw SecurityException("QA milestone overrides are disabled in release builds")
+        }
         appConfigDataStore.setCelebratedBadges(emptySet())
     }
 
@@ -747,14 +763,19 @@ class AchievementEngine(
         }
         appConfigDataStore.resetMilestones()
         celebrationMutex.withLock {
-            celebrationQueue.clear()
-            _pendingCelebrationState.value = null
+            synchronized(celebrationQueue) {
+                celebrationQueue.clear()
+                _pendingCelebrationState.value = null
+            }
         }
     }
 
     private companion object {
         const val DAY_IN_MILLIS = 86_400_000.0
         const val DAY_IN_MILLIS_LONG = 86_400_000L
+
+        fun isEquityOrFundTrade(assetType: String): Boolean =
+            assetType == "EQUITY" || assetType == "MUTUAL_FUND" || assetType == "ETF"
     }
 }
 

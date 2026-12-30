@@ -9,8 +9,10 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
-import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
+import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.domain.tax.toFallbackProfile
 import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import com.fidluc.sheetstream.PredefinedStyle
 import com.fidluc.sheetstream.SheetStream
@@ -68,8 +70,12 @@ object ExcelWorkbookGenerator {
         val profileName: String = "",
         val estimatedIncomeTax: Double = 0.0,
         val allowableDeductions: Double = 0.0,
+        val standardDeduction: Double? = null,
+        val priorYearStcl: Double = 0.0,
+        val priorYearLtcl: Double = 0.0,
+        val taxProfile: TaxProfileModel? = null,
         val taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig(),
-        val cessOrSurtaxPct: Double = 0.0,
+        val cessOrSurtaxPct: Double? = null,
         val applyCessToCapitalGains: Boolean = true
     )
 
@@ -234,9 +240,17 @@ object ExcelWorkbookGenerator {
         val prepaidTax =
             database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
         val effectiveTaxPolicyConfig = taxContext?.taxPolicyConfig ?: TaxPolicyConfig()
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(
+        val effectiveProfile = taxContext?.taxProfile ?: effectiveTaxPolicyConfig.toFallbackProfile(
+            displayName = taxContext?.profileName.orEmpty().ifBlank { "Export Baseline" },
+            standardDeduction = taxContext?.standardDeduction,
+            cessOrSurtaxPct = taxContext?.cessOrSurtaxPct,
+            applyCessToCapitalGains = taxContext?.applyCessToCapitalGains
+        )
+        val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(
             trades = periodTrades,
-            config = effectiveTaxPolicyConfig
+            profile = effectiveProfile,
+            priorYearStcl = taxContext?.priorYearStcl ?: 0.0,
+            priorYearLtcl = taxContext?.priorYearLtcl ?: 0.0
         )
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
@@ -469,6 +483,7 @@ object ExcelWorkbookGenerator {
                 val effectiveTaxpayerType = taxContext?.taxpayerType ?: TaxpayerType.SALARIED
                 val estimatedIncomeTax = round2(taxContext?.estimatedIncomeTax ?: 0.0)
                 val allowableDeductions = round2(taxContext?.allowableDeductions ?: 0.0)
+                val standardDeduction = round2(taxContext?.standardDeduction ?: 0.0)
                 workbook.sheet("Tax_and_Annual_PnL") {
                     setColumnWidths(40.0, 20.0, 22.0)
                     freezeHeaderRow()
@@ -481,9 +496,18 @@ object ExcelWorkbookGenerator {
                             cell(totalOperatingIncome, PredefinedStyle.INCOME)
                         }
                         row {
-                            cell("Allowable Tax Deductions")
+                            cell(
+                                if (standardDeduction > 0.0) {
+                                    "Allowable Deductions (incl. Standard)"
+                                } else {
+                                    "Allowable Tax Deductions"
+                                }
+                            )
                             cell("DEDUCTIONS")
-                            cell(allowableDeductions, PredefinedStyle.CURRENCY)
+                            cell(
+                                round2(allowableDeductions + standardDeduction),
+                                PredefinedStyle.CURRENCY
+                            )
                         }
                         row {
                             cell("Estimated Taxable Income", PredefinedStyle.BOLD)

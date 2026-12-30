@@ -559,7 +559,11 @@ fun TaxAndPnlScreen(
                         .heightIn(min = 120.dp, max = 460.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(allTaxTemplates, key = { it.id }) { template ->
+                    items(
+                        items = allTaxTemplates,
+                        key = { it.id },
+                        contentType = { "tax_template_row" }
+                    ) { template ->
                         val isSelected = if (isComparisonPicker) {
                             template.id == (comparisonProfileId ?: activeTaxProfile.id)
                         } else {

@@ -2,9 +2,6 @@
 
 package com.fidluc.moneymanager.feature.calculator
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,10 +40,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,17 +61,39 @@ import com.fidluc.moneymanager.core.ui.components.MathExpressionEvaluator
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.util.copyPlainText
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
+
+private val tapeIdCounter = AtomicLong(1L)
+private fun nextTapeItemId(): Long = tapeIdCounter.getAndIncrement()
+
+private val CalculationTapeSaver = listSaver<List<CalculationTapeItem>, Any>(
+    save = { items ->
+        items.flatMap { listOf(it.id, it.expression, it.result) }
+    },
+    restore = { flat ->
+        val restored = flat.chunked(3).mapNotNull { chunk ->
+            val id = chunk.getOrNull(0) as? Long ?: return@mapNotNull null
+            val expr = chunk.getOrNull(1) as? String ?: return@mapNotNull null
+            val res = chunk.getOrNull(2) as? Double ?: return@mapNotNull null
+            CalculationTapeItem(id = id, expression = expr, result = res)
+        }
+        val maxId = restored.maxOfOrNull { it.id } ?: 0L
+        tapeIdCounter.updateAndGet { current -> maxOf(current, maxId + 1L) }
+        restored
+    }
+)
 
 /**
  * Single calculation tape record tracking previous formula steps in the session.
  */
 data class CalculationTapeItem(
-    val id: Long = System.currentTimeMillis() + (0..999).random(),
+    val id: Long = nextTapeItemId(),
     val expression: String,
     val result: Double
 )
@@ -80,7 +101,7 @@ data class CalculationTapeItem(
 /**
  * Dedicated full-screen Financial Calculator screen.
  * Features an accounting paper tape stack, bracket depth syntax indicator,
- * dynamically sized tactile keypad, and instant evaluation with GST shortcut slabs.
+ * dynamically sized tactile keypad, and instant evaluation with percentage shortcuts.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,8 +113,10 @@ fun CalculatorScreen(
     isStandaloneUtility: Boolean = false,
     onCreateTransaction: ((amount: Double) -> Unit)? = null
 ) {
-    var expression by remember { mutableStateOf(initialExpression) }
-    val historyTape = remember { mutableStateListOf<CalculationTapeItem>() }
+    var expression by rememberSaveable { mutableStateOf(initialExpression) }
+    var historyTape by rememberSaveable(stateSaver = CalculationTapeSaver) {
+        mutableStateOf(emptyList())
+    }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val context = LocalContext.current
@@ -144,7 +167,7 @@ fun CalculatorScreen(
                                     isDestructive = true,
                                     onClick = {
                                         showOverflowMenu = false
-                                        historyTape.clear()
+                                        historyTape = emptyList()
                                     }
                                 )
                             }
@@ -213,11 +236,8 @@ fun CalculatorScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
-                                        val resultStr = if (item.result % 1.0 == 0.0) {
-                                            item.result.toLong().toString()
-                                        } else {
-                                            String.format(Locale.US, "%.2f", item.result)
-                                        }
+                                        val resultStr =
+                                            MathExpressionEvaluator.formatResult(item.result)
                                         expression =
                                             if (expression.isBlank() || expression == "0") {
                                                 resultStr
@@ -359,6 +379,21 @@ fun CalculatorScreen(
                         textAlign = TextAlign.End,
                         modifier = Modifier.fillMaxWidth()
                     )
+                } else if (expression.isNotBlank() && unclosedBrackets == 0) {
+                    val trimmed = expression.trimEnd()
+                    val endsWithOperator = trimmed.isNotEmpty() && trimmed.last() in "+-×*÷/("
+                    if (!endsWithOperator) {
+                        val isDivByZero = MathExpressionEvaluator.isLikelyDivideByZero(expression)
+                        Text(
+                            text = if (isDivByZero) "Cannot divide by zero" else "Invalid expression",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(20.dp))
+                    }
                 } else {
                     Spacer(modifier = Modifier.height(20.dp))
                 }
@@ -369,21 +404,30 @@ fun CalculatorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = if (evaluatedAmount < 0.0) Arrangement.SpaceBetween else Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (evaluatedAmount < 0.0) {
+                        Text(
+                            text = "Positive value sent to New Transaction",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
                             val formatted = String.format(Locale.US, "%.2f", evaluatedAmount)
-                            val clipboard =
-                                context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("Amount", formatted))
+                            copyPlainText(context, "Amount", formatted)
                             scope.launch {
                                 snackbarHostState.showSnackbar("Copied $formatted")
                             }
                         },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text("Copy Result", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -409,7 +453,12 @@ fun CalculatorScreen(
                 buttonHeight = 56.dp,
                 onEqualsEvaluated = { exp, res ->
                     if (exp.isNotBlank() && res != 0.0) {
-                        historyTape.add(0, CalculationTapeItem(expression = exp, result = res))
+                        historyTape = listOf(
+                            CalculationTapeItem(
+                                expression = exp,
+                                result = res
+                            )
+                        ) + historyTape
                     }
                 },
                 actionButtonText = if (isStandaloneUtility) {

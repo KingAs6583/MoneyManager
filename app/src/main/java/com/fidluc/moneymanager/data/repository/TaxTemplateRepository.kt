@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /**
@@ -36,27 +38,28 @@ class TaxTemplateRepository(
      */
     val activeProfileFlow: Flow<TaxProfileModel> = combine(
         appSettingsDataStore.activeTaxTemplateIdFlow,
+        appSettingsDataStore.currencySymbolFlow,
         taxTemplateDao.observeAllTemplates()
-    ) { activeId, templates ->
+    ) { activeId, currencySymbol, templates ->
+        val resolvedCurrency = LocaleCurrencyHelper.getCurrencyCodeForSymbol(currencySymbol)
         val resolved = if (!activeId.isNullOrBlank()) {
             templates.find { it.id == activeId }
         } else {
             null
         } ?: run {
-            val defaultCurrency = LocaleCurrencyHelper.getDefaultCurrencyCode()
             templates.firstOrNull {
                 it.currencyCode.equals(
-                    defaultCurrency,
+                    resolvedCurrency,
                     ignoreCase = true
                 ) && it.isDefault
             }
                 ?: templates.firstOrNull {
                     it.currencyCode.equals(
-                        defaultCurrency,
+                        resolvedCurrency,
                         ignoreCase = true
                     )
                 }
-                ?: templates.firstOrNull { it.id == "in_new_2024" }
+                ?: templates.firstOrNull { it.isDefault }
                 ?: templates.firstOrNull()
         }
 
@@ -68,7 +71,7 @@ class TaxTemplateRepository(
                 id = "fallback",
                 displayName = "Standard Baseline",
                 countryCode = "GLOBAL",
-                currencyCode = LocaleCurrencyHelper.getDefaultCurrencyCode(),
+                currencyCode = resolvedCurrency,
                 isCustom = false,
                 isDefault = true,
                 fiscalYearStartMonth = 1,
@@ -92,7 +95,7 @@ class TaxTemplateRepository(
                 applyCessToCapitalGains = false
             )
         }
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     suspend fun setActiveTemplateId(id: String?) = withContext(ioDispatcher) {
         appSettingsDataStore.setActiveTaxTemplateId(id)
@@ -104,5 +107,9 @@ class TaxTemplateRepository(
 
     suspend fun deleteCustomTemplate(id: String) = withContext(ioDispatcher) {
         taxTemplateDao.deleteCustomTemplate(id)
+        val currentActiveId = appSettingsDataStore.activeTaxTemplateIdFlow.first()
+        if (currentActiveId == id) {
+            appSettingsDataStore.setActiveTaxTemplateId(null)
+        }
     }
 }

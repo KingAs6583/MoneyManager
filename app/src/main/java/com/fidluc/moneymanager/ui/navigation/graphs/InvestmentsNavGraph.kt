@@ -43,6 +43,7 @@ import com.fidluc.moneymanager.feature.investments.trading.RecordTradeScreen
 import com.fidluc.moneymanager.feature.investments.trading.TradeContractNoteScreen
 import com.fidluc.moneymanager.feature.investments.trading.TradingHistoryScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -448,6 +449,8 @@ fun NavGraphBuilder.investmentsNavGraph(
                             payoutBankAccountId = payoutBankAccId
                         )
                         navController.popBackStack()
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         snackbarHostState.showSnackbar(
                             e.message ?: "Failed to update fixed income position."
@@ -1130,53 +1133,6 @@ fun NavGraphBuilder.investmentsNavGraph(
         } else if (!isLoadingPosition) {
             EntityMissingState(
                 title = "Liquidate Position",
-                message = "This fixed-income position is no longer available.",
-                actionLabel = "Go Back",
-                onAction = { navController.popBackStack() },
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
-    }
-
-    // 14. Dedicated Fixed Income Detail (FD / Bond / SGB)
-    composable<AppRoutes.FixedIncomeDetailRoute> { backStackEntry ->
-        val route = backStackEntry.toRoute<AppRoutes.FixedIncomeDetailRoute>()
-        val allAccounts by app.accountRepository.observeAllActiveAccounts()
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        var loadedPosition by remember(route.holdingId) {
-            mutableStateOf<InvestmentPositionEntity?>(null)
-        }
-        var isLoading by remember(route.holdingId) { mutableStateOf(true) }
-        LaunchedEffect(route.holdingId) {
-            loadedPosition = app.investmentRepository.getPositionById(route.holdingId)
-            isLoading = false
-        }
-        val pos = loadedPosition
-        if (pos != null) {
-            val snackbarHostState = remember { SnackbarHostState() }
-            val payoutBankName = pos.payoutBankAccountId?.let { bankId ->
-                allAccounts.firstOrNull { it.id == bankId }?.name
-            }
-            FixedIncomeDetailScreen(
-                position = pos,
-                payoutBankName = payoutBankName,
-                onNavigateBack = { navController.popBackStack() },
-                onEditClick = {
-                    navController.navigate(
-                        AppRoutes.AddSecurityPositionRoute(
-                            initialAssetType = pos.assetType,
-                            editPositionId = pos.id
-                        )
-                    )
-                },
-                onLiquidateClick = { posId ->
-                    navController.navigate(AppRoutes.LiquidateFixedIncomeRoute(holdingId = posId))
-                },
-                snackbarHostState = snackbarHostState
-            )
-        } else if (!isLoading) {
-            EntityMissingState(
-                title = "Position Details",
                 message = "This fixed-income position is no longer available.",
                 actionLabel = "Go Back",
                 onAction = { navController.popBackStack() },

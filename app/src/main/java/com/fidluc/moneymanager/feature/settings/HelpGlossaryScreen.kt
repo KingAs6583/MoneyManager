@@ -134,7 +134,8 @@ fun HelpGlossaryScreen(
                 }
                 items(
                     items = HelpCategory.entries,
-                    key = { it.name }
+                    key = { it.name },
+                    contentType = { "help_category_chip" }
                 ) { category ->
                     FilterChip(
                         selected = selectedCategory == category,
@@ -163,7 +164,11 @@ fun HelpGlossaryScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filteredTopics, key = { it.name }) { topic ->
+                    items(
+                        items = filteredTopics,
+                        key = { it.name },
+                        contentType = { "help_topic" }
+                    ) { topic ->
                         FinanceCard(
                             onClick = { activeTopic = topic },
                             contentPadding = 14.dp,

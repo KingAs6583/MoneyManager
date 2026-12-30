@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
+import kotlin.math.abs
 import kotlin.math.round
 
 /**
@@ -22,6 +24,19 @@ import kotlin.math.round
  * Supports +, -, *, /, %, parentheses, decimals, and operator precedence.
  */
 object MathExpressionEvaluator {
+
+    const val MAX_SAFE_DISPLAY_VALUE = 9e15
+    private val DIV_BY_ZERO_REGEX = Regex("[÷/]\\s*0+(?:\\.0+)?(?![0-9.])")
+
+    fun formatResult(value: Double): String =
+        if (value % 1.0 == 0.0 && abs(value) < MAX_SAFE_DISPLAY_VALUE) {
+            value.toLong().toString()
+        } else {
+            formatFixed(value, 2)
+        }
+
+    fun isLikelyDivideByZero(expression: String): Boolean =
+        DIV_BY_ZERO_REGEX.containsMatchIn(expression)
 
     fun getUnclosedBracketCount(expression: String): Int {
         var count = 0
@@ -64,7 +79,12 @@ object MathExpressionEvaluator {
         return try {
             val parser = Parser(sanitized)
             val result = parser.parseExpression()
-            if (parser.hasNext() || result.isInfinite() || result.isNaN()) null else (round(result * 100.0) / 100.0)
+            if (parser.hasNext() || result.isInfinite() || result.isNaN()) {
+                null
+            } else {
+                val rounded = round(result * 100.0) / 100.0
+                if (rounded.isInfinite() || rounded.isNaN() || abs(rounded) >= MAX_SAFE_DISPLAY_VALUE) null else rounded
+            }
         } catch (_: Exception) {
             null
         }

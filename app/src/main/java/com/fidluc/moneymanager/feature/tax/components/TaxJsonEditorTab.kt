@@ -1,8 +1,5 @@
 package com.fidluc.moneymanager.feature.tax.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.util.copyPlainText
+import com.fidluc.moneymanager.core.ui.util.readPlainText
 
 /**
  * Tab content for raw JSON editing of income tax bracket structures with 1-tap clipboard actions.
@@ -46,11 +45,7 @@ fun TaxJsonEditorTab(
                 OutlinedButton(
                     onClick = {
                         val fullJson = onCopyFullProfileJson()
-                        val clipboard =
-                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(
-                            ClipData.newPlainText("Full Tax Profile JSON", fullJson)
-                        )
+                        copyPlainText(context, "Full Tax Profile JSON", fullJson)
                     },
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(1f)
@@ -59,13 +54,7 @@ fun TaxJsonEditorTab(
                 }
                 OutlinedButton(
                     onClick = {
-                        val clipboard =
-                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val pasted = clipboard?.primaryClip
-                            ?.takeIf { it.itemCount > 0 }
-                            ?.getItemAt(0)
-                            ?.coerceToText(context)
-                            ?.toString()
+                        val pasted = readPlainText(context)
                         if (!pasted.isNullOrBlank()) {
                             onImportFullProfileJson(pasted)
                         }
@@ -97,14 +86,7 @@ fun TaxJsonEditorTab(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
                     onClick = {
-                        val clipboard =
-                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(
-                            ClipData.newPlainText(
-                                "Tax Brackets JSON",
-                                rawBracketsJson
-                            )
-                        )
+                        copyPlainText(context, "Tax Brackets JSON", rawBracketsJson)
                     },
                     shape = RoundedCornerShape(8.dp)
                 ) {
@@ -112,13 +94,7 @@ fun TaxJsonEditorTab(
                 }
                 OutlinedButton(
                     onClick = {
-                        val clipboard =
-                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val pasted = clipboard?.primaryClip
-                            ?.takeIf { it.itemCount > 0 }
-                            ?.getItemAt(0)
-                            ?.coerceToText(context)
-                            ?.toString()
+                        val pasted = readPlainText(context)
                         if (!pasted.isNullOrBlank()) {
                             onRawBracketsJsonChange(pasted)
                         }

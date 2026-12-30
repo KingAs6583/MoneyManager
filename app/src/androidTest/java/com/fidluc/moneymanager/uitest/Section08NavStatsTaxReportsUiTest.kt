@@ -13,12 +13,10 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -759,7 +757,7 @@ class Section08NavStatsTaxReportsUiTest {
         composeRule.onNodeWithText("Profile:", substring = true).performClick()
         composeRule.waitForText("Select Tax Profile")
         composeRule.onNodeWithText("New").performClick()
-        composeRule.waitForText("Build Tax Profile")
+        composeRule.waitForText("Create Tax Profile")
 
         // Verify Multi-Row Builder adaptive rules chips
         composeRule.onNodeWithText("Multi-Row Builder").assertIsDisplayed()

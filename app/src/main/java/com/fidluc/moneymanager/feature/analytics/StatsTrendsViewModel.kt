@@ -123,10 +123,10 @@ class StatsTrendsViewModel(
 
     private val baseTrendsFlow: Flow<StatsTrendsUiState> = combine(
         _trendsTimeframeState,
-        combine(fyStartMonthDistinct, _currentMonthKey) { fyStart, monthKey ->
-            fyStart.calendarMonth to monthKey
-        }.distinctUntilChanged()
-    ) { tfState, (fyCalMonth, _) -> tfState to fyCalMonth }
+        fyStartMonthDistinct,
+        _currentMonthKey
+    ) { tfState, fyStart, _ -> tfState to fyStart.calendarMonth }
+        .distinctUntilChanged()
         .flatMapLatest { (tfState, fyCalMonth) ->
             val schedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = tfState.timeframe,
@@ -252,8 +252,30 @@ class StatsTrendsViewModel(
         startB: Long,
         endB: Long
     ) {
-        _trendsComparisonRanges.value =
-            TrendsComparisonRanges(labelA, startA, endA, labelB, startB, endB)
+        val reversedA = startA > endA
+        val reversedB = startB > endB
+        val normStartA = StatsDateHelper.startOfDayCalendar(minOf(startA, endA)).timeInMillis
+        val normEndA = StatsDateHelper.endOfDayCalendar(maxOf(startA, endA)).timeInMillis
+        val normStartB = StatsDateHelper.startOfDayCalendar(minOf(startB, endB)).timeInMillis
+        val normEndB = StatsDateHelper.endOfDayCalendar(maxOf(startB, endB)).timeInMillis
+        val finalLabelA = if (reversedA) {
+            StatsDateHelper.formatCompareLabel(normStartA, normEndA, normStartB, normEndB)
+        } else {
+            labelA
+        }
+        val finalLabelB = if (reversedB) {
+            StatsDateHelper.formatCompareLabel(normStartB, normEndB, normStartA, normEndA)
+        } else {
+            labelB
+        }
+        _trendsComparisonRanges.value = TrendsComparisonRanges(
+            labelA = finalLabelA,
+            startA = normStartA,
+            endA = normEndA,
+            labelB = finalLabelB,
+            startB = normStartB,
+            endB = normEndB
+        )
     }
 
     fun clearTrendsCustomComparison() {

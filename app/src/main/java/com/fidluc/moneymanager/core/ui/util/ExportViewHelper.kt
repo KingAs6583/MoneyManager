@@ -1,11 +1,13 @@
 package com.fidluc.moneymanager.core.ui.util
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.core.security.securityManager
 
 /**
  * Metadata for the most recently exported file in the current screen session,
@@ -45,6 +47,42 @@ fun resolveExportDisplayName(context: Context, uri: Uri, fallback: String): Stri
 }
 
 /**
+ * Launches Android's chooser for [intent] with `FLAG_ACTIVITY_NEW_TASK` when called
+ * from a non-[Activity] context, returning `false` if no handler is available or launching fails.
+ * When [suppressAutoLock] is `true`, auto-lock suppression is enabled before launch and
+ * cleared immediately on failure.
+ */
+fun startChooserSafely(
+    context: Context,
+    intent: Intent,
+    title: String,
+    suppressAutoLock: Boolean = false
+): Boolean {
+    if (suppressAutoLock) {
+        context.securityManager.suppressNextAutoLock()
+    }
+    return try {
+        val chooser = Intent.createChooser(intent, title).apply {
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(chooser)
+        true
+    } catch (_: ActivityNotFoundException) {
+        if (suppressAutoLock) {
+            context.securityManager.clearAutoLockSuppression()
+        }
+        false
+    } catch (_: Exception) {
+        if (suppressAutoLock) {
+            context.securityManager.clearAutoLockSuppression()
+        }
+        false
+    }
+}
+
+/**
  * Launches Android's chooser with [Intent.ACTION_VIEW] for viewable exported files
  * (e.g. `.xlsx` or `.csv`). Returns `false` if no compatible viewer app is installed.
  */
@@ -53,19 +91,7 @@ fun openExportedFile(context: Context, uri: Uri, mimeType: String): Boolean {
         setDataAndType(uri, mimeType)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    return try {
-        val chooser = Intent.createChooser(viewIntent, "Open exported file").apply {
-            if (context !is android.app.Activity) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        }
-        context.startActivity(chooser)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: Exception) {
-        false
-    }
+    return startChooserSafely(context, viewIntent, "Open exported file")
 }
 
 /**
@@ -81,19 +107,7 @@ fun sharePlainText(
         putExtra(Intent.EXTRA_TEXT, text)
         type = "text/plain"
     }
-    return try {
-        val chooser = Intent.createChooser(sendIntent, title).apply {
-            if (context !is android.app.Activity) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        }
-        context.startActivity(chooser)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: Exception) {
-        false
-    }
+    return startChooserSafely(context, sendIntent, title)
 }
 
 /**
@@ -111,17 +125,29 @@ fun shareExportedFile(
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+    return startChooserSafely(context, sendIntent, title)
+}
+
+/**
+ * Suppresses app auto-lock before launching an external activity/picker via [block],
+ * clearing the suppression immediately on [ActivityNotFoundException] or any other [Exception]
+ * before rethrowing non-handler exceptions.
+ */
+inline fun launchWithAutoLockSuppression(
+    context: Context,
+    onNotFound: () -> Unit = {},
+    block: () -> Unit
+): Boolean {
+    context.securityManager.suppressNextAutoLock()
     return try {
-        val chooser = Intent.createChooser(sendIntent, title).apply {
-            if (context !is android.app.Activity) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        }
-        context.startActivity(chooser)
+        block()
         true
     } catch (_: ActivityNotFoundException) {
+        context.securityManager.clearAutoLockSuppression()
+        onNotFound()
         false
-    } catch (_: Exception) {
-        false
+    } catch (e: Exception) {
+        context.securityManager.clearAutoLockSuppression()
+        throw e
     }
 }

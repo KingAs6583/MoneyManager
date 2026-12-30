@@ -1,9 +1,11 @@
 package com.fidluc.moneymanager.feature.analytics.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +43,7 @@ import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
 import com.fidluc.moneymanager.feature.analytics.HealthStatus
 import com.fidluc.moneymanager.feature.analytics.NetWorthTrajectory
 import com.fidluc.moneymanager.feature.analytics.StatsOverviewUiState
+import com.fidluc.moneymanager.feature.analytics.TrendsTimeframe
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
 import kotlin.math.abs
@@ -52,8 +56,8 @@ internal fun NetWorthPositionCard(
     totalAssets: Double,
     totalLiabilities: Double,
     trajectory: NetWorthTrajectory,
-    trajectoryTimeframe: com.fidluc.moneymanager.feature.analytics.TrendsTimeframe = com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.SIX_M,
-    onSelectTrajectoryTimeframe: (com.fidluc.moneymanager.feature.analytics.TrendsTimeframe) -> Unit = {},
+    trajectoryTimeframe: TrendsTimeframe = TrendsTimeframe.SIX_M,
+    onSelectTrajectoryTimeframe: (TrendsTimeframe) -> Unit = {},
     formatter: FinancialPrivacyFormatter,
 ) {
     val finColors = MaterialTheme.financialColors
@@ -140,8 +144,8 @@ internal fun NetWorthPositionCard(
 @Composable
 private fun NetWorthTrajectoryChart(
     trajectory: NetWorthTrajectory,
-    trajectoryTimeframe: com.fidluc.moneymanager.feature.analytics.TrendsTimeframe,
-    onSelectTrajectoryTimeframe: (com.fidluc.moneymanager.feature.analytics.TrendsTimeframe) -> Unit,
+    trajectoryTimeframe: TrendsTimeframe,
+    onSelectTrajectoryTimeframe: (TrendsTimeframe) -> Unit,
     formatter: FinancialPrivacyFormatter
 ) {
     val finColors = MaterialTheme.financialColors
@@ -158,8 +162,8 @@ private fun NetWorthTrajectoryChart(
     val fillPath = remember { Path() }
 
     val tfLabel = when (trajectoryTimeframe) {
-        com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.TWELVE_M -> "12M"
-        com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.FY -> "FY"
+        TrendsTimeframe.TWELVE_M -> "12M"
+        TrendsTimeframe.FY -> "FY"
         else -> "6M"
     }
 
@@ -202,14 +206,7 @@ private fun NetWorthTrajectoryChart(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val options = remember {
-                listOf(
-                    com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.SIX_M to "6M",
-                    com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.TWELVE_M to "12M",
-                    com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.FY to "FY"
-                )
-            }
-            options.forEach { (tf, label) ->
+            TRAJECTORY_TIMEFRAME_OPTIONS.forEach { (tf, label) ->
                 val isSelected = trajectoryTimeframe == tf
                 Surface(
                     onClick = { onSelectTrajectoryTimeframe(tf) },
@@ -220,18 +217,25 @@ private fun NetWorthTrajectoryChart(
                         MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
                     },
                     border = if (isSelected) {
-                        androidx.compose.foundation.BorderStroke(1.dp, lineColor.copy(alpha = 0.4f))
+                        BorderStroke(1.dp, lineColor.copy(alpha = 0.4f))
                     } else {
                         null
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) lineColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) lineColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -628,3 +632,9 @@ internal fun OverviewKpiRowThree(
         }
     }
 }
+
+private val TRAJECTORY_TIMEFRAME_OPTIONS = listOf(
+    TrendsTimeframe.SIX_M to "6M",
+    TrendsTimeframe.TWELVE_M to "12M",
+    TrendsTimeframe.FY to "FY"
+)

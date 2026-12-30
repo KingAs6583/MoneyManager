@@ -61,6 +61,7 @@ object AdvanceTaxEngine {
                 if (targetMonth < fyContext.startMonth.calendarMonth) startYear + 1 else startYear
 
             val milestoneCal = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.YEAR, milestoneYear)
                 set(Calendar.MONTH, targetMonth)
                 set(Calendar.DAY_OF_MONTH, 15)
@@ -71,14 +72,13 @@ object AdvanceTaxEngine {
             }
 
             val milestoneTimestamp = milestoneCal.timeInMillis
-            val isPastDue = currentTimestamp > milestoneTimestamp
-
             val targetAmount = if (isExemptFromAdvanceTax) 0.0 else FinancialMathUtils.roundTo(
                 netTaxSubjectToAdvance * pct,
                 2
             )
             val shortfall = (targetAmount - advanceTaxPaid).coerceAtLeast(0.0)
             val isFulfilled = advanceTaxPaid >= targetAmount || isExemptFromAdvanceTax
+            val isPastDue = currentTimestamp > milestoneTimestamp && !isFulfilled
 
             result.add(
                 AdvanceTaxMilestone(

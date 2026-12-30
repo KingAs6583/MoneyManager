@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.domain.tax.TaxBracketModel
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -76,12 +77,18 @@ fun TaxBracketRowItem(
                             "Max",
                             ignoreCase = true
                         ) || it.isBlank()
-                    ) 1.0E12 else (it.toDoubleOrNull() ?: bracket.upTo)
+                    ) {
+                        1.0E12
+                    } else {
+                        FinancialMathUtils.parseDecimalInput(it)
+                            ?.takeIf { v -> v.isFinite() && v >= 0.0 }
+                            ?: bracket.upTo
+                    }
                     onUpdate(bracket.copy(upTo = parsedUpTo))
                 },
                 label = { Text("Slab Limit") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1.5f)
             )
 
@@ -89,7 +96,9 @@ fun TaxBracketRowItem(
                 value = rateStr,
                 onValueChange = {
                     rateStr = it
-                    val parsedRate = it.toDoubleOrNull() ?: bracket.rate
+                    val parsedRate = FinancialMathUtils.parseDecimalInput(it)
+                        ?.takeIf { v -> v.isFinite() && v in 0.0..100.0 }
+                        ?: bracket.rate
                     onUpdate(bracket.copy(rate = parsedRate))
                 },
                 label = { Text("Rate %") },

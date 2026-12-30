@@ -129,21 +129,30 @@ object TaxProfileParser {
             dto.standardDeduction.isFinite() && dto.standardDeduction >= 0.0 &&
                     dto.maxRebateAmount.isFinite() && dto.maxRebateAmount >= 0.0 &&
                     dto.zeroTaxRebateLimit.isFinite() && dto.zeroTaxRebateLimit >= 0.0 &&
-                    dto.cessOrSurtaxPct.isFinite() && dto.cessOrSurtaxPct >= 0.0 &&
-                    dto.stcgRate.isFinite() && dto.stcgRate >= 0.0 &&
-                    dto.ltcgRate.isFinite() && dto.ltcgRate >= 0.0 &&
-                    dto.otherLtcgRate.isFinite() && dto.otherLtcgRate >= 0.0 &&
+                    dto.cessOrSurtaxPct.isFinite() && dto.cessOrSurtaxPct in 0.0..100.0 &&
+                    dto.stcgRate.isFinite() && dto.stcgRate in 0.0..1.0 &&
+                    dto.ltcgRate.isFinite() && dto.ltcgRate in 0.0..1.0 &&
+                    dto.otherLtcgRate.isFinite() && dto.otherLtcgRate in 0.0..1.0 &&
                     dto.ltcgAnnualExemption.isFinite() && dto.ltcgAnnualExemption >= 0.0 &&
                     dto.advanceTaxThreshold.isFinite() && dto.advanceTaxThreshold >= 0.0 &&
-                    dto.defaultIndirectTaxRate.isFinite() && dto.defaultIndirectTaxRate >= 0.0 &&
-                    dto.defaultWithholdingRate.isFinite() && dto.defaultWithholdingRate >= 0.0
-        ) { "All numeric rates and thresholds must be finite and non-negative." }
+                    dto.defaultIndirectTaxRate.isFinite() && dto.defaultIndirectTaxRate in 0.0..100.0 &&
+                    dto.defaultWithholdingRate.isFinite() && dto.defaultWithholdingRate in 0.0..100.0
+        ) { "Numeric rates must be in valid range (0..1 for CG rates, 0..100 for percentages) and thresholds must be finite and non-negative." }
         dto.brackets.forEach { bracket ->
-            require(bracket.upTo.isFinite() && bracket.upTo >= 0.0 && bracket.rate.isFinite() && bracket.rate >= 0.0) {
-                "Tax brackets must have finite non-negative upTo and rate."
+            require(
+                bracket.upTo.isFinite() && bracket.upTo >= 0.0 &&
+                        bracket.rate.isFinite() && bracket.rate in 0.0..100.0
+            ) {
+                "Tax brackets must have finite non-negative upTo and rate between 0 and 100."
             }
         }
         dto.advanceTaxSchedule.forEach { milestone ->
+            require(milestone.month in 1..12) {
+                "Advance tax milestone '${milestone.quarter}' month (${milestone.month}) must be between 1 and 12."
+            }
+            require(milestone.day in 1..31) {
+                "Advance tax milestone '${milestone.quarter}' day (${milestone.day}) must be between 1 and 31."
+            }
             require(milestone.pct.isFinite() && milestone.pct in 0.0..100.0) {
                 "Advance tax milestone '${milestone.quarter}' percentage (${milestone.pct}) must be between 0 and 100."
             }

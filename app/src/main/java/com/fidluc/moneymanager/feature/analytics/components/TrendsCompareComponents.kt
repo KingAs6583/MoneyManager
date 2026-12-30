@@ -206,42 +206,52 @@ internal fun ComparePeriodsCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CompareDeltaMetric(
-                    title = "Income",
-                    value = "${if (incomeDelta > 0) "+" else ""}${
-                        formatter.formatOverview(
-                            incomeDelta
-                        )
-                    }",
-                    color = if (incomeDelta >= 0.0) finColors.income else finColors.expense,
-                    modifier = Modifier.weight(1f)
-                )
-                CompareDeltaMetric(
-                    title = "Expenses",
-                    value = "${if (expenseDelta > 0) "+" else ""}${
-                        formatter.formatOverview(
-                            expenseDelta
-                        )
-                    }",
-                    color = if (expenseDelta <= 0.0) finColors.income else finColors.expense,
-                    modifier = Modifier.weight(1f)
-                )
-                CompareDeltaMetric(
-                    title = "Net",
-                    value = "${if (netDelta > 0) "+" else ""}${formatter.formatOverview(netDelta)}",
-                    color = if (netDelta >= 0.0) finColors.income else finColors.expense,
-                    modifier = Modifier.weight(1f)
-                )
-                CompareDeltaMetric(
-                    title = "Rate",
-                    value = rateDeltaText,
-                    color = if (rateDeltaPositive) finColors.income else finColors.expense,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompareDeltaMetric(
+                        title = "Income",
+                        value = "${if (incomeDelta > 0) "+" else ""}${
+                            formatter.formatOverview(
+                                incomeDelta
+                            )
+                        }",
+                        color = if (incomeDelta >= 0.0) finColors.income else finColors.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompareDeltaMetric(
+                        title = "Expenses",
+                        value = "${if (expenseDelta > 0) "+" else ""}${
+                            formatter.formatOverview(
+                                expenseDelta
+                            )
+                        }",
+                        color = if (expenseDelta <= 0.0) finColors.income else finColors.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompareDeltaMetric(
+                        title = "Net",
+                        value = "${if (netDelta > 0) "+" else ""}${formatter.formatOverview(netDelta)}",
+                        color = if (netDelta >= 0.0) finColors.income else finColors.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompareDeltaMetric(
+                        title = "Rate",
+                        value = rateDeltaText,
+                        color = if (rateDeltaPositive) finColors.income else finColors.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             if (customComparison != null && customComparison.topMovers.isNotEmpty()) {

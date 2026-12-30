@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.reports
 
-import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +55,7 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FileDownload
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.core.ui.util.openExportedFile
 import com.fidluc.moneymanager.core.ui.util.shareExportedFile
 import com.fidluc.moneymanager.feature.reports.components.DateScopingCard
@@ -81,7 +82,7 @@ fun FinancialReportsScreen(
     val context = LocalContext.current
     val dateFormatPattern = LocalDateFormat.current
 
-    var showDateRangePicker by remember { mutableStateOf(false) }
+    var showDateRangePicker by rememberSaveable { mutableStateOf(false) }
     val initialPickerStartUtc = remember(uiState.customStartDate) {
         FinancialReportsViewModel.localMillisToUtcMidnight(uiState.customStartDate)
     }
@@ -161,12 +162,23 @@ fun FinancialReportsScreen(
                     computedEndDate = uiState.computedEndDate,
                     dateFormatPattern = dateFormatPattern,
                     onSelectPreset = { viewModel.setDatePreset(it) },
-                    onOpenCustomPicker = { showDateRangePicker = true }
+                    onOpenCustomPicker = {
+                        dateRangePickerState.setSelection(
+                            startDateMillis = FinancialReportsViewModel.localMillisToUtcMidnight(
+                                uiState.customStartDate
+                            ),
+                            endDateMillis = FinancialReportsViewModel.localMillisToUtcMidnight(
+                                uiState.customEndDate
+                            )
+                        )
+                        showDateRangePicker = true
+                    }
                 )
 
                 ReportLivePreviewCard(
                     preview = uiState.preview,
-                    isLoading = uiState.isLoadingPreview
+                    isLoading = uiState.isLoadingPreview,
+                    errorMessage = uiState.previewError
                 )
 
                 LastExportedFileBanner(
@@ -206,26 +218,30 @@ fun FinancialReportsScreen(
                         val ext = if (isXlsx) "xlsx" else "csv"
                         val defaultFileName =
                             "${uiState.selectedReportType.filenamePrefix}_${System.currentTimeMillis()}.$ext"
-                        context.securityManager.suppressNextAutoLock()
                         val request = CreateDocumentInFolderRequest(
                             fileName = defaultFileName,
                             initialUri = reportsInitialUri
                         )
-                        try {
+                        launchWithAutoLockSuppression(
+                            context = context,
+                            onNotFound = {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("No file manager available to save this report.")
+                                }
+                            }
+                        ) {
                             if (isXlsx) {
                                 createReportXlsxLauncher.launch(request)
                             } else {
                                 createReportCsvLauncher.launch(request)
                             }
-                        } catch (_: ActivityNotFoundException) {
-                            context.securityManager.clearAutoLockSuppression()
                         }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .heightIn(min = 52.dp),
-                    enabled = !isExporting && !uiState.isLoadingPreview,
+                        enabled = !isExporting && !uiState.isLoadingPreview && uiState.previewError == null,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(12.dp)
                 ) {

@@ -19,7 +19,11 @@ object DateUtils {
         override fun initialValue(): Date = Date()
     }
 
-    private fun getFormatter(pattern: String, locale: Locale): SimpleDateFormat {
+    /**
+     * Returns a thread-local cached [SimpleDateFormat] for [pattern] and [locale],
+     * automatically synced with [TimeZone.getDefault()] to prevent stale timezone formatting.
+     */
+    fun getFormatter(pattern: String, locale: Locale = Locale.getDefault()): SimpleDateFormat {
         val map = formatters.get() ?: mutableMapOf()
         val cacheKey = "$pattern|${locale.toLanguageTag()}"
         val formatter = map.getOrPut(cacheKey) {

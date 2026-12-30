@@ -6,13 +6,17 @@ import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.domain.tax.AdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
-import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
-import com.fidluc.moneymanager.domain.tax.IndiaNewRegimeEngine
-import com.fidluc.moneymanager.domain.tax.IndiaOldRegimeEngine
+import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.domain.tax.toFallbackProfile
+import com.fidluc.moneymanager.domain.tax.TaxBracketModel
 import com.fidluc.moneymanager.domain.tax.TaxDeductions
 import com.fidluc.moneymanager.domain.tax.TaxHarvestingEngine
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
+import com.fidluc.moneymanager.domain.tax.TaxRebateMode
 import com.fidluc.moneymanager.domain.tax.TaxRegime
+import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
+import com.fidluc.moneymanager.domain.tax.toTaxAssessmentResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,12 +24,91 @@ import org.junit.Test
 
 class TaxEngineTest {
 
+    private fun indiaNewRegimeProfile(
+        standardDeduction: Double = 75_000.0,
+        zeroTaxRebateLimit: Double = 700_000.0
+    ) = TaxProfileModel(
+        id = "in_new_2024",
+        displayName = "India New Regime (FY 24-25)",
+        countryCode = "IN",
+        currencyCode = "INR",
+        isCustom = false,
+        isDefault = true,
+        fiscalYearStartMonth = 4,
+        standardDeduction = standardDeduction,
+        brackets = listOf(
+            TaxBracketModel(300_000.0, 0.0),
+            TaxBracketModel(700_000.0, 5.0),
+            TaxBracketModel(1_000_000.0, 10.0),
+            TaxBracketModel(1_200_000.0, 15.0),
+            TaxBracketModel(1_500_000.0, 20.0),
+            TaxBracketModel(1.0E12, 30.0)
+        ),
+        zeroTaxRebateLimit = zeroTaxRebateLimit,
+        cessOrSurtaxPct = 4.0,
+        equityHoldingPeriodDays = 365,
+        otherAssetHoldingPeriodDays = 730,
+        stcgRate = 0.20,
+        ltcgRate = 0.125,
+        ltcgAnnualExemption = 125_000.0,
+        advanceTaxThreshold = 10_000.0,
+        advanceTaxSchedule = emptyList(),
+        defaultIndirectTaxRate = 18.0,
+        defaultIndirectTaxMode = "EXCLUSIVE",
+        indirectTaxName = "GST",
+        defaultWithholdingRate = 10.0,
+        withholdingTaxName = "TDS",
+        rebateMode = TaxRebateMode.MARGINAL_RELIEF,
+        maxRebateAmount = 25_000.0,
+        allowItemizedDeductions = false
+    )
+
+    private fun indiaOldRegimeProfile(
+        standardDeduction: Double = 50_000.0
+    ) = TaxProfileModel(
+        id = "in_old_2024",
+        displayName = "India Old Regime (FY 24-25)",
+        countryCode = "IN",
+        currencyCode = "INR",
+        isCustom = false,
+        isDefault = false,
+        fiscalYearStartMonth = 4,
+        standardDeduction = standardDeduction,
+        brackets = listOf(
+            TaxBracketModel(250_000.0, 0.0),
+            TaxBracketModel(500_000.0, 5.0),
+            TaxBracketModel(1_000_000.0, 20.0),
+            TaxBracketModel(1.0E12, 30.0)
+        ),
+        zeroTaxRebateLimit = 500_000.0,
+        cessOrSurtaxPct = 4.0,
+        equityHoldingPeriodDays = 365,
+        otherAssetHoldingPeriodDays = 730,
+        stcgRate = 0.20,
+        ltcgRate = 0.125,
+        ltcgAnnualExemption = 125_000.0,
+        advanceTaxThreshold = 10_000.0,
+        advanceTaxSchedule = emptyList(),
+        defaultIndirectTaxRate = 18.0,
+        defaultIndirectTaxMode = "EXCLUSIVE",
+        indirectTaxName = "GST",
+        defaultWithholdingRate = 10.0,
+        withholdingTaxName = "TDS",
+        rebateMode = TaxRebateMode.FULL_REBATE,
+        maxRebateAmount = 12_500.0,
+        allowItemizedDeductions = true
+    )
+
     @Test
     fun testNewRegime_zeroTaxUpTo775kWithStandardDeduction() {
         // Income of 7.75L with 75k standard deduction leaves 7.00L taxable income -> 0 tax due to 87A rebate
-        val result = IndiaNewRegimeEngine.calculateTax(
-            grossOperatingIncome = 775_000.0
-        )
+        val result = UniversalTaxEngine.calculateTax(
+            grossIncome = 775_000.0,
+            allowableDeductions = 0.0,
+            capitalGainsTax = 0.0,
+            prepaidCredits = 0.0,
+            profile = indiaNewRegimeProfile()
+        ).toTaxAssessmentResult(TaxRegime.NEW)
 
         assertEquals(TaxRegime.NEW, result.regime)
         assertEquals(775_000.0, result.grossIncome, 0.01)
@@ -40,9 +123,13 @@ class TaxEngineTest {
     @Test
     fun testNewRegime_marginalReliefJustAbove700kTaxable() {
         // Income of 7.85L with 75k std deduction gives 7.10L taxable income (10,000 excess over 7L)
-        val result = IndiaNewRegimeEngine.calculateTax(
-            grossOperatingIncome = 785_000.0
-        )
+        val result = UniversalTaxEngine.calculateTax(
+            grossIncome = 785_000.0,
+            allowableDeductions = 0.0,
+            capitalGainsTax = 0.0,
+            prepaidCredits = 0.0,
+            profile = indiaNewRegimeProfile()
+        ).toTaxAssessmentResult(TaxRegime.NEW)
 
         assertEquals(710_000.0, result.netTaxableNormalIncome, 0.01)
         assertEquals(21_000.0, result.baseSlabTax, 0.01) // 20k + (10k * 10%) = 21,000
@@ -56,9 +143,13 @@ class TaxEngineTest {
     @Test
     fun testNewRegime_highIncomeSlabs() {
         // Income of 18L with 75k std deduction -> 17.25L taxable
-        val result = IndiaNewRegimeEngine.calculateTax(
-            grossOperatingIncome = 1_800_000.0
-        )
+        val result = UniversalTaxEngine.calculateTax(
+            grossIncome = 1_800_000.0,
+            allowableDeductions = 0.0,
+            capitalGainsTax = 0.0,
+            prepaidCredits = 0.0,
+            profile = indiaNewRegimeProfile()
+        ).toTaxAssessmentResult(TaxRegime.NEW)
 
         assertEquals(1_725_000.0, result.netTaxableNormalIncome, 0.01)
         // Slabs: 3-7L (5% = 20k), 7-10L (10% = 30k), 10-12L (15% = 30k), 12-15L (20% = 60k), 15-17.25L (30% = 67.5k)
@@ -79,10 +170,13 @@ class TaxEngineTest {
         // Total allowable = 150k + 25k + 200k = 375,000
         assertEquals(375_000.0, deductions.totalAllowable, 0.01)
 
-        val result = IndiaOldRegimeEngine.calculateTax(
-            grossOperatingIncome = 1_200_000.0,
-            deductions = deductions
-        )
+        val result = UniversalTaxEngine.calculateTax(
+            grossIncome = 1_200_000.0,
+            allowableDeductions = deductions.totalAllowable,
+            capitalGainsTax = 0.0,
+            prepaidCredits = 0.0,
+            profile = indiaOldRegimeProfile()
+        ).toTaxAssessmentResult(TaxRegime.OLD)
 
         assertEquals(TaxRegime.OLD, result.regime)
         assertEquals(50_000.0, result.standardDeduction, 0.01)
@@ -138,7 +232,10 @@ class TaxEngineTest {
             )
         )
 
-        val cg = CapitalGainsTaxEngine.computeCapitalGains(trades)
+        val cg = UniversalCapitalGainsEngine.computeCapitalGains(
+            trades,
+            profile = TaxPolicyConfig().toFallbackProfile()
+        )
 
         assertEquals(50_000.0, cg.equityStcg, 0.01)
         assertEquals(200_000.0, cg.equityLtcg, 0.01)
@@ -306,10 +403,13 @@ class TaxEngineTest {
         )
 
         // 1. New Regime Std Deduction reflects custom 100,000
-        val newRegimeResult = IndiaNewRegimeEngine.calculateTax(
-            grossOperatingIncome = 800_000.0,
-            config = customConfig
-        )
+        val newRegimeResult = UniversalTaxEngine.calculateTax(
+            grossIncome = 800_000.0,
+            allowableDeductions = 0.0,
+            capitalGainsTax = 0.0,
+            prepaidCredits = 0.0,
+            profile = indiaNewRegimeProfile(standardDeduction = customConfig.newRegimeStandardDeduction)
+        ).toTaxAssessmentResult(TaxRegime.NEW)
         assertEquals(100_000.0, newRegimeResult.standardDeduction, 0.01)
         assertEquals(700_000.0, newRegimeResult.netTaxableNormalIncome, 0.01)
         assertEquals(0.0, newRegimeResult.totalTaxLiability, 0.01) // Fully rebated under 7L
@@ -357,7 +457,10 @@ class TaxEngineTest {
             )
         )
 
-        val cg = CapitalGainsTaxEngine.computeCapitalGains(trades, config = customConfig)
+        val cg = UniversalCapitalGainsEngine.computeCapitalGains(
+            trades,
+            profile = customConfig.toFallbackProfile()
+        )
         assertEquals(150_000.0, cg.exemptLtcg, 0.01) // 1.5L exemption applied
         assertEquals(50_000.0, cg.taxableLtcg, 0.01) // 200k - 150k = 50k
         assertEquals(7_500.0, cg.ltcgTax, 0.01)     // 15% on 50k

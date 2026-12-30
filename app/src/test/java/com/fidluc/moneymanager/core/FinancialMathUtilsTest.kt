@@ -131,4 +131,28 @@ class FinancialMathUtilsTest {
             }
         }
     }
+
+    @Test
+    fun parseBoundedDecimal_enforcesBoundsAndFiniteChecks() {
+        assertEquals(
+            0.0,
+            FinancialMathUtils.parseBoundedDecimal("0", min = 0.0, max = 100.0)!!,
+            0.0001
+        )
+        assertEquals(
+            100.0,
+            FinancialMathUtils.parseBoundedDecimal("100", min = 0.0, max = 100.0)!!,
+            0.0001
+        )
+        assertEquals(
+            1250.5,
+            FinancialMathUtils.parseBoundedDecimal("1,250.50", min = 0.0)!!,
+            0.0001
+        )
+        assertNull(FinancialMathUtils.parseBoundedDecimal("", min = 0.0, max = 100.0))
+        assertNull(FinancialMathUtils.parseBoundedDecimal("-0.01", min = 0.0, max = 100.0))
+        assertNull(FinancialMathUtils.parseBoundedDecimal("100.01", min = 0.0, max = 100.0))
+        assertNull(FinancialMathUtils.parseBoundedDecimal("NaN", min = 0.0, max = 100.0))
+        assertNull(FinancialMathUtils.parseBoundedDecimal("Infinity", min = 0.0, max = 100.0))
+    }
 }

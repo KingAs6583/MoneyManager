@@ -253,7 +253,18 @@ interface LedgerAnalyticsDao {
             INNER JOIN ledger_entries l ON l.journal_id = j.id
             INNER JOIN accounts a ON a.id = l.account_id
             WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+              AND j.source_type != 'DEPRECIATION'
               AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+              AND EXISTS (
+                  SELECT 1
+                  FROM ledger_entries le_t
+                  INNER JOIN accounts a_t ON a_t.id = le_t.account_id
+                  WHERE le_t.journal_id = j.id
+                    AND (
+                        (a_t.type = 'ASSET' AND a_t.sub_type = 'SECURITY_HOLDING')
+                        OR (a_t.type = 'LIABILITY' AND a_t.sub_type IN ('LOAN', 'CREDIT_CARD'))
+                    )
+              )
             GROUP BY j.id
         )
     """
@@ -509,7 +520,7 @@ interface LedgerAnalyticsDao {
               WHERE le2.journal_id = j.id AND le2.account_id = :accountId
           )
         GROUP BY a.id, a.name, a.type
-        HAVING total_amount > 0.0
+        HAVING ABS(total_amount) > 0.0001
         ORDER BY total_amount DESC
     """
     )
