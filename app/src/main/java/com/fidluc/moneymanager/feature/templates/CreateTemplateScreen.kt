@@ -50,6 +50,7 @@ import com.fidluc.moneymanager.core.ui.components.CurrencyAmountField
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -515,10 +516,9 @@ fun CreateTemplateScreen(
                             ) {
                                 Text(
                                     text = "Preview Breakdown (Basis: ${
-                                        String.format(
-                                            java.util.Locale.US,
-                                            "%.2f",
-                                            testAmount
+                                        formatFixed(
+                                            testAmount,
+                                            2
                                         )
                                     }):",
                                     style = MaterialTheme.typography.labelMedium,
@@ -527,24 +527,16 @@ fun CreateTemplateScreen(
                                 )
                                 Text(
                                     text = "Principal: ${
-                                        String.format(
-                                            java.util.Locale.US,
-                                            "%.2f",
-                                            previewNet
+                                        formatFixed(
+                                            previewNet,
+                                            2
                                         )
                                     }  |  Tax (${rate}%): ${
-                                        String.format(
-                                            java.util.Locale.US,
-                                            "%.2f",
-                                            previewTax
+                                        formatFixed(
+                                            previewTax,
+                                            2
                                         )
-                                    }  |  Total: ${
-                                        String.format(
-                                            java.util.Locale.US,
-                                            "%.2f",
-                                            previewTotal
-                                        )
-                                    }",
+                                    }  |  Total: ${formatFixed(previewTotal, 2)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )

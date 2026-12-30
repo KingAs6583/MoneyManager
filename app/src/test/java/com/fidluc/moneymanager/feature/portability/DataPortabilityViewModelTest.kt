@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.portability
 
 import android.app.Application
 import android.content.Context
-import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule

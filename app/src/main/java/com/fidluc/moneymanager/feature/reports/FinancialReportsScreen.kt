@@ -213,66 +213,67 @@ fun FinancialReportsScreen(
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
                     )
                     Button(
-                    onClick = {
-                        val isXlsx = uiState.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK
-                        val ext = if (isXlsx) "xlsx" else "csv"
-                        val defaultFileName =
-                            "${uiState.selectedReportType.filenamePrefix}_${System.currentTimeMillis()}.$ext"
-                        val request = CreateDocumentInFolderRequest(
-                            fileName = defaultFileName,
-                            initialUri = reportsInitialUri
-                        )
-                        launchWithAutoLockSuppression(
-                            context = context,
-                            onNotFound = {
-                                coroutineScope.launch {
-                                    snackbarHostState.showSnackbar("No file manager available to save this report.")
+                        onClick = {
+                            val isXlsx =
+                                uiState.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK
+                            val ext = if (isXlsx) "xlsx" else "csv"
+                            val defaultFileName =
+                                "${uiState.selectedReportType.filenamePrefix}_${System.currentTimeMillis()}.$ext"
+                            val request = CreateDocumentInFolderRequest(
+                                fileName = defaultFileName,
+                                initialUri = reportsInitialUri
+                            )
+                            launchWithAutoLockSuppression(
+                                context = context,
+                                onNotFound = {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar("No file manager available to save this report.")
+                                    }
+                                }
+                            ) {
+                                if (isXlsx) {
+                                    createReportXlsxLauncher.launch(request)
+                                } else {
+                                    createReportCsvLauncher.launch(request)
                                 }
                             }
-                        ) {
-                            if (isXlsx) {
-                                createReportXlsxLauncher.launch(request)
-                            } else {
-                                createReportCsvLauncher.launch(request)
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .heightIn(min = 52.dp),
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .heightIn(min = 52.dp),
                         enabled = !isExporting && !uiState.isLoadingPreview && uiState.previewError == null,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (isExporting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            Icons.Filled.FileDownload,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        val exportLabel =
-                            if (uiState.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
-                                "Export ${uiState.selectedReportType.displayName}"
-                            } else {
-                                "Export ${uiState.selectedReportType.displayName} (CSV)"
-                            }
-                        Text(
-                            text = exportLabel,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (isExporting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                Icons.Filled.FileDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            val exportLabel =
+                                if (uiState.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK) {
+                                    "Export ${uiState.selectedReportType.displayName}"
+                                } else {
+                                    "Export ${uiState.selectedReportType.displayName} (CSV)"
+                                }
+                            Text(
+                                text = exportLabel,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                }
                 }
             }
         }

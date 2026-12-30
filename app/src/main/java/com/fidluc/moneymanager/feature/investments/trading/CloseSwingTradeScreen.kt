@@ -335,13 +335,7 @@ fun CloseSwingTradeScreen(
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
                     },
                     label = "Exit Price per Share (${formatter.currencySymbol})",
-                    placeholder = "e.g. ${
-                        String.format(
-                            Locale.US,
-                            "%.2f",
-                            currentTrade.entryPrice
-                        )
-                    }",
+                    placeholder = "e.g. ${formatFixed(currentTrade.entryPrice, 2)}",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     visualTransformation = currencyVisualTransformation,
                     singleLine = true,
@@ -599,7 +593,12 @@ fun CloseSwingTradeScreen(
                                         formatter.formatExact(
                                             netPnl
                                         )
-                                    } (${String.format(Locale.US, "%+.2f%%", returnPct)})",
+                                    } (${if (returnPct >= 0.0) "+" else ""}${
+                                        formatFixed(
+                                            returnPct,
+                                            2
+                                        )
+                                    }%)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = pnlColor,

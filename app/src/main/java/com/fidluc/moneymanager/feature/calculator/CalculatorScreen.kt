@@ -62,6 +62,8 @@ import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.util.copyPlainText
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlinx.coroutines.launch
@@ -419,7 +421,7 @@ fun CalculatorScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            val formatted = String.format(Locale.US, "%.2f", evaluatedAmount)
+                            val formatted = formatFixed(evaluatedAmount, 2)
                             copyPlainText(context, "Amount", formatted)
                             scope.launch {
                                 snackbarHostState.showSnackbar("Copied $formatted")
@@ -439,7 +441,8 @@ fun CalculatorScreen(
                 expression = expression,
                 onExpressionChange = { expression = it },
                 onSaveTransaction = {
-                    val result = evaluatedAmount ?: expression.toDoubleOrNull() ?: 0.0
+                    val result =
+                        evaluatedAmount ?: FinancialMathUtils.parseDecimalInput(expression) ?: 0.0
                     if (result != 0.0 && unclosedBrackets == 0) {
                         if (isStandaloneUtility) {
                             onCreateTransaction?.invoke(abs(result))
@@ -465,21 +468,9 @@ fun CalculatorScreen(
                     if (unclosedBrackets > 0) "Close Brackets" else "New Transaction"
                 } else if (evaluatedAmount != null && evaluatedAmount != 0.0 && unclosedBrackets == 0) {
                     val formattedActionAmount = if (evaluatedAmount < 0.0) {
-                        "-${formatter.currencySymbol}${
-                            String.format(
-                                Locale.US,
-                                "%.2f",
-                                -evaluatedAmount
-                            )
-                        }"
+                        "-${formatter.currencySymbol}${formatFixed(-evaluatedAmount, 2)}"
                     } else {
-                        "${formatter.currencySymbol}${
-                            String.format(
-                                Locale.US,
-                                "%.2f",
-                                evaluatedAmount
-                            )
-                        }"
+                        "${formatter.currencySymbol}${formatFixed(evaluatedAmount, 2)}"
                     }
                     "Use $formattedActionAmount"
                 } else if (unclosedBrackets > 0) {

@@ -172,9 +172,9 @@ class TaxTemplateEditorViewModel(
     fun switchTab(tabIndex: Int) {
         _uiState.update { state ->
             if (tabIndex == 0) {
-                val trimmed = state.rawBracketsJson.trim()
                 val parsed = TaxProfileParser.parseBrackets(state.rawBracketsJson)
-                if (parsed.isNotEmpty() || trimmed == "[]") {
+                // Intentionally reject empty "[]" to match deleteBracketRow's min-1-row invariant (closes S8-R20).
+                if (parsed.isNotEmpty()) {
                     state.copy(
                         selectedTab = 0,
                         bracketRows = buildRowStates(parsed),
@@ -256,7 +256,7 @@ class TaxTemplateEditorViewModel(
 
     fun onRawBracketsJsonChange(json: String) {
         val parsed = TaxProfileParser.parseBrackets(json)
-        val error = if (json.isBlank() || (parsed.isEmpty() && json.trim() != "[]")) {
+        val error = if (json.isBlank() || parsed.isEmpty()) {
             "Invalid JSON format. Expected list of {\"upTo\": number, \"rate\": number}"
         } else {
             null

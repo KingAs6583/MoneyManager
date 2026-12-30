@@ -152,6 +152,7 @@ fun RecordTradeScreen(
 
                 prefillHolding != null && prefillHolding.currentPrice > 0.0 ->
                     TradeQuantityMath.formatPrice(prefillHolding.currentPrice)
+
                 else -> ""
             }
         )

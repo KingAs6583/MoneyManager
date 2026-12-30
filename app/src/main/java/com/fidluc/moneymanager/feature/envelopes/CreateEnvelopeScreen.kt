@@ -68,7 +68,6 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
-import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
@@ -81,7 +80,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateEnvelopeScreen(
-    viewModel: AccountCategoryHubViewModel,
+    viewModel: EnvelopesHubViewModel,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     envelopeId: Long? = null
@@ -426,7 +425,9 @@ fun CreateEnvelopeScreen(
 
             // Initial Balance (Only visible when creating a new envelope)
             val parsedInitBal = remember(initialBalanceText) {
-                if (initialBalanceText.isBlank()) 0.0 else initialBalanceText.toDoubleOrNull()
+                if (initialBalanceText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                    initialBalanceText
+                )
             }
             val isInitBalInvalid = initialBalanceText.isNotBlank() &&
                     (parsedInitBal == null || !parsedInitBal.isFinite() || parsedInitBal < 0.0)
@@ -553,17 +554,24 @@ fun CreateEnvelopeScreen(
                         nameError = "Name cannot be blank"
                         return@Button
                     }
-                    val target = if (targetText.isBlank()) 0.0 else targetText.toDoubleOrNull()
+                    val target =
+                        if (targetText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                            targetText
+                        )
                     if (target == null || !target.isFinite() || target < 0.0) {
                         snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative target budget") }
                         return@Button
                     }
-                    val cap = if (capText.isBlank()) 0.0 else capText.toDoubleOrNull()
+                    val cap =
+                        if (capText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(capText)
                     if (cap == null || !cap.isFinite() || cap < 0.0) {
                         snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative cap limit") }
                         return@Button
                     }
-                    val floor = if (floorText.isBlank()) 0.0 else floorText.toDoubleOrNull()
+                    val floor =
+                        if (floorText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                            floorText
+                        )
                     if (floor == null || !floor.isFinite() || floor < 0.0) {
                         snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative floor buffer") }
                         return@Button
@@ -584,7 +592,9 @@ fun CreateEnvelopeScreen(
                         )
                     } else {
                         val initBal =
-                            if (initialBalanceText.isBlank()) 0.0 else initialBalanceText.toDoubleOrNull()
+                            if (initialBalanceText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                                initialBalanceText
+                            )
                         if (initBal == null || !initBal.isFinite() || initBal < 0.0) {
                             snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative opening allocation") }
                             return@Button

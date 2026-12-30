@@ -220,4 +220,24 @@ class TaxTemplateEditorViewModelTest : BaseDatabaseTest() {
             assertNull(state.validationError)
             assertFalse(loadedVm.isDirty())
         }
+
+    @Test
+    fun switchTabToBuilder_withEmptyBracketArray_setsJsonErrorAndKeepsRows() =
+        runTest(testDispatcher) {
+            advanceUntilIdle()
+            val originalRows = viewModel.uiState.value.bracketRows
+            assertTrue(originalRows.isNotEmpty())
+
+            viewModel.switchTab(1)
+            viewModel.onRawBracketsJsonChange("[]")
+            assertNotNull(viewModel.uiState.value.jsonError)
+
+            viewModel.switchTab(0)
+
+            val state = viewModel.uiState.value
+            assertEquals(0, state.selectedTab)
+            assertEquals(originalRows, state.bracketRows)
+            assertNotNull(state.jsonError)
+            assertEquals(TaxTemplateEditorViewModel.UNSYNCED_JSON_WARNING, state.validationError)
+        }
 }

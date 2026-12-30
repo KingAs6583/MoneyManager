@@ -41,7 +41,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.flowWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
@@ -92,18 +95,22 @@ fun LiquidateAssetScreen(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     val assetLoadState by produceState<LiquidateAssetLoadState>(
         initialValue = LiquidateAssetLoadState.Loading,
         key1 = assetId,
-        key2 = viewModel
+        key2 = viewModel,
+        key3 = lifecycleOwner
     ) {
-        viewModel.observeAssetBookValueById(assetId).collect { loaded ->
-            value = if (loaded != null) {
-                LiquidateAssetLoadState.Loaded(loaded)
-            } else {
-                LiquidateAssetLoadState.Missing
+        viewModel.observeAssetBookValueById(assetId)
+            .flowWithLifecycle(lifecycleOwner.lifecycle, Lifecycle.State.STARTED)
+            .collect { loaded ->
+                value = if (loaded != null) {
+                    LiquidateAssetLoadState.Loaded(loaded)
+                } else {
+                    LiquidateAssetLoadState.Missing
+                }
             }
-        }
     }
     val asset = (assetLoadState as? LiquidateAssetLoadState.Loaded)?.asset
     val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()

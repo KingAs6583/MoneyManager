@@ -40,12 +40,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.analytics.HealthStatus
 import com.fidluc.moneymanager.feature.analytics.NetWorthTrajectory
 import com.fidluc.moneymanager.feature.analytics.StatsOverviewUiState
 import com.fidluc.moneymanager.feature.analytics.TrendsTimeframe
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -408,12 +408,7 @@ internal fun OverviewKpiRowOne(
         } else 0.0
         val srDelta = state.digestSavingsRate - prevSavingsRate
         val srDeltaText = if (prevSavingsRate > 0.0) {
-            String.format(
-                Locale.US,
-                "%s%.1f%% vs prev",
-                if (srDelta >= 0) "↑ +" else "↓ ",
-                abs(srDelta)
-            )
+            "${if (srDelta >= 0) "↑ +" else "↓ "}${formatFixed(abs(srDelta), 1)}% vs prev"
         } else null
         val srStatus = when {
             state.digestSavingsRate >= 20.0 -> HealthStatus.HEALTHY
@@ -423,7 +418,7 @@ internal fun OverviewKpiRowOne(
 
         HealthKpiCard(
             title = "Savings Rate",
-            value = String.format(Locale.US, "%.1f%%", state.digestSavingsRate),
+            value = "${formatFixed(state.digestSavingsRate, 1)}%",
             trendText = srDeltaText,
             trendPositive = srDelta >= 0.0,
             healthStatus = srStatus,
@@ -442,12 +437,12 @@ internal fun OverviewKpiRowOne(
             (expenseDelta / state.prevMonthExpenses) * 100.0
         } else 0.0
         val expenseDeltaText = if (state.prevMonthExpenses > 0.0) {
-            String.format(
-                Locale.US,
-                "%s%.1f%% vs prev",
-                if (expenseDelta >= 0) "↑ +" else "↓ ",
-                abs(expenseDeltaPct)
-            )
+            "${if (expenseDelta >= 0) "↑ +" else "↓ "}${
+                formatFixed(
+                    abs(expenseDeltaPct),
+                    1
+                )
+            }% vs prev"
         } else null
         val expenseStatus = when {
             expenseDelta <= 0.0 -> HealthStatus.HEALTHY
@@ -516,11 +511,7 @@ internal fun OverviewKpiRowTwo(
 
         HealthKpiCard(
             title = "Liquid Runway",
-            value = if (hasSpendData) String.format(
-                Locale.US,
-                "%.0f Days",
-                state.liquidCashDays
-            ) else "--",
+            value = if (hasSpendData) "${formatFixed(state.liquidCashDays, 0)} Days" else "--",
             trendText = daysTrendText,
             trendPositive = if (hasSpendData) state.liquidCashDays >= 30.0 else null,
             healthStatus = daysStatus,
@@ -563,11 +554,12 @@ internal fun OverviewKpiRowThree(
         HealthKpiCard(
             title = "Debt Position",
             value = if (!hasDebt) formatter.formatOverview(0.0) else formatter.formatOverview(state.totalLiabilities),
-            trendText = if (!hasDebt) "Zero liabilities" else String.format(
-                Locale.US,
-                "%.0f%% of assets",
-                debtRatio * 100.0
-            ),
+            trendText = if (!hasDebt) "Zero liabilities" else "${
+                formatFixed(
+                    debtRatio * 100.0,
+                    0
+                )
+            }% of assets",
             trendPositive = !hasDebt,
             healthStatus = debtStatus,
             healthLabel = debtLabel,
@@ -599,7 +591,7 @@ internal fun OverviewKpiRowThree(
                 }
                 HealthKpiCard(
                     title = "Credit Usage",
-                    value = String.format(Locale.US, "%.1f%%", cu),
+                    value = "${formatFixed(cu, 1)}%",
                     trendText = when {
                         cu < 30.0 -> "Optimal (<30%)"
                         cu <= 60.0 -> "Moderate (<60%)"

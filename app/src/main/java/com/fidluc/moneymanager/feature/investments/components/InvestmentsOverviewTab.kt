@@ -40,13 +40,13 @@ import com.fidluc.moneymanager.core.ui.components.NetWorthSummaryCard
 import com.fidluc.moneymanager.core.ui.components.StatCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalSettingsActions
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.feature.investments.InvestmentsOverviewTabUiState
 import com.fidluc.moneymanager.feature.investments.PortfolioMetricsUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 @Composable
 fun InvestmentsOverviewTab(
@@ -406,7 +406,7 @@ fun InvestmentsOverviewTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 val cashSub = if (state.totalLiabilities > 0.0) {
-                    "${String.format(Locale.US, "%.1f", cashCoverageRatio)}x Debt Covered"
+                    "${formatFixed(cashCoverageRatio, 1)}x Debt Covered"
                 } else {
                     "$cashPct% of Assets"
                 }
@@ -443,12 +443,11 @@ fun InvestmentsOverviewTab(
                 val pnlSign = if (portfolioMetrics.totalUnrealizedPnl >= 0.0) "+" else ""
                 val investSub = if (portfolioMetrics.totalInvestedAmount > 0.0) {
                     "$pnlSign${formatter.formatOverview(portfolioMetrics.totalUnrealizedPnl)} (${
-                        String.format(
-                            Locale.US,
-                            "%.1f%%",
-                            portfolioMetrics.overallReturnPercentage
+                        formatFixed(
+                            portfolioMetrics.overallReturnPercentage,
+                            1
                         )
-                    })"
+                    }%)"
                 } else {
                     "$portfolioPct% of Assets"
                 }
@@ -467,7 +466,7 @@ fun InvestmentsOverviewTab(
                 StatCard(
                     title = "Total Debts",
                     value = formatter.formatOverview(state.totalLiabilities),
-                    unit = "${String.format(Locale.US, "%.1f", leveragePct)}% Leverage",
+                    unit = "${formatFixed(leveragePct, 1)}% Leverage",
                     containerColor = finColors.rose.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier

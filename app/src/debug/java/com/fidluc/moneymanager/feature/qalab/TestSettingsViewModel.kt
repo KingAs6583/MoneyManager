@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 @Immutable
@@ -196,28 +195,28 @@ class TestSettingsViewModel(
     }
 
     fun setStreakDays(days: Int) {
-        viewModelScope.launch {
+        runQaAction(viewModelScope, ::emitStatus, "Set streak failed") {
             achievementEngine.forceSetStreak(days)
             emitStatus("Streak set to $days days")
         }
     }
 
     fun unlockAllBadges() {
-        viewModelScope.launch {
+        runQaAction(viewModelScope, ::emitStatus, "Unlock badges failed") {
             achievementEngine.unlockAllBadges()
             emitStatus("All achievement badges unlocked")
         }
     }
 
     fun resetAllMilestones() {
-        viewModelScope.launch {
+        runQaAction(viewModelScope, ::emitStatus, "Reset milestones failed") {
             achievementEngine.resetAllMilestones()
             emitStatus("All milestones and badges reset to zero")
         }
     }
 
     fun setOnboardingCompleted(completed: Boolean) {
-        viewModelScope.launch {
+        runQaAction(viewModelScope, ::emitStatus, "Set onboarding failed") {
             appConfigDataStore.setOnboardingCompleted(completed)
             emitStatus(
                 if (completed) {

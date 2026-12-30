@@ -294,24 +294,24 @@ class AccountDaoTest : BaseDatabaseTest() {
     @Test
     fun observeNetWorthCreditCardUtilization_excludesCardsOutsideNetWorth_whileUnfilteredIncludesAll() =
         runTest {
-        accountDao.insertAccount(
-            AccountEntity(
-                name = "Included Card",
-                type = AccountType.LIABILITY,
-                subType = AccountSubType.CREDIT_CARD,
-                creditLimit = 50000.0,
-                includeInNetWorth = true
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = "Included Card",
+                    type = AccountType.LIABILITY,
+                    subType = AccountSubType.CREDIT_CARD,
+                    creditLimit = 50000.0,
+                    includeInNetWorth = true
+                )
             )
-        )
-        accountDao.insertAccount(
-            AccountEntity(
-                name = "Excluded Card",
-                type = AccountType.LIABILITY,
-                subType = AccountSubType.CREDIT_CARD,
-                creditLimit = 80000.0,
-                includeInNetWorth = false
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = "Excluded Card",
+                    type = AccountType.LIABILITY,
+                    subType = AccountSubType.CREDIT_CARD,
+                    creditLimit = 80000.0,
+                    includeInNetWorth = false
+                )
             )
-        )
 
             val allCards = accountDao.observeCreditCardUtilization().first()
             assertEquals(2, allCards.size)
@@ -319,5 +319,5 @@ class AccountDaoTest : BaseDatabaseTest() {
             val netWorthCards = accountDao.observeNetWorthCreditCardUtilization().first()
             assertEquals(1, netWorthCards.size)
             assertEquals("Included Card", netWorthCards[0].accountName)
-    }
+        }
 }

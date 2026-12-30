@@ -1,14 +1,11 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
-import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
 import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeRuleScreen
 import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeRuleViewModel
 import com.fidluc.moneymanager.feature.envelopes.CreateEnvelopeScreen
@@ -16,6 +13,7 @@ import com.fidluc.moneymanager.feature.envelopes.EnvelopeDetailScreen
 import com.fidluc.moneymanager.feature.envelopes.EnvelopeDetailViewModel
 import com.fidluc.moneymanager.feature.envelopes.EnvelopeRulesScreen
 import com.fidluc.moneymanager.feature.envelopes.EnvelopeRulesViewModel
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesHubViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 
 /**
@@ -25,29 +23,18 @@ fun NavGraphBuilder.envelopesNavGraph(
     navController: NavController,
     app: MoneyManagerApplication
 ) {
-    // 1. Virtual Envelopes Hub (Redirect to Accounts Hub)
-    composable<AppRoutes.EnvelopesRoute> {
-        LaunchedEffect(Unit) {
-            navController.navigate(AppRoutes.AccountCategoryHubRoute) {
-                popUpTo(navController.graph.findStartDestination().id)
-                launchSingleTop = true
-            }
-        }
-    }
-
-    // 2. Create / Edit Envelope
+    // 1. Create / Edit Envelope
     composable<AppRoutes.CreateEnvelopeRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.CreateEnvelopeRoute>()
-        val hubViewModel: AccountCategoryHubViewModel = viewModel(
-            factory = AccountCategoryHubViewModel.Factory(
+        val envelopesHubViewModel: EnvelopesHubViewModel = viewModel(
+            factory = EnvelopesHubViewModel.Factory(
                 accountRepository = app.accountRepository,
-                transactionRepository = app.transactionRepository,
                 envelopeRepository = app.envelopeRepository
             )
         )
         CreateEnvelopeScreen(
             envelopeId = route.envelopeId,
-            viewModel = hubViewModel,
+            viewModel = envelopesHubViewModel,
             onNavigateBack = { navController.popBackStack() }
         )
     }

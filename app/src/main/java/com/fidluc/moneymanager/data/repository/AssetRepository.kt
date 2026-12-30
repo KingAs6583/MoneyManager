@@ -274,7 +274,7 @@ class AssetRepository(
                     )
             val executedScheduleCount = assetDao.getExecutedScheduleCount(asset.id)
 
-            if (costChanged && existing != null) {
+            if (costChanged) {
                 require(canEditPurchaseCostInternal(existing, executedScheduleCount)) {
                     "Purchase cost is locked because depreciation, disposal, split financing, or loan repayments exist."
                 }

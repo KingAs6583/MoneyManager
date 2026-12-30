@@ -49,6 +49,7 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.CategorySuggestionsRow
 import com.fidluc.moneymanager.feature.accounts.components.DefaultLinkedAssetSection
@@ -582,7 +583,7 @@ fun CreateCategoryScreen(
                     val stealthPct = if (selectedIsExpense || stealthPercentageText.isBlank()) {
                         100.0
                     } else {
-                        val parsed = stealthPercentageText.toDoubleOrNull()
+                        val parsed = FinancialMathUtils.parseDecimalInput(stealthPercentageText)
                         if (parsed == null || !parsed.isFinite() || parsed !in 1.0..100.0) {
                             snackbarScope.launch { snackbarHostState.showSnackbar("Display percentage must be between 1 and 100") }
                             return@Button

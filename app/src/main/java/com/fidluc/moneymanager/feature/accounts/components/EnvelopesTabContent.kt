@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,7 +28,7 @@ import com.fidluc.moneymanager.core.ui.components.LiquidReconciliationHeroCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
-import com.fidluc.moneymanager.feature.accounts.EnvelopesTabUiState
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesTabUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,7 +81,18 @@ fun EnvelopesTabContent(
             )
         }
 
-        if (uiState.envelopes.isEmpty()) {
+        if (uiState.isLoading) {
+            item(key = "env_loading", contentType = "loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                }
+            }
+        } else if (uiState.envelopes.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier

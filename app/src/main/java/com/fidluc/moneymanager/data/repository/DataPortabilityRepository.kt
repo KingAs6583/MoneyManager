@@ -11,20 +11,17 @@ import com.fidluc.moneymanager.core.data.portability.DatabaseRestoreResult
 import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.data.portability.ReportType
-import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
-import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
-import com.fidluc.moneymanager.domain.tax.resolveAllowableDeductions
 import com.fidluc.moneymanager.domain.tax.toFallbackProfile
-import com.fidluc.moneymanager.domain.tax.toPolicyConfig
 import com.fidluc.moneymanager.feature.reports.ReportPreviewSummary
 import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import kotlinx.coroutines.CoroutineDispatcher
@@ -296,42 +293,28 @@ class DataPortabilityRepository(
         val analyticsDao = database.ledgerAnalyticsDao()
         val incomeCats = analyticsDao.observeCategoryIncomeBetween(startTime, endTime).first()
         val spendingCats = analyticsDao.observeCategorySpendingBetween(startTime, endTime).first()
-        val ytdGross = incomeCats.sumOf { it.totalAmount }
         val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaid = analyticsDao.observePrepaidTaxTotalsBetween(startTime, endTime).first()
-        val effectivePolicy = taxProfile.toPolicyConfig(taxPolicyConfig)
-        val allowableDeductions = resolveAllowableDeductions(
-            profile = taxProfile,
-            policyConfig = effectivePolicy,
-            spendingCats = spendingCats,
-            incomeCats = incomeCats
-        )
         val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(
             trades = trades,
             profile = taxProfile
         )
-        val ytdAssessment = UniversalTaxEngine.calculateTax(
-            grossIncome = ytdGross,
-            allowableDeductions = allowableDeductions,
-            capitalGainsTax = cgSummary.totalCapitalGainsTax,
-            prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
-            profile = taxProfile
+        val runResult = FiscalYearTaxRunner.run(
+            profile = taxProfile,
+            policyConfig = taxPolicyConfig,
+            incomeCats = incomeCats,
+            spendingCats = spendingCats,
+            prepaid = prepaid,
+            capitalGainsSummary = cgSummary
         )
-        val ytdIncomeTaxOnly = if (taxProfile.cessOrSurtaxPct > 0.0) {
-            FinancialMathUtils.roundFiat(
-                ytdAssessment.taxAfterRebate * (1.0 + taxProfile.cessOrSurtaxPct / 100.0)
-            )
-        } else {
-            FinancialMathUtils.roundFiat(ytdAssessment.taxAfterRebate)
-        }
         ExcelWorkbookGenerator.TaxWorkbookExportContext(
             taxpayerType = taxpayerType,
             profileName = taxProfile.displayName,
-            estimatedIncomeTax = ytdIncomeTaxOnly,
-            allowableDeductions = ytdAssessment.allowableDeductions,
+            estimatedIncomeTax = runResult.ytdIncomeTaxOnly,
+            allowableDeductions = runResult.assessment.allowableDeductions,
             standardDeduction = taxProfile.standardDeduction,
             taxProfile = taxProfile,
-            taxPolicyConfig = effectivePolicy,
+            taxPolicyConfig = runResult.effectivePolicy,
             cessOrSurtaxPct = taxProfile.cessOrSurtaxPct,
             applyCessToCapitalGains = taxProfile.applyCessToCapitalGains
         )

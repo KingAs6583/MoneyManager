@@ -4,6 +4,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesHubViewModel
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.CompletableDeferred
@@ -29,6 +30,7 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
     private lateinit var transactionRepository: TransactionRepository
     private lateinit var envelopeRepository: EnvelopeRepository
     private lateinit var viewModel: AccountCategoryHubViewModel
+    private lateinit var envelopesViewModel: EnvelopesHubViewModel
     private val testDispatcher = UnconfinedTestDispatcher()
 
     @Before
@@ -48,7 +50,10 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
 
         viewModel = AccountCategoryHubViewModel(
             accountRepository = accountRepository,
-            transactionRepository = transactionRepository,
+            transactionRepository = transactionRepository
+        )
+        envelopesViewModel = EnvelopesHubViewModel(
+            accountRepository = accountRepository,
             envelopeRepository = envelopeRepository
         )
     }
@@ -336,26 +341,42 @@ class AccountsHubViewModelTest : BaseDatabaseTest() {
                 accountName = "Liquid Bank",
                 accountType = AccountType.ASSET
             )
-            // Intentionally do NOT collect viewModel.envelopesUiState so its cached value stays 0.0
-            viewModel.createEnvelope(
+            // Intentionally do NOT collect envelopesViewModel.envelopesUiState so its cached value stays 0.0
+            envelopesViewModel.createEnvelope(
                 name = "Reserve S3",
                 targetAmount = 0.0,
                 initialBalance = 2_000.0
             )
-            assertTrue(viewModel.userMessage.first().contains("created", ignoreCase = true))
+            assertTrue(
+                envelopesViewModel.userMessage.first().contains("created", ignoreCase = true)
+            )
 
             val created = envelopeRepository.observeActiveEnvelopes().first()
                 .first { it.name == "Reserve S3" }
-            assertTrue(viewModel.fundEnvelope(created.id, 1_500.0, "Top up"))
-            assertTrue(viewModel.userMessage.first().contains("allocated", ignoreCase = true))
+            assertTrue(envelopesViewModel.fundEnvelope(created.id, 1_500.0, "Top up"))
+            assertTrue(
+                envelopesViewModel.userMessage.first().contains("allocated", ignoreCase = true)
+            )
             assertEquals(3_500.0, envelopeDao.getEnvelopeBalanceSync(created.id), 0.01)
 
             // Reject negative floorAmount on create
-            viewModel.createEnvelope(
+            envelopesViewModel.createEnvelope(
                 name = "Bad Floor",
                 targetAmount = 0.0,
                 floorAmount = -10.0
             )
-            assertTrue(viewModel.userMessage.first().contains("Floor buffer", ignoreCase = true))
+            assertTrue(
+                envelopesViewModel.userMessage.first().contains("Floor buffer", ignoreCase = true)
+            )
+
+            // Missing envelope emits error instead of silent no-op
+            envelopesViewModel.updateEnvelope(
+                envelopeId = 999_999L,
+                name = "Ghost Envelope",
+                targetAmount = 100.0
+            )
+            assertTrue(
+                envelopesViewModel.userMessage.first().contains("not found", ignoreCase = true)
+            )
         }
 }

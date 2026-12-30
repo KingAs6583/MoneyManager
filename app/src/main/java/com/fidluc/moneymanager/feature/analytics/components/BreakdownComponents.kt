@@ -42,11 +42,11 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.analytics.BreakdownDomain
 import com.fidluc.moneymanager.feature.analytics.CategoryBreakdownItem
 import com.fidluc.moneymanager.feature.analytics.StatsBreakdownUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 private val TnumTextStyle = TextStyle(fontFeatureSettings = "tnum")
 
@@ -149,7 +149,7 @@ internal fun BreakdownHeroSummaryCard(
                                 val sign = if (pace > 0.0) "+" else ""
                                 append(" (")
                                 append(sign)
-                                append(String.format(Locale.US, "%.0f%%", pace))
+                                append("${formatFixed(pace, 0)}%")
                                 append(" vs same day)")
                             }
                         }
@@ -172,13 +172,7 @@ internal fun BreakdownHeroSummaryCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "${topCat.categoryName} (${
-                                String.format(
-                                    Locale.US,
-                                    "%.0f%%",
-                                    topCat.percentage
-                                )
-                            })",
+                            text = "${topCat.categoryName} (${formatFixed(topCat.percentage, 0)}%)",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -453,7 +447,7 @@ internal fun CategoryBreakdownRow(
                     )
                     Text(
                         text = cat.formattedPercentage.ifBlank {
-                            String.format(Locale.US, "%.1f%%", cat.percentage)
+                            "${formatFixed(cat.percentage, 1)}%"
                         },
                         style = MaterialTheme.typography.labelSmall.merge(TnumTextStyle),
                         color = if (isExpenseMode) finColors.expense else finColors.income,
@@ -487,9 +481,9 @@ internal fun CategoryBreakdownRow(
             Spacer(modifier = Modifier.height(4.dp))
             val deltaStr = cat.formattedDelta.ifBlank {
                 if (cat.deltaPctVsPrev > 0) {
-                    String.format(Locale.US, "+%.1f%% vs prev month", cat.deltaPctVsPrev)
+                    "+${formatFixed(cat.deltaPctVsPrev, 1)}% vs prev month"
                 } else {
-                    String.format(Locale.US, "%.1f%% vs prev month", cat.deltaPctVsPrev)
+                    "${formatFixed(cat.deltaPctVsPrev, 1)}% vs prev month"
                 }
             }
             val deltaColor = when {

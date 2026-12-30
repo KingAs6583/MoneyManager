@@ -119,7 +119,8 @@ fun AppBottomNavBar(
                 label = {
                     Text(
                         text = destination.label,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
+                        letterSpacing = (-0.2).sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis

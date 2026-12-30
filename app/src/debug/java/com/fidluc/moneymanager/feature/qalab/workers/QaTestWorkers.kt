@@ -11,6 +11,7 @@ import com.fidluc.moneymanager.MainActivity
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
 import com.fidluc.moneymanager.core.data.portability.UserFolderBackupHelper
+import com.fidluc.moneymanager.core.data.portability.withTempDatabaseSnapshot
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NotificationUtils
@@ -172,12 +173,14 @@ class QaDriveBackupTestWorker(
             snapshotToFile: suspend (File) -> Unit,
             upload: suspend (File, String) -> kotlin.Result<*>,
             wipeFile: (File) -> Unit
-        ): Result {
-            var tempSnapshotFile: File? = null
-            return try {
-                val destFile = createTempFile()
-                tempSnapshotFile = destFile
-                snapshotToFile(destFile)
+        ): Result = try {
+            val prefix = "qa_drive_backup_"
+            withTempDatabaseSnapshot(
+                prefix = prefix,
+                snapshotToFile = snapshotToFile,
+                wipeFile = wipeFile,
+                createTempFile = createTempFile
+            ) { destFile ->
                 val stamp = DateUtils.formatFileTimestamp()
                 val remoteName = "mmbackup_qa_test_${stamp}.db"
                 val uploadResult = upload(destFile, remoteName)
@@ -192,18 +195,16 @@ class QaDriveBackupTestWorker(
                     val err = uploadResult.exceptionOrNull()?.message ?: "Upload failed"
                     Result.failure(QaWorkerTestContract.buildResultData("FAILED: $err", startedNs))
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(
-                    QaWorkerTestContract.buildResultData(
-                        "FAILED: ${e.message ?: e::class.java.simpleName}",
-                        startedNs
-                    )
-                )
-            } finally {
-                tempSnapshotFile?.let(wipeFile)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(
+                QaWorkerTestContract.buildResultData(
+                    "FAILED: ${e.message ?: e::class.java.simpleName}",
+                    startedNs
+                )
+            )
         }
     }
 }

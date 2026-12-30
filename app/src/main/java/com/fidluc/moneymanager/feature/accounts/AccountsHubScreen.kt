@@ -52,6 +52,7 @@ import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
 import com.fidluc.moneymanager.feature.accounts.components.CategoriesTabContent
 import com.fidluc.moneymanager.feature.accounts.components.EnvelopesTabContent
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesHubViewModel
 import kotlinx.coroutines.launch
 
 /**
@@ -68,6 +69,7 @@ import kotlinx.coroutines.launch
 fun AccountCategoryHubScreen(
     modifier: Modifier = Modifier,
     viewModel: AccountCategoryHubViewModel,
+    envelopesViewModel: EnvelopesHubViewModel,
     onNavigateBack: () -> Unit = {},
     onNavigateToFilteredLedger: (accountId: Long) -> Unit,
     onNavigateToAccountDetail: (accountId: Long) -> Unit = onNavigateToFilteredLedger,
@@ -106,11 +108,24 @@ fun AccountCategoryHubScreen(
         if (isSearchActive || searchQuery.isNotEmpty()) {
             isSearchActive = false
             viewModel.setSearchQuery("")
+            envelopesViewModel.setSearchQuery("")
+        }
+    }
+
+    LaunchedEffect(searchQuery, pagerState.currentPage) {
+        if (pagerState.currentPage == 2) {
+            envelopesViewModel.setSearchQuery(searchQuery)
         }
     }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(envelopesViewModel) {
+        envelopesViewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
@@ -315,15 +330,20 @@ fun AccountCategoryHubScreen(
                         }
 
                         2 -> {
-                            val envelopesState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
+                            val envelopesState by envelopesViewModel.envelopesUiState.collectAsStateWithLifecycle()
                             EnvelopesTabContent(
                                 uiState = envelopesState,
                                 searchQuery = searchQuery,
                                 onTransferFunds = { fromId, toId, amount, note ->
-                                    viewModel.transferBetweenEnvelopes(fromId, toId, amount, note)
+                                    envelopesViewModel.transferBetweenEnvelopes(
+                                        fromId,
+                                        toId,
+                                        amount,
+                                        note
+                                    )
                                 },
                                 onFundEnvelope = { envelopeId, amount, note ->
-                                    viewModel.fundEnvelope(envelopeId, amount, note)
+                                    envelopesViewModel.fundEnvelope(envelopeId, amount, note)
                                 },
                                 onNavigateToEditEnvelope = onNavigateToEditEnvelope,
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,

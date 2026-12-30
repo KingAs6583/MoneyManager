@@ -509,16 +509,16 @@ internal object BackupSqliteValidator {
                 }
                 val requiredSchema =
                     if (allowLegacyMissingPostingTag || allowLegacyMissingMovementSource) {
-                    baseSchema.mapValues { (table, cols) ->
-                        when {
-                            table == "ledger_entries" && allowLegacyMissingPostingTag -> cols - "posting_tag"
-                            table == "envelope_transactions" && allowLegacyMissingMovementSource -> cols - "movement_source"
-                            else -> cols
+                        baseSchema.mapValues { (table, cols) ->
+                            when {
+                                table == "ledger_entries" && allowLegacyMissingPostingTag -> cols - "posting_tag"
+                                table == "envelope_transactions" && allowLegacyMissingMovementSource -> cols - "movement_source"
+                                else -> cols
+                            }
                         }
+                    } else {
+                        baseSchema
                     }
-                } else {
-                    baseSchema
-                }
 
                 val missingTables =
                     requiredSchema.keys.filterNot { tableNames.contains(it) }

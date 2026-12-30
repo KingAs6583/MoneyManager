@@ -24,7 +24,7 @@ import kotlin.system.exitProcess
  * Enterprise database backup and disaster recovery engine for MoneyManager.
  * Supports:
  * - Ultra-fast O(1) memory direct file copy.
- * - Complete 18-table WAL checkpointing (PRAGMA wal_checkpoint(TRUNCATE)).
+ * - Complete 21-table WAL checkpointing (PRAGMA wal_checkpoint(TRUNCATE)).
  * - AES-256-GCM streaming encryption with PBKDF2 key derivation (100,000 iterations).
  * - Automatic pre-flight safety snapshot with instant rollback on corruption.
  * - Sandboxed local quick backups with 5-slot rolling retention.

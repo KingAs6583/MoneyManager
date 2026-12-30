@@ -16,9 +16,6 @@ sealed interface AppRoutes {
     data object LedgerRoute : AppRoutes
 
     @Serializable
-    data object EnvelopesRoute : AppRoutes
-
-    @Serializable
     data class InvestmentsRoute(
         val initialBrokerId: Long? = null,
         val initialTab: Int = 0

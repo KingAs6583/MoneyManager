@@ -15,4 +15,7 @@
     <exclude
         domain="root"
         path="files/datastore" />
+    <exclude
+        domain="file"
+        path="backups" />
 </full-backup-content>

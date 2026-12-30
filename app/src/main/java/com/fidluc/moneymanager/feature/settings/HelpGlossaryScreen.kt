@@ -98,7 +98,13 @@ fun HelpGlossaryScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search terms (e.g. Contra, STCG, Buffer)...") },
+                placeholder = {
+                    Text(
+                        text = "Search terms (e.g. Contra, STCG, Buffer)...",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,

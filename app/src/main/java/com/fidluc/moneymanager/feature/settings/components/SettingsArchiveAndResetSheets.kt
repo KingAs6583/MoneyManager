@@ -108,9 +108,11 @@ fun CloseFiscalYearSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp)
+                ) {
                     Text(
                         text = "Prune archived entries",
                         style = MaterialTheme.typography.bodyMedium,

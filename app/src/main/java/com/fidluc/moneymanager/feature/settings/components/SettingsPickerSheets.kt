@@ -27,7 +27,7 @@ internal enum class SettingsSheetType {
     PRIVACY_SCALER
 }
 
-private val SUPPORTED_CURRENCIES = listOf("₹", "$", "€", "£", "¥")
+private val SUPPORTED_CURRENCIES = listOf("₹", "$", "€", "£", "¥", "C$", "A$", "CHF")
 private val SUPPORTED_DATE_FORMATS = listOf(
     "EEE, dd MMMM yyyy",
     "EEE, dd MMM yyyy",
@@ -78,6 +78,9 @@ internal fun SettingsPickerSheetDispatcher(
                             "€" -> "EUR (€) - Euro"
                             "£" -> "GBP (£) - British Pound"
                             "¥" -> "JPY (¥) - Japanese Yen"
+                            "C$" -> "CAD (C$) - Canadian Dollar"
+                            "A$" -> "AUD (A$) - Australian Dollar"
+                            "CHF" -> "CHF - Swiss Franc"
                             else -> symbol
                         }
                     )

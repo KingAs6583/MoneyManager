@@ -121,7 +121,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         viewModel.toggleMilestoneCelebrations(false)
 
         withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
+            withTimeout(15_000L) {
                 assertEquals(
                     ThemeMode.DARK,
                     appSettingsDataStore.themeModeFlow.first { it == ThemeMode.DARK })

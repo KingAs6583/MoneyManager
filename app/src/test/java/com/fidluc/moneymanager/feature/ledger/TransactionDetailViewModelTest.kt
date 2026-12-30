@@ -18,10 +18,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -516,6 +517,90 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
         )
         assertTrue(
             isLoanOriginationDescription("Loan disbursed from HDFC Bank")
+        )
+    }
+
+    @Test
+    fun voidTransaction_emitsActionSuccessEvent() = runTest {
+        viewModel.voidTransaction("Duplicate")
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("voided", ignoreCase = true))
+        val event = viewModel.actionSuccessEvent.first()
+        assertEquals(Unit, event)
+    }
+
+    @Test
+    fun deleteTransaction_emitsActionSuccessEvent() = runTest {
+        viewModel.deleteTransaction()
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("deleted", ignoreCase = true))
+        val event = viewModel.actionSuccessEvent.first()
+        assertEquals(Unit, event)
+    }
+
+    @Test
+    fun voidTransaction_doubleTap_ignoredWhileInFlight() = runTest {
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        val slowRepo = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            ioDispatcher = ioDispatcher,
+            ledgerAnalyticsDao = ledgerAnalyticsDao
+        )
+        val vm = TransactionDetailViewModel(
+            journalId = journalId,
+            transactionRepository = slowRepo,
+            accountRepository = accountRepo,
+            envelopeRepository = envelopeRepo
+        )
+        try {
+            // Queue two rapid void calls before ioDispatcher runs the first
+            vm.voidTransaction("First tap")
+            vm.voidTransaction("Second tap")
+
+            advanceUntilIdle()
+            assertEquals(Unit, vm.actionSuccessEvent.first())
+            assertTrue(vm.userMessage.first().contains("voided", ignoreCase = true))
+
+            val original = ledgerDao.getJournalEntryById(journalId)
+            assertTrue(original?.isVoided == true)
+            val allJournals = ledgerDao.getAllJournalEntries()
+            val reversals = allJournals.filter { it.reversalOfId == journalId }
+            assertEquals("Only one reversal journal should be created", 1, reversals.size)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun voidTransaction_cancellationException_notSwallowedAndResetsGuard() = runTest {
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        val slowRepo = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            ioDispatcher = ioDispatcher,
+            ledgerAnalyticsDao = ledgerAnalyticsDao
+        )
+        val vm = TransactionDetailViewModel(
+            journalId = journalId,
+            transactionRepository = slowRepo,
+            accountRepository = accountRepo,
+            envelopeRepository = envelopeRepo
+        )
+        vm.voidTransaction("Cancel while queued")
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        val original = ledgerDao.getJournalEntryById(journalId)
+        assertFalse("Cancelled void must not void the journal", original?.isVoided == true)
+        val allJournals = ledgerDao.getAllJournalEntries()
+        assertTrue(
+            "Cancelled void must not create reversal journals",
+            allJournals.none { it.reversalOfId == journalId }
         )
     }
 }

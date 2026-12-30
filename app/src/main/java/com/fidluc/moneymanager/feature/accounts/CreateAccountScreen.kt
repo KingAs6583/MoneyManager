@@ -55,6 +55,7 @@ import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransfor
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -439,14 +440,18 @@ fun CreateAccountScreen(
                         return@Button
                     }
                     val parsedInitial =
-                        if (initialBalanceText.isBlank()) 0.0 else initialBalanceText.toDoubleOrNull()
+                        if (initialBalanceText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                            initialBalanceText
+                        )
                     if (parsedInitial == null || !parsedInitial.isFinite() || parsedInitial < 0.0) {
                         snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative opening balance") }
                         return@Button
                     }
                     val isCreditCard = selectedTypeOption.subType == AccountSubType.CREDIT_CARD
                     val parsedCreditLimit =
-                        if (!isCreditCard || creditLimitText.isBlank()) 0.0 else creditLimitText.toDoubleOrNull()
+                        if (!isCreditCard || creditLimitText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                            creditLimitText
+                        )
                     if (parsedCreditLimit == null || !parsedCreditLimit.isFinite() || parsedCreditLimit < 0.0) {
                         snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative credit limit") }
                         return@Button
@@ -464,7 +469,9 @@ fun CreateAccountScreen(
                         return@Button
                     }
                     val parsedStealth =
-                        if (stealthPercentageText.isBlank()) 100.0 else stealthPercentageText.toDoubleOrNull()
+                        if (stealthPercentageText.isBlank()) 100.0 else FinancialMathUtils.parseDecimalInput(
+                            stealthPercentageText
+                        )
                     if (parsedStealth == null || !parsedStealth.isFinite() || parsedStealth !in 1.0..100.0) {
                         snackbarScope.launch { snackbarHostState.showSnackbar("Display percentage must be between 1 and 100") }
                         return@Button

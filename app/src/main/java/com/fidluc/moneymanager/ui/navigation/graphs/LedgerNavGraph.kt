@@ -83,10 +83,10 @@ fun NavGraphBuilder.ledgerNavGraph(
         }
         val dueRemindersCountFlow =
             remember(app.recurringTransactionRepository, remindersAnchorMillis) {
-            app.recurringTransactionRepository.observeDueReminders(remindersAnchorMillis)
-                .map { it.size }
-                .distinctUntilChanged()
-        }
+                app.recurringTransactionRepository.observeDueReminders(remindersAnchorMillis)
+                    .map { it.size }
+                    .distinctUntilChanged()
+            }
         val dueRemindersCount by dueRemindersCountFlow
             .collectAsStateWithLifecycle(initialValue = 0)
 

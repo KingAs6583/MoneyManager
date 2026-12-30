@@ -2,10 +2,12 @@ package com.fidluc.moneymanager.feature.qalab
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -182,6 +184,8 @@ internal object QaPerformanceProfiler {
                         planSteps = planSteps.toImmutableList(),
                         hasFullTableScan = detectFullTableScan(planSteps)
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     QueryBenchmarkResult(
                         name = spec.name,
@@ -240,9 +244,9 @@ internal object QaPerformanceProfiler {
         if (bytes < 1024L) return "$bytes B"
         val kb = bytes / 1024.0
         return if (kb >= 1024.0) {
-            String.format(Locale.US, "%.2f MB", kb / 1024.0)
+            "${formatFixed(kb / 1024.0, 2)} MB"
         } else {
-            String.format(Locale.US, "%.1f KB", kb)
+            "${formatFixed(kb, 1)} KB"
         }
     }
 }

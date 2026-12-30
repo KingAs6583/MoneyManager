@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
 
@@ -252,7 +253,7 @@ fun RecordAdvanceTaxBottomSheet(
                 }
                 Button(
                     onClick = {
-                        val parsed = amountText.toDoubleOrNull()
+                        val parsed = FinancialMathUtils.parseDecimalInput(amountText)
                         when {
                             parsed == null || !parsed.isFinite() || parsed <= 0.0 -> {
                                 errorMessage = "Please enter a valid positive amount."

@@ -13,11 +13,10 @@ import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
-import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
-import com.fidluc.moneymanager.domain.tax.resolveAllowableDeductions
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -85,24 +84,18 @@ class TaxPnlFlowsViewModel(
     ) { trades, prepaid, incomeCats, spendingCats, profile ->
         TaxPnlProvisionInputs(trades, prepaid, incomeCats, spendingCats, profile)
     }.combine(policyConfigFlow) { inputs, policyConfig ->
-        val grossIncome = inputs.incomeCats.sumOf { it.totalAmount }
-        val allowableDeductions = resolveAllowableDeductions(
-            profile = inputs.profile,
-            policyConfig = policyConfig,
-            spendingCats = inputs.spendingCats,
-            incomeCats = inputs.incomeCats
-        )
         val cg = UniversalCapitalGainsEngine.computeCapitalGains(
             inputs.trades,
             profile = inputs.profile
         )
-        UniversalTaxEngine.calculateTax(
-            grossIncome = grossIncome,
-            allowableDeductions = allowableDeductions,
-            capitalGainsTax = cg.totalCapitalGainsTax,
-            prepaidCredits = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid,
-            profile = inputs.profile
-        ).totalTaxLiability
+        FiscalYearTaxRunner.run(
+            profile = inputs.profile,
+            policyConfig = policyConfig,
+            incomeCats = inputs.incomeCats,
+            spendingCats = inputs.spendingCats,
+            prepaid = inputs.prepaid,
+            capitalGainsSummary = cg
+        ).assessment.totalTaxLiability
     }
 
     val categoryBreakdownUiState: StateFlow<TaxCategoryBreakdownUiState> = combine(

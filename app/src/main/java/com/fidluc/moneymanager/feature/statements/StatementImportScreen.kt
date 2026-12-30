@@ -655,7 +655,7 @@ private fun StepProgressHeader(currentStep: Int) {
     val finColors = MaterialTheme.financialColors
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         WIZARD_STEPS.forEachIndexed { index, label ->
@@ -701,8 +701,12 @@ private fun StepProgressHeader(currentStep: Int) {
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 11.sp,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp)
                 )
             }
         }

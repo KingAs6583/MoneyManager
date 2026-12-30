@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
@@ -35,7 +36,6 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * ViewModel managing detailed financial state and transaction history
@@ -213,7 +213,7 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("No matching transactions to apply")
             return false
         }
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -225,11 +225,13 @@ class EnvelopeDetailViewModel(
                 _backfillPreview.value = null
                 _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Backfill failed")
             } finally {
                 _isApplyingBackfill.value = false
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
@@ -260,7 +262,7 @@ class EnvelopeDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
-    private val isMutationInFlight = AtomicBoolean(false)
+    private val mutationGuard = SingleFlightGuard()
 
     fun transferBetweenEnvelopes(
         fromEnvelopeId: Long,
@@ -268,7 +270,7 @@ class EnvelopeDetailViewModel(
         amount: Double,
         notes: String
     ): Boolean {
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -281,10 +283,12 @@ class EnvelopeDetailViewModel(
                     notes = notes
                 )
                 _userMessage.trySend("Transferred successfully")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Transfer failed")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
@@ -295,7 +299,7 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("Amount must be greater than zero")
             return false
         }
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -307,10 +311,12 @@ class EnvelopeDetailViewModel(
                     notes = notes
                 )
                 _userMessage.trySend("Funded envelope successfully")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Funding failed")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
@@ -321,7 +327,7 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("Amount must be greater than zero")
             return false
         }
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -333,17 +339,19 @@ class EnvelopeDetailViewModel(
                     notes = notes
                 )
                 _userMessage.trySend("Released funds to unallocated pool")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Release failed")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
     }
 
     fun deleteManualMovement(txId: Long): Boolean {
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -355,17 +363,19 @@ class EnvelopeDetailViewModel(
                 } else {
                     _userMessage.trySend("Only manual non-transfer movements can be deleted here.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete movement")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
     }
 
     fun archiveEnvelope(onSuccess: () -> Unit): Boolean {
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -377,10 +387,12 @@ class EnvelopeDetailViewModel(
                     _userMessage.trySend("Envelope archived")
                     onSuccess()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to archive envelope")
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true

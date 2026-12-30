@@ -4,8 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.fidluc.moneymanager.MoneyManagerApplication
-import com.fidluc.moneymanager.core.data.portability.BackupCryptoHelper
-import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
+import com.fidluc.moneymanager.core.data.portability.withTempDatabaseSnapshot
 import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
@@ -37,19 +36,14 @@ class GoogleDriveAutoBackupWorker(
             cacheDir: File,
             upload: suspend (file: File, remoteFileName: String) -> KotlinResult<*>,
             onSuccessPrune: suspend () -> Unit = {}
-        ): Result {
-            var tempSnapshotFile: File? = null
-            return try {
-                val tempFile = createTempSnapshotFile(cacheDir)
-                tempSnapshotFile = tempFile
-                // 1. Snapshot to temp file in cacheDir so the user's 5-slot local backups are never evicted
-                DatabaseBackupEngine.snapshotDatabaseToFile(
-                    context = context,
-                    database = database,
-                    destFile = tempFile
-                )
-
-                // 2. Upload to Google Drive folder
+        ): Result = try {
+            // Snapshot to temp file in cacheDir so the user's 5-slot local backups are never evicted
+            withTempDatabaseSnapshot(
+                context = context,
+                database = database,
+                prefix = "drive_auto_backup_",
+                cacheDir = cacheDir
+            ) { tempFile ->
                 val timeStamp = DateUtils.formatFileTimestamp()
                 val uploadResult = upload(tempFile, "mmbackup_${timeStamp}.db")
 
@@ -58,20 +52,18 @@ class GoogleDriveAutoBackupWorker(
                         TAG,
                         "Failed uploading auto-backup to Drive: ${uploadResult.exceptionOrNull()?.message}"
                     )
-                    return Result.retry()
+                    Result.retry()
+                } else {
+                    onSuccessPrune()
+                    AppLogger.i(TAG, "Daily automated Google Drive backup successfully completed!")
+                    Result.success()
                 }
-
-                onSuccessPrune()
-                AppLogger.i(TAG, "Daily automated Google Drive backup successfully completed!")
-                Result.success()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Error in GoogleDriveAutoBackupWorker: ${e.message}", e)
-                Result.retry()
-            } finally {
-                tempSnapshotFile?.let { BackupCryptoHelper.secureWipeAndDelete(it) }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Error in GoogleDriveAutoBackupWorker: ${e.message}", e)
+            Result.retry()
         }
     }
 

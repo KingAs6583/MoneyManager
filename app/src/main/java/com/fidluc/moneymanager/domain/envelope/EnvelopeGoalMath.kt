@@ -88,19 +88,19 @@ object EnvelopeGoalMath {
 
         val requiredMonthly =
             if (safeTarget > 0.0 && !isComplete && targetDate != null && targetDate > nowMillis) {
-            val monthsLeft = max(1.0, (targetDate - nowMillis) / AVG_MS_PER_MONTH)
-            FinancialMathUtils.roundFiat(remainingGap / monthsLeft)
-        } else {
-            null
-        }
+                val monthsLeft = max(1.0, (targetDate - nowMillis) / AVG_MS_PER_MONTH)
+                FinancialMathUtils.roundFiat(remainingGap / monthsLeft)
+            } else {
+                null
+            }
 
         val estimatedCompletionMillis =
             if (safeTarget > 0.0 && !isComplete && safeInflow > 0.0) {
                 val monthsNeeded = ceil(remainingGap / safeInflow)
-            nowMillis + (monthsNeeded * AVG_MS_PER_MONTH).toLong()
-        } else {
-            null
-        }
+                nowMillis + (monthsNeeded * AVG_MS_PER_MONTH).toLong()
+            } else {
+                null
+            }
 
         return SavingsGoalMetrics(
             targetAmount = safeTarget,

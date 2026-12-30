@@ -1,11 +1,8 @@
 package com.fidluc.moneymanager.core.cloud.worker
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
-import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
-import kotlinx.coroutines.test.runTest
+import com.fidluc.moneymanager.testutil.WorkerTestFixtures.withFileDbAndCache
+import com.fidluc.moneymanager.testutil.WorkerTestFixtures.withTempDbAndCache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,38 +15,19 @@ import java.io.File
 class GoogleDriveAutoBackupWorkerTest {
 
     @Test
-    fun executeSnapshotAndUpload_usesCacheDirDoesNotEvictLocalBackupsAndWipesTempFile() = runTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME).apply {
-            parentFile?.mkdirs()
-        }
-        val fileDb = Room.databaseBuilder(
-            context,
-            MoneyManagerDatabase::class.java,
-            MoneyManagerDatabase.DATABASE_NAME
-        )
-            .allowMainThreadQueries()
-            .build()
-        val cacheDir = File(context.cacheDir, "drive_worker_test_cache").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        val backupsDir = File(context.filesDir, "backups").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        val existingBackups = (1..5).map { idx ->
-            File(backupsDir, "QuickBackup_2026050${idx}_120000.db").apply {
-                writeText("slot-$idx")
+    fun executeSnapshotAndUpload_usesCacheDirDoesNotEvictLocalBackupsAndWipesTempFile() =
+        withFileDbAndCache(
+            cacheDirName = "drive_worker_test_cache",
+            createBackupsDir = true
+        ) { context, fileDb, cacheDir, backupsDir ->
+            val existingBackups = (1..5).map { idx ->
+                File(backupsDir, "QuickBackup_2026050${idx}_120000.db").apply {
+                    writeText("slot-$idx")
+                }
             }
-        }
 
-        var capturedTempFile: File? = null
-        var capturedRemoteName: String? = null
-        try {
-            // Ensure schema is materialized on disk before snapshotting
-            fileDb.openHelper.writableDatabase
-
+            var capturedTempFile: File? = null
+            var capturedRemoteName: String? = null
             val result = GoogleDriveAutoBackupWorker.executeSnapshotAndUpload(
                 context = context,
                 database = fileDb,
@@ -75,37 +53,12 @@ class GoogleDriveAutoBackupWorkerTest {
             existingBackups.forEach { file ->
                 assertTrue("Local 5-slot backup ${file.name} must remain untouched", file.exists())
             }
-        } finally {
-            fileDb.close()
-            dbFile.delete()
-            File("${dbFile.absolutePath}-wal").delete()
-            File("${dbFile.absolutePath}-shm").delete()
-            cacheDir.deleteRecursively()
-            backupsDir.deleteRecursively()
         }
-    }
 
     @Test
-    fun executeSnapshotAndUpload_uploadFailure_wipesTempFileAndRetries() = runTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME).apply {
-            parentFile?.mkdirs()
-        }
-        val fileDb = Room.databaseBuilder(
-            context,
-            MoneyManagerDatabase::class.java,
-            MoneyManagerDatabase.DATABASE_NAME
-        )
-            .allowMainThreadQueries()
-            .build()
-        val cacheDir = File(context.cacheDir, "drive_worker_fail_cache").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        var capturedTempFile: File? = null
-        try {
-            fileDb.openHelper.writableDatabase
-
+    fun executeSnapshotAndUpload_uploadFailure_wipesTempFileAndRetries() =
+        withFileDbAndCache(cacheDirName = "drive_worker_fail_cache") { context, fileDb, cacheDir, _ ->
+            var capturedTempFile: File? = null
             val result = GoogleDriveAutoBackupWorker.executeSnapshotAndUpload(
                 context = context,
                 database = fileDb,
@@ -121,38 +74,21 @@ class GoogleDriveAutoBackupWorkerTest {
                 "Temp snapshot must be wiped/deleted even when upload fails",
                 capturedTempFile?.exists() == true
             )
-        } finally {
-            fileDb.close()
-            dbFile.delete()
-            File("${dbFile.absolutePath}-wal").delete()
-            File("${dbFile.absolutePath}-shm").delete()
-            cacheDir.deleteRecursively()
         }
-    }
 
     @Test
-    fun executeSnapshotAndUpload_missingCacheDir_returnsRetryWithoutCrash() = runTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val fileDb = Room.inMemoryDatabaseBuilder(
-            context,
-            MoneyManagerDatabase::class.java
-        )
-            .allowMainThreadQueries()
-            .build()
-        val nonExistentCacheDir =
-            File(context.cacheDir, "does_not_exist_for_test_${System.nanoTime()}")
+    fun executeSnapshotAndUpload_missingCacheDir_returnsRetryWithoutCrash() =
+        withTempDbAndCache(cacheDirPrefix = "drive_worker_missing_") { context, db, cacheDir ->
+            val nonExistentCacheDir =
+                File(cacheDir, "does_not_exist_for_test_${System.nanoTime()}")
 
-        try {
             val result = GoogleDriveAutoBackupWorker.executeSnapshotAndUpload(
                 context = context,
-                database = fileDb,
+                database = db,
                 cacheDir = nonExistentCacheDir,
                 upload = { _, _ -> Result.success(Unit) }
             )
 
             assertEquals(ListenableWorker.Result.retry(), result)
-        } finally {
-            fileDb.close()
         }
-    }
 }

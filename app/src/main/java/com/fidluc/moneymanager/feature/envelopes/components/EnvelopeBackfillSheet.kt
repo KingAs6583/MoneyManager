@@ -97,7 +97,7 @@ fun EnvelopeBackfillSheet(
     var pickingStartDate by remember { mutableStateOf(false) }
     var pickingEndDate by remember { mutableStateOf(false) }
 
-    val parsedValue = remember(valueText) { valueText.toDoubleOrNull() }
+    val parsedValue = remember(valueText) { FinancialMathUtils.parseDecimalInput(valueText) }
     val eligibleAccounts = remember(accounts) {
         accounts.filter { it.type != AccountType.EQUITY }
     }

@@ -42,6 +42,7 @@ import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
@@ -574,7 +575,7 @@ private fun EmiLoansTriageCard(
                         acc ?: AccountEntity(
                             id = option.accountId,
                             name = option.name,
-                            type = com.fidluc.moneymanager.data.database.model.AccountType.LIABILITY,
+                            type = AccountType.LIABILITY,
                             subType = AccountSubType.LOAN
                         )
                     }

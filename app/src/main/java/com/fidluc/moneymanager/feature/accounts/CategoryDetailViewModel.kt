@@ -9,7 +9,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.KeyedFlightGuard
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
@@ -24,6 +26,7 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -43,8 +46,6 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicBoolean
 
 data class SubcategoryShare(
     val accountId: Long,
@@ -424,17 +425,17 @@ class CategoryDetailViewModel(
 
     val directTransactionsUiState: StateFlow<ImmutableList<JournalWithLegs>> =
         allRelevantTransactions
-        .map { txs ->
-            txs.filter { journalWithLegs ->
-                journalWithLegs.legs.any { it.accountId == categoryId }
-            }.toImmutableList()
-        }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = persistentListOf()
-        )
+            .map { txs ->
+                txs.filter { journalWithLegs ->
+                    journalWithLegs.legs.any { it.accountId == categoryId }
+                }.toImmutableList()
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = persistentListOf()
+            )
 
     val envelopeRulesUiState: StateFlow<CategoryEnvelopeRulesUiState> = combine(
         envelopeRepository.observeAllRules(),
@@ -450,15 +451,15 @@ class CategoryDetailViewModel(
         initialValue = CategoryEnvelopeRulesUiState()
     )
 
-    private val isSavingRule = AtomicBoolean(false)
-    private val inFlightRuleDeletes = Collections.synchronizedSet(mutableSetOf<Long>())
+    private val saveRuleGuard = SingleFlightGuard()
+    private val deleteRuleGuard = KeyedFlightGuard<Long>()
 
     fun saveAllocationRule(envelopeId: Long, percentage: Double): Boolean {
         if (!percentage.isFinite() || percentage <= 0.0 || percentage > 100.0) {
             _userMessage.trySend("Allocation percentage must be greater than 0 and at most 100.")
             return false
         }
-        if (!isSavingRule.compareAndSet(false, true)) {
+        if (!saveRuleGuard.tryAcquire()) {
             _userMessage.trySend("Another operation is in progress. Please try again.")
             return false
         }
@@ -474,17 +475,19 @@ class CategoryDetailViewModel(
                     )
                 )
                 _userMessage.trySend("Envelope allocation rule saved.")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to save rule")
             } finally {
-                isSavingRule.set(false)
+                saveRuleGuard.release()
             }
         }
         return true
     }
 
     fun deleteRule(rule: EnvelopeRuleEntity): Boolean {
-        if (!inFlightRuleDeletes.add(rule.id)) {
+        if (!deleteRuleGuard.tryAcquire(rule.id)) {
             _userMessage.trySend("This rule is currently being updated. Please try again.")
             return false
         }
@@ -492,10 +495,12 @@ class CategoryDetailViewModel(
             try {
                 envelopeRepository.deleteRule(rule)
                 _userMessage.trySend("Allocation rule removed.")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete rule")
             } finally {
-                inFlightRuleDeletes.remove(rule.id)
+                deleteRuleGuard.release(rule.id)
             }
         }
         return true

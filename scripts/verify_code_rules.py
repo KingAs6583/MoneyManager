@@ -7,6 +7,7 @@ import sys
 
 EMOJI_PATTERN = re.compile(r'[\U00010000-\U0010ffff]')
 INLINE_FQN_PATTERN = re.compile(r'(?<!\.)\b(?:androidx\.compose\.|com\.fidluc\.)[A-Za-z0-9_.]+')
+RAW_STRING_PATTERN = re.compile(r'""".*?"""', re.DOTALL)
 STRING_LITERAL_PATTERN = re.compile(r'"(?:\\.|[^"\\])*"')
 BLOCK_COMMENT_PATTERN = re.compile(r'/\*.*?\*/')
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,7 +27,8 @@ def is_ignorable_kt_line(trimmed):
 
 
 def strip_kt_literals_and_inline_comments(line):
-    cleaned = STRING_LITERAL_PATTERN.sub('""', line)
+    cleaned = RAW_STRING_PATTERN.sub('""', line)
+    cleaned = STRING_LITERAL_PATTERN.sub('""', cleaned)
     cleaned = BLOCK_COMMENT_PATTERN.sub('', cleaned)
     comment_idx = cleaned.find("//")
     if comment_idx >= 0:
@@ -34,11 +36,77 @@ def strip_kt_literals_and_inline_comments(line):
     return cleaned
 
 
+def advance_kt_state(line, in_file_annotation, in_block_comment, in_raw_string):
+    """Return (code_only, in_file_annotation, in_block_comment, in_raw_string)."""
+    trimmed = line.strip()
+    if in_file_annotation:
+        if ")" in trimmed:
+            in_file_annotation = False
+        return "", in_file_annotation, in_block_comment, in_raw_string
+
+    if not in_block_comment and not in_raw_string and trimmed.startswith("@file:"):
+        if "(" in trimmed and ")" not in trimmed:
+            in_file_annotation = True
+        return "", in_file_annotation, in_block_comment, in_raw_string
+
+    out = []
+    i = 0
+    n = len(line)
+    in_string = False
+    while i < n:
+        if in_block_comment:
+            end = line.find("*/", i)
+            if end < 0:
+                return "".join(out), in_file_annotation, True, in_raw_string
+            i = end + 2
+            in_block_comment = False
+            continue
+        if in_raw_string:
+            end = line.find('"""', i)
+            if end < 0:
+                return "".join(out), in_file_annotation, in_block_comment, True
+            i = end + 3
+            in_raw_string = False
+            continue
+        if in_string:
+            ch = line[i]
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+                out.append('"')
+            i += 1
+            continue
+        if line.startswith("//", i):
+            break
+        if line.startswith("/*", i):
+            in_block_comment = True
+            i += 2
+            continue
+        if line.startswith('"""', i):
+            in_raw_string = True
+            out.append('""')
+            i += 3
+            continue
+        if line[i] == '"':
+            in_string = True
+            out.append('"')
+            i += 1
+            continue
+        out.append(line[i])
+        i += 1
+
+    return "".join(out), in_file_annotation, in_block_comment, in_raw_string
+
+
 def check_file(filepath):
     errors = []
     fqn_warnings = []
     in_header = True
     in_file_annotation = False
+    in_block_comment = False
+    in_raw_string = False
 
     with open(filepath, "r", encoding="utf-8", errors="ignore") as fp:
         for idx, line in enumerate(fp, 1):
@@ -49,19 +117,16 @@ def check_file(filepath):
 
             # Check for inline imports and inline FQNs in Kotlin files
             if filepath.endswith(".kt"):
-                trimmed = line.strip()
-                if in_file_annotation:
-                    if ")" in trimmed:
-                        in_file_annotation = False
+                code_only, in_file_annotation, in_block_comment, in_raw_string = advance_kt_state(
+                    line, in_file_annotation, in_block_comment, in_raw_string
+                )
+                trimmed_code = code_only.strip()
+                if not trimmed_code:
                     continue
-                if trimmed.startswith("import ") and not in_header:
-                    errors.append(f"Line {idx}: Inline import found '{trimmed}'")
-                elif trimmed.startswith("@file:"):
-                    if "(" in trimmed and ")" not in trimmed:
-                        in_file_annotation = True
-                elif not is_ignorable_kt_line(trimmed):
+                if trimmed_code.startswith("import ") and not in_header:
+                    errors.append(f"Line {idx}: Inline import found '{trimmed_code}'")
+                elif not is_ignorable_kt_line(trimmed_code):
                     in_header = False
-                    code_only = strip_kt_literals_and_inline_comments(line)
                     fqn_match = INLINE_FQN_PATTERN.search(code_only)
                     if fqn_match:
                         fqn_warnings.append(
@@ -88,33 +153,27 @@ def collect_new_inline_fqn_violations():
         new_line_no = 0
         in_file_annotation = False
         in_block_comment = False
+        in_raw_string = False
         for raw_line in diff_proc.stdout.splitlines():
             if raw_line.startswith("+++ b/"):
                 current_file = raw_line[6:]
                 in_file_annotation = False
                 in_block_comment = False
+                in_raw_string = False
             elif raw_line.startswith("@@ "):
                 m = re.search(r'\+(\d+)', raw_line)
                 new_line_no = int(m.group(1)) if m else 0
                 in_file_annotation = False
                 in_block_comment = False
+                in_raw_string = False
             elif raw_line.startswith("+") and not raw_line.startswith("+++"):
                 if current_file and current_file.endswith(".kt"):
                     content = raw_line[1:]
-                    trimmed = content.strip()
-                    if in_file_annotation:
-                        if ")" in trimmed:
-                            in_file_annotation = False
-                    elif in_block_comment:
-                        if "*/" in trimmed:
-                            in_block_comment = False
-                    elif trimmed.startswith("@file:"):
-                        if "(" in trimmed and ")" not in trimmed:
-                            in_file_annotation = True
-                    elif trimmed.startswith("/*") and "*/" not in trimmed:
-                        in_block_comment = True
-                    elif not is_ignorable_kt_line(trimmed):
-                        code_only = strip_kt_literals_and_inline_comments(content)
+                    code_only, in_file_annotation, in_block_comment, in_raw_string = advance_kt_state(
+                        content, in_file_annotation, in_block_comment, in_raw_string
+                    )
+                    trimmed_code = code_only.strip()
+                    if trimmed_code and not is_ignorable_kt_line(trimmed_code):
                         fqn_match = INLINE_FQN_PATTERN.search(code_only)
                         if fqn_match:
                             violations.append(
@@ -141,26 +200,14 @@ def collect_new_inline_fqn_violations():
                 continue
             in_file_annotation = False
             in_block_comment = False
+            in_raw_string = False
             with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
                 for idx, line in enumerate(fp, 1):
-                    trimmed = line.strip()
-                    if in_file_annotation:
-                        if ")" in trimmed:
-                            in_file_annotation = False
-                        continue
-                    if in_block_comment:
-                        if "*/" in trimmed:
-                            in_block_comment = False
-                        continue
-                    if trimmed.startswith("@file:"):
-                        if "(" in trimmed and ")" not in trimmed:
-                            in_file_annotation = True
-                        continue
-                    if trimmed.startswith("/*") and "*/" not in trimmed:
-                        in_block_comment = True
-                        continue
-                    if not is_ignorable_kt_line(trimmed):
-                        code_only = strip_kt_literals_and_inline_comments(line)
+                    code_only, in_file_annotation, in_block_comment, in_raw_string = advance_kt_state(
+                        line, in_file_annotation, in_block_comment, in_raw_string
+                    )
+                    trimmed_code = code_only.strip()
+                    if trimmed_code and not is_ignorable_kt_line(trimmed_code):
                         fqn_match = INLINE_FQN_PATTERN.search(code_only)
                         if fqn_match:
                             violations.append((rel_file, idx, fqn_match.group(0)))

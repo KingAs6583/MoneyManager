@@ -7,21 +7,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.DateUtils
-import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
-import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
-import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
-import com.fidluc.moneymanager.data.database.model.EnvelopeType
-import com.fidluc.moneymanager.data.database.model.RolloverMode
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
 import com.fidluc.moneymanager.data.repository.AssetRepository
-import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
@@ -89,24 +83,10 @@ data class CategoriesTabUiState(
     val isLoading: Boolean = false
 )
 
-/**
- * Highly focused UI state for the Virtual Envelopes tab.
- * Listens strictly to Envelope balances and aggregate liquid pool reconciliation.
- */
-@Immutable
-data class EnvelopesTabUiState(
-    val envelopes: ImmutableList<EnvelopeBalanceTuple> = persistentListOf(),
-    val totalLiquidCash: Double = 0.0,
-    val totalAllocatedEnvelopes: Double = 0.0,
-    val unallocatedCash: Double = 0.0,
-    val isLoading: Boolean = false
-)
-
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class AccountCategoryHubViewModel(
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
-    private val envelopeRepository: EnvelopeRepository,
     private val assetRepository: AssetRepository? = null
 ) : ViewModel() {
 
@@ -146,7 +126,7 @@ class AccountCategoryHubViewModel(
                 initialValue = emptyList()
             )
 
-    // Shared upstream streams so Accounts, Categories & Envelopes never duplicate SQL queries.
+    // Shared upstream streams so Accounts & Categories never duplicate SQL queries.
     private val sharedActiveAccounts = accountRepository
         .observeAllActiveAccounts()
         .shareIn(
@@ -261,108 +241,12 @@ class AccountCategoryHubViewModel(
         initialValue = CategoriesTabUiState()
     )
 
-    // 3. Decoupled Envelopes State Flow (reuses sharedAccountBalances)
-    val envelopesUiState: StateFlow<EnvelopesTabUiState> = combine(
-        envelopeRepository.observeEnvelopeBalances(),
-        sharedAccountBalances,
-        queryForTab(2)
-    ) { envs, accountBalances, query ->
-        var liquidCash = 0.0
-        for (b in accountBalances) {
-            if ((b.accountSubType == AccountSubType.BANK || b.accountSubType == AccountSubType.CASH) && b.includeInNetWorth) {
-                liquidCash += b.currentBalance
-            }
-        }
-        var totalAllocated = 0.0
-        for (env in envs) {
-            totalAllocated += env.currentBalance
-        }
-        val unallocated = maxOf(0.0, liquidCash - totalAllocated)
-
-        val filteredEnvelopes = if (query.isBlank()) envs else envs.filter {
-            it.envelopeName.contains(query, ignoreCase = true)
-        }
-
-        EnvelopesTabUiState(
-            envelopes = filteredEnvelopes.toImmutableList(),
-            totalLiquidCash = liquidCash,
-            totalAllocatedEnvelopes = totalAllocated,
-            unallocatedCash = unallocated,
-            isLoading = false
-        )
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = EnvelopesTabUiState()
-    )
-
     fun setCategoryPeriodFilter(filter: CategoryPeriodFilter) {
         _categoryPeriodFilter.value = filter
     }
 
-
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
-    }
-
-    fun transferBetweenEnvelopes(
-        fromEnvelopeId: Long,
-        toEnvelopeId: Long,
-        amount: Double,
-        notes: String = "Inter-envelope transfer"
-    ): Boolean {
-        if (!_isSaving.compareAndSet(false, true)) {
-            _userMessage.trySend("Another operation is in progress. Please try again.")
-            return false
-        }
-        viewModelScope.launch {
-            try {
-                envelopeRepository.transferBetweenEnvelopes(
-                    fromEnvelopeId = fromEnvelopeId,
-                    toEnvelopeId = toEnvelopeId,
-                    amount = amount,
-                    notes = notes
-                )
-                _userMessage.trySend("Transferred successfully between envelopes")
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Transfer failed")
-            } finally {
-                _isSaving.value = false
-            }
-        }
-        return true
-    }
-
-    fun fundEnvelope(
-        envelopeId: Long,
-        amount: Double,
-        notes: String = "Manual funding"
-    ): Boolean {
-        if (!amount.isFinite() || amount <= 0.0) {
-            _userMessage.trySend("Amount must be greater than zero")
-            return false
-        }
-        if (!_isSaving.compareAndSet(false, true)) {
-            _userMessage.trySend("Another operation is in progress. Please try again.")
-            return false
-        }
-        viewModelScope.launch {
-            try {
-                // Rely on EnvelopeDao's atomic @Transaction pool check rather than a potentially
-                // stale WhileSubscribed(5000L) cached StateFlow value.
-                envelopeRepository.allocateFunds(
-                    envelopeId = envelopeId,
-                    amount = amount,
-                    notes = notes
-                )
-                _userMessage.trySend("Funds allocated to envelope")
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Funding failed")
-            } finally {
-                _isSaving.value = false
-            }
-        }
-        return true
     }
 
     fun createAccount(
@@ -754,135 +638,16 @@ class AccountCategoryHubViewModel(
         }
     }
 
-    fun createEnvelope(
-        name: String,
-        targetAmount: Double,
-        capAmount: Double = 0.0,
-        targetDate: Long? = null,
-        floorAmount: Double = 0.0,
-        linkedAccountId: Long? = null,
-        rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
-        envelopeType: EnvelopeType = EnvelopeType.SPENDING,
-        isProtected: Boolean = false,
-        initialBalance: Double = 0.0,
-        onSuccess: (() -> Unit)? = null
-    ) {
-        if (!_isSaving.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                if (!targetAmount.isFinite() || targetAmount < 0.0) {
-                    _userMessage.trySend("Target budget must be a valid non-negative number")
-                    return@launch
-                }
-                if (!capAmount.isFinite() || capAmount < 0.0) {
-                    _userMessage.trySend("Cap limit must be a valid non-negative number")
-                    return@launch
-                }
-                if (!floorAmount.isFinite() || floorAmount < 0.0) {
-                    _userMessage.trySend("Floor buffer must be a valid non-negative number")
-                    return@launch
-                }
-                if (!initialBalance.isFinite() || initialBalance < 0.0) {
-                    _userMessage.trySend("Initial allocation must be a valid non-negative number")
-                    return@launch
-                }
-                val roundedInitial = FinancialMathUtils.roundFiat(initialBalance)
-                val standardizedName = name.toStandardizedName()
-                envelopeRepository.createEnvelope(
-                    name = standardizedName,
-                    colorHex = "#06423B",
-                    iconName = "Wallet",
-                    targetMonthlyBudget = targetAmount,
-                    capAmount = capAmount,
-                    targetDate = targetDate,
-                    floorAmount = floorAmount,
-                    linkedAccountId = linkedAccountId,
-                    rolloverMode = rolloverMode,
-                    envelopeType = envelopeType,
-                    isProtected = isProtected,
-                    initialBalance = roundedInitial
-                )
-                _userMessage.trySend("Virtual Envelope \"$standardizedName\" created successfully")
-                onSuccess?.invoke()
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to create envelope")
-            } finally {
-                _isSaving.value = false
-            }
-        }
-    }
-
-    fun updateEnvelope(
-        envelopeId: Long,
-        name: String,
-        targetAmount: Double,
-        capAmount: Double = 0.0,
-        targetDate: Long? = null,
-        floorAmount: Double = 0.0,
-        linkedAccountId: Long? = null,
-        rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
-        envelopeType: EnvelopeType = EnvelopeType.SPENDING,
-        isProtected: Boolean = false,
-        onSuccess: (() -> Unit)? = null
-    ) {
-        if (!_isSaving.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                if (!targetAmount.isFinite() || targetAmount < 0.0) {
-                    _userMessage.trySend("Target budget must be a valid non-negative number")
-                    return@launch
-                }
-                if (!capAmount.isFinite() || capAmount < 0.0) {
-                    _userMessage.trySend("Cap limit must be a valid non-negative number")
-                    return@launch
-                }
-                if (!floorAmount.isFinite() || floorAmount < 0.0) {
-                    _userMessage.trySend("Floor buffer must be a valid non-negative number")
-                    return@launch
-                }
-                val existing = envelopeRepository.getEnvelopeById(envelopeId)
-                if (existing != null) {
-                    val standardizedName = name.toStandardizedName()
-                    envelopeRepository.updateEnvelope(
-                        existing.copy(
-                            name = standardizedName,
-                            targetMonthlyBudget = targetAmount,
-                            capAmount = capAmount,
-                            targetDate = targetDate,
-                            floorAmount = floorAmount,
-                            linkedAccountId = linkedAccountId,
-                            rolloverMode = rolloverMode,
-                            envelopeType = envelopeType,
-                            isProtected = isProtected
-                        )
-                    )
-                    _userMessage.trySend("Envelope \"$standardizedName\" updated successfully")
-                    onSuccess?.invoke()
-                }
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to update envelope")
-            } finally {
-                _isSaving.value = false
-            }
-        }
-    }
-
-    suspend fun getEnvelopeById(envelopeId: Long): EnvelopeEntity? {
-        return envelopeRepository.getEnvelopeById(envelopeId)
-    }
-
     companion object {
         fun Factory(
             accountRepository: AccountRepository,
             transactionRepository: TransactionRepository,
-            envelopeRepository: EnvelopeRepository,
             assetRepository: AssetRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 AccountCategoryHubViewModel(
                     accountRepository = accountRepository,
                     transactionRepository = transactionRepository,
-                    envelopeRepository = envelopeRepository,
                     assetRepository = assetRepository
                 )
             }

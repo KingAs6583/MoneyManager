@@ -43,6 +43,7 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.ledger.components.AddTransactionBlueprintBar
@@ -136,7 +137,7 @@ fun AddTransactionScreen(
                     if (chunk.size == 3) {
                         SplitParticipantUi(
                             name = chunk[0],
-                            netBalance = chunk[1].toDoubleOrNull() ?: 0.0,
+                            netBalance = FinancialMathUtils.parseDecimalInput(chunk[1]) ?: 0.0,
                             exactShareText = chunk[2]
                         )
                     } else null
@@ -199,7 +200,7 @@ fun AddTransactionScreen(
             amountText = if (prefilledAmount % 1.0 == 0.0) {
                 prefilledAmount.toLong().toString()
             } else {
-                String.format(java.util.Locale.US, "%.2f", prefilledAmount)
+                formatFixed(prefilledAmount, 2)
             }
             hasAppliedPrefilledAmount = true
         }
@@ -210,7 +211,7 @@ fun AddTransactionScreen(
             amountText = if (calculatorResult % 1.0 == 0.0) {
                 calculatorResult.toLong().toString()
             } else {
-                String.format(java.util.Locale.US, "%.2f", calculatorResult)
+                formatFixed(calculatorResult, 2)
             }
             onClearCalculatorResult()
         }
@@ -273,43 +274,43 @@ fun AddTransactionScreen(
                 }
                 if (!isPrefilled) {
                     selectedTabTypeIndex = prefill.tabIndex
-                descriptionText = prefill.description
-                notesText = prefill.notes
-                selectedTimestamp = prefill.timestamp
-                taxAmount = prefill.taxAmount
-                frictionalCost = prefill.frictionalCost
-                selectedTaxAccountId = prefill.taxAccountId
-                selectedEnvelopeId = prefill.envelopeId
-                selectedLinkedAssetId = prefill.linkedAssetId
+                    descriptionText = prefill.description
+                    notesText = prefill.notes
+                    selectedTimestamp = prefill.timestamp
+                    taxAmount = prefill.taxAmount
+                    frictionalCost = prefill.frictionalCost
+                    selectedTaxAccountId = prefill.taxAccountId
+                    selectedEnvelopeId = prefill.envelopeId
+                    selectedLinkedAssetId = prefill.linkedAssetId
 
-                if (prefill.baseAmount > 0.0) {
-                    amountText = if (prefill.baseAmount % 1.0 == 0.0) {
-                        prefill.baseAmount.toLong().toString()
-                    } else {
-                        String.format(java.util.Locale.US, "%.2f", prefill.baseAmount)
-                    }
-                }
-
-                when (prefill.tabIndex) {
-                    0 -> { // Income
-                        selectedAssetAccountId = prefill.primaryAccountId
-                        selectedIncomeCategoryId = prefill.secondaryAccountId
+                    if (prefill.baseAmount > 0.0) {
+                        amountText = if (prefill.baseAmount % 1.0 == 0.0) {
+                            prefill.baseAmount.toLong().toString()
+                        } else {
+                            formatFixed(prefill.baseAmount, 2)
+                        }
                     }
 
-                    1 -> { // Expense
-                        selectedAssetAccountId = prefill.primaryAccountId
-                        selectedExpenseCategoryId = prefill.secondaryAccountId
-                        lastAutoAssetCategoryId = prefill.secondaryAccountId
-                        isSplitEnabled = prefill.isSplitEnabled
-                        splitMode = prefill.splitMode
-                        splitParticipants = prefill.splitParticipants
-                    }
+                    when (prefill.tabIndex) {
+                        0 -> { // Income
+                            selectedAssetAccountId = prefill.primaryAccountId
+                            selectedIncomeCategoryId = prefill.secondaryAccountId
+                        }
 
-                    2 -> { // Transfer
-                        selectedAssetAccountId = prefill.primaryAccountId
-                        selectedToAssetAccountId = prefill.secondaryAccountId
+                        1 -> { // Expense
+                            selectedAssetAccountId = prefill.primaryAccountId
+                            selectedExpenseCategoryId = prefill.secondaryAccountId
+                            lastAutoAssetCategoryId = prefill.secondaryAccountId
+                            isSplitEnabled = prefill.isSplitEnabled
+                            splitMode = prefill.splitMode
+                            splitParticipants = prefill.splitParticipants
+                        }
+
+                        2 -> { // Transfer
+                            selectedAssetAccountId = prefill.primaryAccountId
+                            selectedToAssetAccountId = prefill.secondaryAccountId
+                        }
                     }
-                }
 
                     if (prefill.taxAmount > 0.0 || prefill.frictionalCost > 0.0 || prefill.linkedAssetId != null || prefill.envelopeId != null) {
                         showAdditionalDetails = true

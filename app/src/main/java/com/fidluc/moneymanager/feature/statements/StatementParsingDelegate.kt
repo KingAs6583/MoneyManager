@@ -218,6 +218,7 @@ internal class StatementParsingDelegate(
                 "EXCEL",
                 ignoreCase = true
             ) || mapping.sheetNames.isNotEmpty() -> "Excel"
+
             displayName.endsWith(".pdf", ignoreCase = true) -> "PDF"
             displayName.endsWith(".xls", ignoreCase = true) ||
                     displayName.endsWith(".xlsx", ignoreCase = true) -> "Excel"

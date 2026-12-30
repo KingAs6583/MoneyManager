@@ -155,19 +155,19 @@ fun AddCapitalizedAssetScreen(
     var monthsText by rememberSaveable { mutableStateOf("") }
     val effectiveUsefulLifeMonths =
         remember(yearsText, monthsText, selectedCategory, isEditMode, existingAsset) {
-        if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
-            0
-        } else {
-            val y = yearsText.toIntOrNull() ?: 0
-            val m = monthsText.toIntOrNull() ?: 0
-            val total = (y * 12) + m
-            when {
-                total > 0 -> total
-                isEditMode && existingAsset?.usefulLifeMonths == 0 -> 0
-                else -> 36
+            if (selectedCategory == AssetCategory.GOLD || selectedCategory == AssetCategory.REAL_ESTATE) {
+                0
+            } else {
+                val y = yearsText.toIntOrNull() ?: 0
+                val m = monthsText.toIntOrNull() ?: 0
+                val total = (y * 12) + m
+                when {
+                    total > 0 -> total
+                    isEditMode && existingAsset?.usefulLifeMonths == 0 -> 0
+                    else -> 36
+                }
             }
         }
-    }
     var selectedDepreciationMethodName by rememberSaveable {
         mutableStateOf(DepreciationMethod.STRAIGHT_LINE.name)
     }

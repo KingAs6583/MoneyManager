@@ -1,10 +1,10 @@
 package com.fidluc.moneymanager.feature.qalab
 
 import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 @Immutable
 data class QaAuditResult(
@@ -116,21 +116,18 @@ internal object QaIntegrityAuditor {
                     title = "Liquid vs Envelope Pool Audit",
                     passed = passed,
                     summary = if (passed) {
-                        String.format(
-                            Locale.US,
-                            "PASS: Liquid=%.2f, Allocated=%.2f, Free=%.2f",
-                            liquidCash,
-                            allocatedEnvelopes,
-                            diff
-                        )
+                        "PASS: Liquid=${formatFixed(liquidCash, 2)}, Allocated=${
+                            formatFixed(allocatedEnvelopes, 2)
+                        }, Free=${formatFixed(diff, 2)}"
                     } else {
-                        String.format(
-                            Locale.US,
-                            "DEFICIT: Allocated (%.2f) exceeds Liquid Cash (%.2f) by %.2f",
-                            allocatedEnvelopes,
-                            liquidCash,
-                            -diff
-                        )
+                        "DEFICIT: Allocated (${
+                            formatFixed(
+                                allocatedEnvelopes,
+                                2
+                            )
+                        }) exceeds Liquid Cash (${
+                            formatFixed(liquidCash, 2)
+                        }) by ${formatFixed(-diff, 2)}"
                     }
                 )
             }

@@ -45,7 +45,6 @@ import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.trading.TradingAnalyticsData
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.util.Locale
 
 private const val DAY_IN_MILLIS = 86_400_000L
 
@@ -163,7 +162,7 @@ internal fun TradingHeroCard(
                     val dragVal = analytics.chargesDragPct
                     val dragStr = when {
                         dragVal == null -> "N/A"
-                        dragVal > 0.0 -> String.format(Locale.US, "%.1f%%", dragVal)
+                        dragVal > 0.0 -> "${formatFixed(dragVal, 1)}%"
                         else -> "0.0%"
                     }
                     Text(
@@ -306,7 +305,7 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     val totalClosed =
                         analytics.winningCount + analytics.losingCount + analytics.breakevenCount
                     val winRateStr = if (totalClosed > 0) {
-                        String.format(Locale.US, "%.1f%%", analytics.winRatePct)
+                        "${formatFixed(analytics.winRatePct, 1)}%"
                     } else "-"
                     Text(
                         text = winRateStr,
@@ -347,16 +346,14 @@ internal fun TradingEdgeCard(analytics: TradingAnalyticsData) {
                     val holdingStr = when {
                         !analytics.hasMeasuredHoldingDuration -> "N/A"
                         analytics.avgHoldingDays <= 0.0 -> "Intraday"
-                        analytics.avgHoldingDays < 1.0 -> String.format(
-                            Locale.US,
-                            "%.1f Hrs",
-                            analytics.avgHoldingDays * 24.0
-                        )
-                        else -> String.format(
-                            Locale.US,
-                            "%.1f Days",
-                            analytics.avgHoldingDays
-                        )
+                        analytics.avgHoldingDays < 1.0 -> "${
+                            formatFixed(
+                                analytics.avgHoldingDays * 24.0,
+                                1
+                            )
+                        } Hrs"
+
+                        else -> "${formatFixed(analytics.avgHoldingDays, 1)} Days"
                     }
                     Text(
                         text = holdingStr,

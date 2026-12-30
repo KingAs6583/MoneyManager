@@ -52,7 +52,7 @@ internal fun NavGraphBuilder.registerDebugQaDestinations(
             onNavigateToCreateDebtLoan = { navController.navigate(AppRoutes.CreateDebtLoanRoute()) },
             onNavigateToCreateAsset = { navController.navigate(AppRoutes.AddCapitalizedAssetRoute()) },
             onNavigateToTaxAndPnl = { navController.navigate(AppRoutes.TaxAndPnlRoute()) },
-            onNavigateToEnvelopes = { navController.navigate(AppRoutes.EnvelopesRoute) },
+            onNavigateToEnvelopes = { navController.navigate(AppRoutes.AccountCategoryHubRoute) },
             onNavigateToSettings = { navController.navigate(AppRoutes.SettingsRoute) }
         )
     }

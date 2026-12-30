@@ -22,6 +22,7 @@ import com.fidluc.moneymanager.feature.accounts.CategoryDetailScreen
 import com.fidluc.moneymanager.feature.accounts.CategoryDetailViewModel
 import com.fidluc.moneymanager.feature.accounts.CreateAccountScreen
 import com.fidluc.moneymanager.feature.accounts.CreateCategoryScreen
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesHubViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import com.fidluc.moneymanager.ui.navigation.navigateToTopLevel
 import kotlinx.coroutines.launch
@@ -41,12 +42,18 @@ fun NavGraphBuilder.accountsNavGraph(
         val hubViewModel: AccountCategoryHubViewModel = viewModel(
             factory = AccountCategoryHubViewModel.Factory(
                 accountRepository = app.accountRepository,
-                transactionRepository = app.transactionRepository,
+                transactionRepository = app.transactionRepository
+            )
+        )
+        val envelopesHubViewModel: EnvelopesHubViewModel = viewModel(
+            factory = EnvelopesHubViewModel.Factory(
+                accountRepository = app.accountRepository,
                 envelopeRepository = app.envelopeRepository
             )
         )
         AccountCategoryHubScreen(
             viewModel = hubViewModel,
+            envelopesViewModel = envelopesHubViewModel,
             onNavigateToImportStatement = { accountId ->
                 navController.navigate(AppRoutes.StatementImportRoute(targetAccountId = accountId))
             },
@@ -219,7 +226,6 @@ fun NavGraphBuilder.accountsNavGraph(
             factory = AccountCategoryHubViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository,
                 assetRepository = app.assetRepository
             )
         )
@@ -237,7 +243,6 @@ fun NavGraphBuilder.accountsNavGraph(
             factory = AccountCategoryHubViewModel.Factory(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
-                envelopeRepository = app.envelopeRepository,
                 assetRepository = app.assetRepository
             )
         )

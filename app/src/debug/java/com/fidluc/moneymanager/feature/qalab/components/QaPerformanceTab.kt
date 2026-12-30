@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -140,12 +141,9 @@ internal fun QaPerformanceTab(
                         )
                         PerfStatPill(
                             label = "p95 / Max",
-                            value = String.format(
-                                Locale.US,
-                                "%.0f/%.0f",
-                                frameSnapshot.p95Ms,
-                                frameSnapshot.maxMs
-                            ),
+                            value = "${formatFixed(frameSnapshot.p95Ms, 0)}/${
+                                formatFixed(frameSnapshot.maxMs, 0)
+                            }",
                             accent = if (frameSnapshot.p95Ms > 16.7) finColors.expense else finColors.income,
                             modifier = Modifier.weight(1f)
                         )
@@ -210,12 +208,9 @@ internal fun QaPerformanceTab(
                     )
                     StorageDiagRow(
                         "ART Heap",
-                        String.format(
-                            Locale.US,
-                            "%.1f / %.1f MB",
-                            storageMemory.heapUsedMb,
-                            storageMemory.heapMaxMb
-                        )
+                        "${formatFixed(storageMemory.heapUsedMb, 1)} / ${
+                            formatFixed(storageMemory.heapMaxMb, 1)
+                        } MB"
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
@@ -377,7 +372,7 @@ private fun PerfStatPill(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    accent: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface
+    accent: Color = MaterialTheme.colorScheme.onSurface
 ) {
     Surface(
         modifier = modifier,

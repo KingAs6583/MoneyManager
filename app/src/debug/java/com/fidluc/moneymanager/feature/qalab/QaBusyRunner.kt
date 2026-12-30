@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -20,8 +21,16 @@ internal fun runQaBusyAction(
     block: suspend () -> Unit
 ) {
     if (!isBusy.compareAndSet(false, true)) return
+    val started = AtomicBoolean(false)
+    val cleared = AtomicBoolean(false)
+    fun releaseOnce() {
+        if (cleared.compareAndSet(false, true)) {
+            isBusy.value = false
+        }
+    }
     try {
-        scope.launch(dispatcher) {
+        val job = scope.launch(dispatcher) {
+            started.set(true)
             try {
                 block()
             } catch (e: CancellationException) {
@@ -29,11 +38,19 @@ internal fun runQaBusyAction(
             } catch (e: Exception) {
                 emitStatus("$errorPrefix: ${e.message}")
             } finally {
-                isBusy.value = false
+                releaseOnce()
             }
         }
+        job.invokeOnCompletion {
+            if (!started.get()) {
+                releaseOnce()
+            }
+        }
+        if (job.isCancelled && !started.get()) {
+            releaseOnce()
+        }
     } catch (e: Throwable) {
-        isBusy.value = false
+        releaseOnce()
         throw e
     }
 }

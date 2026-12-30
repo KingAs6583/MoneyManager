@@ -1,7 +1,10 @@
 package com.fidluc.moneymanager.feature.qalab
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -87,6 +90,68 @@ class QaBusyRunnerTest {
 
         advanceUntilIdle()
         assertFalse(isBusy.value)
+        assertTrue(statuses.isEmpty())
+    }
+
+    @Test
+    fun runQaBusyAction_alreadyCancelledScope_resetsIsBusyImmediately() {
+        val cancelledScope = CoroutineScope(Job())
+        cancelledScope.cancel()
+        val isBusy = MutableStateFlow(false)
+        val statuses = mutableListOf<String>()
+
+        runQaBusyAction(
+            scope = cancelledScope,
+            isBusy = isBusy,
+            emitStatus = statuses::add,
+            errorPrefix = "Seed failed"
+        ) {
+            error("must not execute on cancelled scope")
+        }
+
+        assertFalse("isBusy must reset when scope is already cancelled", isBusy.value)
+        assertTrue(statuses.isEmpty())
+    }
+
+    @Test
+    fun runQaBusyAction_cancelJob1ThenStartJob2_doesNotClearJob2IsBusy() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val isBusy = MutableStateFlow(false)
+        val statuses = mutableListOf<String>()
+        val scope1 = CoroutineScope(Job())
+        var job2Executed = false
+
+        runQaBusyAction(
+            scope = scope1,
+            isBusy = isBusy,
+            emitStatus = statuses::add,
+            errorPrefix = "Job1",
+            dispatcher = dispatcher
+        ) {
+            error("job1 should be cancelled before running")
+        }
+        assertTrue(isBusy.value)
+
+        // Cancel job1 before dispatcher runs it; releaseOnce clears isBusy so job2 can acquire
+        scope1.cancel()
+        testScheduler.runCurrent()
+        assertFalse("job1 cancellation must release isBusy", isBusy.value)
+
+        runQaBusyAction(
+            scope = this,
+            isBusy = isBusy,
+            emitStatus = statuses::add,
+            errorPrefix = "Job2",
+            dispatcher = dispatcher
+        ) {
+            job2Executed = true
+        }
+        assertTrue("job2 must hold isBusy while pending", isBusy.value)
+
+        // Now drain the dispatcher; job1 must NOT clear job2's busy flag prematurely
+        advanceUntilIdle()
+        assertTrue("job2 must have executed", job2Executed)
+        assertFalse("isBusy must be false once job2 finishes", isBusy.value)
         assertTrue(statuses.isEmpty())
     }
 }

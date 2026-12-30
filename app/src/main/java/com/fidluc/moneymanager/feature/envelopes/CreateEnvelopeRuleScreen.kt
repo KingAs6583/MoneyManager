@@ -45,6 +45,7 @@ import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.RuleType
@@ -279,7 +280,8 @@ fun CreateEnvelopeRuleScreen(
                     .sumOf { it.allocationValue }
             }
             val remainingPct = (100.0 - existingActivePctSum).coerceAtLeast(0.0)
-            val parsedValue = remember(valueText) { valueText.toDoubleOrNull() }
+            val parsedValue =
+                remember(valueText) { FinancialMathUtils.parseDecimalInput(valueText) }
             val parsedPriority = remember(priorityText) {
                 val trimmed = priorityText.trim()
                 if (trimmed.isEmpty()) 1 else trimmed.toIntOrNull()

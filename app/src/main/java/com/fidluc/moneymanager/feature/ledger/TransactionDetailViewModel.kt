@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
@@ -19,15 +21,13 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -163,44 +163,32 @@ class TransactionDetailViewModel(
         initialValue = TransactionDetailUiState()
     )
 
-    private val _actionSuccessEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val actionSuccessEvent: SharedFlow<Unit> = _actionSuccessEvent.asSharedFlow()
+    private val _actionSuccessEvent = Channel<Unit>(Channel.BUFFERED)
+    val actionSuccessEvent: Flow<Unit> = _actionSuccessEvent.receiveAsFlow()
 
-    private val isMutationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mutationGuard = SingleFlightGuard()
 
     fun voidTransaction(reason: String = "Voided by user") {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                runCatching {
-                    transactionRepository.voidTransaction(journalId, reason)
-                }.onSuccess {
-                    _userMessage.trySend("Transaction successfully voided")
-                    _actionSuccessEvent.emit(Unit)
-                }.onFailure { err ->
-                    _userMessage.trySend(err.message ?: "Failed to void transaction")
-                }
-            } finally {
-                isMutationInFlight.set(false)
-            }
+        launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to void transaction",
+            onSuccess = { _actionSuccessEvent.trySend(Unit) }
+        ) {
+            transactionRepository.voidTransaction(journalId, reason)
+            "Transaction successfully voided"
         }
     }
 
     fun deleteTransaction() {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                runCatching {
-                    transactionRepository.deleteTransaction(journalId)
-                }.onSuccess {
-                    _userMessage.trySend("Transaction deleted")
-                    _actionSuccessEvent.emit(Unit)
-                }.onFailure { err ->
-                    _userMessage.trySend(err.message ?: "Failed to delete transaction")
-                }
-            } finally {
-                isMutationInFlight.set(false)
-            }
+        launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to delete transaction",
+            onSuccess = { _actionSuccessEvent.trySend(Unit) }
+        ) {
+            transactionRepository.deleteTransaction(journalId)
+            "Transaction deleted"
         }
     }
 
@@ -212,13 +200,13 @@ class TransactionDetailViewModel(
         rulePattern: String
     ): Boolean {
         val repo = sandboxRepository ?: return false
-        if (!isMutationInFlight.compareAndSet(false, true)) {
+        if (!mutationGuard.tryAcquire()) {
             _userMessage.trySend("Another update is in progress. Please try again.")
             return false
         }
         viewModelScope.launch {
             try {
-                runCatching {
+                try {
                     repo.updateImportedTransactionAndRule(
                         journalId = journalId,
                         newTitle = newTitle,
@@ -227,16 +215,17 @@ class TransactionDetailViewModel(
                         saveRule = saveRule,
                         rulePattern = rulePattern
                     )
-                }.onSuccess {
                     _userMessage.trySend(
                         if (saveRule && rulePattern.isNotBlank()) "Updated & saved rule \"$rulePattern\""
                         else "Transaction updated"
                     )
-                }.onFailure { err ->
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (err: Exception) {
                     _userMessage.trySend(err.message ?: "Failed to update transaction")
                 }
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
         return true
