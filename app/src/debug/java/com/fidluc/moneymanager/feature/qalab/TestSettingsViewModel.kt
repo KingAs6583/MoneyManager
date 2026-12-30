@@ -17,12 +17,14 @@ import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -59,15 +61,19 @@ class TestSettingsViewModel(
 
     private val _isLoggingEnabled = MutableStateFlow(AppLogger.enableLogging)
     private val _isBusy = MutableStateFlow(false)
-    private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+    private val _statusMessage = Channel<String>(Channel.BUFFERED)
+    val statusMessage: Flow<String> = _statusMessage.receiveAsFlow()
+
+    private fun emitStatus(message: String) {
+        _statusMessage.trySend(message)
+    }
 
     private val perfController = QaPerfController(
         database = database,
         appContext = appContext,
         scope = viewModelScope,
         isBusy = _isBusy,
-        statusMessage = _statusMessage
+        emitStatus = ::emitStatus
     )
 
     private val databaseController = QaDatabaseController(
@@ -76,14 +82,14 @@ class TestSettingsViewModel(
         appContext = appContext,
         scope = viewModelScope,
         isBusy = _isBusy,
-        statusMessage = _statusMessage,
+        emitStatus = ::emitStatus,
         onStorageChanged = { perfController.refreshStorageMemoryNow(triggerGc = false) }
     )
 
     private val workersController = QaWorkersController(
         appContext = appContext,
         scope = viewModelScope,
-        statusMessage = _statusMessage
+        emitStatus = ::emitStatus
     )
 
     val statsState: StateFlow<DatabaseStats> = databaseController.statsState
@@ -186,93 +192,82 @@ class TestSettingsViewModel(
     fun toggleLogging(enabled: Boolean) {
         AppLogger.enableLogging = enabled
         _isLoggingEnabled.value = enabled
-        _statusMessage.value = if (enabled) "App logging enabled" else "App logging silenced"
+        emitStatus(if (enabled) "App logging enabled" else "App logging silenced")
     }
 
     fun setStreakDays(days: Int) {
         viewModelScope.launch {
             achievementEngine.forceSetStreak(days)
-            _statusMessage.value = "Streak set to $days days"
+            emitStatus("Streak set to $days days")
         }
     }
 
     fun unlockAllBadges() {
         viewModelScope.launch {
             achievementEngine.unlockAllBadges()
-            _statusMessage.value = "All achievement badges unlocked"
+            emitStatus("All achievement badges unlocked")
         }
     }
 
     fun resetAllMilestones() {
         viewModelScope.launch {
             achievementEngine.resetAllMilestones()
-            _statusMessage.value = "All milestones and badges reset to zero"
+            emitStatus("All milestones and badges reset to zero")
         }
     }
 
     fun setOnboardingCompleted(completed: Boolean) {
         viewModelScope.launch {
             appConfigDataStore.setOnboardingCompleted(completed)
-            _statusMessage.value = if (completed) {
-                "Onboarding marked as completed"
-            } else {
-                "Onboarding reset. Relaunch to test"
-            }
+            emitStatus(
+                if (completed) {
+                    "Onboarding marked as completed"
+                } else {
+                    "Onboarding reset. Relaunch to test"
+                }
+            )
         }
     }
 
     fun simulateTimeJump(days: Int, runCatchUp: Boolean = true) {
         require(days in 1..3650) { "Time jump must be between 1 and 3650 days" }
-        if (_isBusy.value) return
-        viewModelScope.launch(Dispatchers.IO) {
-            _isBusy.value = true
-            try {
-                val shiftMs = TimeUnit.DAYS.toMillis(days.toLong())
-                appConfigDataStore.setLastCatchUpTimestamp(System.currentTimeMillis() - shiftMs)
-                val recurringShifted =
-                    database.recurringTransactionDao().shiftActiveDueDatesBack(shiftMs)
-                val deprecShifted = database.assetDao().shiftPendingDepreciationDatesBack(shiftMs)
-                val envelopeMovementsShifted =
-                    database.envelopeDao().shiftAllMovementTimestampsBack(shiftMs)
-                val goalDatesShifted =
-                    database.envelopeDao().shiftActiveGoalTargetDatesBack(shiftMs)
-                if (runCatchUp) {
-                    startupCatchUpEngine.catchUpIfNecessary()
-                    achievementEngine.evaluateDailyStreak()
-                    achievementEngine.evaluateFinancialMilestones()
-                }
-                databaseController.refreshStatsNow()
-                val suffix = if (runCatchUp) " & Catch-Up executed" else " (pending items ready)"
-                _statusMessage.value =
-                    "Jumped ${days}d: $recurringShifted recurring, $deprecShifted deprec, $envelopeMovementsShifted env tx, $goalDatesShifted goals shifted$suffix"
-            } catch (e: Exception) {
-                _statusMessage.value = "Time-travel error: ${e.message}"
-            } finally {
-                _isBusy.value = false
+        runQaBusyAction(
+            viewModelScope,
+            _isBusy,
+            ::emitStatus,
+            "Time-travel error",
+            Dispatchers.IO
+        ) {
+            val shiftMs = TimeUnit.DAYS.toMillis(days.toLong())
+            appConfigDataStore.setLastCatchUpTimestamp(System.currentTimeMillis() - shiftMs)
+            val recurringShifted =
+                database.recurringTransactionDao().shiftActiveDueDatesBack(shiftMs)
+            val deprecShifted = database.assetDao().shiftPendingDepreciationDatesBack(shiftMs)
+            val envelopeMovementsShifted =
+                database.envelopeDao().shiftAllMovementTimestampsBack(shiftMs)
+            val goalDatesShifted =
+                database.envelopeDao().shiftActiveGoalTargetDatesBack(shiftMs)
+            if (runCatchUp) {
+                startupCatchUpEngine.catchUpIfNecessary()
+                achievementEngine.evaluateDailyStreak()
+                achievementEngine.evaluateFinancialMilestones()
             }
+            databaseController.refreshStatsNow()
+            val suffix = if (runCatchUp) " & Catch-Up executed" else " (pending items ready)"
+            emitStatus(
+                "Jumped ${days}d: $recurringShifted recurring, $deprecShifted deprec, $envelopeMovementsShifted env tx, $goalDatesShifted goals shifted$suffix"
+            )
         }
     }
 
     fun runStartupCatchUp() {
-        if (_isBusy.value) return
-        viewModelScope.launch {
-            _isBusy.value = true
-            try {
-                startupCatchUpEngine.catchUpIfNecessary()
-                achievementEngine.evaluateDailyStreak()
-                achievementEngine.evaluateFinancialMilestones()
-                databaseController.refreshStatsNow()
-                _statusMessage.value = "Startup catch-up engine executed successfully"
-            } catch (e: Exception) {
-                _statusMessage.value = "Catch-up error: ${e.message}"
-            } finally {
-                _isBusy.value = false
-            }
+        runQaBusyAction(viewModelScope, _isBusy, ::emitStatus, "Catch-up error") {
+            startupCatchUpEngine.catchUpIfNecessary()
+            achievementEngine.evaluateDailyStreak()
+            achievementEngine.evaluateFinancialMilestones()
+            databaseController.refreshStatsNow()
+            emitStatus("Startup catch-up engine executed successfully")
         }
-    }
-
-    fun clearStatusMessage() {
-        _statusMessage.value = null
     }
 
     companion object {

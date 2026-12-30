@@ -19,7 +19,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -89,16 +88,14 @@ class TestSettingsViewModelTest : BaseDatabaseTest() {
     }
 
     @Test
-    fun toggleLoggingAndClearStatusMessage_updateControlsState() = runTest {
+    fun toggleLoggingAndStatusMessage_updateControlsState() = runTest {
         viewModel.toggleLogging(false)
         assertFalse(viewModel.qaControlsState.first().isLoggingEnabled)
-        assertTrue(viewModel.statusMessage.value!!.contains("silenced", ignoreCase = true))
+        assertTrue(viewModel.statusMessage.first().contains("silenced", ignoreCase = true))
 
         viewModel.toggleLogging(true)
         assertTrue(viewModel.qaControlsState.first().isLoggingEnabled)
-
-        viewModel.clearStatusMessage()
-        assertNull(viewModel.statusMessage.value)
+        assertTrue(viewModel.statusMessage.first().contains("enabled", ignoreCase = true))
     }
 
     @Test
@@ -107,10 +104,10 @@ class TestSettingsViewModelTest : BaseDatabaseTest() {
         val ledgerAudits = viewModel.auditResultsListState.first { it.isNotEmpty() }
         assertTrue(ledgerAudits.last().passed)
         viewModel.qaControlsState.first { !it.isBusy }
+        assertNotNull(viewModel.statusMessage.first())
 
-        viewModel.clearStatusMessage()
         viewModel.runEnvelopePoolAudit()
-        val status = viewModel.statusMessage.first { it != null }
+        val status = viewModel.statusMessage.first()
         assertNotNull(status)
         assertTrue(viewModel.auditResultsListState.value.last().passed)
     }
@@ -119,23 +116,12 @@ class TestSettingsViewModelTest : BaseDatabaseTest() {
     fun setStreakAndOnboarding_updateGamificationState() = runTest {
         viewModel.setStreakDays(7)
         assertTrue(
-            viewModel.statusMessage.first {
-                it != null && it.contains(
-                    "7",
-                    ignoreCase = true
-                )
-            } != null
+            viewModel.statusMessage.first().contains("7", ignoreCase = true)
         )
 
-        viewModel.clearStatusMessage()
         viewModel.setOnboardingCompleted(false)
         assertTrue(
-            viewModel.statusMessage.first {
-                it != null && it.contains(
-                    "reset",
-                    ignoreCase = true
-                )
-            } != null
+            viewModel.statusMessage.first().contains("reset", ignoreCase = true)
         )
 
         val gamification =
@@ -143,15 +129,9 @@ class TestSettingsViewModelTest : BaseDatabaseTest() {
         assertEquals(7, gamification.currentStreakDays)
         assertFalse(gamification.isOnboardingCompleted)
 
-        viewModel.clearStatusMessage()
         viewModel.resetAllMilestones()
         assertTrue(
-            viewModel.statusMessage.first {
-                it != null && it.contains(
-                    "reset",
-                    ignoreCase = true
-                )
-            } != null
+            viewModel.statusMessage.first().contains("reset", ignoreCase = true)
         )
     }
 

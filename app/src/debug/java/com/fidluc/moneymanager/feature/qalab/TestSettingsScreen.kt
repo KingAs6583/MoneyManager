@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +69,6 @@ fun TestSettingsScreen(
     val stats by viewModel.statsState.collectAsStateWithLifecycle()
     val controls by viewModel.qaControlsState.collectAsStateWithLifecycle()
     val auditResults by viewModel.auditResultsListState.collectAsStateWithLifecycle()
-    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
@@ -76,17 +76,16 @@ fun TestSettingsScreen(
 
     var showSeedConfirmDialog by remember { mutableStateOf(false) }
     var pendingStressCount by remember { mutableStateOf<Int?>(null) }
-    var selectedStressPreset by remember { mutableIntStateOf(10_000) }
+    var selectedStressPreset by rememberSaveable { mutableIntStateOf(10_000) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var diagRefreshKey by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(pageCount = { TEST_SETTINGS_TABS.size })
     val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(statusMessage) {
-        statusMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.statusMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearStatusMessage()
         }
     }
 

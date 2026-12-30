@@ -91,7 +91,7 @@ data class WorkerRunLogEntry(
 internal class QaWorkersController(
     private val appContext: Context?,
     private val scope: CoroutineScope,
-    private val statusMessage: MutableStateFlow<String?>
+    private val emitStatus: (String) -> Unit
 ) {
     // Thread-safe maps across all 3 combine() pipelines on Dispatchers.Default (Bugs #1, B, D fixes).
     private val lastLoggedFingerprints = ConcurrentHashMap<String, String>()
@@ -215,7 +215,7 @@ internal class QaWorkersController(
         val allowed = PermissionManager.hasNotificationPermission(ctx)
         _hasNotificationPermission.value = allowed
         if (!allowed) {
-            statusMessage.value = "POST_NOTIFICATIONS permission is denied. Grant it in App Info."
+            emitStatus("POST_NOTIFICATIONS permission is denied. Grant it in App Info.")
             return
         }
         val intent = Intent(ctx, MainActivity::class.java).apply {
@@ -228,8 +228,7 @@ internal class QaWorkersController(
             message = "Channel ${NotificationUtils.CHANNEL_ID_DEFAULT} is active and delivering alerts.",
             intent = intent
         )
-        statusMessage.value =
-            "Test notification dispatched on ${NotificationUtils.CHANNEL_ID_DEFAULT}"
+        emitStatus("Test notification dispatched on ${NotificationUtils.CHANNEL_ID_DEFAULT}")
     }
 
     fun runWorker(
@@ -281,7 +280,7 @@ internal class QaWorkersController(
             forceTest -> "Force"
             else -> "Real"
         }
-        statusMessage.value = "Enqueued ${target.displayName} ($modeLabel)"
+        emitStatus("Enqueued ${target.displayName} ($modeLabel)")
     }
 
     fun cancelWorkerTest(target: QaWorkerTarget) {
@@ -289,7 +288,7 @@ internal class QaWorkersController(
         val wm = WorkManager.getInstance(ctx)
         wm.cancelUniqueWork(target.testWorkName)
         wm.cancelUniqueWork(target.realWorkName)
-        statusMessage.value = "Cancelled QA manual run for ${target.displayName}"
+        emitStatus("Cancelled QA manual run for ${target.displayName}")
     }
 
     fun cancelWorkerPeriodic(target: QaWorkerTarget) {
@@ -299,6 +298,6 @@ internal class QaWorkersController(
             QaWorkerTarget.DRIVE_BACKUP -> GoogleDriveAutoBackupScheduler.cancel(ctx)
             QaWorkerTarget.TAX_REMINDER -> TaxReminderScheduler.cancel(ctx)
         }
-        statusMessage.value = "Cancelled periodic ${target.displayName}"
+        emitStatus("Cancelled periodic ${target.displayName}")
     }
 }

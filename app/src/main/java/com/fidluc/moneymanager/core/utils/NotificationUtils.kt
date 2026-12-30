@@ -14,7 +14,8 @@ object NotificationUtils {
 
     const val CHANNEL_ID_DEFAULT = "default_channel_id"
     const val CHANNEL_NAME_DEFAULT = "General Notifications"
-    const val CHANNEL_DESC_DEFAULT = "Default notification channel for app alerts and campaigns."
+    const val CHANNEL_DESC_DEFAULT =
+        "Default notification channel for bill, backup, and tax reminders."
 
     /**
      * Creates standard notification channels (Required for Android 8.0+ / API 26+).
@@ -39,10 +40,7 @@ object NotificationUtils {
     }
 
     /**
-     * Displays a local notification.
-     * Architectural Note: This method is designed to be fully compatible with future
-     * Firebase Cloud Messaging (FCM) campaign payloads. When FCM is integrated, 
-     * remote message data (title, body, extras) can be passed directly into this function.
+     * Displays a local notification for offline bill, backup, and tax reminders.
      */
     @SuppressLint("MissingPermission", "NotificationPermission")
     fun showNotification(

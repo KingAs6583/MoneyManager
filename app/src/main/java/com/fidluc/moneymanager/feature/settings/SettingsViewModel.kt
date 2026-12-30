@@ -11,15 +11,19 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.achievements.AchievementEvent
 import com.fidluc.moneymanager.core.data.portability.FiscalYearArchiveEngine
+import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.security.BiometricAuthManager
 import com.fidluc.moneymanager.core.security.BiometricStatus
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.KeyedFlightGuard
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchKeyedMutation
 import com.fidluc.moneymanager.core.utils.openOutputStreamTruncated
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -50,7 +54,7 @@ import kotlinx.coroutines.launch
 data class DisplayPreferencesUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val currencySymbol: String = LocaleCurrencyHelper.getDefaultCurrencySymbol(),
-    val dateFormat: String = "EEE, dd MMMM yyyy",
+    val dateFormat: String = DateUtils.DISPLAY_DATE_FORMAT,
     val firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
     val fiscalYearStartMonth: String = "APRIL",
     val numberScaleSystem: NumberScaleSystem = NumberScaleSystem.INDIAN,
@@ -95,10 +99,14 @@ class SettingsViewModel(
     private val biometricAuthManager: BiometricAuthManager? = null,
     private val achievementEngine: AchievementEngine? = null,
     private val accountRepository: AccountRepository? = null,
-    private val envelopeRepository: EnvelopeRepository? = null
+    private val envelopeRepository: EnvelopeRepository? = null,
+    private val appConfigDataStore: AppConfigDataStore? = null
 ) : ViewModel() {
 
     private val activeDbOperation = SingleFlightGuard()
+    private val activeRestoreAccountGuard = KeyedFlightGuard<Long>()
+    private val activeRestoreEnvelopeGuard = KeyedFlightGuard<Long>()
+    private val activeDeleteEnvelopeGuard = KeyedFlightGuard<Long>()
 
     private val _isOptimizingDatabase = MutableStateFlow(false)
     val isOptimizingDatabase: StateFlow<Boolean> = _isOptimizingDatabase.asStateFlow()
@@ -348,44 +356,41 @@ class SettingsViewModel(
     }
 
     fun restoreAccount(account: AccountEntity) {
-        viewModelScope.launch {
-            try {
-                accountRepository?.restoreAccount(account)
-                _userMessage.trySend("Restored account \"${account.name}\"")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to restore account")
-            }
+        launchKeyedMutation(
+            guard = activeRestoreAccountGuard,
+            key = account.id,
+            userMessage = _userMessage,
+            errorMessage = "Failed to restore account"
+        ) {
+            accountRepository?.restoreAccount(account)
+            "Restored account \"${account.name}\""
         }
     }
 
     fun restoreEnvelope(envelope: EnvelopeEntity) {
-        viewModelScope.launch {
-            try {
-                envelopeRepository?.restoreEnvelope(envelope)
-                _userMessage.trySend("Restored envelope \"${envelope.name}\"")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to restore envelope")
-            }
+        launchKeyedMutation(
+            guard = activeRestoreEnvelopeGuard,
+            key = envelope.id,
+            userMessage = _userMessage,
+            errorMessage = "Failed to restore envelope"
+        ) {
+            envelopeRepository?.restoreEnvelope(envelope)
+            "Restored envelope \"${envelope.name}\""
         }
     }
 
     fun deleteArchivedEnvelope(envelope: EnvelopeEntity) {
-        viewModelScope.launch {
-            try {
-                val deleted = envelopeRepository?.deleteArchivedEnvelope(envelope.id) == true
-                if (deleted) {
-                    _userMessage.trySend("Permanently deleted envelope \"${envelope.name}\"")
-                } else {
-                    _userMessage.trySend("Only archived envelopes can be permanently deleted.")
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to delete envelope")
+        launchKeyedMutation(
+            guard = activeDeleteEnvelopeGuard,
+            key = envelope.id,
+            userMessage = _userMessage,
+            errorMessage = "Failed to delete envelope"
+        ) {
+            val deleted = envelopeRepository?.deleteArchivedEnvelope(envelope.id) == true
+            if (deleted) {
+                "Permanently deleted envelope \"${envelope.name}\""
+            } else {
+                "Only archived envelopes can be permanently deleted."
             }
         }
     }
@@ -396,6 +401,8 @@ class SettingsViewModel(
         viewModelScope.launch {
             try {
                 database.resetToProductionDefaults()
+                appConfigDataStore?.resetMilestones()
+                appConfigDataStore?.setLastCatchUpTimestamp(0L)
                 _userMessage.trySend("All data cleared and reset to clean defaults.")
             } catch (e: CancellationException) {
                 throw e
@@ -499,7 +506,8 @@ class SettingsViewModel(
             biometricAuthManager: BiometricAuthManager? = null,
             achievementEngine: AchievementEngine? = null,
             accountRepository: AccountRepository? = null,
-            envelopeRepository: EnvelopeRepository? = null
+            envelopeRepository: EnvelopeRepository? = null,
+            appConfigDataStore: AppConfigDataStore? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
@@ -508,7 +516,8 @@ class SettingsViewModel(
                     biometricAuthManager = biometricAuthManager,
                     achievementEngine = achievementEngine,
                     accountRepository = accountRepository,
-                    envelopeRepository = envelopeRepository
+                    envelopeRepository = envelopeRepository,
+                    appConfigDataStore = appConfigDataStore
                 )
             }
         }

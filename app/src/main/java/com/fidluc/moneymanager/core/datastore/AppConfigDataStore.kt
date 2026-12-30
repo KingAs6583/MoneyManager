@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -38,35 +39,35 @@ class AppConfigDataStore(context: Context) {
 
     val isOnboardingCompletedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[ONBOARDING_COMPLETED_KEY] ?: false
-    }
+    }.distinctUntilChanged()
 
     val lastCatchUpTimestampFlow: Flow<Long> = dataStore.data.map { prefs ->
         prefs[LAST_CATCH_UP_TIMESTAMP_KEY] ?: 0L
-    }
+    }.distinctUntilChanged()
 
     val lastStreakDateFlow: Flow<String?> = dataStore.data.map { prefs ->
         prefs[LAST_STREAK_DATE_KEY]
-    }
+    }.distinctUntilChanged()
 
     val lastStreakTimestampFlow: Flow<Long> = dataStore.data.map { prefs ->
         prefs[LAST_STREAK_TIMESTAMP_KEY] ?: 0L
-    }
+    }.distinctUntilChanged()
 
     val currentStreakDaysFlow: Flow<Int> = dataStore.data.map { prefs ->
         prefs[CURRENT_STREAK_DAYS_KEY] ?: 0
-    }
+    }.distinctUntilChanged()
 
     val longestStreakDaysFlow: Flow<Int> = dataStore.data.map { prefs ->
         prefs[LONGEST_STREAK_DAYS_KEY] ?: 0
-    }
+    }.distinctUntilChanged()
 
     val unlockedBadgesFlow: Flow<Set<String>> = dataStore.data.map { prefs ->
         prefs[UNLOCKED_BADGES_KEY] ?: emptySet()
-    }
+    }.distinctUntilChanged()
 
     val celebratedBadgesFlow: Flow<Set<String>> = dataStore.data.map { prefs ->
         prefs[CELEBRATED_BADGES_KEY] ?: emptySet()
-    }
+    }.distinctUntilChanged()
 
     suspend fun setOnboardingCompleted(completed: Boolean = true) {
         withContext(Dispatchers.IO) {

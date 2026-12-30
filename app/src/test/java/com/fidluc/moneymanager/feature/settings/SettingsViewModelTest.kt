@@ -5,12 +5,17 @@ import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
+import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
@@ -43,6 +48,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
     val mainDispatcherRule = MainDispatcherRule()
 
     private lateinit var appSettingsDataStore: AppSettingsDataStore
+    private lateinit var appConfigDataStore: AppConfigDataStore
     private lateinit var accountRepository: AccountRepository
     private lateinit var envelopeRepository: EnvelopeRepository
     private lateinit var viewModel: SettingsViewModel
@@ -52,6 +58,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         super.setUp()
         val context = ApplicationProvider.getApplicationContext<Context>()
         appSettingsDataStore = AppSettingsDataStore(context)
+        appConfigDataStore = AppConfigDataStore(context)
         accountRepository = AccountRepository(accountDao)
         envelopeRepository = EnvelopeRepository(envelopeDao)
 
@@ -59,7 +66,8 @@ class SettingsViewModelTest : BaseDatabaseTest() {
             appSettingsDataStore = appSettingsDataStore,
             database = db,
             accountRepository = accountRepository,
-            envelopeRepository = envelopeRepository
+            envelopeRepository = envelopeRepository,
+            appConfigDataStore = appConfigDataStore
         )
     }
 
@@ -259,5 +267,142 @@ class SettingsViewModelTest : BaseDatabaseTest() {
             "Expected follow-up failure message, got: $followUpMsg",
             followUpMsg.isNotBlank()
         )
+    }
+
+    @Test
+    fun displayPrefsState_defaultDateFormatMatchesDataStore() = runTest {
+        val state = DisplayPreferencesUiState()
+        val dataStoreDefault = withContext(Dispatchers.IO) {
+            appSettingsDataStore.dateFormatFlow.first()
+        }
+        assertEquals("EEE, dd MMM yyyy", state.dateFormat)
+        assertEquals(dataStoreDefault, state.dateFormat)
+    }
+
+    @Test
+    fun resetAllDataToDefaults_resetsMilestonesAndLastCatchUpButKeepsOnboarding() = runTest {
+        withContext(Dispatchers.IO) {
+            appConfigDataStore.setOnboardingCompleted(true)
+            appConfigDataStore.setLastCatchUpTimestamp(1_700_000_000_000L)
+            appConfigDataStore.updateStreak(
+                currentStreak = 7,
+                longestStreak = 14,
+                date = "2026-12-30",
+                timestamp = 1_700_000_000_000L
+            )
+            appConfigDataStore.unlockBadge("FIRST_TX")
+            appConfigDataStore.markBadgeCelebrated("FIRST_TX")
+        }
+
+        viewModel.resetAllDataToDefaults()
+
+        withContext(Dispatchers.IO) {
+            withTimeout(5_000L) {
+                assertFalse(viewModel.isDbMaintenanceBusy.first { !it })
+            }
+        }
+        val msg = viewModel.userMessage.first()
+        assertTrue(
+            "Expected reset confirmation, got: $msg",
+            msg.contains("reset", ignoreCase = true)
+        )
+
+        withContext(Dispatchers.IO) {
+            assertTrue(appConfigDataStore.isOnboardingCompletedFlow.first())
+            assertEquals(0L, appConfigDataStore.lastCatchUpTimestampFlow.first())
+            assertEquals(0, appConfigDataStore.currentStreakDaysFlow.first())
+            assertEquals(0, appConfigDataStore.longestStreakDaysFlow.first())
+            assertTrue(appConfigDataStore.unlockedBadgesFlow.first().isEmpty())
+            assertTrue(appConfigDataStore.celebratedBadgesFlow.first().isEmpty())
+        }
+    }
+
+    @Test
+    fun resetAllDataToDefaults_withoutConfigDataStore_stillResetsDatabase() = runTest {
+        val vmWithoutConfig = SettingsViewModel(
+            appSettingsDataStore = appSettingsDataStore,
+            database = db,
+            accountRepository = accountRepository,
+            envelopeRepository = envelopeRepository,
+            appConfigDataStore = null
+        )
+        try {
+            vmWithoutConfig.resetAllDataToDefaults()
+            withContext(Dispatchers.IO) {
+                withTimeout(5_000L) {
+                    assertFalse(vmWithoutConfig.isDbMaintenanceBusy.first { !it })
+                }
+            }
+            val msg = vmWithoutConfig.userMessage.first()
+            assertTrue(
+                "Expected reset confirmation, got: $msg",
+                msg.contains("reset", ignoreCase = true)
+            )
+        } finally {
+            vmWithoutConfig.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun restoreAccount_doubleTap_isGuardedByKeyedFlightGuard() = runTest {
+        val account = AccountEntity(
+            id = 42L,
+            name = "Archived Wallet",
+            type = AccountType.ASSET,
+            subType = AccountSubType.CASH,
+            isActive = false
+        )
+        accountDao.insertAccount(account)
+
+        viewModel.restoreAccount(account)
+        viewModel.restoreAccount(account)
+
+        val msg = withContext(Dispatchers.IO) {
+            withTimeout(5_000L) { viewModel.userMessage.first() }
+        }
+        assertTrue(msg.contains("Archived Wallet"))
+        val secondMsg = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(250L) { viewModel.userMessage.first() }
+        }
+        assertNull("Second rapid tap should be dropped by KeyedFlightGuard", secondMsg)
+    }
+
+    @Test
+    fun restoreEnvelope_and_deleteArchivedEnvelope_doubleTap_areGuarded() = runTest {
+        val envelope = EnvelopeEntity(
+            id = 99L,
+            name = "Old Vacation",
+            isArchived = true
+        )
+        envelopeDao.insertEnvelope(envelope)
+
+        viewModel.restoreEnvelope(envelope)
+        viewModel.restoreEnvelope(envelope)
+
+        val restoreMsg = withContext(Dispatchers.IO) {
+            withTimeout(5_000L) { viewModel.userMessage.first() }
+        }
+        assertTrue(restoreMsg.contains("Old Vacation"))
+        val secondRestore = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(250L) { viewModel.userMessage.first() }
+        }
+        assertNull("Second rapid restoreEnvelope should be dropped", secondRestore)
+
+        // Delete active (unarchived) envelope reports guarded message once
+        viewModel.deleteArchivedEnvelope(envelope)
+        viewModel.deleteArchivedEnvelope(envelope)
+
+        val deleteMsg = withContext(Dispatchers.IO) {
+            withTimeout(5_000L) { viewModel.userMessage.first() }
+        }
+        assertTrue(
+            "Unexpected delete message: $deleteMsg",
+            deleteMsg.contains("archived", ignoreCase = true) ||
+                    deleteMsg.contains("deleted", ignoreCase = true)
+        )
+        val secondDelete = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(250L) { viewModel.userMessage.first() }
+        }
+        assertNull("Second rapid deleteArchivedEnvelope should be dropped", secondDelete)
     }
 }

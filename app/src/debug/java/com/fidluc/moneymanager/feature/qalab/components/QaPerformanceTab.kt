@@ -42,6 +42,7 @@ import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.SettingsGroup
 import com.fidluc.moneymanager.core.ui.components.SettingsSwitchItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.qalab.FrameMetricsSnapshot
 import com.fidluc.moneymanager.feature.qalab.PerfBudgetStatus
 import com.fidluc.moneymanager.feature.qalab.QaFrameMonitor
@@ -271,7 +272,11 @@ internal fun QaPerformanceTab(
             }
         }
 
-        items(queryBenchmarks, key = { "qb_${it.name}" }) { item ->
+        items(
+            items = queryBenchmarks,
+            key = { "qb_${it.name}" },
+            contentType = { "qa_query_benchmark" }
+        ) { item ->
             QueryBenchmarkCard(item = item)
         }
 
@@ -325,23 +330,17 @@ private fun QueryBenchmarkCard(item: QueryBenchmarkResult) {
                         .weight(1f)
                         .padding(end = 8.dp)
                 )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = statusColor.copy(alpha = 0.14f)
-                ) {
-                    Text(
-                        text = if (item.elapsedMs < 0) "ERR" else String.format(
-                            Locale.US,
-                            "%.2f ms",
-                            item.elapsedMs
-                        ),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
+                QaStatusBadge(
+                    text = if (item.elapsedMs < 0) "ERR" else "${
+                        formatFixed(
+                            item.elapsedMs,
+                            2
+                        )
+                    } ms",
+                    color = statusColor,
+                    fontSize = 11.sp,
+                    horizontalPadding = 8.dp
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

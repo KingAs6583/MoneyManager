@@ -43,7 +43,8 @@ fun NavGraphBuilder.settingsNavGraph(
                 biometricAuthManager = app.biometricAuthManager,
                 achievementEngine = app.achievementEngine,
                 accountRepository = app.accountRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                appConfigDataStore = app.appConfigDataStore
             )
         )
         SettingsScreen(
@@ -79,7 +80,9 @@ fun NavGraphBuilder.settingsNavGraph(
                 navController.navigate(AppRoutes.AchievementsRoute)
             },
             onNavigateToTestSettings = {
-                navController.navigate(AppRoutes.TestSettingsRoute)
+                if (BuildConfig.DEBUG) {
+                    navController.navigate(AppRoutes.TestSettingsRoute)
+                }
             },
             onNavigateToHelpGlossary = {
                 navController.navigate(AppRoutes.HelpGlossaryRoute)
@@ -221,7 +224,8 @@ fun NavGraphBuilder.settingsNavGraph(
                 biometricAuthManager = app.biometricAuthManager,
                 achievementEngine = app.achievementEngine,
                 accountRepository = app.accountRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                appConfigDataStore = app.appConfigDataStore
             )
         )
         ArchivedItemsScreen(

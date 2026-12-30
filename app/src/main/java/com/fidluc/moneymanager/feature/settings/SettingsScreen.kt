@@ -1,6 +1,8 @@
 package com.fidluc.moneymanager.feature.settings
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -73,6 +75,7 @@ import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
+import com.fidluc.moneymanager.core.utils.PermissionManager
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
@@ -124,9 +127,9 @@ fun SettingsScreen(
     val finColors = MaterialTheme.financialColors
     val fiscalYearContext = LocalFiscalYearContext.current
 
-    var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
-    var showResetConfirmDialog by remember { mutableStateOf(false) }
-    var showResetKeepAccountsSheet by remember { mutableStateOf(false) }
+    var activeSheet by rememberSaveable { mutableStateOf<SettingsSheetType?>(null) }
+    var showResetConfirmDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetKeepAccountsSheet by rememberSaveable { mutableStateOf(false) }
     var showCloseFySheet by rememberSaveable { mutableStateOf(false) }
     var pendingFyPruneAfterExport by rememberSaveable { mutableStateOf(false) }
 
@@ -153,6 +156,20 @@ fun SettingsScreen(
                 exportUri = uri,
                 pruneAfterExport = pendingFyPruneAfterExport
             )
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.toggleNotifications(true)
+        } else {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    "Notification permission denied. Enable it in App Info to receive tax reminders."
+                )
+            }
         }
     }
 
@@ -319,7 +336,9 @@ fun SettingsScreen(
                                     Intent.ACTION_VIEW,
                                     "https://kingas6583-solutions.blogspot.com/p/privacy-policy.html".toUri()
                                 )
-                                context.startActivity(intent)
+                                launchWithAutoLockSuppression(context) {
+                                    context.startActivity(intent)
+                                }
                             } catch (_: Exception) {
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(
@@ -490,7 +509,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Tier 5: System, Motivation & About
+            // Tier 7: System, Motivation & About
             item(key = "tier_5_system") {
                 SettingsGroup(title = "System & Motivation") {
                     SettingsNavigationItem(
@@ -503,13 +522,24 @@ fun SettingsScreen(
                     SettingsSwitchItem(
                         title = "Notifications & Reminders",
                         subtitle = if (systemPrefs.isNotificationsEnabled) {
-                            "Bill due and recurring schedule reminders enabled"
+                            "Advance tax deadline reminders enabled"
                         } else {
                             "Notifications silenced"
                         },
                         checked = systemPrefs.isNotificationsEnabled,
                         icon = Icons.Default.Notifications,
-                        onCheckedChange = { viewModel.toggleNotifications(it) }
+                        onCheckedChange = { enabled ->
+                            if (enabled &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !PermissionManager.hasNotificationPermission(context)
+                            ) {
+                                notificationPermissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            } else {
+                                viewModel.toggleNotifications(enabled)
+                            }
+                        }
                     )
 
                     SettingsSwitchItem(

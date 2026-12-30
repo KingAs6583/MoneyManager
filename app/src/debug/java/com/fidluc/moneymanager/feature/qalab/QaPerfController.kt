@@ -1,13 +1,12 @@
 package com.fidluc.moneymanager.feature.qalab
 
 import android.content.Context
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import java.util.Locale
 
 /**
  * Focused controller for QA query timings, EXPLAIN QUERY PLAN, storage/heap snapshots, and StrictMode.
@@ -17,7 +16,7 @@ internal class QaPerfController(
     private val appContext: Context?,
     private val scope: CoroutineScope,
     private val isBusy: MutableStateFlow<Boolean>,
-    private val statusMessage: MutableStateFlow<String?>
+    private val emitStatus: (String) -> Unit
 ) {
     private val _queryBenchmarks = MutableStateFlow<List<QueryBenchmarkResult>>(emptyList())
     val queryBenchmarksState: StateFlow<List<QueryBenchmarkResult>> = _queryBenchmarks.asStateFlow()
@@ -40,51 +39,42 @@ internal class QaPerfController(
     }
 
     fun refreshStorageMemorySnapshot(triggerGc: Boolean = false) {
-        scope.launch {
-            try {
-                val snap = refreshStorageMemoryNow(triggerGc = triggerGc)
-                if (triggerGc) {
-                    val freed = snap.gcFreedMb ?: 0.0
-                    statusMessage.value = String.format(
-                        Locale.US,
-                        "GC hint complete: Heap %.1f / %.1f MB (freed ~%.1f MB)",
-                        snap.heapUsedMb,
-                        snap.heapMaxMb,
-                        freed
-                    )
-                }
-            } catch (e: Exception) {
-                statusMessage.value = "Snapshot failed: ${e.message}"
+        runQaAction(scope, emitStatus, "Snapshot failed") {
+            val snap = refreshStorageMemoryNow(triggerGc = triggerGc)
+            if (triggerGc) {
+                val freed = snap.gcFreedMb ?: 0.0
+                emitStatus(
+                    "GC hint complete: Heap ${formatFixed(snap.heapUsedMb, 1)} / " +
+                            "${formatFixed(snap.heapMaxMb, 1)} MB (freed ~${
+                                formatFixed(
+                                    freed,
+                                    1
+                                )
+                            } MB)"
+                )
             }
         }
     }
 
     fun runQueryBenchmarks() {
-        if (isBusy.value) return
-        scope.launch {
-            isBusy.value = true
-            try {
-                val results = QaPerformanceProfiler.runBenchmarksAndPlans(database)
-                _queryBenchmarks.value = results
-                val scans = results.count { it.hasFullTableScan }
-                val slow = results.count { it.budgetStatus == PerfBudgetStatus.SLOW }
-                statusMessage.value =
-                    "Benchmarked ${results.size} queries ($scans full scans, $slow >50ms)"
-            } catch (e: Exception) {
-                statusMessage.value = "Benchmark error: ${e.message}"
-            } finally {
-                isBusy.value = false
-            }
+        runQaBusyAction(scope, isBusy, emitStatus, "Benchmark error") {
+            val results = QaPerformanceProfiler.runBenchmarksAndPlans(database)
+            _queryBenchmarks.value = results
+            val scans = results.count { it.hasFullTableScan }
+            val slow = results.count { it.budgetStatus == PerfBudgetStatus.SLOW }
+            emitStatus("Benchmarked ${results.size} queries ($scans full scans, $slow >50ms)")
         }
     }
 
     fun toggleStrictMode(enabled: Boolean) {
         QaStrictModeController.setEnabled(enabled)
         _isStrictModeEnabled.value = enabled
-        statusMessage.value = if (enabled) {
-            "Main-thread StrictMode enabled (penaltyLog)"
-        } else {
-            "StrictMode reset to LAX"
-        }
+        emitStatus(
+            if (enabled) {
+                "Main-thread StrictMode enabled (penaltyLog)"
+            } else {
+                "StrictMode reset to LAX"
+            }
+        )
     }
 }

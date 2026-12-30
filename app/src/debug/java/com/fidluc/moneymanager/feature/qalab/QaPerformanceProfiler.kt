@@ -3,6 +3,9 @@ package com.fidluc.moneymanager.feature.qalab
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -16,7 +19,7 @@ data class QueryBenchmarkResult(
     val elapsedMs: Double,
     val rowCount: Int,
     val budgetStatus: PerfBudgetStatus,
-    val planSteps: List<String>,
+    val planSteps: ImmutableList<String>,
     val hasFullTableScan: Boolean
 )
 
@@ -61,7 +64,7 @@ internal object QaPerformanceProfiler {
                     SELECT a.id, COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END), 0.0)
                     FROM accounts a
                     LEFT JOIN ledger_entries l ON a.id = l.account_id
-                    LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0
+                    LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
                     WHERE a.is_active = 1
                     GROUP BY a.id
                 """.trimIndent()
@@ -83,7 +86,7 @@ internal object QaPerformanceProfiler {
                     FROM accounts a
                     INNER JOIN ledger_entries l ON a.id = l.account_id
                     INNER JOIN journal_entries j ON l.journal_id = j.id
-                    WHERE a.type = 'EXPENSE' AND j.is_voided = 0 AND j.timestamp BETWEEN ? AND ?
+                    WHERE a.type = 'EXPENSE' AND j.is_voided = 0 AND j.reversal_of_id IS NULL AND j.timestamp BETWEEN ? AND ?
                     GROUP BY a.id
                     HAVING ABS(total_amount) > 0.0001
                     ORDER BY total_amount DESC
@@ -98,7 +101,7 @@ internal object QaPerformanceProfiler {
                     FROM ledger_entries l
                     INNER JOIN journal_entries j ON l.journal_id = j.id
                     INNER JOIN accounts a ON l.account_id = a.id
-                    WHERE a.type = 'EXPENSE' AND j.is_voided = 0 AND j.timestamp BETWEEN ? AND ?
+                    WHERE a.type = 'EXPENSE' AND j.is_voided = 0 AND j.reversal_of_id IS NULL AND j.timestamp BETWEEN ? AND ?
                     GROUP BY ym
                     HAVING ABS(total) > 0.0001
                 """.trimIndent(),
@@ -176,7 +179,7 @@ internal object QaPerformanceProfiler {
                         elapsedMs = elapsedMs,
                         rowCount = rowCount,
                         budgetStatus = classifyBudget(elapsedMs),
-                        planSteps = planSteps,
+                        planSteps = planSteps.toImmutableList(),
                         hasFullTableScan = detectFullTableScan(planSteps)
                     )
                 } catch (e: Exception) {
@@ -185,7 +188,7 @@ internal object QaPerformanceProfiler {
                         elapsedMs = -1.0,
                         rowCount = 0,
                         budgetStatus = PerfBudgetStatus.SLOW,
-                        planSteps = listOf("ERROR: ${e.message ?: e::class.java.simpleName}"),
+                        planSteps = persistentListOf("ERROR: ${e.message ?: e::class.java.simpleName}"),
                         hasFullTableScan = false
                     )
                 }

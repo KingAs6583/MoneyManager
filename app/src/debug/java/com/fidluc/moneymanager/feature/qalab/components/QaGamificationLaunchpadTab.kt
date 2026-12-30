@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -197,7 +198,13 @@ internal fun QaGamificationLaunchpadTab(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Unlock All", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Unlock All",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         OutlinedButton(
                             onClick = {
@@ -205,7 +212,12 @@ internal fun QaGamificationLaunchpadTab(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Reset Badges", fontSize = 12.sp)
+                            Text(
+                                text = "Reset Badges",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -310,8 +322,8 @@ internal fun QaGamificationLaunchpadTab(
                     onClick = onNavigateToTaxTemplateEditor
                 )
                 SettingsNavigationItem(
-                    title = "Create Account / Debt / Asset",
-                    subtitle = "Quick-launch Account, Debt/Loan, or Capital Asset forms",
+                    title = "Create Account",
+                    subtitle = "Open the new Account creation form",
                     icon = Icons.Default.Add,
                     onClick = onNavigateToCreateAccount
                 )

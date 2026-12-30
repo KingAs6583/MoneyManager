@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.qalab
 
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -25,6 +27,30 @@ internal object QaCapitalSeedHelper {
     const val QA_PREFIX = "QA-CAP:"
     const val QA_REF_PREFIX = "QA-CAP-"
     const val QA_SYMBOL = "QAINFY"
+
+    /**
+     * Checks all foreign-key and logical references to `accounts(id)` before deleting a QA account.
+     */
+    internal fun isAccountReferenced(db: SupportSQLiteDatabase, accId: Long): Boolean =
+        db.query(
+            """
+            SELECT 1 FROM ledger_entries WHERE account_id = ?
+            UNION ALL SELECT 1 FROM asset_holdings WHERE account_id = ?
+            UNION ALL SELECT 1 FROM debt_loans WHERE account_id = ?
+            UNION ALL SELECT 1 FROM staged_transactions WHERE target_account_id = ? OR suggested_category_id = ?
+            UNION ALL SELECT 1 FROM recurring_transactions WHERE from_account_id = ? OR to_account_id = ?
+            UNION ALL SELECT 1 FROM accounts WHERE parent_id = ?
+            UNION ALL SELECT 1 FROM investment_positions WHERE account_id = ? OR payout_bank_account_id = ?
+            UNION ALL SELECT 1 FROM investment_trades WHERE account_id = ?
+            UNION ALL SELECT 1 FROM transaction_bookmarks WHERE from_account_id = ? OR to_account_id = ? OR tax_account_id = ?
+            UNION ALL SELECT 1 FROM envelope_rules WHERE income_category_id = ?
+            UNION ALL SELECT 1 FROM account_fiscal_snapshots WHERE account_id = ?
+            UNION ALL SELECT 1 FROM envelopes WHERE linked_account_id = ?
+            UNION ALL SELECT 1 FROM merchant_rules WHERE category_id = ?
+            LIMIT 1
+            """.trimIndent(),
+            Array(18) { accId }
+        ).use { it.moveToFirst() }
 
     suspend fun seedSampleCapitalData(
         accountRepository: AccountRepository,
@@ -168,11 +194,7 @@ internal object QaCapitalSeedHelper {
                             while (c.moveToNext()) qaAccIds.add(c.getLong(0))
                         }
                         for (accId in qaAccIds) {
-                            val hasLegs = db.query(
-                                "SELECT 1 FROM ledger_entries WHERE account_id = ? LIMIT 1",
-                                arrayOf(accId)
-                            ).use { it.moveToFirst() }
-                            if (!hasLegs) {
+                            if (!isAccountReferenced(db, accId)) {
                                 db.execSQL("DELETE FROM accounts WHERE id = ?", arrayOf(accId))
                             }
                         }
@@ -218,9 +240,11 @@ internal object QaCapitalSeedHelper {
             )
         var postedCount = 0
         for (asset in qaAssets) {
-            val monthlyDeprec = if (asset.usefulLifeMonths > 0) {
-                (asset.purchaseCost - asset.salvageValue) / asset.usefulLifeMonths
-            } else 1000.0
+            val monthlyDeprec = FinancialMathUtils.roundFiat(
+                if (asset.usefulLifeMonths > 0) {
+                    (asset.purchaseCost - asset.salvageValue) / asset.usefulLifeMonths
+                } else 1000.0
+            )
             if (monthlyDeprec > 0.0) {
                 transactionRepository.recordExpense(
                     amount = monthlyDeprec,

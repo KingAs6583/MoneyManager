@@ -10,7 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -22,7 +21,7 @@ internal class QaDatabaseController(
     private val appContext: Context?,
     private val scope: CoroutineScope,
     private val isBusy: MutableStateFlow<Boolean>,
-    private val statusMessage: MutableStateFlow<String?>,
+    private val emitStatus: (String) -> Unit,
     private val onStorageChanged: suspend () -> Unit
 ) {
     private val _stats = MutableStateFlow(DatabaseStats())
@@ -35,13 +34,9 @@ internal class QaDatabaseController(
     val auditResultsListState: StateFlow<List<QaAuditResult>> = _auditResultsList.asStateFlow()
 
     fun refreshStats() {
-        scope.launch {
-            try {
-                _stats.value = database.getDatabaseStats()
-                onStorageChanged()
-            } catch (e: Exception) {
-                statusMessage.value = "Stats refresh failed: ${e.message}"
-            }
+        runQaAction(scope, emitStatus, "Stats refresh failed") {
+            _stats.value = database.getDatabaseStats()
+            onStorageChanged()
         }
     }
 
@@ -50,126 +45,79 @@ internal class QaDatabaseController(
     }
 
     fun seedFullDemoData() {
-        if (isBusy.value) return
-        scope.launch(Dispatchers.IO) {
-            isBusy.value = true
-            try {
-                database.seedDemoData()
-                achievementEngine.syncMilestonesSilently()
-                _stats.value = database.getDatabaseStats()
-                onStorageChanged()
-                statusMessage.value =
-                    "Demo ledger seeded successfully (all 21 Room entities covered)"
-            } catch (e: Exception) {
-                statusMessage.value = "Seeding failed: ${e.message}"
-            } finally {
-                isBusy.value = false
-            }
+        runQaBusyAction(scope, isBusy, emitStatus, "Seeding failed", Dispatchers.IO) {
+            database.seedDemoData()
+            achievementEngine.syncMilestonesSilently()
+            _stats.value = database.getDatabaseStats()
+            onStorageChanged()
+            emitStatus("Demo ledger seeded successfully (all 21 Room entities covered)")
         }
     }
 
     fun seedStressTestData(count: Int = 10_000) {
-        if (isBusy.value) return
-        scope.launch(Dispatchers.IO) {
-            isBusy.value = true
-            try {
-                val dbFile = appContext?.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
-                val walFile = dbFile?.let { File("${it.path}-wal") }
-                val sizeBefore = (dbFile?.length() ?: 0L) + (walFile?.length() ?: 0L)
+        runQaBusyAction(scope, isBusy, emitStatus, "Stress seeding error", Dispatchers.IO) {
+            val dbFile = appContext?.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
+            val walFile = dbFile?.let { File("${it.path}-wal") }
+            val sizeBefore = (dbFile?.length() ?: 0L) + (walFile?.length() ?: 0L)
 
-                val result = MoneyManagerDatabase.withMaintenanceMutex {
-                    val db = database.openHelper.writableDatabase
-                    val r = StressDataSeeder.seedStressData(db, journalCount = count)
-                    database.invalidationTracker.refreshVersionsAsync()
-                    r
-                }
-
-                val sizeAfter = (dbFile?.length() ?: 0L) + (walFile?.length() ?: 0L)
-                val deltaText =
-                    QaPerformanceProfiler.formatBytes((sizeAfter - sizeBefore).coerceAtLeast(0L))
-                _stats.value = database.getDatabaseStats()
-                onStorageChanged()
-                statusMessage.value =
-                    "Seeded ${result.journalsInserted} txns (${result.legsInserted} legs, ${result.stagedInserted} staged) in ${result.elapsedMs}ms (+$deltaText)"
-            } catch (e: Exception) {
-                statusMessage.value = "Stress seeding error: ${e.message}"
-            } finally {
-                isBusy.value = false
+            val result = MoneyManagerDatabase.withMaintenanceMutex {
+                val db = database.openHelper.writableDatabase
+                val r = StressDataSeeder.seedStressData(db, journalCount = count)
+                database.invalidationTracker.refreshVersionsAsync()
+                r
             }
+
+            val sizeAfter = (dbFile?.length() ?: 0L) + (walFile?.length() ?: 0L)
+            val deltaText =
+                QaPerformanceProfiler.formatBytes((sizeAfter - sizeBefore).coerceAtLeast(0L))
+            _stats.value = database.getDatabaseStats()
+            onStorageChanged()
+            emitStatus(
+                "Seeded ${result.journalsInserted} txns (${result.legsInserted} legs, ${result.stagedInserted} staged) in ${result.elapsedMs}ms (+$deltaText)"
+            )
         }
     }
 
     fun seedRegressionFixtures() {
-        if (isBusy.value) return
-        scope.launch {
-            isBusy.value = true
-            try {
-                val summary = QaRegressionFixtures.seedAllRegressionFixtures(database)
-                _stats.value = database.getDatabaseStats()
-                onStorageChanged()
-                statusMessage.value = summary.message
-            } catch (e: Exception) {
-                statusMessage.value = "Fixture seed failed: ${e.message}"
-            } finally {
-                isBusy.value = false
-            }
+        runQaBusyAction(scope, isBusy, emitStatus, "Fixture seed failed") {
+            val summary = QaRegressionFixtures.seedAllRegressionFixtures(database)
+            _stats.value = database.getDatabaseStats()
+            onStorageChanged()
+            emitStatus(summary.message)
         }
     }
 
     fun clearRegressionFixtures() {
-        if (isBusy.value) return
-        scope.launch {
-            isBusy.value = true
-            try {
-                val summary = QaRegressionFixtures.clearRegressionFixtures(database)
-                _stats.value = database.getDatabaseStats()
-                onStorageChanged()
-                statusMessage.value = summary.message
-            } catch (e: Exception) {
-                statusMessage.value = "Fixture cleanup failed: ${e.message}"
-            } finally {
-                isBusy.value = false
-            }
+        runQaBusyAction(scope, isBusy, emitStatus, "Fixture cleanup failed") {
+            val summary = QaRegressionFixtures.clearRegressionFixtures(database)
+            _stats.value = database.getDatabaseStats()
+            onStorageChanged()
+            emitStatus(summary.message)
         }
     }
 
     fun resetToCleanDefaults() {
-        if (isBusy.value) return
-        scope.launch(Dispatchers.IO) {
-            isBusy.value = true
-            try {
-                database.resetToProductionDefaults()
-                _stats.value = database.getDatabaseStats()
-                _auditResultsList.value = emptyList()
-                _auditResult.value = null
-                onStorageChanged()
-                statusMessage.value =
-                    "Database wiped & reset to clean production defaults (0 transactions)"
-            } catch (e: Exception) {
-                statusMessage.value = "Reset failed: ${e.message}"
-            } finally {
-                isBusy.value = false
-            }
+        runQaBusyAction(scope, isBusy, emitStatus, "Reset failed", Dispatchers.IO) {
+            database.resetToProductionDefaults()
+            _stats.value = database.getDatabaseStats()
+            _auditResultsList.value = emptyList()
+            _auditResult.value = null
+            onStorageChanged()
+            emitStatus("Database wiped & reset to clean production defaults (0 transactions)")
         }
     }
 
     fun optimizeDatabase() {
-        if (isBusy.value) return
-        scope.launch {
-            isBusy.value = true
-            try {
-                val result = database.optimizeDatabase()
-                onStorageChanged()
-                statusMessage.value = if (result.isSuccess) {
+        runQaBusyAction(scope, isBusy, emitStatus, "Optimization error") {
+            val result = database.optimizeDatabase()
+            onStorageChanged()
+            emitStatus(
+                if (result.isSuccess) {
                     "Database compacted (VACUUM + WAL Checkpoint)"
                 } else {
-                    "Optimization failed"
+                    "Optimization failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
                 }
-            } catch (e: Exception) {
-                statusMessage.value = "Optimization error: ${e.message}"
-            } finally {
-                isBusy.value = false
-            }
+            )
         }
     }
 
@@ -184,46 +132,30 @@ internal class QaDatabaseController(
         runAudit { QaIntegrityAuditor.runBadDebtAndFyArchiveAudit(database) }
 
     fun runAllAudits() {
-        if (isBusy.value) return
-        scope.launch {
-            isBusy.value = true
-            try {
-                val results = QaIntegrityAuditor.runAllAudits(database)
-                _auditResultsList.value = results
-                val passed = results.count { it.passed }
-                _auditResult.value = QaAuditResult(
-                    title = "Full Integrity Suite ($passed/${results.size} passed)",
-                    passed = passed == results.size,
-                    summary = if (passed == results.size) {
-                        "PASS: All ${results.size} audits passed."
-                    } else {
-                        "FAIL: ${results.size - passed} audit(s) reported issues. See cards below."
-                    },
-                    durationMs = results.sumOf { it.durationMs }
-                )
-                statusMessage.value = "Integrity suite finished: $passed/${results.size} passed"
-            } catch (e: Exception) {
-                statusMessage.value = "Audit suite error: ${e.message}"
-            } finally {
-                isBusy.value = false
-            }
+        runQaBusyAction(scope, isBusy, emitStatus, "Audit suite error") {
+            val results = QaIntegrityAuditor.runAllAudits(database)
+            _auditResultsList.value = results
+            val passed = results.count { it.passed }
+            _auditResult.value = QaAuditResult(
+                title = "Full Integrity Suite ($passed/${results.size} passed)",
+                passed = passed == results.size,
+                summary = if (passed == results.size) {
+                    "PASS: All ${results.size} audits passed."
+                } else {
+                    "FAIL: ${results.size - passed} audit(s) reported issues. See cards below."
+                },
+                durationMs = results.sumOf { it.durationMs }
+            )
+            emitStatus("Integrity suite finished: $passed/${results.size} passed")
         }
     }
 
     private fun runAudit(block: suspend () -> QaAuditResult) {
-        if (isBusy.value) return
-        scope.launch {
-            isBusy.value = true
-            try {
-                val result = block()
-                _auditResult.value = result
-                _auditResultsList.value = listOf(result)
-                statusMessage.value = result.summary
-            } catch (e: Exception) {
-                statusMessage.value = "Audit error: ${e.message}"
-            } finally {
-                isBusy.value = false
-            }
+        runQaBusyAction(scope, isBusy, emitStatus, "Audit error") {
+            val result = block()
+            _auditResult.value = result
+            _auditResultsList.value = listOf(result)
+            emitStatus(result.summary)
         }
     }
 }

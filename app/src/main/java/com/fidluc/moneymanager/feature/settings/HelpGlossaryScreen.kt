@@ -43,6 +43,7 @@ import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.help.HelpCategory
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,6 +55,7 @@ fun HelpGlossaryScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<HelpCategory?>(null) }
     var activeTopic by remember { mutableStateOf<HelpTopic?>(null) }
+    val formatter = LocalFinancialPrivacyFormatter.current
 
     val filteredTopics = remember(searchQuery, selectedCategory) {
         fun normalizeDashes(value: String): String =
@@ -129,7 +131,13 @@ fun HelpGlossaryScreen(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text("All") }
+                        label = {
+                            Text(
+                                text = "All",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
                 items(
@@ -142,7 +150,13 @@ fun HelpGlossaryScreen(
                         onClick = {
                             selectedCategory = if (selectedCategory == category) null else category
                         },
-                        label = { Text(category.label) }
+                        label = {
+                            Text(
+                                text = category.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
             }
@@ -206,7 +220,7 @@ fun HelpGlossaryScreen(
                                         text = topic.summary,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
+                                        maxLines = formatter.subtitleMaxLines,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }

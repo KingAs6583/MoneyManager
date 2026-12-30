@@ -61,7 +61,6 @@ fun CapitalTestLabScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
-    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -71,10 +70,9 @@ fun CapitalTestLabScreen(
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(statusMessage) {
-        statusMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.statusMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearStatusMessage()
         }
     }
 

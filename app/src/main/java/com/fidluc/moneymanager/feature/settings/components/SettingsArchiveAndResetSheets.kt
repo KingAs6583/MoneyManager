@@ -83,7 +83,7 @@ fun CloseFiscalYearSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var pruneAfterExport by rememberSaveable { mutableStateOf(true) }
+    var pruneAfterExport by rememberSaveable { mutableStateOf(false) }
 
     MoneyManagerModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
         Column(

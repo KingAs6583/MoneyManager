@@ -61,10 +61,10 @@ class CapitalTestLabViewModelTest : BaseDatabaseTest() {
     fun seedAndClearQaCapitalData_managesSampleRecordsSafely() = runTest {
         viewModel.seedSampleCapitalData()
 
-        val seedStatus = viewModel.statusMessage.first { !it.isNullOrBlank() }
+        val seedStatus = viewModel.statusMessage.first { it.isNotBlank() }
         assertTrue(
             "Expected seeded confirmation but was: $seedStatus",
-            seedStatus?.startsWith("Seeded") == true
+            seedStatus.startsWith("Seeded")
         )
 
         val assets = assetRepository.observeActiveAssets().first()
@@ -72,8 +72,8 @@ class CapitalTestLabViewModelTest : BaseDatabaseTest() {
 
         viewModel.clearQaCapitalData()
 
-        val clearStatus = viewModel.statusMessage.first { it?.startsWith("Cleared") == true }
-        assertTrue(clearStatus?.isNotBlank() == true)
+        val clearStatus = viewModel.statusMessage.first { it.startsWith("Cleared") }
+        assertTrue(clearStatus.isNotBlank())
 
         val clearedAssets = assetRepository.observeActiveAssets().first()
         assertTrue(clearedAssets.none { it.assetName.startsWith("QA-CAP:") })
