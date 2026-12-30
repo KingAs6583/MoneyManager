@@ -1,6 +1,8 @@
 package com.fidluc.moneymanager.core.utils
 
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.round
 
@@ -9,6 +11,31 @@ import kotlin.math.round
  * Enforces zero-drift rounding and financial percentage arithmetic.
  */
 object FinancialMathUtils {
+
+    private data class LocaleSeparators(
+        val locale: Locale,
+        val groupingSep: Char,
+        val decimalSep: Char
+    )
+
+    @Volatile
+    private var cachedSeparators: LocaleSeparators? = null
+
+    private fun currentLocaleSeparators(): LocaleSeparators {
+        val locale = Locale.getDefault(Locale.Category.FORMAT)
+        val cached = cachedSeparators
+        if (cached != null && cached.locale == locale) {
+            return cached
+        }
+        val symbols = DecimalFormatSymbols.getInstance(locale)
+        val resolved = LocaleSeparators(
+            locale = locale,
+            groupingSep = symbols.groupingSeparator,
+            decimalSep = symbols.decimalSeparator
+        )
+        cachedSeparators = resolved
+        return resolved
+    }
 
     /**
      * Standard round-half-up utility to prevent IEEE 754 floating-point precision drifts.
@@ -52,8 +79,22 @@ object FinancialMathUtils {
     fun parseDecimalInput(input: String): Double? {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return null
+        val hasComma = ',' in trimmed
+        val hasDot = '.' in trimmed
         val cleaned = when {
-            ',' in trimmed && '.' in trimmed -> trimmed.replace(",", "")
+            hasComma && hasDot -> {
+                val lastComma = trimmed.lastIndexOf(',')
+                val lastDot = trimmed.lastIndexOf('.')
+                if (lastComma > lastDot) {
+                    // European layout: e.g. "1.234,50"
+                    if (trimmed.indexOf(',') != lastComma) return null
+                    trimmed.replace(".", "").replace(',', '.')
+                } else {
+                    // US / Indian layout: e.g. "1,234.50" or "1,00,000.50"
+                    if (trimmed.indexOf('.') != lastDot) return null
+                    trimmed.replace(",", "")
+                }
+            }
             EUROPEAN_DECIMAL_REGEX.matches(trimmed) -> trimmed.replace(',', '.')
             else -> trimmed.replace(",", "")
         }
@@ -93,13 +134,18 @@ object FinancialMathUtils {
      */
     fun formatCurrency(
         amount: Double,
-        scaleSystem: NumberScaleSystem = NumberScaleSystem.INTERNATIONAL
+        scaleSystem: NumberScaleSystem = NumberScaleSystem.INTERNATIONAL,
+        groupingSep: Char? = null,
+        decimalSep: Char? = null
     ): String {
         val rounded = roundTo(amount, 2)
+        val sep = if (groupingSep == null || decimalSep == null) currentLocaleSeparators() else null
         return NumericInputGrouping.formatGroupedAmount(
             amount = rounded,
             scaleSystem = scaleSystem,
-            decimals = 2
+            decimals = 2,
+            groupingSep = groupingSep ?: sep!!.groupingSep,
+            decimalSep = decimalSep ?: sep!!.decimalSep
         )
     }
 

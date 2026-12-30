@@ -7,9 +7,6 @@ import sys
 
 EMOJI_PATTERN = re.compile(r'[\U00010000-\U0010ffff]')
 INLINE_FQN_PATTERN = re.compile(r'(?<!\.)\b(?:androidx\.compose\.|com\.fidluc\.)[A-Za-z0-9_.]+')
-RAW_STRING_PATTERN = re.compile(r'""".*?"""', re.DOTALL)
-STRING_LITERAL_PATTERN = re.compile(r'"(?:\\.|[^"\\])*"')
-BLOCK_COMMENT_PATTERN = re.compile(r'/\*.*?\*/')
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE_ROOT = os.path.join(REPO_ROOT, "app", "src")
 
@@ -26,28 +23,26 @@ def is_ignorable_kt_line(trimmed):
     )
 
 
-def strip_kt_literals_and_inline_comments(line):
-    cleaned = RAW_STRING_PATTERN.sub('""', line)
-    cleaned = STRING_LITERAL_PATTERN.sub('""', cleaned)
-    cleaned = BLOCK_COMMENT_PATTERN.sub('', cleaned)
-    comment_idx = cleaned.find("//")
-    if comment_idx >= 0:
-        cleaned = cleaned[:comment_idx]
-    return cleaned
-
-
-def advance_kt_state(line, in_file_annotation, in_block_comment, in_raw_string):
-    """Return (code_only, in_file_annotation, in_block_comment, in_raw_string)."""
+def advance_kt_state(
+    line,
+    in_file_annotation,
+    in_block_comment,
+    in_raw_string,
+    template_stack=None,
+):
+    """Return (code_only, in_file_annotation, in_block_comment, in_raw_string, template_stack)."""
+    if template_stack is None:
+        template_stack = []
     trimmed = line.strip()
     if in_file_annotation:
         if ")" in trimmed:
             in_file_annotation = False
-        return "", in_file_annotation, in_block_comment, in_raw_string
+        return "", in_file_annotation, in_block_comment, in_raw_string, template_stack
 
-    if not in_block_comment and not in_raw_string and trimmed.startswith("@file:"):
+    if not in_block_comment and not in_raw_string and not template_stack and trimmed.startswith("@file:"):
         if "(" in trimmed and ")" not in trimmed:
             in_file_annotation = True
-        return "", in_file_annotation, in_block_comment, in_raw_string
+        return "", in_file_annotation, in_block_comment, in_raw_string, template_stack
 
     out = []
     i = 0
@@ -57,15 +52,25 @@ def advance_kt_state(line, in_file_annotation, in_block_comment, in_raw_string):
         if in_block_comment:
             end = line.find("*/", i)
             if end < 0:
-                return "".join(out), in_file_annotation, True, in_raw_string
+                return "".join(out), in_file_annotation, True, in_raw_string, template_stack
             i = end + 2
             in_block_comment = False
             continue
         if in_raw_string:
+            tpl = line.find("${", i)
             end = line.find('"""', i)
+            if tpl >= 0 and (end < 0 or tpl < end):
+                in_raw_string = False
+                template_stack.append([1, True])
+                out.append(" ")
+                i = tpl + 2
+                continue
             if end < 0:
-                return "".join(out), in_file_annotation, in_block_comment, True
+                return "".join(out), in_file_annotation, in_block_comment, True, template_stack
+            # Consume the entire contiguous closing quote run (e.g. """value"""").
             i = end + 3
+            while i < n and line[i] == '"':
+                i += 1
             in_raw_string = False
             continue
         if in_string:
@@ -73,11 +78,35 @@ def advance_kt_state(line, in_file_annotation, in_block_comment, in_raw_string):
             if ch == "\\" and i + 1 < n:
                 i += 2
                 continue
+            if ch == "$" and i + 1 < n and line[i + 1] == "{":
+                in_string = False
+                template_stack.append([1, False])
+                out.append(" ")
+                i += 2
+                continue
             if ch == '"':
                 in_string = False
                 out.append('"')
             i += 1
             continue
+        if template_stack:
+            ch = line[i]
+            if ch == "{":
+                template_stack[-1][0] += 1
+                out.append(ch)
+                i += 1
+                continue
+            if ch == "}":
+                template_stack[-1][0] -= 1
+                out.append(" ")
+                i += 1
+                if template_stack[-1][0] == 0:
+                    _, returns_to_raw = template_stack.pop()
+                    if returns_to_raw:
+                        in_raw_string = True
+                    else:
+                        in_string = True
+                continue
         if line.startswith("//", i):
             break
         if line.startswith("/*", i):
@@ -89,6 +118,20 @@ def advance_kt_state(line, in_file_annotation, in_block_comment, in_raw_string):
             out.append('""')
             i += 3
             continue
+        if line[i] == "'":
+            # Skip Kotlin character literals (e.g. '"', '\'', '\u0022') so they don't open strings.
+            out.append("''")
+            i += 1
+            if i < n and line[i] == "\\":
+                if i + 1 < n and line[i + 1] == "u" and i + 5 < n:
+                    i += 6
+                else:
+                    i += 2
+            elif i < n:
+                i += 1
+            if i < n and line[i] == "'":
+                i += 1
+            continue
         if line[i] == '"':
             in_string = True
             out.append('"')
@@ -97,7 +140,7 @@ def advance_kt_state(line, in_file_annotation, in_block_comment, in_raw_string):
         out.append(line[i])
         i += 1
 
-    return "".join(out), in_file_annotation, in_block_comment, in_raw_string
+    return "".join(out), in_file_annotation, in_block_comment, in_raw_string, template_stack
 
 
 def check_file(filepath):
@@ -107,6 +150,7 @@ def check_file(filepath):
     in_file_annotation = False
     in_block_comment = False
     in_raw_string = False
+    template_stack = []
 
     with open(filepath, "r", encoding="utf-8", errors="ignore") as fp:
         for idx, line in enumerate(fp, 1):
@@ -117,8 +161,8 @@ def check_file(filepath):
 
             # Check for inline imports and inline FQNs in Kotlin files
             if filepath.endswith(".kt"):
-                code_only, in_file_annotation, in_block_comment, in_raw_string = advance_kt_state(
-                    line, in_file_annotation, in_block_comment, in_raw_string
+                code_only, in_file_annotation, in_block_comment, in_raw_string, template_stack = advance_kt_state(
+                    line, in_file_annotation, in_block_comment, in_raw_string, template_stack
                 )
                 trimmed_code = code_only.strip()
                 if not trimmed_code:
@@ -148,38 +192,45 @@ def collect_new_inline_fqn_violations():
         errors="ignore",
         check=False,
     )
-    if diff_proc.returncode == 0:
-        current_file = None
-        new_line_no = 0
+    if diff_proc.returncode != 0:
+        raise RuntimeError(
+            f"git diff failed (exit {diff_proc.returncode}): {diff_proc.stderr.strip()}"
+        )
+    added_lines_by_file = {}
+    current_file = None
+    new_line_no = 0
+    for raw_line in diff_proc.stdout.splitlines():
+        if raw_line.startswith("+++ b/"):
+            current_file = raw_line[6:]
+        elif raw_line.startswith("@@ "):
+            m = re.search(r'\+(\d+)', raw_line)
+            new_line_no = int(m.group(1)) if m else 0
+        elif raw_line.startswith("+") and not raw_line.startswith("+++"):
+            if current_file and current_file.endswith(".kt"):
+                added_lines_by_file.setdefault(current_file, set()).add(new_line_no)
+            new_line_no += 1
+
+    # Determine lexer state from the complete file so block comments and raw strings stay accurate.
+    for rel_file, added_set in added_lines_by_file.items():
+        full_path = os.path.join(REPO_ROOT, rel_file)
+        if not os.path.isfile(full_path):
+            continue
         in_file_annotation = False
         in_block_comment = False
         in_raw_string = False
-        for raw_line in diff_proc.stdout.splitlines():
-            if raw_line.startswith("+++ b/"):
-                current_file = raw_line[6:]
-                in_file_annotation = False
-                in_block_comment = False
-                in_raw_string = False
-            elif raw_line.startswith("@@ "):
-                m = re.search(r'\+(\d+)', raw_line)
-                new_line_no = int(m.group(1)) if m else 0
-                in_file_annotation = False
-                in_block_comment = False
-                in_raw_string = False
-            elif raw_line.startswith("+") and not raw_line.startswith("+++"):
-                if current_file and current_file.endswith(".kt"):
-                    content = raw_line[1:]
-                    code_only, in_file_annotation, in_block_comment, in_raw_string = advance_kt_state(
-                        content, in_file_annotation, in_block_comment, in_raw_string
-                    )
-                    trimmed_code = code_only.strip()
-                    if trimmed_code and not is_ignorable_kt_line(trimmed_code):
-                        fqn_match = INLINE_FQN_PATTERN.search(code_only)
-                        if fqn_match:
-                            violations.append(
-                                (current_file, new_line_no, fqn_match.group(0))
-                            )
-                new_line_no += 1
+        template_stack = []
+        with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
+            for idx, line in enumerate(fp, 1):
+                code_only, in_file_annotation, in_block_comment, in_raw_string, template_stack = advance_kt_state(
+                    line, in_file_annotation, in_block_comment, in_raw_string, template_stack
+                )
+                if idx not in added_set:
+                    continue
+                trimmed_code = code_only.strip()
+                if trimmed_code and not is_ignorable_kt_line(trimmed_code):
+                    fqn_match = INLINE_FQN_PATTERN.search(code_only)
+                    if fqn_match:
+                        violations.append((rel_file, idx, fqn_match.group(0)))
 
     # Check untracked new Kotlin files under app/src/
     untracked_proc = subprocess.run(
@@ -191,26 +242,30 @@ def collect_new_inline_fqn_violations():
         errors="ignore",
         check=False,
     )
-    if untracked_proc.returncode == 0:
-        for rel_file in untracked_proc.stdout.splitlines():
-            if not rel_file.endswith(".kt"):
-                continue
-            full_path = os.path.join(REPO_ROOT, rel_file)
-            if not os.path.isfile(full_path):
-                continue
-            in_file_annotation = False
-            in_block_comment = False
-            in_raw_string = False
-            with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-                for idx, line in enumerate(fp, 1):
-                    code_only, in_file_annotation, in_block_comment, in_raw_string = advance_kt_state(
-                        line, in_file_annotation, in_block_comment, in_raw_string
-                    )
-                    trimmed_code = code_only.strip()
-                    if trimmed_code and not is_ignorable_kt_line(trimmed_code):
-                        fqn_match = INLINE_FQN_PATTERN.search(code_only)
-                        if fqn_match:
-                            violations.append((rel_file, idx, fqn_match.group(0)))
+    if untracked_proc.returncode != 0:
+        raise RuntimeError(
+            f"git ls-files failed (exit {untracked_proc.returncode}): {untracked_proc.stderr.strip()}"
+        )
+    for rel_file in untracked_proc.stdout.splitlines():
+        if not rel_file.endswith(".kt"):
+            continue
+        full_path = os.path.join(REPO_ROOT, rel_file)
+        if not os.path.isfile(full_path):
+            continue
+        in_file_annotation = False
+        in_block_comment = False
+        in_raw_string = False
+        template_stack = []
+        with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
+            for idx, line in enumerate(fp, 1):
+                code_only, in_file_annotation, in_block_comment, in_raw_string, template_stack = advance_kt_state(
+                    line, in_file_annotation, in_block_comment, in_raw_string, template_stack
+                )
+                trimmed_code = code_only.strip()
+                if trimmed_code and not is_ignorable_kt_line(trimmed_code):
+                    fqn_match = INLINE_FQN_PATTERN.search(code_only)
+                    if fqn_match:
+                        violations.append((rel_file, idx, fqn_match.group(0)))
 
     return violations
 
@@ -263,8 +318,13 @@ def main():
             if not args.strict_fqn and total_fqn_warnings > 0
             else ""
         )
+        scope_suffix = (
+            ""
+            if args.strict_fqn
+            else " (default scope: uncommitted diff vs HEAD + untracked files)"
+        )
         print(
-            f"PASS: Scanned {total_files} files. ZERO emojis, ZERO inline imports, and ZERO new inline FQNs.{warn_suffix}"
+            f"PASS: Scanned {total_files} files. ZERO emojis, ZERO inline imports, and ZERO new inline FQNs.{scope_suffix}{warn_suffix}"
         )
         sys.exit(0)
     else:

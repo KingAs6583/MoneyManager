@@ -38,8 +38,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +54,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.ObligationAlertData
@@ -69,6 +74,8 @@ import com.fidluc.moneymanager.feature.investments.DebtsTabUiState
 import com.fidluc.moneymanager.feature.investments.UrgentObligationType
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
+import kotlinx.coroutines.delay
+import java.util.Calendar
 import kotlin.math.abs
 
 @Composable
@@ -103,6 +110,30 @@ fun InvestmentsDebtsTab(
     }
     val totalLent = remember(state.lentDebts) {
         state.lentDebts.sumOf { it.currentBalance }
+    }
+    val hasActiveDueDates = remember(state.borrowedDebts, state.lentDebts) {
+        state.borrowedDebts.any { it.dueDate != null && it.status != DebtStatus.SETTLED && it.currentBalance > 0.001 } ||
+                state.lentDebts.any { it.dueDate != null && it.status != DebtStatus.SETTLED && it.currentBalance > 0.001 }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycleOwner, hasActiveDueDates) {
+        if (!hasActiveDueDates) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                nowMillis = now
+                val nextMidnight = Calendar.getInstance().apply {
+                    timeInMillis = now
+                    add(Calendar.DAY_OF_YEAR, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 50)
+                }.timeInMillis
+                delay((nextMidnight - now).coerceAtLeast(1_000L))
+            }
+        }
     }
 
     LazyColumn(
@@ -309,6 +340,7 @@ fun InvestmentsDebtsTab(
                     ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
+                            nowMillis = nowMillis,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
                         )
                     }
@@ -334,6 +366,7 @@ fun InvestmentsDebtsTab(
                     ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
+                            nowMillis = nowMillis,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
                         )
                     }
@@ -360,6 +393,7 @@ fun InvestmentsDebtsTab(
                     ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
+                            nowMillis = nowMillis,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
                         )
                     }
@@ -544,6 +578,7 @@ fun DebtAndLeverageHeroCard(
 @Composable
 private fun PersonalDebtObligationCard(
     debt: DebtLoanSummaryTuple,
+    nowMillis: Long,
     onDrilldown: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -602,12 +637,12 @@ private fun PersonalDebtObligationCard(
                             }
                             if (debt.dueDate != null && !isSettled) {
                                 val dateFormatPattern = LocalDateFormat.current
-                                val now = remember { System.currentTimeMillis() }
-                                val dueStatus = remember(debt.dueDate, dateFormatPattern, now) {
+                                val dueStatus =
+                                    remember(debt.dueDate, dateFormatPattern, nowMillis) {
                                     DateUtils.formatDueDateStatus(
                                         debt.dueDate,
                                         dateFormatPattern,
-                                        now
+                                        nowMillis
                                     )
                                 }
                                 Surface(

@@ -114,9 +114,11 @@ class LoanAmortizationEngineTest {
         )
         assertEquals(0.0, p, 0.0)
         assertEquals(0.0, i, 0.0)
-        // Extreme tenure/rate where (1 + r)^n overflows to Infinity
-        val overflowFallback = LoanAmortizationEngine.calculateMonthlyEmi(12000.0, 10000.0, 1200)
-        assertEquals(10.0, overflowFallback, 0.01)
+        // Extreme tenure/rate where (1 + r)^n overflows: overflow-safe form approaches P * r
+        val overflowEmi = LoanAmortizationEngine.calculateMonthlyEmi(12000.0, 10000.0, 1200)
+        assertEquals(100000.0, overflowEmi, 0.01)
+        val highRateEmi = LoanAmortizationEngine.calculateMonthlyEmi(1_000_000.0, 100.0, 10_000)
+        assertEquals(83333.33, highRateEmi, 0.01)
     }
 
     @Test
@@ -129,6 +131,11 @@ class LoanAmortizationEngineTest {
         assertEquals(null, LoanAmortizationEngine.estimateRemainingMonths(Double.NaN, 10.0, 500.0))
         // 0% loan -> ceil(10000 / 3000) = 4
         assertEquals(4, LoanAmortizationEngine.estimateRemainingMonths(10000.0, 0.0, 3000.0))
+        // Very small positive rate stays numerically stable via ln1p
+        assertEquals(
+            21,
+            LoanAmortizationEngine.estimateRemainingMonths(10000.0, 0.00000000000001, 500.0)
+        )
         // EMI <= monthly interest on REDUCING loan -> -1 ("Won't amortize")
         assertEquals(
             -1,

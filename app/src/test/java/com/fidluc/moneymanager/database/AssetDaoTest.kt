@@ -504,7 +504,7 @@ class AssetDaoTest : BaseDatabaseTest() {
         assertEquals(8200.0, bookValues[0].currentMarketRate, 0.001)
 
         assertNotNull(assetDao.observeAssetBookValueById(goldId).first())
-        assertNull(assetDao.observeAssetBookValueById(archivedId).first())
+        assertNotNull(assetDao.observeAssetBookValueById(archivedId).first())
     }
 
     @Test

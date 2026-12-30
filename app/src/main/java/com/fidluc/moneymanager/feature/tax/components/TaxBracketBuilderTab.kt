@@ -40,7 +40,8 @@ fun TaxBracketRowItem(
     onUpdate: (TaxBracketModel) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
-    rowKey: Any = 0
+    rowKey: Any = 0,
+    onValidationChange: (hasInvalidUpTo: Boolean, hasInvalidRate: Boolean) -> Unit = { _, _ -> }
 ) {
     val finColors = MaterialTheme.financialColors
     var upToStr by remember(rowKey) {
@@ -69,10 +70,22 @@ fun TaxBracketRowItem(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val upToInvalid = upToStr.isNotBlank() &&
+                    !upToStr.contains("Max", ignoreCase = true) &&
+                    FinancialMathUtils.parseDecimalInput(upToStr)
+                        ?.takeIf { v -> v.isFinite() && v >= 0.0 } == null
+            val rateInvalid = rateStr.isNotBlank() &&
+                    FinancialMathUtils.parseDecimalInput(rateStr)
+                        ?.takeIf { v -> v.isFinite() && v in 0.0..100.0 } == null
             OutlinedTextField(
                 value = upToStr,
                 onValueChange = {
                     upToStr = it
+                    val nextUpToInvalid = it.isNotBlank() &&
+                            !it.contains("Max", ignoreCase = true) &&
+                            FinancialMathUtils.parseDecimalInput(it)
+                                ?.takeIf { v -> v.isFinite() && v >= 0.0 } == null
+                    onValidationChange(nextUpToInvalid, rateInvalid)
                     val parsedUpTo = if (it.contains(
                             "Max",
                             ignoreCase = true
@@ -82,11 +95,13 @@ fun TaxBracketRowItem(
                     } else {
                         FinancialMathUtils.parseDecimalInput(it)
                             ?.takeIf { v -> v.isFinite() && v >= 0.0 }
-                            ?: bracket.upTo
                     }
-                    onUpdate(bracket.copy(upTo = parsedUpTo))
+                    if (parsedUpTo != null) {
+                        onUpdate(bracket.copy(upTo = parsedUpTo))
+                    }
                 },
                 label = { Text("Slab Limit") },
+                isError = upToInvalid,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1.5f)
@@ -96,12 +111,18 @@ fun TaxBracketRowItem(
                 value = rateStr,
                 onValueChange = {
                     rateStr = it
+                    val nextRateInvalid = it.isNotBlank() &&
+                            FinancialMathUtils.parseDecimalInput(it)
+                                ?.takeIf { v -> v.isFinite() && v in 0.0..100.0 } == null
+                    onValidationChange(upToInvalid, nextRateInvalid)
                     val parsedRate = FinancialMathUtils.parseDecimalInput(it)
                         ?.takeIf { v -> v.isFinite() && v in 0.0..100.0 }
-                        ?: bracket.rate
-                    onUpdate(bracket.copy(rate = parsedRate))
+                    if (parsedRate != null) {
+                        onUpdate(bracket.copy(rate = parsedRate))
+                    }
                 },
                 label = { Text("Rate %") },
+                isError = rateInvalid,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f)

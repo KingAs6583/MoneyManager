@@ -58,7 +58,7 @@ fun ResetTransactionsKeepAccountsSheet(
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
             ) {
                 Text(
-                    text = "Safety Guarantee: A local 5-day rollback backup is saved automatically before any data is wiped. If backup fails, reset aborts.",
+                    text = "Safety Guarantee: A local rollback backup (up to 5 recent backups retained) is saved automatically before any data is wiped. If backup fails, reset aborts.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(12.dp)
@@ -134,7 +134,7 @@ fun CloseFiscalYearSheet(
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
             ) {
                 Text(
-                    text = "Safety Guarantee: A local 5-day rollback backup is saved automatically before any ledger pruning. Trade, depreciation, and bad-debt links are preserved.",
+                    text = "Safety Guarantee: A local rollback backup (up to 5 recent backups retained) is saved automatically before any ledger pruning. Trade, depreciation, and bad-debt links are preserved.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(12.dp)

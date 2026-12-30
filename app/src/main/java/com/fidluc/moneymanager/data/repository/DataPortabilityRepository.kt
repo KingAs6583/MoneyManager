@@ -305,7 +305,8 @@ class DataPortabilityRepository(
             incomeCats = incomeCats,
             spendingCats = spendingCats,
             prepaid = prepaid,
-            capitalGainsSummary = cgSummary
+            capitalGainsSummary = cgSummary,
+            taxpayerType = taxpayerType
         )
         ExcelWorkbookGenerator.TaxWorkbookExportContext(
             taxpayerType = taxpayerType,

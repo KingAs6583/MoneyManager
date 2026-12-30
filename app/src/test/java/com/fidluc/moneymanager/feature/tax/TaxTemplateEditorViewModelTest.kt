@@ -240,4 +240,28 @@ class TaxTemplateEditorViewModelTest : BaseDatabaseTest() {
             assertNotNull(state.jsonError)
             assertEquals(TaxTemplateEditorViewModel.UNSYNCED_JSON_WARNING, state.validationError)
         }
+
+    @Test
+    fun onBracketValidationChanged_keysOnRowIdAcrossDeleteShift() = runTest(testDispatcher) {
+        advanceUntilIdle()
+        viewModel.addBracketRow()
+        val initialRows = viewModel.uiState.value.bracketRows
+        assertTrue(initialRows.size >= 2)
+        val targetRowId = initialRows[1].rowId
+        val updatedBracket = initialRows[1].bracket.copy(rate = 33.0)
+
+        viewModel.deleteBracketRow(initialRows[0].rowId)
+        viewModel.updateBracketRow(targetRowId, updatedBracket)
+        viewModel.onBracketValidationChanged(
+            rowId = targetRowId,
+            hasInvalidUpTo = true,
+            hasInvalidRate = false
+        )
+
+        val updated = viewModel.uiState.value.bracketRows
+        assertEquals(targetRowId, updated.first().rowId)
+        assertEquals(33.0, updated.first().bracket.rate, 0.001)
+        assertTrue(updated.first().hasInvalidUpTo)
+        assertFalse(updated.first().hasInvalidRate)
+    }
 }

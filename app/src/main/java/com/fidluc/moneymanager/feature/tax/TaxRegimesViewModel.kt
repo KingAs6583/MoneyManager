@@ -24,6 +24,7 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
 import com.fidluc.moneymanager.domain.tax.RegimeComparison
 import com.fidluc.moneymanager.domain.tax.TaxDeductions
 import com.fidluc.moneymanager.domain.tax.TaxHarvestingEngine
@@ -333,7 +334,8 @@ class TaxRegimesViewModel(
         fyBoundaryFlow,
         _annualizeYtd
     ) { incomeCats, boundary, annualize ->
-        val ytdGross = incomeCats.sumOf { it.totalAmount }
+        val ytdGross = FiscalYearTaxRunner.excludeCapitalGainIncome(incomeCats)
+            .sumOf { it.totalAmount }
         if (annualize && boundary.isOngoing) {
             FinancialMathUtils.roundFiat(ytdGross * boundary.annualizationMultiplier)
         } else {
@@ -375,15 +377,16 @@ class TaxRegimesViewModel(
         _userDeductions,
         taxPolicyConfig
     ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions, policyConfig ->
+        val normalIncomeCats = FiscalYearTaxRunner.excludeCapitalGainIncome(flowInputs.incomeCats)
         val resolvedDeductions = resolveItemizedDeductions(
             profile = activeProfile,
             spendingCats = flowInputs.spendingCats,
-            incomeCats = flowInputs.incomeCats,
+            incomeCats = normalIncomeCats,
             userDeductions = customDeductions
         )
         BaseTaxInputs(
             grossIncome = flowInputs.grossIncome,
-            incomeCats = flowInputs.incomeCats,
+            incomeCats = normalIncomeCats,
             spendingCats = flowInputs.spendingCats,
             cgSummary = cgAndPrepaid.cgSummary,
             prepaid = cgAndPrepaid.prepaid,
@@ -453,9 +456,15 @@ class TaxRegimesViewModel(
         val compUniversal = if (compProfile.id == activeProfile.id) {
             activeUniversal
         } else {
+            val compDeductions = resolveItemizedDeductions(
+                profile = compProfile,
+                spendingCats = inputs.spendingCats,
+                incomeCats = inputs.incomeCats,
+                userDeductions = _userDeductions.value
+            )
             val compAllowable =
                 if (compProfile.allowItemizedDeductions) {
-                    deductions.totalAllowable(inputs.policyConfig)
+                    compDeductions.totalAllowable(compProfile.toPolicyConfig(inputs.policyConfig))
                 } else {
                     0.0
                 }

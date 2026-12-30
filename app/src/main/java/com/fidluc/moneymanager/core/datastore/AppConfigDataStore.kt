@@ -11,7 +11,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -84,9 +83,8 @@ class AppConfigDataStore(context: Context) {
      */
     suspend fun reconcileOnboardingFlagFromSyncPrefs() {
         if (!isOnboardingCompletedSync) return
-        val inDataStore = dataStore.data.map { it[ONBOARDING_COMPLETED_KEY] ?: false }.first()
-        if (!inDataStore) {
-            dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
+            if (prefs[ONBOARDING_COMPLETED_KEY] != true) {
                 prefs[ONBOARDING_COMPLETED_KEY] = true
             }
         }

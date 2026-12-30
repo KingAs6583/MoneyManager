@@ -159,7 +159,7 @@ fun InvestmentsAssetsTab(
                 contentType = { "disposed_asset_card" }
             ) { disposed ->
                 val statusLabel = when (disposed.status) {
-                    AssetStatus.DEPRECIATED -> "Scrapped / Donated"
+                    AssetStatus.DEPRECIATED -> "Fully Depreciated"
                     else -> disposed.status.name
                 }
                 Surface(

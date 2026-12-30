@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -61,7 +62,9 @@ fun EnvelopeMovementItem(
     val finColors = MaterialTheme.financialColors
     val isTransfer = transaction.transferToEnvelopeId != null
     val isPositive = transaction.amount > 0.0
-    val isSpillover = transaction.notes.contains("(Spillover)", ignoreCase = true)
+    val isSpillover =
+        transaction.movementSource == EnvelopeTransactionEntity.SOURCE_INCOME_RULE &&
+                transaction.notes.trim().endsWith("(Spillover)", ignoreCase = true)
 
     val titleText = when {
         isTransfer -> {

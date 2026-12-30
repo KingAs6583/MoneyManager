@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.qalab
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -132,7 +133,8 @@ class QaBusyRunnerTest {
         }
         assertTrue(isBusy.value)
 
-        // Cancel job1 before dispatcher runs it; releaseOnce clears isBusy so job2 can acquire
+        // Cancel job1 before dispatcher runs it; keep job2 suspended on a gate to observe isBusy.
+        val job2Gate = CompletableDeferred<Unit>()
         scope1.cancel()
         testScheduler.runCurrent()
         assertFalse("job1 cancellation must release isBusy", isBusy.value)
@@ -144,11 +146,14 @@ class QaBusyRunnerTest {
             errorPrefix = "Job2",
             dispatcher = dispatcher
         ) {
+            job2Gate.await()
             job2Executed = true
         }
         assertTrue("job2 must hold isBusy while pending", isBusy.value)
+        testScheduler.runCurrent()
+        assertTrue("job2 must still hold isBusy after job1 drains", isBusy.value)
 
-        // Now drain the dispatcher; job1 must NOT clear job2's busy flag prematurely
+        job2Gate.complete(Unit)
         advanceUntilIdle()
         assertTrue("job2 must have executed", job2Executed)
         assertFalse("isBusy must be false once job2 finishes", isBusy.value)

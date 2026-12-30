@@ -49,8 +49,13 @@ if ($IncludeKotlinDaemons) {
     $pattern = "$pattern|org\.jetbrains\.kotlin\.daemon\.KotlinCompileDaemon"
 }
 
-$remaining = Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" |
-    Where-Object { $_.CommandLine -match $pattern }
+try {
+    $remaining = Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" -ErrorAction Stop |
+        Where-Object { $_.CommandLine -match $pattern }
+} catch {
+    Write-Error ("Failed to query running java.exe processes: {0}" -f $_.Exception.Message)
+    exit 1
+}
 
 if (-not $remaining) {
     Write-Host "`nNo stale Gradle daemon processes remaining." -ForegroundColor Green

@@ -361,8 +361,10 @@ class StatementSandboxRepositoryTest : BaseDatabaseTest() {
             onlyCategorized = true,
             onSkippedMissingAccount = { skippedMissingCount = it }
         )
-        assertTrue(moved >= 1)
+        assertEquals(1, moved)
         assertEquals(1, skippedMissingCount)
+        val remaining = repository.observeStagedRows(batchId).first()
+        assertEquals(listOf(detachedRow.id), remaining.map { it.id })
 
         val audit = QaIntegrityAuditor.runLedgerParityAudit(db)
         assertTrue("Ledger parity failed: ${audit.summary}", audit.passed)

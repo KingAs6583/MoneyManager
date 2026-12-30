@@ -908,31 +908,32 @@ class StatementSandboxRepository(
         saveRule: Boolean,
         rulePattern: String
     ) = withContext(ioDispatcher) {
-        val existing = database.ledgerDao().getJournalWithLegsById(journalId) ?: return@withContext
-        val allAccounts = database.accountDao().getAllAccounts().associateBy { it.id }
-        val updatedLegs = if (existing.legs.size == 2) {
-            val categoryLegIndex = existing.legs.indexOfFirst { leg ->
-                val accType = allAccounts[leg.accountId]?.type
-                accType == AccountType.EXPENSE || accType == AccountType.INCOME
-            }.takeIf { it >= 0 } ?: existing.legs.indexOfFirst { leg ->
-                if (isExpense) leg.entryType == EntryType.DEBIT else leg.entryType == EntryType.CREDIT
-            }.takeIf { it >= 0 } ?: 0
-            val counterpartyLegIndex = if (categoryLegIndex == 0) 1 else 0
-            val counterpartyAccountId = existing.legs[counterpartyLegIndex].accountId
-            require(newCategoryId != counterpartyAccountId) {
-                "Cannot transfer an account to itself."
-            }
-            existing.legs.mapIndexed { idx, leg ->
-                if (idx == categoryLegIndex) leg.copy(accountId = newCategoryId) else leg
-            }
-        } else {
-            existing.legs
-        }
-        val updatedJournal = existing.journal.copy(
-            description = newTitle.trim().ifBlank { existing.journal.description },
-            updatedAt = System.currentTimeMillis()
-        )
         database.withTransaction {
+            val existing = database.ledgerDao().getJournalWithLegsById(journalId)
+                ?: return@withTransaction
+            val allAccounts = database.accountDao().getAllAccounts().associateBy { it.id }
+            val updatedLegs = if (existing.legs.size == 2) {
+                val categoryLegIndex = existing.legs.indexOfFirst { leg ->
+                    val accType = allAccounts[leg.accountId]?.type
+                    accType == AccountType.EXPENSE || accType == AccountType.INCOME
+                }.takeIf { it >= 0 } ?: existing.legs.indexOfFirst { leg ->
+                    if (isExpense) leg.entryType == EntryType.DEBIT else leg.entryType == EntryType.CREDIT
+                }.takeIf { it >= 0 } ?: 0
+                val counterpartyLegIndex = if (categoryLegIndex == 0) 1 else 0
+                val counterpartyAccountId = existing.legs[counterpartyLegIndex].accountId
+                require(newCategoryId != counterpartyAccountId) {
+                    "Cannot transfer an account to itself."
+                }
+                existing.legs.mapIndexed { idx, leg ->
+                    if (idx == categoryLegIndex) leg.copy(accountId = newCategoryId) else leg
+                }
+            } else {
+                existing.legs
+            }
+            val updatedJournal = existing.journal.copy(
+                description = newTitle.trim().ifBlank { existing.journal.description },
+                updatedAt = System.currentTimeMillis()
+            )
             val existingAllocations =
                 database.ledgerDao().getEnvelopeTransactionsByJournalId(journalId)
             database.ledgerDao().updateBalancedTransaction(
@@ -963,43 +964,43 @@ class StatementSandboxRepository(
             val staged =
                 database.stagedImportDao().getStagedById(stagedId) ?: return@withContext false
             val matchedJournalId = staged.matchedJournalId ?: return@withContext false
-            val existing = database.ledgerDao().getJournalWithLegsById(matchedJournalId)
-                ?: return@withContext false
-
-            val now = System.currentTimeMillis()
-            val candidateRef = staged.extractedReference?.trim()?.takeIf { it.isNotEmpty() }
-                ?.let { "REF-$it" }
-            val nextRef = if (existing.journal.referenceNo.isBlank() && candidateRef != null) {
-                candidateRef
-            } else {
-                existing.journal.referenceNo
-            }
-            val nextRail =
-                if (existing.journal.paymentRail.isNullOrBlank() && !staged.paymentRail.isNullOrBlank()) {
-                    staged.paymentRail
-                } else {
-                    existing.journal.paymentRail
-                }
-            val rawCandidate =
-                (staged.rawDescription ?: staged.description).trim().takeIf { it.isNotEmpty() }
-            val nextNarration = if (
-                allowRawNarration &&
-                staged.includeRawInNotes &&
-                existing.journal.bankNarration.isNullOrBlank() &&
-                rawCandidate != null
-            ) {
-                rawCandidate
-            } else {
-                existing.journal.bankNarration
-            }
-
-            val updatedJournal = existing.journal.copy(
-                referenceNo = nextRef,
-                paymentRail = nextRail,
-                bankNarration = nextNarration,
-                updatedAt = now
-            )
             database.withTransaction {
+                val existing = database.ledgerDao().getJournalWithLegsById(matchedJournalId)
+                    ?: return@withTransaction false
+
+                val now = System.currentTimeMillis()
+                val candidateRef = staged.extractedReference?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { "REF-$it" }
+                val nextRef = if (existing.journal.referenceNo.isBlank() && candidateRef != null) {
+                    candidateRef
+                } else {
+                    existing.journal.referenceNo
+                }
+                val nextRail =
+                    if (existing.journal.paymentRail.isNullOrBlank() && !staged.paymentRail.isNullOrBlank()) {
+                        staged.paymentRail
+                    } else {
+                        existing.journal.paymentRail
+                    }
+                val rawCandidate =
+                    (staged.rawDescription ?: staged.description).trim().takeIf { it.isNotEmpty() }
+                val nextNarration = if (
+                    allowRawNarration &&
+                    staged.includeRawInNotes &&
+                    existing.journal.bankNarration.isNullOrBlank() &&
+                    rawCandidate != null
+                ) {
+                    rawCandidate
+                } else {
+                    existing.journal.bankNarration
+                }
+
+                val updatedJournal = existing.journal.copy(
+                    referenceNo = nextRef,
+                    paymentRail = nextRail,
+                    bankNarration = nextNarration,
+                    updatedAt = now
+                )
                 val existingAllocations =
                     database.ledgerDao().getEnvelopeTransactionsByJournalId(matchedJournalId)
                 database.ledgerDao().updateBalancedTransaction(
@@ -1009,7 +1010,7 @@ class StatementSandboxRepository(
                     envelopeAllocations = existingAllocations
                 )
                 database.stagedImportDao().markDiscarded(listOf(stagedId), now)
+                true
             }
-            true
         }
 }

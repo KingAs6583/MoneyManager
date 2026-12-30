@@ -655,10 +655,13 @@ internal fun TradingHistoryTradeCard(
             val holdingDurationStr =
                 if (isClosed && isSwing && trade.exitTimestamp != null && trade.exitTimestamp >= trade.tradeTimestamp) {
                     val elapsedMillis = trade.exitTimestamp - trade.tradeTimestamp
-                    if (elapsedMillis < DAY_IN_MILLIS) {
-                        " • Intraday"
-                    } else {
-                        " • Held ${elapsedMillis / DAY_IN_MILLIS}d"
+                    val isSameCalendarDay =
+                        DateUtils.formatDate(trade.tradeTimestamp) ==
+                                DateUtils.formatDate(trade.exitTimestamp)
+                    when {
+                        isSameCalendarDay && elapsedMillis < DAY_IN_MILLIS -> " • Intraday"
+                        elapsedMillis < DAY_IN_MILLIS -> " • Overnight"
+                        else -> " • Held ${elapsedMillis / DAY_IN_MILLIS}d"
                     }
                 } else ""
             Text(

@@ -336,7 +336,16 @@ fun SettingsScreen(
                                     Intent.ACTION_VIEW,
                                     "https://kingas6583-solutions.blogspot.com/p/privacy-policy.html".toUri()
                                 )
-                                launchWithAutoLockSuppression(context) {
+                                launchWithAutoLockSuppression(
+                                    context = context,
+                                    onNotFound = {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                "Unable to open browser. Please check your default browser app."
+                                            )
+                                        }
+                                    }
+                                ) {
                                     context.startActivity(intent)
                                 }
                             } catch (_: Exception) {

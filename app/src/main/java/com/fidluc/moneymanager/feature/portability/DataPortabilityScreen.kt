@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import com.fidluc.moneymanager.feature.portability.components.DbRestoreModeBotto
 import com.fidluc.moneymanager.feature.portability.components.DeleteLocalBackupDialog
 import com.fidluc.moneymanager.feature.portability.components.PortabilityProgressDialog
 import com.fidluc.moneymanager.feature.portability.components.RestoreConfirmationDialog
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -80,6 +82,7 @@ fun DataPortabilityScreen(
     val lastExportedFile by viewModel.lastExportedFile.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         viewModel.ensureLocalBackupsLoaded()
@@ -120,6 +123,12 @@ fun DataPortabilityScreen(
             val uri = event.uri
             val file = event.file
             if (event.isEncrypted) {
+                if (showPasswordPromptDialog) {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Close the active password prompt before selecting another encrypted backup.")
+                    }
+                    return@collect
+                }
                 targetSafUri = uri
                 targetLocalBackupFile = file
                 passwordPromptPurpose = when {
@@ -167,6 +176,7 @@ fun DataPortabilityScreen(
     }
 
     val backupsInitialUri by viewModel.backupsFolderInitialUri.collectAsStateWithLifecycle()
+    val isInspectingBackup by viewModel.isInspectingBackup.collectAsStateWithLifecycle()
 
     val workspaceFolderLauncher = rememberLauncherForActivityResult(
         contract = OpenFolderWithHintContract()
@@ -285,11 +295,13 @@ fun DataPortabilityScreen(
                         }
                     },
                     onRestoreDbClick = {
+                        if (isInspectingBackup) return@BackupRestoreTabContent
                         launchWithAutoLockSuppression(context) {
                             restoreDbLauncher.launch(backupsInitialUri)
                         }
                     },
                     onRestoreLocalClick = { backupItem ->
+                        if (isInspectingBackup) return@BackupRestoreTabContent
                         pendingRestoreDbFile = backupItem.file
                         pendingRestoreDbUri = null
                         showDbRestoreModeSheet = true
@@ -388,6 +400,7 @@ fun DataPortabilityScreen(
                         viewModel.refreshUserFolderBackups()
                     },
                     onRestoreUserFolderBackupClick = { item ->
+                        if (isInspectingBackup) return@BackupRestoreTabContent
                         pendingRestoreDbUri = item.uri
                         pendingRestoreDbFile = null
                         showDbRestoreModeSheet = true
@@ -397,10 +410,11 @@ fun DataPortabilityScreen(
         }
     }
 
-    if (showDbRestoreModeSheet && (pendingRestoreDbUri != null || pendingRestoreDbFile != null)) {
+    if (showDbRestoreModeSheet && !isInspectingBackup && (pendingRestoreDbUri != null || pendingRestoreDbFile != null)) {
         DbRestoreModeBottomSheet(
             onDismissRequest = { showDbRestoreModeSheet = false },
             onOptionSelected = { isMerge ->
+                if (isInspectingBackup) return@DbRestoreModeBottomSheet
                 showDbRestoreModeSheet = false
                 viewModel.requestDatabaseAction(isMerge, pendingRestoreDbUri, pendingRestoreDbFile)
             }

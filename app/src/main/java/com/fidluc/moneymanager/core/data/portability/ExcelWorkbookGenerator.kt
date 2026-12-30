@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.OutputStream
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -678,7 +679,7 @@ object ExcelWorkbookGenerator {
     ): List<MonthSlice> {
         if (endTime < startTime) return emptyList()
         val result = ArrayList<MonthSlice>(12)
-        val sheetFmt = DateUtils.getFormatter("MMM_yyyy", Locale.US)
+        val sheetFmt = SimpleDateFormat("MMM_yyyy", Locale.US)
         val cal = Calendar.getInstance()
         cal.timeInMillis = startTime
         cal.set(Calendar.DAY_OF_MONTH, 1)

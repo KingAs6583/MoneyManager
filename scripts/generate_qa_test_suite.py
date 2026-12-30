@@ -42,7 +42,7 @@ SECTIONS = [
                 "App data cleared or fresh install.",
                 "Slides: 3 feature slides\nActions: Swipe | Continue | Skip (jumps to Trans, NOT Quick Setup) | Quick Setup (on slide 3)",
                 "1. Launch the app on a fresh install.\n"
-                "2. Verify slide 1 ('Track Every Spend & Income'), slide 2 ('Plan with Virtual Envelopes'), and slide 3 ('100% Private & Offline').\n"
+                "2. Verify slide 1 ('Track Every Spend & Income'), slide 2 ('Plan with Virtual Envelopes'), and slide 3 ('Offline-First & Private').\n"
                 "3. Swipe forward/back across slides.\n"
                 "4. Tap 'Skip' (top-right) and confirm it completes onboarding and lands directly on the 'Trans' (Transactions) tab.\n"
                 "5. Re-clear app data, advance with 'Continue' x2 to slide 3, and tap 'Quick Setup' (also check Quick Setup's Back and 'Skip' buttons).",

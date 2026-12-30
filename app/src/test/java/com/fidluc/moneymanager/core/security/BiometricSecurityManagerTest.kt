@@ -151,6 +151,7 @@ class BiometricSecurityManagerTest {
         assertFalse(securityManager.isAppLocked.value)
 
         appSettingsDataStore.setBiometricLockEnabled(true)
+        testScheduler.advanceUntilIdle()
         assertFalse(
             "Mid-session toggle ON should not lock user out immediately",
             securityManager.isAppLocked.value
@@ -168,6 +169,7 @@ class BiometricSecurityManagerTest {
         assertFalse(securityManager.isAppLocked.value)
 
         appSettingsDataStore.setBiometricLockEnabled(true)
+        testScheduler.advanceUntilIdle()
         securityManager.lock()
         assertTrue(securityManager.isAppLocked.value)
     }

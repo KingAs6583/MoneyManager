@@ -163,6 +163,10 @@ fun AddCapitalizedAssetScreen(
                 val total = (y * 12) + m
                 when {
                     total > 0 -> total
+                    isEditMode &&
+                            existingAsset?.usefulLifeMonths == 0 &&
+                            (existingAsset.category == AssetCategory.GOLD ||
+                                    existingAsset.category == AssetCategory.REAL_ESTATE) -> 36
                     isEditMode && existingAsset?.usefulLifeMonths == 0 -> 0
                     else -> 36
                 }
@@ -316,6 +320,7 @@ fun AddCapitalizedAssetScreen(
         CapitalizedAssetFormInput(
             name = name,
             selectedCategory = selectedCategory,
+            selectedDepreciationMethod = selectedDepreciationMethod,
             isEditMode = isEditMode,
             canEditCost = canEditCost,
             existingPurchaseCost = existingAsset?.purchaseCost,

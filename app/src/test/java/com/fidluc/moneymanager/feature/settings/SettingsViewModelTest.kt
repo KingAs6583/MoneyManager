@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -59,6 +60,9 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         appSettingsDataStore = AppSettingsDataStore(context)
         appConfigDataStore = AppConfigDataStore(context)
+        runBlocking {
+            appSettingsDataStore.clear()
+        }
         accountRepository = AccountRepository(accountDao)
         envelopeRepository = EnvelopeRepository(envelopeDao)
 
@@ -107,6 +111,11 @@ class SettingsViewModelTest : BaseDatabaseTest() {
     @Test
     fun preferenceMutators_persistToDataStoreAndEmitMessages() = runTest {
         viewModel.setThemeMode(ThemeMode.DARK)
+        val firstMsg = withContext(Dispatchers.IO) {
+            withTimeout(5_000L) { viewModel.userMessage.first() }
+        }
+        assertTrue(firstMsg.contains("Dark"))
+
         viewModel.setFirstDayOfWeek(FirstDayOfWeek.SUNDAY)
         viewModel.setFiscalYearStartMonth(FiscalYearStartMonth.JANUARY)
         viewModel.setNumberScaleSystem(NumberScaleSystem.INTERNATIONAL)
@@ -120,8 +129,11 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         viewModel.toggleNotifications(false)
         viewModel.toggleMilestoneCelebrations(false)
 
+        // Drain the remaining 10 confirmations (setCurrencySymbol and setDateFormat are silent)
+        // so every DataStore edit finishes before tearDown.
         withContext(Dispatchers.IO) {
             withTimeout(15_000L) {
+                repeat(10) { viewModel.userMessage.first() }
                 assertEquals(
                     ThemeMode.DARK,
                     appSettingsDataStore.themeModeFlow.first { it == ThemeMode.DARK })
@@ -151,9 +163,6 @@ class SettingsViewModelTest : BaseDatabaseTest() {
                 assertFalse(appSettingsDataStore.milestoneCelebrationsEnabledFlow.first { !it })
             }
         }
-
-        val firstMsg = viewModel.userMessage.first()
-        assertTrue(firstMsg.contains("Dark"))
     }
 
     @Test
@@ -336,7 +345,10 @@ class SettingsViewModelTest : BaseDatabaseTest() {
             val msg = vmWithoutConfig.userMessage.first()
             assertTrue(
                 "Expected reset confirmation, got: $msg",
-                msg.contains("reset", ignoreCase = true)
+                msg.contains("reset", ignoreCase = true) && !msg.contains(
+                    "failed",
+                    ignoreCase = true
+                )
             )
         } finally {
             vmWithoutConfig.viewModelScope.cancel()
@@ -396,10 +408,12 @@ class SettingsViewModelTest : BaseDatabaseTest() {
             withTimeout(5_000L) { viewModel.userMessage.first() }
         }
         assertTrue(
-            "Unexpected delete message: $deleteMsg",
-            deleteMsg.contains("archived", ignoreCase = true) ||
-                    deleteMsg.contains("deleted", ignoreCase = true)
+            "Expected archived-only guard message, got: $deleteMsg",
+            deleteMsg.contains("only archived", ignoreCase = true)
         )
+        val surviving = envelopeDao.getEnvelopeById(envelope.id)
+        assertNotNull("Unarchived envelope must remain in DB", surviving)
+        assertFalse(surviving!!.isArchived)
         val secondDelete = withContext(Dispatchers.IO) {
             withTimeoutOrNull(250L) { viewModel.userMessage.first() }
         }

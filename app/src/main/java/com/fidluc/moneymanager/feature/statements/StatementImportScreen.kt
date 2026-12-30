@@ -540,6 +540,7 @@ fun StatementImportScreen(
         InlineAccountCreationSheet(
             initialName = prompt.prefillName,
             initialSubType = prompt.initialSubType,
+            allowSpecializedTypes = false,
             onDismiss = { inlineAccountPrefill = null },
             onAccountCreated = { name, type, subType, initialBalance ->
                 inlineAccountPrefill = null

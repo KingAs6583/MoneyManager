@@ -123,7 +123,10 @@ class RoomTypeConverters {
 
     @TypeConverter
     fun toSourceType(value: String?): SourceType? = value?.let {
-        runCatching { SourceType.valueOf(it) }.getOrDefault(SourceType.MANUAL)
+        when (it) {
+            "CSV_IMPORT" -> SourceType.STATEMENT_IMPORT
+            else -> runCatching { SourceType.valueOf(it) }.getOrDefault(SourceType.MANUAL)
+        }
     }
 
     @TypeConverter

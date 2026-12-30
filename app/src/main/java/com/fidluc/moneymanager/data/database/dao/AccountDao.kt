@@ -30,7 +30,7 @@ interface AccountDao {
     @Update
     suspend fun updateAccount(account: AccountEntity)
 
-    @Query("UPDATE accounts SET currency = :currencyCode, updated_at = :updatedAt")
+    @Query("UPDATE accounts SET currency = :currencyCode, updated_at = :updatedAt WHERE currency != :currencyCode")
     suspend fun updateAllAccountsCurrency(
         currencyCode: String,
         updatedAt: Long = System.currentTimeMillis()
@@ -60,7 +60,7 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE name = :name AND is_active = 1 LIMIT 1")
     suspend fun getAccountByName(name: String): AccountEntity?
 
-    @Query("SELECT * FROM accounts WHERE name = :name AND type = :type LIMIT 1")
+    @Query("SELECT * FROM accounts WHERE name = :name COLLATE NOCASE AND type = :type LIMIT 1")
     suspend fun getAccountByNameAndTypeIncludingArchived(
         name: String,
         type: AccountType

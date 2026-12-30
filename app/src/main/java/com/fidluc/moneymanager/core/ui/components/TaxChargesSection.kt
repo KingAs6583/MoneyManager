@@ -360,7 +360,7 @@ fun TaxChargesSection(
                                 if (isIncomeMode) {
                                     "Optional fixed deductions withheld from this paycheck."
                                 } else {
-                                    "Tracked in this expense category (tax does not apply). Use Journal for split GST/fee legs."
+                                    "Posted to Banking Charges when tax is applied; otherwise tracked in this expense category. Use Journal for custom split legs."
                                 }
                             )
                         },

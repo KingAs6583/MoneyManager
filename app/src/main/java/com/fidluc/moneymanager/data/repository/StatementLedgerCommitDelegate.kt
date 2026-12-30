@@ -268,6 +268,27 @@ internal class StatementLedgerCommitDelegate(
                             ledgerRef
                         )
                     )
+                    val storedNarration = tx.journal.bankNarration?.trim()
+                    if (!storedNarration.isNullOrEmpty() && storedNarration != tx.journal.description) {
+                        existingCurrentFp.add(
+                            BankStatementParser.computeFingerprint(
+                                accId,
+                                tx.journal.timestamp,
+                                leg.amount,
+                                storedNarration,
+                                ledgerRef
+                            )
+                        )
+                        existingLegacyFp.add(
+                            BankStatementParser.computeLegacyUtcFingerprint(
+                                accId,
+                                tx.journal.timestamp,
+                                leg.amount,
+                                storedNarration,
+                                ledgerRef
+                            )
+                        )
+                    }
                 }
                 accountWindows[accId] = AccountLedgerDupWindow(
                     existingRefSignedCents = existingRefSignedCents,
@@ -332,11 +353,30 @@ internal class StatementLedgerCommitDelegate(
                             row.description,
                             ledgerRef
                         )
+                        val rowTitleCurrentFp = BankStatementParser.computeFingerprint(
+                            rowTargetAccountId,
+                            row.timestamp,
+                            rowAmount,
+                            finalTitle,
+                            ledgerRef
+                        )
+                        val rowTitleLegacyFp = BankStatementParser.computeLegacyUtcFingerprint(
+                            rowTargetAccountId,
+                            row.timestamp,
+                            rowAmount,
+                            finalTitle,
+                            ledgerRef
+                        )
                         val isFpDup = when (row.fingerprint) {
-                            rowCurrentFp -> row.fingerprint in accWindow.existingCurrentFp
-                            rowLegacyFp -> row.fingerprint in accWindow.existingLegacyFp
+                            rowCurrentFp -> row.fingerprint in accWindow.existingCurrentFp ||
+                                    rowTitleCurrentFp in accWindow.existingCurrentFp
+
+                            rowLegacyFp -> row.fingerprint in accWindow.existingLegacyFp ||
+                                    rowTitleLegacyFp in accWindow.existingLegacyFp
                             else -> row.fingerprint in accWindow.existingCurrentFp ||
-                                    row.fingerprint in accWindow.existingLegacyFp
+                                    row.fingerprint in accWindow.existingLegacyFp ||
+                                    rowTitleCurrentFp in accWindow.existingCurrentFp ||
+                                    rowTitleLegacyFp in accWindow.existingLegacyFp
                         }
                         // O(1) commit-time duplicate safety net: exact (ref + signedAmount) or exact fingerprint.
                         // Respects user's explicit checkbox re-check on softer/same-day flagged rows.

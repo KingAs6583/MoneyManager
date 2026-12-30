@@ -35,10 +35,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -79,41 +81,83 @@ class StockDetailViewModel(
     val corporateActionCompletedEvent = _corporateActionCompletedEvent.receiveAsFlow()
     private val mutationGuard = SingleFlightGuard()
 
-    private val holdingFlow = combine(_activeSymbol, _activeAssetType) { activeSym, activeType ->
-        activeSym to activeType
-    }.flatMapLatest { (activeSym, activeType) ->
-        investmentRepository.observeAggregatedHoldings(
-            brokerAccountId = null,
-            assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "CRYPTO")
-        ).map { holdings ->
-            val matching = holdings.filter { it.symbol.equals(activeSym, ignoreCase = true) }
-            if (!activeType.isNullOrBlank()) {
-                matching.firstOrNull { it.assetType.equals(activeType, ignoreCase = true) }
-                    ?: matching.firstOrNull()
-            } else {
-                matching.firstOrNull { it.assetType.equals("EQUITY", ignoreCase = true) }
-                    ?: matching.firstOrNull()
+    private fun normalizeAssetType(raw: String?): String? =
+        raw?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+
+    private data class ResolvedHolding(
+        val symbol: String,
+        val resolvedAssetType: String?,
+        val holding: AggregatedHolding?
+    )
+
+    private val resolvedHoldingFlow: Flow<ResolvedHolding> =
+        combine(_activeSymbol, _activeAssetType) { activeSym, activeType ->
+            activeSym to normalizeAssetType(activeType)
+        }.flatMapLatest { (activeSym, normalizedActiveType) ->
+            investmentRepository.observeAggregatedHoldings(
+                brokerAccountId = null,
+                assetTypes = listOf("EQUITY", "MUTUAL_FUND", "ETF", "CRYPTO")
+            ).map { holdings ->
+                val matching = holdings.filter { it.symbol.equals(activeSym, ignoreCase = true) }
+                val holding = if (normalizedActiveType != null) {
+                    matching.firstOrNull {
+                        it.assetType.equals(
+                            normalizedActiveType,
+                            ignoreCase = true
+                        )
+                    }
+                } else {
+                    matching.firstOrNull { it.assetType.equals("EQUITY", ignoreCase = true) }
+                        ?: matching.firstOrNull()
+                }
+                val resolvedType = normalizeAssetType(holding?.assetType) ?: normalizedActiveType
+                ResolvedHolding(
+                    symbol = activeSym,
+                    resolvedAssetType = resolvedType,
+                    holding = holding
+                )
             }
-        }
-    }.flowOn(Dispatchers.Default)
+        }.flowOn(Dispatchers.Default)
+            .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), replay = 1)
 
     private val tradesFlow = _activeSymbol.flatMapLatest { activeSym ->
         investmentRepository.observeTradesBySymbol(activeSym)
     }.flowOn(Dispatchers.Default)
 
-    private val corporateActionsFlow = _activeSymbol.flatMapLatest { activeSym ->
-        investmentRepository.observeCorporateActionsBySymbol(activeSym)
+    private val resolvedSymbolAndAssetTypeFlow =
+        resolvedHoldingFlow
+            .map { it.symbol to it.resolvedAssetType }
+            .distinctUntilChanged()
+
+    private val corporateActionsFlow =
+        resolvedSymbolAndAssetTypeFlow.flatMapLatest { (activeSym, resolvedAssetType) ->
+            if (!resolvedAssetType.isNullOrBlank()) {
+                investmentRepository.observeCorporateActionsBySymbolAndAssetType(
+                    activeSym,
+                    resolvedAssetType
+                )
+            } else {
+                investmentRepository.observeCorporateActionsBySymbol(activeSym)
+            }
+        }.flowOn(Dispatchers.Default)
+
+    private val orphanedDividendTotalFlow =
+        resolvedSymbolAndAssetTypeFlow.flatMapLatest { (activeSym, resolvedAssetType) ->
+            investmentRepository.observeOrphanedDividendTotalBySymbol(activeSym, resolvedAssetType)
     }.flowOn(Dispatchers.Default)
 
     private val allAccountsFlow = accountRepository.observeAllAccountsIncludingArchived()
         .flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<StockDetailUiState> = combine(
-        holdingFlow,
+        resolvedHoldingFlow,
         tradesFlow,
         corporateActionsFlow,
+        orphanedDividendTotalFlow,
         allAccountsFlow
-    ) { holding, trades, corporateActions, allAccounts ->
+    ) { resolved, trades, corporateActions, orphanedDividendTotal, allAccounts ->
+        val holding = resolved.holding
+        val selectedAssetType = resolved.resolvedAssetType
         val activeAccounts = allAccounts.filter { it.isActive }
         val brokers =
             activeAccounts.filter {
@@ -127,25 +171,31 @@ class StockDetailViewModel(
                             it.subType == AccountSubType.CASH
                     )
         }
-        val realizedPnl = trades
+        val scopedTrades = if (selectedAssetType != null) {
+            trades.filter { normalizeAssetType(it.assetType) == selectedAssetType }
+        } else {
+            trades
+        }
+        val realizedPnl = scopedTrades
             .filter {
                 it.tradeStatus == TradeStatus.CLOSED &&
                         (it.intentTag == IntentTag.TRADING || it.tradeType == TradeType.SELL)
             }
             .sumOf { it.netPnl }
-        val totalDividends = corporateActions
+        val actionDividends = corporateActions
             .filter { it.actionType == CorporateActionType.DIVIDEND }
             .sumOf { it.cashAmount }
+        val totalDividends = actionDividends + orphanedDividendTotal
         StockDetailUiState(
             holding = holding,
-            trades = trades.toImmutableList(),
+            trades = scopedTrades.toImmutableList(),
             corporateActions = corporateActions.toImmutableList(),
             brokerAccounts = brokers.toImmutableList(),
             bankAccounts = banks.toImmutableList(),
             accountNameMap = allAccounts.associate { it.id to it.name }.toImmutableMap(),
             realizedPnl = realizedPnl,
             totalDividends = totalDividends,
-            hasLinkedTrades = trades.isNotEmpty(),
+            hasLinkedTrades = scopedTrades.isNotEmpty(),
             isLoading = false
         )
     }.stateIn(

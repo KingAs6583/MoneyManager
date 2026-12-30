@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.achievements.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -196,7 +196,7 @@ private fun LadderCheckpointItem(
     badgeTier: BadgeTier,
     modifier: Modifier = Modifier
 ) {
-    val isDarkTheme = isSystemInDarkTheme()
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val reachedBrush = remember(badgeTier) { Brush.linearGradient(badgeTier.borderGradientColors) }
     val unreachedBrush =
         remember { Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)) }
@@ -255,7 +255,7 @@ internal fun GamifiedBadgeCard(
     val tier = item.tier
     val isUnlocked = item.isUnlocked
     val finColors = MaterialTheme.financialColors
-    val isDarkTheme = isSystemInDarkTheme()
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
     val unlockedBorderBrush = remember(tier) { Brush.linearGradient(tier.borderGradientColors) }
     val lockedBorderBrush = remember(outlineVariant) {

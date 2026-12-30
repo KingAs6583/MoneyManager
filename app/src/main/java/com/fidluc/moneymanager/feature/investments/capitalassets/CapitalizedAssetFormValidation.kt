@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.investments.capitalassets
 
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.AssetCategory
+import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import kotlin.math.abs
 
 internal data class CapitalizedAssetFormInput(
@@ -28,7 +29,8 @@ internal data class CapitalizedAssetFormInput(
     val loanInterestRateText: String,
     val loanTenureMonthsText: String,
     val loanPaymentDueDayText: String,
-    val loanEmiAmountText: String
+    val loanEmiAmountText: String,
+    val selectedDepreciationMethod: DepreciationMethod = DepreciationMethod.STRAIGHT_LINE
 )
 
 internal object CapitalizedAssetFormValidation {
@@ -75,7 +77,7 @@ internal object CapitalizedAssetFormValidation {
         val isDepreciating =
             input.selectedCategory != AssetCategory.GOLD &&
                     input.selectedCategory != AssetCategory.REAL_ESTATE
-        if (isDepreciating) {
+        if (isDepreciating && input.selectedDepreciationMethod == DepreciationMethod.SINKING_FUND) {
             val expRateTrimmed = input.expectedReturnRateText.trim()
             if (expRateTrimmed.isNotEmpty()) {
                 val r = FinancialMathUtils.parseDecimalInput(expRateTrimmed)
@@ -83,6 +85,8 @@ internal object CapitalizedAssetFormValidation {
                     return "Expected return rate must be between 0 and 100."
                 }
             }
+        }
+        if (isDepreciating && input.selectedDepreciationMethod == DepreciationMethod.ANNUITY) {
             val oppRateTrimmed = input.opportunityCostRateText.trim()
             if (oppRateTrimmed.isNotEmpty()) {
                 val r = FinancialMathUtils.parseDecimalInput(oppRateTrimmed)

@@ -643,7 +643,7 @@ fun CategoryDetailScreen(
                         onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                     )
                 }
-                if (directTransactions.size >= 500) {
+                if (directTransactions.size + transactions.size >= 500) {
                     item(key = "cat_direct_tx_limit_note") {
                         Text(
                             text = "Showing latest 500 transactions",

@@ -28,7 +28,9 @@ import kotlinx.coroutines.withContext
 @Immutable
 data class TaxBracketRowItemState(
     val rowId: Long,
-    val bracket: TaxBracketModel
+    val bracket: TaxBracketModel,
+    val hasInvalidUpTo: Boolean = false,
+    val hasInvalidRate: Boolean = false
 )
 
 @Immutable
@@ -236,21 +238,45 @@ class TaxTemplateEditorViewModel(
         }
     }
 
-    fun updateBracketRow(index: Int, updatedBracket: TaxBracketModel) {
+    private fun updateBracketRowById(
+        rowId: Long,
+        transform: (TaxBracketRowItemState) -> TaxBracketRowItemState
+    ) {
         _uiState.update { state ->
-            if (index !in state.bracketRows.indices) return@update state
+            val index = state.bracketRows.indexOfFirst { it.rowId == rowId }
+            if (index < 0) return@update state
+            val current = state.bracketRows[index]
+            val updated = transform(current)
+            if (updated == current) return@update state
             val mutable = state.bracketRows.toMutableList()
-            mutable[index] = mutable[index].copy(bracket = updatedBracket)
+            mutable[index] = updated
             state.copy(bracketRows = mutable.toImmutableList())
         }
     }
 
-    fun deleteBracketRow(index: Int) {
+    fun updateBracketRow(rowId: Long, updatedBracket: TaxBracketModel) {
+        updateBracketRowById(rowId) { current -> current.copy(bracket = updatedBracket) }
+    }
+
+    fun onBracketValidationChanged(
+        rowId: Long,
+        hasInvalidUpTo: Boolean,
+        hasInvalidRate: Boolean
+    ) {
+        updateBracketRowById(rowId) { current ->
+            current.copy(
+                hasInvalidUpTo = hasInvalidUpTo,
+                hasInvalidRate = hasInvalidRate
+            )
+        }
+    }
+
+    fun deleteBracketRow(rowId: Long) {
         _uiState.update { state ->
-            if (state.bracketRows.size <= 1 || index !in state.bracketRows.indices) return@update state
-            val mutable = state.bracketRows.toMutableList()
-            mutable.removeAt(index)
-            state.copy(bracketRows = mutable.toImmutableList())
+            if (state.bracketRows.size <= 1) return@update state
+            if (state.bracketRows.none { it.rowId == rowId }) return@update state
+            state.copy(bracketRows = state.bracketRows.filterNot { it.rowId == rowId }
+                .toImmutableList())
         }
     }
 
@@ -417,6 +443,12 @@ class TaxTemplateEditorViewModel(
         val name = state.displayName.trim()
         if (name.isBlank()) {
             setValidationError("Display name cannot be empty.")
+            return
+        }
+        if (state.selectedTab != 1 &&
+            state.bracketRows.any { it.hasInvalidUpTo || it.hasInvalidRate }
+        ) {
+            setValidationError("Please fix invalid tax bracket limits or rates before saving.")
             return
         }
         val activeBrackets = if (state.selectedTab == 1) {

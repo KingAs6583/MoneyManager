@@ -93,6 +93,69 @@ interface InvestmentDao {
     )
     fun observeCorporateActionsBySymbol(symbol: String): Flow<List<CorporateActionEntity>>
 
+    @Transaction
+    @Query(
+        """
+        SELECT ca.* FROM corporate_actions ca
+        INNER JOIN investment_positions ip ON ca.position_id = ip.id
+        WHERE UPPER(TRIM(ip.symbol)) = UPPER(TRIM(:symbol))
+          AND UPPER(TRIM(ip.asset_type)) = UPPER(TRIM(:assetType))
+        ORDER BY ca.timestamp DESC
+    """
+    )
+    fun observeCorporateActionsBySymbolAndAssetType(
+        symbol: String,
+        assetType: String
+    ): Flow<List<CorporateActionEntity>>
+
+    /**
+     * Surviving dividend income legs whose corporate_actions row was removed (e.g. full-exit CASCADE).
+     * Excludes journals still covered by a surviving corporate_actions row to prevent double-counting.
+     * Scoped on Room v1 by requiring the symbol to resolve to a single distinct asset_type across
+     * investment_positions and investment_trades (and matching [assetType] when provided), preventing
+     * cross-assetType leakage when ledger_entries has no asset_type column.
+     */
+    @Query(
+        """
+        WITH known AS (
+            SELECT UPPER(TRIM(ip.asset_type)) AS asset_type
+            FROM investment_positions ip
+            WHERE UPPER(TRIM(ip.symbol)) = UPPER(TRIM(:symbol))
+            UNION
+            SELECT UPPER(TRIM(it.asset_type)) AS asset_type
+            FROM investment_trades it
+            WHERE UPPER(TRIM(it.symbol)) = UPPER(TRIM(:symbol))
+        )
+        SELECT COALESCE(SUM(l.amount), 0.0)
+        FROM ledger_entries l
+        INNER JOIN journal_entries j ON j.id = l.journal_id
+        INNER JOIN accounts a ON a.id = l.account_id
+        WHERE j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+          AND a.type = 'INCOME'
+          AND a.name = 'Dividend Income' COLLATE NOCASE
+          AND l.entry_type = 'CREDIT'
+          AND UPPER(TRIM(l.notes)) = UPPER('Gross Dividend from ' || TRIM(:symbol))
+          AND NOT EXISTS (
+              SELECT 1 FROM corporate_actions ca
+              WHERE ca.journal_id = j.id
+          )
+          AND (SELECT COUNT(DISTINCT known.asset_type) FROM known) = 1
+          AND (
+              :assetType IS NULL
+              OR TRIM(:assetType) = ''
+              OR EXISTS (
+                  SELECT 1 FROM known
+                  WHERE known.asset_type = UPPER(TRIM(:assetType))
+              )
+          )
+    """
+    )
+    fun observeOrphanedDividendTotalBySymbol(
+        symbol: String,
+        assetType: String? = null
+    ): Flow<Double>
+
     /**
      * Native portfolio valuation directly in SQLite: sum(quantity * current_price)
      * for active accounts and LONG_TERM positions.
@@ -197,13 +260,32 @@ interface InvestmentDao {
         intentTag: IntentTag
     ): Flow<List<InvestmentPositionEntity>>
 
-    @Query("SELECT * FROM investment_positions WHERE asset_type IN (:assetTypes) AND intent_tag = :intentTag ORDER BY symbol ASC")
+    @Query(
+        """
+        SELECT ip.* FROM investment_positions ip
+        INNER JOIN accounts a ON ip.account_id = a.id
+        WHERE a.is_active = 1
+          AND ip.asset_type IN (:assetTypes)
+          AND ip.intent_tag = :intentTag
+        ORDER BY ip.symbol ASC
+        """
+    )
     fun observePositionsByAssetTypes(
         assetTypes: List<String>,
         intentTag: IntentTag
     ): Flow<List<InvestmentPositionEntity>>
 
-    @Query("SELECT * FROM investment_positions WHERE account_id = :accountId AND asset_type IN (:assetTypes) AND intent_tag = :intentTag ORDER BY symbol ASC")
+    @Query(
+        """
+        SELECT ip.* FROM investment_positions ip
+        INNER JOIN accounts a ON ip.account_id = a.id
+        WHERE a.is_active = 1
+          AND ip.account_id = :accountId
+          AND ip.asset_type IN (:assetTypes)
+          AND ip.intent_tag = :intentTag
+        ORDER BY ip.symbol ASC
+        """
+    )
     fun observePositionsByAccountAndAssetTypes(
         accountId: Long,
         assetTypes: List<String>,

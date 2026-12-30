@@ -84,7 +84,9 @@ internal fun NavGraphBuilder.debtLoanRoutes(
                     foreclosureExpenseAccountId = foreclosureExpenseAccountId,
                     notes = notes,
                     timestamp = timestamp,
-                    onSuccess = { navController.popBackStack() }
+                    onSuccess = {
+                        navController.popBackStack<AppRoutes.LoanTransactionRoute>(inclusive = true)
+                    }
                 )
             },
             onSaveTopUp = { debtId, amount, bankId, notes, timestamp ->
@@ -94,7 +96,9 @@ internal fun NavGraphBuilder.debtLoanRoutes(
                     bankAccountId = bankId,
                     notes = notes,
                     timestamp = timestamp,
-                    onSuccess = { navController.popBackStack() }
+                    onSuccess = {
+                        navController.popBackStack<AppRoutes.LoanTransactionRoute>(inclusive = true)
+                    }
                 )
             },
             onCreateNewLoan = {

@@ -125,9 +125,9 @@ class StatsTrendsViewModel(
         _trendsTimeframeState,
         fyStartMonthDistinct,
         _currentMonthKey
-    ) { tfState, fyStart, _ -> tfState to fyStart.calendarMonth }
+    ) { tfState, fyStart, monthKey -> Triple(tfState, fyStart.calendarMonth, monthKey) }
         .distinctUntilChanged()
-        .flatMapLatest { (tfState, fyCalMonth) ->
+        .flatMapLatest { (tfState, fyCalMonth, _) ->
             val schedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = tfState.timeframe,
                 customStart = tfState.customRange?.first,

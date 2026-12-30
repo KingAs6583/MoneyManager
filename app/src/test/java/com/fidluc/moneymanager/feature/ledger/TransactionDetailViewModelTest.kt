@@ -15,12 +15,14 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -563,6 +565,14 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             advanceUntilIdle()
             assertEquals(Unit, vm.actionSuccessEvent.first())
             assertTrue(vm.userMessage.first().contains("voided", ignoreCase = true))
+            assertNull(
+                "Second rapid void must be rejected by guard without emitting a second message",
+                withTimeoutOrNull(100L) { vm.userMessage.first() }
+            )
+            assertNull(
+                "Second rapid void must not emit a second success event",
+                withTimeoutOrNull(100L) { vm.actionSuccessEvent.first() }
+            )
 
             val original = ledgerDao.getJournalEntryById(journalId)
             assertTrue(original?.isVoided == true)
@@ -591,16 +601,37 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             accountRepository = accountRepo,
             envelopeRepository = envelopeRepo
         )
-        vm.voidTransaction("Cancel while queued")
-        vm.viewModelScope.cancel()
-        advanceUntilIdle()
+        try {
+            vm.voidTransaction("Cancel while queued")
+            // Cancel only the in-flight child job so viewModelScope stays alive for guard-reuse verification.
+            vm.viewModelScope.coroutineContext[Job]!!.children.last().cancel()
+            advanceUntilIdle()
 
-        val original = ledgerDao.getJournalEntryById(journalId)
-        assertFalse("Cancelled void must not void the journal", original?.isVoided == true)
-        val allJournals = ledgerDao.getAllJournalEntries()
-        assertTrue(
-            "Cancelled void must not create reversal journals",
-            allJournals.none { it.reversalOfId == journalId }
-        )
+            assertNull(
+                "Cancelled void must not emit an error message",
+                withTimeoutOrNull(100L) { vm.userMessage.first() }
+            )
+            assertNull(
+                "Cancelled void must not emit a success event",
+                withTimeoutOrNull(100L) { vm.actionSuccessEvent.first() }
+            )
+            assertFalse(
+                "Cancelled void must not void the journal",
+                ledgerDao.getJournalEntryById(journalId)?.isVoided == true
+            )
+            assertTrue(
+                "Cancelled void must not create reversal journals",
+                ledgerDao.getAllJournalEntries().none { it.reversalOfId == journalId }
+            )
+
+            // Guard must be released after cancellation so a follow-up void succeeds.
+            vm.voidTransaction("Retry after cancel")
+            advanceUntilIdle()
+            assertEquals(Unit, vm.actionSuccessEvent.first())
+            assertTrue(vm.userMessage.first().contains("voided", ignoreCase = true))
+            assertTrue(ledgerDao.getJournalEntryById(journalId)?.isVoided == true)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
     }
 }

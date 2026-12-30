@@ -94,6 +94,10 @@ class SavedTemplatesViewModel(
     }
 
     fun onDismissBookingSheet() {
+        if (_interactiveState.value.isBooking) {
+            _userMessage.trySend("Booking in progress. Please wait.")
+            return
+        }
         _interactiveState.update {
             it.copy(
                 pendingBookingTemplate = null,

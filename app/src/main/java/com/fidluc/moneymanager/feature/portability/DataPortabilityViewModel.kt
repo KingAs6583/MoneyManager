@@ -346,11 +346,18 @@ class DataPortabilityViewModel(
 
     private val inspectActionGuard = SingleFlightGuard()
 
+    private val _isInspectingBackup = MutableStateFlow(false)
+    val isInspectingBackup: StateFlow<Boolean> = _isInspectingBackup.asStateFlow()
+
     private val _databaseActionEvent = Channel<DatabaseActionInspectionResult>(Channel.BUFFERED)
     val databaseActionEvent = _databaseActionEvent.receiveAsFlow()
 
     fun requestDatabaseAction(isMerge: Boolean, uri: Uri?, file: File?) {
-        if (!inspectActionGuard.tryAcquire()) return
+        if (!inspectActionGuard.tryAcquire()) {
+            _userMessage.trySend("Already inspecting a backup file. Please wait.")
+            return
+        }
+        _isInspectingBackup.value = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val isEncrypted = if (uri != null) {
@@ -376,6 +383,7 @@ class DataPortabilityViewModel(
                     )
                 )
             } finally {
+                _isInspectingBackup.value = false
                 inspectActionGuard.release()
             }
         }

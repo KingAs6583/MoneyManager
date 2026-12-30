@@ -17,6 +17,27 @@ class NumericInputGroupingTest {
         )
         assertEquals("1500", NumericInputGrouping.sanitizeDecimalInput("1,500", maxDecimals = 2))
         assertEquals("300.50", NumericInputGrouping.sanitizeDecimalInput("300,50", maxDecimals = 2))
+        assertEquals(
+            "1234.56",
+            NumericInputGrouping.sanitizeDecimalInput("1.234,56", maxDecimals = 2)
+        )
+        assertEquals("12.", NumericInputGrouping.sanitizeDecimalInput("12,", maxDecimals = 2))
+        assertEquals(
+            "20000000",
+            NumericInputGrouping.sanitizeDecimalInput("2.0E7", maxDecimals = 2)
+        )
+        assertEquals(
+            "0.001",
+            NumericInputGrouping.sanitizeDecimalInput("1e-3", maxDecimals = 3)
+        )
+        assertEquals(
+            "45,035,996,273,704.97",
+            NumericInputGrouping.formatGroupedAmount(
+                45035996273704.97,
+                NumberScaleSystem.INTERNATIONAL,
+                2
+            )
+        )
         assertEquals("12.5", NumericInputGrouping.sanitizeDecimalInput(" 12,5 ", maxDecimals = 2))
         assertEquals(
             "123.45",

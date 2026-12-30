@@ -464,7 +464,7 @@ enum class HelpTopic(
             "Isolated Ledger: Swing positions are tagged TRADING and do not alter your Long-Term average buy price.",
             "Partial Exits: Exiting part of an open trade automatically prorates entry brokerage and taxes into the closed portion.",
             "Round-Trip Net P&L: Entry charges and exit charges are both deducted so profits reflect actual in-pocket returns.",
-            "STCG / LTCG Badge: Closed trades show STCG or LTCG badges based on your holding period and Tax Profile rules."
+            "STCG / LTCG Badge: Closed trades show STCG or LTCG badges using a 365-day holding threshold (see Tax Reports for full Tax Profile rules)."
         ),
         exampleBuilder = { f ->
             "Buy 100 shares at ${f.formatExact(100.0)} and sell 50 at ${f.formatExact(120.0)} -> half the entry charges move to the closed trade, leaving 50 shares open with the remaining entry charges."
@@ -556,7 +556,7 @@ enum class HelpTopic(
         bullets = listOf(
             "Money Lent (Receivable): Someone owes you; when they pay back, your Bank rises and Receivable drops.",
             "Money Borrowed (Payable): You owe someone; repaying it reduces your Bank and clears the Payable.",
-            "Auto-Netting: Lending to someone you owe automatically offsets your Payable first, and borrowing from someone who owes you offsets their Receivable first.",
+            "Auto-Netting: Creating a new opposite IOU automatically offsets your existing balance first (Lend More and Borrow More post directly without netting).",
             "Bad Debt: If a Receivable is uncollectible, use Write Off Bad Debt to expense it without touching Bank cash; later repayments can be recorded via Recover Bad Debt.",
             "Partial repayments are tracked automatically until settled."
         ),
@@ -681,7 +681,7 @@ enum class HelpTopic(
         bullets = listOf(
             "Credit Card Detection: Picking a Credit Card switches to card mode automatically; switch back anytime.",
             "Guided Sorting: Groups bank fees, EMIs, salary, dividends, interest, cashback, and utility bills into clean categories (or skip straight to review).",
-            "Organized Review Area: Pending rows stay grouped by account with fast scrolling for large files, separate Ready vs Uncategorized tabs, and optional clean titles, optionally storing original bank narration separately (keeping Notes clean & excluded from FTS search).",
+            "Organized Review Area: Pending rows stay grouped by account with fast scrolling for large files, separate Ready vs Uncategorized tabs, and optional clean titles, optionally storing original bank narration separately (keeping Notes clean; bank narration is excluded from FTS search).",
             "Smart Rules: Save keyword rules once to automatically match future entries to Categories, Brokerage accounts, Loans, or Friends.",
             "Duplicate Protection: Automatically checks date, amount, and account against both your Ledger and pending imports."
         ),

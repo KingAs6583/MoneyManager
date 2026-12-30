@@ -3,7 +3,7 @@ package com.fidluc.moneymanager.domain.debt
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import kotlin.math.ceil
-import kotlin.math.ln
+import kotlin.math.ln1p
 import kotlin.math.pow
 
 /**
@@ -36,12 +36,13 @@ object LoanAmortizationEngine {
         }
 
         val monthlyRate = annualInterestRatePercent / (12.0 * 100.0)
-        val rateFactor = (1.0 + monthlyRate).pow(tenureMonths.toDouble())
-        if (!rateFactor.isFinite() || rateFactor - 1.0 == 0.0) {
+        val invRateFactor = (1.0 + monthlyRate).pow(-tenureMonths.toDouble())
+        val denom = 1.0 - invRateFactor
+        if (!denom.isFinite() || denom <= 0.0) {
             return roundTwoDecimals(principal / tenureMonths)
         }
 
-        val emi = principal * monthlyRate * rateFactor / (rateFactor - 1.0)
+        val emi = principal * monthlyRate / denom
         return roundTwoDecimals(emi)
     }
 
@@ -76,9 +77,11 @@ object LoanAmortizationEngine {
 
         val monthlyInterest = outstandingBalance * monthlyRate
         if (emiAmount <= monthlyInterest) return -1
-        val ratio = 1.0 - (monthlyInterest / emiAmount)
-        if (ratio <= 0.0 || !ratio.isFinite()) return -1
-        val months = -ln(ratio) / ln(1.0 + monthlyRate)
+        val negRatio = -(monthlyInterest / emiAmount)
+        if (negRatio <= -1.0 || !negRatio.isFinite()) return -1
+        val denom = ln1p(monthlyRate)
+        if (denom <= 0.0 || !denom.isFinite()) return -1
+        val months = -ln1p(negRatio) / denom
         if (!months.isFinite() || months <= 0.0) return -1
         return ceil(months).toInt().coerceAtLeast(1)
     }

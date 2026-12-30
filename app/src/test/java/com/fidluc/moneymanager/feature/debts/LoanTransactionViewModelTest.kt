@@ -151,7 +151,7 @@ class LoanTransactionViewModelTest : BaseDatabaseTest() {
         try {
             val message = vm.userMessage.first()
             assertTrue(message.contains("Could not load", ignoreCase = true))
-            val state = vm.formState.first()
+            val state = vm.formState.first { it.activeLoans.isNotEmpty() || !it.isEditDataReady }
             assertFalse(state.isEditDataReady)
         } finally {
             vm.viewModelScope.cancel()

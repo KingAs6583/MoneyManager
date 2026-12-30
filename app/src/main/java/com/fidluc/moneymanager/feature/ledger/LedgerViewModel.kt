@@ -102,6 +102,12 @@ class LedgerViewModel(
         .debounce(300L.milliseconds)
         .distinctUntilChanged()
 
+    private data class LedgerQueryResult(
+        val transactions: List<JournalWithLegs>,
+        val periodStart: Long,
+        val periodEnd: Long
+    )
+
     private val transactionsFlow = combine(
         debouncedSearchQuery,
         _selectedAccountId,
@@ -119,9 +125,9 @@ class LedgerViewModel(
             accountFilterLimit = args[5] as Int
         )
     }.distinctUntilChanged().flatMapLatest { state ->
-        when {
+        val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
+        val rawFlow = when {
             state.type == "VOIDED" -> {
-                val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
                 transactionRepository.observeVoidedTransactionsForDateRange(startTime, endTime)
                     .map { list ->
                         list.filter { jwl ->
@@ -165,7 +171,6 @@ class LedgerViewModel(
             }
 
             state.accountId != null -> {
-                val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
                 transactionRepository.observeTransactionsForAccountInRange(
                     accountId = state.accountId,
                     startTime = startTime,
@@ -175,9 +180,15 @@ class LedgerViewModel(
             }
 
             else -> {
-                val (startTime, endTime) = getBoundsForMode(state.calendar, state.viewMode)
                 transactionRepository.observeTransactionsForDateRange(startTime, endTime)
             }
+        }
+        rawFlow.map { list ->
+            LedgerQueryResult(
+                transactions = list,
+                periodStart = startTime,
+                periodEnd = endTime
+            )
         }
     }
 
@@ -260,7 +271,10 @@ class LedgerViewModel(
         dateFormatFlow,
         _accountFilterLimit
     ) { args: Array<Any?> ->
-        val rawTransactions = args[0] as List<JournalWithLegs>
+        val queryResult = args[0] as LedgerQueryResult
+        val rawTransactions = queryResult.transactions
+        val periodStart = queryResult.periodStart
+        val periodEnd = queryResult.periodEnd
         val accounts = args[1] as List<AccountEntity>
         val typeFilter = args[2] as String?
         val selectedAccountId = args[3] as Long?
@@ -375,8 +389,10 @@ class LedgerViewModel(
 
             val roundedDayIncome = FinancialMathUtils.roundFiat(dayIncome)
             val roundedDayExpense = FinancialMathUtils.roundFiat(dayExpense)
-            periodIncome += dayIncome
-            periodExpense += dayExpense
+            if (dayTimestamp in periodStart..periodEnd) {
+                periodIncome += dayIncome
+                periodExpense += dayExpense
+            }
 
             dayGroupList.add(
                 LedgerDayGroup(

@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.Locale
 
 /**
  * Unit tests for FinancialMathUtils:
@@ -93,11 +94,18 @@ class FinancialMathUtilsTest {
         assertEquals(100000.5, FinancialMathUtils.parseDecimalInput("1,00,000.50")!!, 0.001)
         assertEquals(125000.0, FinancialMathUtils.parseDecimalInput("1,25,000.00")!!, 0.001)
         assertEquals(300.5, FinancialMathUtils.parseDecimalInput("300,50")!!, 0.001)
+        assertEquals(1234.5, FinancialMathUtils.parseDecimalInput("1.234,50")!!, 0.001)
         assertEquals(12.5, FinancialMathUtils.parseDecimalInput(" 12,5 ")!!, 0.001)
+        assertNull(FinancialMathUtils.parseDecimalInput("1.2,3,4"))
         assertNull(FinancialMathUtils.parseDecimalInput(""))
         assertNull(FinancialMathUtils.parseDecimalInput("NaN"))
         assertNull(FinancialMathUtils.parseDecimalInput("Infinity"))
         assertNull(FinancialMathUtils.parseDecimalInput("-Infinity"))
+        // Explicit localized separators (e.g. German format)
+        assertEquals(
+            "1.234,50",
+            FinancialMathUtils.formatCurrency(1234.5, groupingSep = '.', decimalSep = ',')
+        )
         assertNull(FinancialMathUtils.parseDecimalInput("abc"))
     }
 
@@ -155,5 +163,19 @@ class FinancialMathUtilsTest {
         assertNull(FinancialMathUtils.parseBoundedDecimal("100.01", min = 0.0, max = 100.0))
         assertNull(FinancialMathUtils.parseBoundedDecimal("NaN", min = 0.0, max = 100.0))
         assertNull(FinancialMathUtils.parseBoundedDecimal("Infinity", min = 0.0, max = 100.0))
+    }
+
+    @Test
+    fun formatCurrency_updatesWhenFormatLocaleChanges() {
+        val original = Locale.getDefault(Locale.Category.FORMAT)
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.US)
+            assertEquals("1,234.56", FinancialMathUtils.formatCurrency(1234.56))
+
+            Locale.setDefault(Locale.Category.FORMAT, Locale.GERMANY)
+            assertEquals("1.234,56", FinancialMathUtils.formatCurrency(1234.56))
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, original)
+        }
     }
 }

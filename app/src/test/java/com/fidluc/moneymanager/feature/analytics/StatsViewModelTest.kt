@@ -407,6 +407,6 @@ class StatsViewModelTest : BaseDatabaseTest() {
                 !it.isLoading && it.creditCards.size == 2 && it.creditUtilizationPct > 0.0
             }
             assertEquals(20.0, state.creditUtilizationPct, 0.01)
-            assertTrue(state.scoreBreakdown.creditPts > 0)
+            assertEquals(15, state.scoreBreakdown.creditPts)
         }
 }

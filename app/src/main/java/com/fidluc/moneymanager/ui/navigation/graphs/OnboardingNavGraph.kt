@@ -22,6 +22,8 @@ import com.fidluc.moneymanager.feature.onboarding.OnboardingScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -69,22 +71,47 @@ fun NavGraphBuilder.onboardingNavGraph(
                                         isSuccess = false,
                                         message = "Unable to open the selected backup file."
                                     )
-                                val restoreResult = stream.use { input ->
-                                    app.dataPortabilityRepository.restoreDatabaseFromStream(
-                                        app,
-                                        input,
-                                        password
-                                    )
+                                val previousTreeUri =
+                                    app.appSettingsDataStore.userWorkspaceTreeUriFlow.first()
+                                val previousDisplayPath =
+                                    app.appSettingsDataStore.userWorkspaceDisplayPathFlow.first()
+                                val displayPath =
+                                    UserWorkspaceFolders.extractDisplayPath(treeUri)
+                                app.appSettingsDataStore.setUserWorkspaceFolder(
+                                    treeUri.toString(),
+                                    displayPath
+                                )
+                                val restoreResult = try {
+                                    stream.use { input ->
+                                        app.dataPortabilityRepository.restoreDatabaseFromStream(
+                                            app,
+                                            input,
+                                            password
+                                        )
+                                    }
+                                } catch (e: Exception) {
+                                    withContext(NonCancellable) {
+                                        runCatching {
+                                            app.appSettingsDataStore.setUserWorkspaceFolder(
+                                                previousTreeUri,
+                                                previousDisplayPath
+                                            )
+                                        }
+                                    }
+                                    throw e
                                 }
                                 if (restoreResult.isSuccess) {
-                                    val displayPath =
-                                        UserWorkspaceFolders.extractDisplayPath(treeUri)
-                                    app.appSettingsDataStore.setUserWorkspaceFolder(
-                                        treeUri.toString(),
-                                        displayPath
-                                    )
                                     runCatching {
                                         UserWorkspaceFolders.ensureWorkspaceSubfolders(app, treeUri)
+                                    }
+                                } else {
+                                    withContext(NonCancellable) {
+                                        runCatching {
+                                            app.appSettingsDataStore.setUserWorkspaceFolder(
+                                                previousTreeUri,
+                                                previousDisplayPath
+                                            )
+                                        }
                                     }
                                 }
                                 restoreResult
@@ -124,7 +151,7 @@ fun NavGraphBuilder.onboardingNavGraph(
                     try {
                         val detectedSymbol = LocaleCurrencyHelper.getDefaultCurrencySymbol()
                         val detectedCode = LocaleCurrencyHelper.getDefaultCurrencyCode()
-                        app.appSettingsDataStore.setCurrencySymbol(detectedSymbol)
+                        app.appSettingsDataStore.setCurrencySymbol(detectedSymbol, detectedCode)
                         app.database.accountDao().updateAllAccountsCurrency(detectedCode)
                         app.appConfigDataStore.setOnboardingCompleted(true)
                         withContext(Dispatchers.Main) {
@@ -149,7 +176,10 @@ fun NavGraphBuilder.onboardingNavGraph(
                             currencySymbol.ifBlank { LocaleCurrencyHelper.getDefaultCurrencySymbol() }
                         val resolvedCurrencyCode =
                             LocaleCurrencyHelper.getCurrencyCodeForSymbol(resolvedSymbol)
-                        app.appSettingsDataStore.setCurrencySymbol(resolvedSymbol)
+                        app.appSettingsDataStore.setCurrencySymbol(
+                            resolvedSymbol,
+                            resolvedCurrencyCode
+                        )
                         if (enableBiometrics &&
                             app.biometricAuthManager.checkBiometricAvailability() == BiometricStatus.AVAILABLE
                         ) {

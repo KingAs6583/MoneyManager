@@ -17,9 +17,12 @@ import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings_preferences")
@@ -29,6 +32,7 @@ class AppSettingsDataStore(context: Context) {
     private val syncPrefs = context.getSharedPreferences("settings_sync", Context.MODE_PRIVATE)
     private val securitySyncPrefs =
         context.getSharedPreferences("security_sync", Context.MODE_PRIVATE)
+    private val biometricLockMutex = Mutex()
 
     fun getThemeModeSync(): ThemeMode {
         val saved = syncPrefs.getString("theme_mode", null)
@@ -49,6 +53,7 @@ class AppSettingsDataStore(context: Context) {
         private val FIRST_DAY_OF_WEEK_KEY = stringPreferencesKey("first_day_of_week")
         private val PRIVACY_MODE_KEY = stringPreferencesKey("privacy_scaler_mode")
         private val CURRENCY_SYMBOL_KEY = stringPreferencesKey("currency_symbol")
+        private val CURRENCY_CODE_KEY = stringPreferencesKey("currency_code")
         private val DATE_FORMAT_KEY = stringPreferencesKey("date_format")
         private val FISCAL_YEAR_START_MONTH_KEY = stringPreferencesKey("fiscal_year_start_month")
         private val NUMBER_SCALE_SYSTEM_KEY = stringPreferencesKey("number_scale_system")
@@ -144,6 +149,23 @@ class AppSettingsDataStore(context: Context) {
         prefs[CURRENCY_SYMBOL_KEY] ?: LocaleCurrencyHelper.getDefaultCurrencySymbol()
     }.distinctUntilChanged()
 
+    val currencyCodeFlow: Flow<String> = dataStore.data.map { prefs ->
+        val savedCode = prefs[CURRENCY_CODE_KEY]
+        if (!savedCode.isNullOrBlank()) {
+            savedCode
+        } else {
+            val savedSymbol = prefs[CURRENCY_SYMBOL_KEY]
+            if (savedSymbol == null) {
+                LocaleCurrencyHelper.getDefaultCurrencyCode()
+            } else if (savedSymbol.trim() == "¥") {
+                val defaultCode = LocaleCurrencyHelper.getDefaultCurrencyCode()
+                if (defaultCode == "CNY" || defaultCode == "JPY") defaultCode else "JPY"
+            } else {
+                LocaleCurrencyHelper.getCurrencyCodeForSymbol(savedSymbol)
+            }
+        }
+    }.distinctUntilChanged()
+
     val dateFormatFlow: Flow<String> = dataStore.data.map { prefs ->
         prefs[DATE_FORMAT_KEY] ?: "EEE, dd MMM yyyy"
     }.distinctUntilChanged()
@@ -223,11 +245,24 @@ class AppSettingsDataStore(context: Context) {
     }
 
     suspend fun setBiometricLockEnabled(enabled: Boolean) {
-        withContext(Dispatchers.IO) {
-            securitySyncPrefs.edit().putBoolean("biometric_enabled", enabled).commit()
-        }
-        dataStore.edit { prefs ->
-            prefs[BIOMETRIC_LOCK_KEY] = enabled
+        biometricLockMutex.withLock {
+            val previous = withContext(Dispatchers.IO) {
+                val prev = securitySyncPrefs.getBoolean("biometric_enabled", false)
+                securitySyncPrefs.edit().putBoolean("biometric_enabled", enabled).commit()
+                prev
+            }
+            try {
+                dataStore.edit { prefs ->
+                    prefs[BIOMETRIC_LOCK_KEY] = enabled
+                }
+            } catch (e: Exception) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    if (securitySyncPrefs.getBoolean("biometric_enabled", enabled) == enabled) {
+                        securitySyncPrefs.edit().putBoolean("biometric_enabled", previous).commit()
+                    }
+                }
+                throw e
+            }
         }
     }
 
@@ -237,9 +272,12 @@ class AppSettingsDataStore(context: Context) {
         }
     }
 
-    suspend fun setCurrencySymbol(symbol: String) {
+    suspend fun setCurrencySymbol(symbol: String, currencyCode: String? = null) {
+        val resolvedCode = currencyCode?.takeIf { it.isNotBlank() }
+            ?: LocaleCurrencyHelper.getCurrencyCodeForSymbol(symbol)
         dataStore.edit { prefs ->
             prefs[CURRENCY_SYMBOL_KEY] = symbol
+            prefs[CURRENCY_CODE_KEY] = resolvedCode
         }
     }
 

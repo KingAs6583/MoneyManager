@@ -329,7 +329,7 @@ interface LedgerDao {
         SELECT * FROM journal_entries
         WHERE is_voided = 0
           AND reversal_of_id IS NULL
-          AND source_type IN ('MANUAL', 'STATEMENT_IMPORT')
+          AND source_type IN ('MANUAL', 'STATEMENT_IMPORT', 'CSV_IMPORT')
         ORDER BY timestamp DESC, id DESC
         LIMIT :limit
         """
@@ -943,6 +943,9 @@ interface LedgerDao {
 
     @Query("SELECT id FROM journal_entries WHERE timestamp <= :endTime")
     suspend fun getJournalIdsUpTo(endTime: Long): List<Long>
+
+    @Query("SELECT id FROM journal_entries WHERE timestamp BETWEEN :startTime AND :endTime")
+    suspend fun getJournalIdsBetween(startTime: Long, endTime: Long): List<Long>
 
     @Query("DELETE FROM journal_entries WHERE id IN (:ids)")
     suspend fun deleteJournalEntriesByIds(ids: List<Long>)

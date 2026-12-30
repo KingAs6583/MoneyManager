@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -100,8 +101,10 @@ fun TaxTemplateEditorScreen(
         }
     }
 
-    BackHandler(enabled = !state.isSaving) {
-        handleDismissRequest()
+    BackHandler(enabled = true) {
+        if (!state.isSaving) {
+            handleDismissRequest()
+        }
     }
 
     AppScreenContainer(
@@ -277,14 +280,28 @@ fun TaxTemplateEditorScreen(
                         }
                     }
 
-                    state.bracketRows.forEachIndexed { index, rowState ->
-                        TaxBracketRowItem(
-                            bracket = rowState.bracket,
-                            rowKey = rowState.rowId to state.bracketSyncVersion,
-                            canDelete = state.bracketRows.size > 1,
-                            onUpdate = { updated -> viewModel.updateBracketRow(index, updated) },
-                            onDelete = { viewModel.deleteBracketRow(index) }
-                        )
+                    state.bracketRows.forEach { rowState ->
+                        key(rowState.rowId) {
+                            TaxBracketRowItem(
+                                bracket = rowState.bracket,
+                                rowKey = rowState.rowId to state.bracketSyncVersion,
+                                canDelete = state.bracketRows.size > 1,
+                                onUpdate = { updated ->
+                                    viewModel.updateBracketRow(
+                                        rowState.rowId,
+                                        updated
+                                    )
+                                },
+                                onValidationChange = { invalidUpTo, invalidRate ->
+                                    viewModel.onBracketValidationChanged(
+                                        rowState.rowId,
+                                        invalidUpTo,
+                                        invalidRate
+                                    )
+                                },
+                                onDelete = { viewModel.deleteBracketRow(rowState.rowId) }
+                            )
+                        }
                     }
 
                     TaxParametersSection(

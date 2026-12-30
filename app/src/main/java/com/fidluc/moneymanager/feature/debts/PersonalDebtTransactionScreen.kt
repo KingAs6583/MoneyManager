@@ -177,7 +177,7 @@ fun PersonalDebtTransactionScreen(
     var notesText by rememberSaveable { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
 
-    var isEditPrefilled by rememberSaveable(editingJournal?.journal?.id) { mutableStateOf(false) }
+    var isEditPrefilled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(editingJournal, personalSummaries, bankAccounts) {
         if (!isEditPrefilled && editingJournal != null && personalSummaries.isNotEmpty()) {
             val bankIds = bankAccounts.map { it.id }.toSet()

@@ -103,7 +103,8 @@ internal class TaxExportAndAdvanceTaxDelegate(
                     prepaid = prepaid,
                     capitalGainsSummary = cgSummary,
                     userDeductions = userDeductions,
-                    useItemizedDeductions = true
+                    useItemizedDeductions = true,
+                    taxpayerType = exportTaxpayerType
                 )
                 val taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
                     taxpayerType = exportTaxpayerType,

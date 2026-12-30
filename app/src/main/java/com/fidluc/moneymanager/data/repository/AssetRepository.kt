@@ -178,14 +178,16 @@ class AssetRepository(
         require(newRate.isFinite() && newRate > 0.0) {
             "Market rate must be a finite positive number."
         }
-        val existing = assetDao.getAssetById(assetId)
-            ?: throw IllegalArgumentException("Asset not found: $assetId")
-        assetDao.updateAsset(
-            existing.copy(
-                currentMarketRate = FinancialMathUtils.roundTo(newRate, 4),
-                updatedAt = System.currentTimeMillis()
+        runInTransaction {
+            val existing = assetDao.getAssetById(assetId)
+                ?: throw IllegalArgumentException("Asset not found: $assetId")
+            assetDao.updateAsset(
+                existing.copy(
+                    currentMarketRate = FinancialMathUtils.roundTo(newRate, 4),
+                    updatedAt = System.currentTimeMillis()
+                )
             )
-        )
+        }
     }
 
     /**

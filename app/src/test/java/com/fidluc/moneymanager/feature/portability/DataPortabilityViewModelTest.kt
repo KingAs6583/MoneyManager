@@ -154,7 +154,12 @@ class DataPortabilityViewModelTest : BaseDatabaseTest() {
         assertEquals(dummyFile, event.file)
         assertFalse(event.isEncrypted)
 
-        // Guard releases in finally so a subsequent request succeeds cleanly
+        // Wait until guard releases and idle state resumes before issuing second request
+        withContext(Dispatchers.IO) {
+            withTimeout(5_000L) {
+                viewModel.isInspectingBackup.first { !it }
+            }
+        }
         viewModel.requestDatabaseAction(isMerge = true, uri = null, file = dummyFile)
         val second = withContext(Dispatchers.IO) {
             withTimeout(5_000L) {

@@ -23,43 +23,71 @@ object NumericInputGrouping {
      *   [maxDecimals] > 0 and no `.` is present.
      * - Enforcing at most one decimal point and at most [maxDecimals] fractional digits.
      */
+    private val SCIENTIFIC_NOTATION_REGEX =
+        Regex("""^[+-]?\d+(?:[.,]\d+)?[eE][+-]?\d+$""")
+
     fun sanitizeDecimalInput(
         raw: String,
         maxDecimals: Int = 2,
         allowNegative: Boolean = false
     ): String {
         if (raw.isEmpty()) return ""
-        val len = raw.length
+        val trimmed = raw.trim()
+        val normalized = if (SCIENTIFIC_NOTATION_REGEX.matches(trimmed)) {
+            val candidate = trimmed.replace(',', '.')
+            runCatching {
+                val bd = BigDecimal(candidate)
+                if (bd.scale() < -100 || bd.scale() > 100) return ""
+                bd.toPlainString()
+            }.getOrElse { return "" }
+        } else {
+            raw
+        }
+        val len = normalized.length
 
-        // Detect single trailing European decimal comma (e.g. "300,50" or "12,5").
-        var europeanCommaIndex = -1
-        if (maxDecimals > 0) {
-            var dotFound = false
-            var commaCount = 0
-            var lastCommaIdx = -1
-            var trailingDigits = 0
-            for (i in 0 until len) {
-                val ch = raw[i]
-                when {
-                    ch == '.' -> {
-                        dotFound = true
-                        break
-                    }
-
-                    ch == ',' -> {
-                        commaCount++
-                        lastCommaIdx = i
-                        trailingDigits = 0
-                    }
-
-                    ch in '0'..'9' -> if (commaCount > 0) trailingDigits++
+        // Identify the active decimal separator BEFORE truncating fractional digits.
+        var lastDotIdx = -1
+        var commaCount = 0
+        var lastCommaIdx = -1
+        var trailingDigitsAfterComma = 0
+        for (i in 0 until len) {
+            val ch = normalized[i]
+            when {
+                ch == '.' -> lastDotIdx = i
+                ch == ',' -> {
+                    commaCount++
+                    lastCommaIdx = i
+                    trailingDigitsAfterComma = 0
                 }
+
+                ch in '0'..'9' -> if (commaCount > 0) trailingDigitsAfterComma++
             }
-            if (!dotFound && commaCount == 1 && trailingDigits in 1..2 && trailingDigits <= maxDecimals) {
-                // Verify no trailing non-whitespace/non-symbol garbage after the comma digits
+        }
+
+        var europeanCommaIndex = -1
+        var ignoreAllDots = false
+        if (maxDecimals > 0 && commaCount > 0) {
+            if (lastDotIdx >= 0 && lastCommaIdx > lastDotIdx) {
+                // European grouped decimal (e.g. "1.234,56" or "1.234,")
                 var validTail = true
                 for (i in (lastCommaIdx + 1) until len) {
-                    val c = raw[i]
+                    val c = normalized[i]
+                    if (c !in '0'..'9' && !c.isWhitespace()) {
+                        validTail = false
+                        break
+                    }
+                }
+                if (validTail) {
+                    europeanCommaIndex = lastCommaIdx
+                    ignoreAllDots = true
+                }
+            } else if (lastDotIdx < 0 && commaCount == 1 &&
+                trailingDigitsAfterComma in 0..2 && trailingDigitsAfterComma <= maxDecimals
+            ) {
+                // Single decimal comma including incomplete live entry (e.g. "12,", "12,5", "300,50")
+                var validTail = true
+                for (i in (lastCommaIdx + 1) until len) {
+                    val c = normalized[i]
                     if (c !in '0'..'9' && !c.isWhitespace()) {
                         validTail = false
                         break
@@ -77,7 +105,7 @@ object NumericInputGrouping {
         var decimalsSeen = 0
 
         for (i in 0 until len) {
-            val ch = raw[i]
+            val ch = normalized[i]
             when {
                 ch == '-' && allowNegative && !hasMinus && sb.isEmpty() -> {
                     hasMinus = true
@@ -95,7 +123,7 @@ object NumericInputGrouping {
                     }
                 }
 
-                ch == '.' || i == europeanCommaIndex -> {
+                (ch == '.' && !ignoreAllDots) || i == europeanCommaIndex -> {
                     if (!hasDot) {
                         hasDot = true
                         if (maxDecimals > 0) sb.append('.')
@@ -243,7 +271,7 @@ object NumericInputGrouping {
         val wholeStr: String
         val fracStr: String
         val nonZeroNeg: Boolean
-        if (scaledDouble < 9.0e18) {
+        if (scaledDouble < 4.0e15) {
             val scaled = floor(scaledDouble).toLong()
             val whole = scaled / factor
             val frac = scaled % factor

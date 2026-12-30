@@ -30,6 +30,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -206,7 +207,10 @@ fun SavedTemplatesScreen(
 
         // 1-Tap Booking Double-Entry Confirmation Bottom Sheet
         templatesUiState.pendingBookingTemplate?.let { template ->
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+                confirmValueChange = { !(templatesUiState.isBooking && it == SheetValue.Hidden) }
+            )
             val fromAccount =
                 accountsMap[template.fromAccountId] ?: "Account #${template.fromAccountId}"
             val toAccount = accountsMap[template.toAccountId] ?: "Account #${template.toAccountId}"

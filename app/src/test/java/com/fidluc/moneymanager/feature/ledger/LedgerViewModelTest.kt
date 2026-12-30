@@ -295,4 +295,69 @@ class LedgerViewModelTest : BaseDatabaseTest() {
         assertEquals(150.0, kpi.monthTotalExpense, 0.001)
         assertEquals(-150.0, kpi.monthNetFlow, 0.001)
     }
+
+    @Test
+    fun crossPeriodSearch_keepsPeriodKpisScopedToActivePeriod() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val food = accountDao.insertAccount(
+            AccountEntity(
+                name = "Housing",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val selectedCal = Calendar.getInstance().apply {
+            set(2025, Calendar.MARCH, 15, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val sameMonthOtherDayCal = (selectedCal.clone() as Calendar).apply {
+            set(Calendar.DAY_OF_MONTH, 16)
+        }
+        val prevMonthCal = (selectedCal.clone() as Calendar).apply {
+            add(Calendar.MONTH, -1)
+        }
+
+        transactionRepository.recordExpense(
+            amount = 100.0,
+            fromAccountId = bank,
+            categoryAccountId = food,
+            description = "Rent Day15",
+            timestamp = selectedCal.timeInMillis
+        )
+        transactionRepository.recordExpense(
+            amount = 200.0,
+            fromAccountId = bank,
+            categoryAccountId = food,
+            description = "Rent Day16",
+            timestamp = sameMonthOtherDayCal.timeInMillis
+        )
+        transactionRepository.recordExpense(
+            amount = 500.0,
+            fromAccountId = bank,
+            categoryAccountId = food,
+            description = "Rent PrevMonth",
+            timestamp = prevMonthCal.timeInMillis
+        )
+
+        viewModel.onSelectDateMillis(selectedCal.timeInMillis)
+        viewModel.setViewMode(LedgerViewMode.MONTH)
+        viewModel.onSearchQueryChange("Rent")
+
+        val monthTx = viewModel.transactionsUiState.first {
+            !it.isLoading && it.transactions.size == 3
+        }
+        val monthKpi = viewModel.kpiUiState.first { it.monthTotalExpense == 300.0 }
+        assertEquals(3, monthTx.transactions.size)
+        assertEquals(0.0, monthKpi.monthTotalIncome, 0.001)
+        assertEquals(300.0, monthKpi.monthTotalExpense, 0.001)
+        assertEquals(-300.0, monthKpi.monthNetFlow, 0.001)
+
+        viewModel.setViewMode(LedgerViewMode.DAY)
+        val dayKpi = viewModel.kpiUiState.first { it.monthTotalExpense == 100.0 }
+        assertEquals(0.0, dayKpi.monthTotalIncome, 0.001)
+        assertEquals(100.0, dayKpi.monthTotalExpense, 0.001)
+        assertEquals(-100.0, dayKpi.monthNetFlow, 0.001)
+    }
 }

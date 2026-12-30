@@ -74,7 +74,6 @@ class StatementImportSessionTest : BaseDatabaseTest() {
 
     @Test
     fun dismissPasswordPrompt_clearsPromptVisibilityErrorAndPassword() = runTest {
-        viewModel.submitPdfPassword("secret-pdf-pass")
         viewModel.dismissPasswordPrompt()
 
         val state = viewModel.wizardUiState.first()

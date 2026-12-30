@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.achievements.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,7 +57,7 @@ internal fun MilestoneDetailBottomSheet(
 ) {
     val tier = item.tier
     val isUnlocked = item.isUnlocked
-    val isDarkTheme = isSystemInDarkTheme()
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val finColors = MaterialTheme.financialColors
 
     MoneyManagerModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {

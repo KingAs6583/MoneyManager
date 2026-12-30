@@ -227,7 +227,6 @@ interface AssetDao {
         LEFT JOIN maintenance_totals mt ON a.id = mt.asset_id
         WHERE a.id = :assetId
           AND a.status = 'ACTIVE'
-          AND (a.account_id IS NULL OR acc_main.is_active = 1)
         LIMIT 1
     """
     )

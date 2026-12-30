@@ -166,7 +166,7 @@ class MultiLegJournalEntryViewModel(
     private val _saveSuccessEvent = Channel<Long>(Channel.BUFFERED)
     val saveSuccessEvent: Flow<Long> = _saveSuccessEvent.receiveAsFlow()
 
-    private fun isProtectedPrincipalAccount(account: AccountEntity?): Boolean {
+    internal fun isProtectedPrincipalAccount(account: AccountEntity?): Boolean {
         if (account == null) return false
         val protectedSubTypes = setOf(
             AccountSubType.LOAN,

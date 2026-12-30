@@ -520,6 +520,7 @@ class AccountDetailViewModel(
         envelopeId: Long,
         amount: Double,
         notes: String,
+        onError: (String) -> Unit = { _userMessage.trySend(it) },
         onSuccess: () -> Unit = {}
     ) {
         if (!_isSaving.compareAndSet(false, true)) return
@@ -537,7 +538,7 @@ class AccountDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to allocate funds to envelope")
+                onError(e.message ?: "Failed to allocate funds to envelope")
             } finally {
                 _isSaving.value = false
             }
@@ -548,6 +549,7 @@ class AccountDetailViewModel(
         targetAccountId: Long,
         amount: Double,
         notes: String,
+        onError: (String) -> Unit = { _userMessage.trySend(it) },
         onSuccess: () -> Unit = {}
     ) {
         if (!_isSaving.compareAndSet(false, true)) return
@@ -567,7 +569,7 @@ class AccountDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to complete transfer")
+                onError(e.message ?: "Failed to complete transfer")
             } finally {
                 _isSaving.value = false
             }
@@ -578,6 +580,7 @@ class AccountDetailViewModel(
         fromBankAccountId: Long,
         amount: Double,
         notes: String,
+        onError: (String) -> Unit = { _userMessage.trySend(it) },
         onSuccess: () -> Unit = {}
     ) {
         if (!_isSaving.compareAndSet(false, true)) return
@@ -597,7 +600,7 @@ class AccountDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to record card bill payment")
+                onError(e.message ?: "Failed to record card bill payment")
             } finally {
                 _isSaving.value = false
             }

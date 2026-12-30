@@ -378,14 +378,27 @@ fun MultiLegJournalEntryScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            val hasProtectedPrincipalLegs = uiState.legs.any { leg ->
+                viewModel.isProtectedPrincipalAccount(leg.accountId?.let { accountMap[it] })
+            }
+            if (hasProtectedPrincipalLegs && !uiState.isEditBlocked) {
+                Text(
+                    text = "Loan, debt, and physical asset principal legs are locked here to keep balances synchronized. You can still edit description, date, and other legs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             uiState.legs.forEachIndexed { index, leg ->
+                val legAccount = leg.accountId?.let { accountMap[it] }
+                val isProtectedLeg = viewModel.isProtectedPrincipalAccount(legAccount)
                 JournalLegRowCard(
                     index = index + 1,
                     leg = leg,
-                    account = leg.accountId?.let { accountMap[it] },
+                    account = legAccount,
                     currencySymbol = formatter.currencySymbol,
-                    canEdit = !uiState.isEditBlocked,
-                    canRemove = !uiState.isEditBlocked && uiState.legs.size > 2,
+                    canEdit = !uiState.isEditBlocked && !isProtectedLeg,
+                    canRemove = !uiState.isEditBlocked && !isProtectedLeg && uiState.legs.size > 2,
                     isLastLeg = index == uiState.legs.lastIndex,
                     onPickAccount = { activePickerRowId = leg.id },
                     onEntryTypeChange = { viewModel.updateLegEntryType(leg.id, it) },

@@ -81,6 +81,7 @@ fun AccountDetailScreen(
     var showAccountTransferSheet by remember { mutableStateOf(false) }
     var showPayCardBillSheet by remember { mutableStateOf(false) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
+    var transferSheetError by remember { mutableStateOf<String?>(null) }
 
     val tabs = remember { listOf("Transactions", "Category Slices") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
@@ -417,13 +418,22 @@ fun AccountDetailScreen(
             notesLabel = "Notes / Memo (Optional)",
             confirmText = "Confirm Transfer",
             isSaving = isSaving,
-            onDismiss = { showEnvelopeTransferSheet = false },
+            errorMessage = transferSheetError,
+            onDismiss = {
+                transferSheetError = null
+                showEnvelopeTransferSheet = false
+            },
             onConfirm = { envelope, amount, notes ->
+                transferSheetError = null
                 viewModel.transferToEnvelope(
                     envelopeId = envelope.id,
                     amount = amount,
                     notes = notes,
-                    onSuccess = { showEnvelopeTransferSheet = false }
+                    onError = { transferSheetError = it },
+                    onSuccess = {
+                        transferSheetError = null
+                        showEnvelopeTransferSheet = false
+                    }
                 )
             }
         )
@@ -446,13 +456,22 @@ fun AccountDetailScreen(
             notesLabel = "Payment Memo (Optional)",
             confirmText = "Pay Bill",
             isSaving = isSaving,
-            onDismiss = { showPayCardBillSheet = false },
+            errorMessage = transferSheetError,
+            onDismiss = {
+                transferSheetError = null
+                showPayCardBillSheet = false
+            },
             onConfirm = { target, amount, notes ->
+                transferSheetError = null
                 viewModel.payCreditCardBill(
                     fromBankAccountId = target.id,
                     amount = amount,
                     notes = notes,
-                    onSuccess = { showPayCardBillSheet = false }
+                    onError = { transferSheetError = it },
+                    onSuccess = {
+                        transferSheetError = null
+                        showPayCardBillSheet = false
+                    }
                 )
             }
         )
@@ -475,13 +494,22 @@ fun AccountDetailScreen(
             notesLabel = "Transfer Memo (Optional)",
             confirmText = "Execute Transfer",
             isSaving = isSaving,
-            onDismiss = { showAccountTransferSheet = false },
+            errorMessage = transferSheetError,
+            onDismiss = {
+                transferSheetError = null
+                showAccountTransferSheet = false
+            },
             onConfirm = { target, amount, notes ->
+                transferSheetError = null
                 viewModel.transferToAccount(
                     targetAccountId = target.id,
                     amount = amount,
                     notes = notes,
-                    onSuccess = { showAccountTransferSheet = false }
+                    onError = { transferSheetError = it },
+                    onSuccess = {
+                        transferSheetError = null
+                        showAccountTransferSheet = false
+                    }
                 )
             }
         )

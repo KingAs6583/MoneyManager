@@ -114,6 +114,7 @@ fun LoanDetailScreen(
         topBar = {
             val subtitleText = when {
                 summary == null -> null
+                isSettled && summary.interestRate > 0.0 -> "Formal Loan • ${summary.interestRate}% p.a. • Settled"
                 isSettled -> "Formal Loan • Settled"
                 summary.interestRate > 0.0 -> "Formal Loan • ${summary.interestRate}% p.a."
                 else -> "Formal Bank Loan"

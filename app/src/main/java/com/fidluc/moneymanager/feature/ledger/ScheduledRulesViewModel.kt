@@ -123,7 +123,10 @@ class ScheduledRulesViewModel(
     }
 
     fun deleteRule(rule: RecurringTransactionEntity) {
-        if (!ruleFlightGuard.tryAcquire(rule.id)) return
+        if (!ruleFlightGuard.tryAcquire(rule.id)) {
+            _userMessage.trySend("Already processing '${rule.title}'. Please wait.")
+            return
+        }
         viewModelScope.launch {
             try {
                 recurringRepo.deleteRecurring(rule)

@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.data.repository
 
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
-import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.dao.TaxTemplateDao
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
@@ -38,10 +37,9 @@ class TaxTemplateRepository(
      */
     val activeProfileFlow: Flow<TaxProfileModel> = combine(
         appSettingsDataStore.activeTaxTemplateIdFlow,
-        appSettingsDataStore.currencySymbolFlow,
+        appSettingsDataStore.currencyCodeFlow,
         taxTemplateDao.observeAllTemplates()
-    ) { activeId, currencySymbol, templates ->
-        val resolvedCurrency = LocaleCurrencyHelper.getCurrencyCodeForSymbol(currencySymbol)
+    ) { activeId, resolvedCurrency, templates ->
         val resolved = if (!activeId.isNullOrBlank()) {
             templates.find { it.id == activeId }
         } else {

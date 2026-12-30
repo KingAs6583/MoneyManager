@@ -433,17 +433,19 @@ class SettingsViewModel(
                 stepLabel = "Preparing $fiscalYearLabel archive...",
                 progress = 0.05f
             )
+            var rollbackBackupName: String? = null
+            var pruningCommitted = false
             try {
                 val outStream = appContext.contentResolver.openOutputStreamTruncated(exportUri)
                     ?: throw IllegalStateException("Unable to open destination file for archive export.")
-                val result = outStream.use { stream ->
+                val result = try {
                     FiscalYearArchiveEngine.closeFiscalYearAndArchive(
                         context = appContext,
                         database = database,
                         fiscalYearLabel = fiscalYearLabel,
                         fyStartMillis = fyStartMillis,
                         fyEndMillis = fyEndMillis,
-                        exportOutputStream = stream,
+                        exportOutputStream = outStream,
                         password = password,
                         pruneAfterExport = pruneAfterExport,
                         onProgress = { step, progress ->
@@ -452,8 +454,13 @@ class SettingsViewModel(
                                 stepLabel = step,
                                 progress = progress
                             )
-                        }
+                        },
+                        onRollbackBackupCreated = { rollbackBackupName = it },
+                        onPruneCommitted = { pruningCommitted = true }
                     )
+                } finally {
+                    // Safety close if engine threw before reaching its Step 3 flush/close.
+                    runCatching { outStream.close() }
                 }
                 _userMessage.trySend(
                     "Archived ${result.fiscalYear}: ${result.snapshotsSaved} snapshots saved, ${result.prunedJournalCount} entries pruned."
@@ -461,7 +468,13 @@ class SettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Fiscal Year archive failed. No data was pruned.")
+                val backupSuffix = rollbackBackupName?.let { " Local rollback backup: $it." } ?: ""
+                val msg = if (pruningCommitted) {
+                    "Archive and pruning committed; finalization reported an error: ${e.message ?: "Unknown error"}.$backupSuffix"
+                } else {
+                    "${e.message ?: "Fiscal Year archive failed."} No data was pruned.$backupSuffix"
+                }
+                _userMessage.trySend(msg)
             } finally {
                 _fyCloseProgress.value = FyCloseProgressUiState()
                 _isDbMaintenanceBusy.value = false
@@ -476,7 +489,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             _fyCloseProgress.value = FyCloseProgressUiState(
                 isRunning = true,
-                stepLabel = "Saving 5-day local safety backup...",
+                stepLabel = "Saving local rollback backup (up to 5 retained)...",
                 progress = 0.25f
             )
             try {

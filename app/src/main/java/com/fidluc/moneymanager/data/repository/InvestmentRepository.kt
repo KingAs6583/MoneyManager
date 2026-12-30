@@ -92,6 +92,19 @@ class InvestmentRepository(
     fun observeCorporateActionsBySymbol(symbol: String): Flow<List<CorporateActionEntity>> =
         investmentDao.observeCorporateActionsBySymbol(symbol).distinctUntilChanged()
 
+    fun observeCorporateActionsBySymbolAndAssetType(
+        symbol: String,
+        assetType: String
+    ): Flow<List<CorporateActionEntity>> =
+        investmentDao.observeCorporateActionsBySymbolAndAssetType(symbol, assetType)
+            .distinctUntilChanged()
+
+    fun observeOrphanedDividendTotalBySymbol(
+        symbol: String,
+        assetType: String? = null
+    ): Flow<Double> =
+        investmentDao.observeOrphanedDividendTotalBySymbol(symbol, assetType).distinctUntilChanged()
+
     fun observeTradeById(tradeId: Long): Flow<InvestmentTradeEntity?> =
         (investmentTradeDao?.observeTradeById(tradeId) ?: flowOf(null)).distinctUntilChanged()
 
@@ -446,9 +459,14 @@ class InvestmentRepository(
                         ).orEmpty()
                         if (positionTrades.isNotEmpty()) {
                             val hasHistoricalOrClosedLifecycle = positionTrades.any {
-                                it.tradeStatus != TradeStatus.OPEN ||
-                                        it.tradeType != TradeType.BUY ||
-                                        it.journalId == null
+                                val isValidLongTermBuy =
+                                    it.intentTag == IntentTag.LONG_TERM &&
+                                            it.tradeType == TradeType.BUY &&
+                                            (it.tradeStatus == TradeStatus.OPEN || it.tradeStatus == TradeStatus.CLOSED)
+                                !isValidLongTermBuy && (
+                                        it.tradeStatus != TradeStatus.OPEN ||
+                                                it.tradeType != TradeType.BUY
+                                        ) || it.journalId == null
                             }
                             val openQuantitySum = positionTrades.sumOf { it.quantity }
                             if (hasHistoricalOrClosedLifecycle ||

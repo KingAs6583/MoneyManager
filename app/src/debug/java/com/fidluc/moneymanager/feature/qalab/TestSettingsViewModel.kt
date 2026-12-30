@@ -242,10 +242,12 @@ class TestSettingsViewModel(
             val recurringShifted =
                 database.recurringTransactionDao().shiftActiveDueDatesBack(shiftMs)
             val deprecShifted = database.assetDao().shiftPendingDepreciationDatesBack(shiftMs)
-            val envelopeMovementsShifted =
+            val envelopeMovementsShifted = if (runCatchUp) {
                 database.envelopeDao().shiftAllMovementTimestampsBack(shiftMs)
-            val goalDatesShifted =
+            } else 0
+            val goalDatesShifted = if (runCatchUp) {
                 database.envelopeDao().shiftActiveGoalTargetDatesBack(shiftMs)
+            } else 0
             if (runCatchUp) {
                 startupCatchUpEngine.catchUpIfNecessary()
                 achievementEngine.evaluateDailyStreak()

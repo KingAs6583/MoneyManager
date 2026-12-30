@@ -475,7 +475,7 @@ fun InvestmentsPortfolioTab(
             PortfolioChip.TRADING -> swingTradesSubTabItems(
                 swingTrades = swingTrades,
                 filteredSwings = filteredSwings,
-                openSwingTradesCount = metrics.openSwingTradesCount,
+                openSwingTradesCount = swingTrades.count { it.tradeStatus == TradeStatus.OPEN },
                 searchQuery = searchQuery,
                 swingSubFilter = swingSubFilter,
                 accountNameMap = accountNameMap,
