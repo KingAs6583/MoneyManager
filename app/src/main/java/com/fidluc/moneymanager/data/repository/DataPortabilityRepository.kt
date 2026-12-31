@@ -17,7 +17,6 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
-import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
@@ -299,25 +298,14 @@ class DataPortabilityRepository(
             trades = trades,
             profile = taxProfile
         )
-        val runResult = FiscalYearTaxRunner.run(
-            profile = taxProfile,
-            policyConfig = taxPolicyConfig,
+        ExcelWorkbookGenerator.buildWorkbookExportContext(
+            taxpayerType = taxpayerType,
+            taxProfile = taxProfile,
+            taxPolicyConfig = taxPolicyConfig,
             incomeCats = incomeCats,
             spendingCats = spendingCats,
             prepaid = prepaid,
-            capitalGainsSummary = cgSummary,
-            taxpayerType = taxpayerType
-        )
-        ExcelWorkbookGenerator.TaxWorkbookExportContext(
-            taxpayerType = taxpayerType,
-            profileName = taxProfile.displayName,
-            estimatedIncomeTax = runResult.ytdIncomeTaxOnly,
-            allowableDeductions = runResult.assessment.allowableDeductions,
-            standardDeduction = taxProfile.standardDeduction,
-            taxProfile = taxProfile,
-            taxPolicyConfig = runResult.effectivePolicy,
-            cessOrSurtaxPct = taxProfile.cessOrSurtaxPct,
-            applyCessToCapitalGains = taxProfile.applyCessToCapitalGains
+            capitalGainsSummary = cgSummary
         )
     }
 

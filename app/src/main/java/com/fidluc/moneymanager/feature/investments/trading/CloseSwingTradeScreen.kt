@@ -72,7 +72,6 @@ import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -108,10 +107,7 @@ fun CloseSwingTradeScreen(
     var exitPriceText by remember { mutableStateOf("") }
     var exitQtyText by remember(trade?.id) {
         mutableStateOf(
-            trade?.let {
-                if (it.quantity % 1.0 == 0.0) it.quantity.toLong().toString()
-                else String.format(Locale.US, "%.4f", it.quantity).trimEnd('0').trimEnd('.')
-            } ?: ""
+            trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 4) } ?: ""
         )
     }
     var destinationAccountId by remember(trade?.id) {
@@ -722,5 +718,4 @@ private fun SummaryMetricRow(
 }
 
 private fun formatQty(qty: Double): String =
-    if (qty % 1.0 == 0.0) qty.toLong().toString()
-    else String.format(Locale.US, "%.4f", qty).trimEnd('0').trimEnd('.')
+    FinancialMathUtils.formatEditableRate(qty, 4)

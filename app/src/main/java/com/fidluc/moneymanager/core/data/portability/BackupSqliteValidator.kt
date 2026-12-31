@@ -12,7 +12,7 @@ import java.io.FileInputStream
 internal object BackupSqliteValidator {
 
     private const val TAG = "BackupSqliteValidator"
-    const val CURRENT_SCHEMA_IDENTITY_HASH = "f3195e2fb0c428c80dd6f528d211fb8f"
+    const val CURRENT_SCHEMA_IDENTITY_HASH = "2a095c9fdff2486a81b4e370ab15d90f"
     private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     /**
@@ -134,7 +134,7 @@ internal object BackupSqliteValidator {
         "account_fiscal_snapshots" to setOf(
             "id", "account_id", "fiscal_year", "fy_start_timestamp", "fy_end_timestamp",
             "opening_balance", "total_debit", "total_credit", "closing_balance",
-            "is_closed", "last_recalculated_at"
+            "is_closed", "is_pruned", "last_recalculated_at"
         ),
         "investment_trades" to setOf(
             "id", "account_id", "symbol", "company_name", "asset_type", "intent_tag",
@@ -213,7 +213,7 @@ internal object BackupSqliteValidator {
         }
     }
 
-    fun ensureLegacyMovementSourceColumn(
+    fun ensureLegacyV1Columns(
         file: File,
         targetIdentityHash: String? = CURRENT_SCHEMA_IDENTITY_HASH,
         referenceDb: SupportSQLiteDatabase? = null
@@ -226,13 +226,23 @@ internal object BackupSqliteValidator {
                 SQLiteDatabase.OPEN_READWRITE
             )
             db.use { sqlite ->
-                val cols = readTableColumns(sqlite, "envelope_transactions")
-                if ("movement_source" !in cols) {
+                val envCols = readTableColumns(sqlite, "envelope_transactions")
+                val snapCols = readTableColumns(sqlite, "account_fiscal_snapshots")
+                val missingMovementSource = "movement_source" !in envCols
+                val missingIsPruned = "is_pruned" !in snapCols
+                if (missingMovementSource || missingIsPruned) {
+                    val allowedMissing = buildMap<String, Set<String>> {
+                        if (missingMovementSource) put(
+                            "envelope_transactions",
+                            setOf("movement_source")
+                        )
+                        if (missingIsPruned) put("account_fiscal_snapshots", setOf("is_pruned"))
+                    }
                     if (referenceDb != null) {
                         val (preOk, preReason) = verifySchemaParityAgainstReference(
                             candidateDb = sqlite,
                             referenceDb = referenceDb,
-                            allowLegacyMissingMovementSource = true
+                            allowLegacyMissingColumns = allowedMissing
                         )
                         if (!preOk) {
                             throw IllegalStateException(
@@ -242,50 +252,57 @@ internal object BackupSqliteValidator {
                     }
                     sqlite.beginTransaction()
                     try {
-                        sqlite.execSQL(
-                            "ALTER TABLE `envelope_transactions` ADD COLUMN `movement_source` TEXT NOT NULL DEFAULT 'SYSTEM'"
-                        )
-                        // Set-based classification in SQL (zero Kotlin row loops / heap allocations)
-                        sqlite.execSQL(
-                            "UPDATE envelope_transactions SET movement_source = 'BACKFILL' " +
-                                    "WHERE COALESCE(notes, '') LIKE 'Backfill credit%' " +
-                                    "OR COALESCE(notes, '') LIKE 'Backfill debit%'"
-                        )
-                        sqlite.execSQL(
-                            "UPDATE envelope_transactions SET movement_source = 'TRANSFER' " +
-                                    "WHERE movement_source != 'BACKFILL' AND transfer_to_envelope_id IS NOT NULL"
-                        )
-                        sqlite.execSQL(
-                            "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
-                                    "WHERE movement_source != 'BACKFILL' AND source_rule_id IS NOT NULL " +
-                                    "AND transfer_to_envelope_id IS NULL"
-                        )
-                        sqlite.execSQL(
-                            "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
-                                    "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NOT NULL " +
-                                    "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL AND amount > 0"
-                        )
-                        sqlite.execSQL(
-                            "UPDATE envelope_transactions SET movement_source = 'EXPENSE_LINK' " +
-                                    "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NOT NULL " +
-                                    "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL AND amount <= 0"
-                        )
-                        sqlite.execSQL(
-                            "UPDATE envelope_transactions SET movement_source = 'MANUAL' " +
-                                    "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NULL " +
-                                    "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL " +
-                                    "AND COALESCE(notes, '') NOT LIKE 'Auto-released on archive%' " +
-                                    "AND COALESCE(notes, '') NOT LIKE 'Auto-offset deficit on archive%' " +
-                                    "AND COALESCE(notes, '') NOT LIKE 'Backfill%' " +
-                                    "AND COALESCE(notes, '') NOT LIKE 'Depreciation%' " +
-                                    "AND COALESCE(notes, '') NOT LIKE 'Sinking%' " +
-                                    "AND COALESCE(notes, '') NOT LIKE 'System%'"
-                        )
+                        if (missingMovementSource) {
+                            sqlite.execSQL(
+                                "ALTER TABLE `envelope_transactions` ADD COLUMN `movement_source` TEXT NOT NULL DEFAULT 'SYSTEM'"
+                            )
+                            // Set-based classification in SQL (zero Kotlin row loops / heap allocations)
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'BACKFILL' " +
+                                        "WHERE COALESCE(notes, '') LIKE 'Backfill credit%' " +
+                                        "OR COALESCE(notes, '') LIKE 'Backfill debit%'"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'TRANSFER' " +
+                                        "WHERE movement_source != 'BACKFILL' AND transfer_to_envelope_id IS NOT NULL"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
+                                        "WHERE movement_source != 'BACKFILL' AND source_rule_id IS NOT NULL " +
+                                        "AND transfer_to_envelope_id IS NULL"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
+                                        "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NOT NULL " +
+                                        "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL AND amount > 0"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'EXPENSE_LINK' " +
+                                        "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NOT NULL " +
+                                        "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL AND amount <= 0"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'MANUAL' " +
+                                        "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NULL " +
+                                        "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Auto-released on archive%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Auto-offset deficit on archive%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Backfill%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Depreciation%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Sinking%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'System%'"
+                            )
+                        }
+                        if (missingIsPruned) {
+                            sqlite.execSQL(
+                                "ALTER TABLE `account_fiscal_snapshots` ADD COLUMN `is_pruned` INTEGER NOT NULL DEFAULT 0"
+                            )
+                        }
                         if (referenceDb != null) {
                             val (postOk, postReason) = verifySchemaParityAgainstReference(
                                 candidateDb = sqlite,
                                 referenceDb = referenceDb,
-                                allowLegacyMissingMovementSource = false
+                                allowLegacyMissingColumns = emptyMap()
                             )
                             if (!postOk) {
                                 throw IllegalStateException(
@@ -317,9 +334,9 @@ internal object BackupSqliteValidator {
                 }
             }
         } catch (e: Exception) {
-            AppLogger.w(TAG, "Failed to add legacy movement_source column: ${e.message}")
+            AppLogger.w(TAG, "Failed to upgrade legacy v1 columns: ${e.message}")
             throw IllegalStateException(
-                "Failed to upgrade legacy envelope_transactions schema: ${e.message}",
+                "Failed to upgrade legacy v1 schema columns: ${e.message}",
                 e
             )
         }
@@ -334,7 +351,7 @@ internal object BackupSqliteValidator {
 
     private fun readColumnSpecs(
         db: android.database.Cursor?,
-        skipColumn: String? = null
+        skipColumns: Set<String> = emptySet()
     ): List<ColumnSpec> {
         if (db == null) return emptyList()
         val result = mutableListOf<ColumnSpec>()
@@ -346,7 +363,7 @@ internal object BackupSqliteValidator {
             if (nameIdx < 0) return emptyList()
             while (cursor.moveToNext()) {
                 val colName = cursor.getString(nameIdx)?.lowercase() ?: continue
-                if (skipColumn != null && colName == skipColumn) continue
+                if (colName in skipColumns) continue
                 val colType = cursor.getString(typeIdx)?.trim()?.uppercase().orEmpty()
                 val notNull = if (notNullIdx >= 0) cursor.getInt(notNullIdx) else 0
                 val pk = if (pkIdx >= 0) cursor.getInt(pkIdx) else 0
@@ -413,21 +430,18 @@ internal object BackupSqliteValidator {
     private fun verifySchemaParityAgainstReference(
         candidateDb: SQLiteDatabase,
         referenceDb: SupportSQLiteDatabase,
-        allowLegacyMissingMovementSource: Boolean
+        allowLegacyMissingColumns: Map<String, Set<String>>
     ): Pair<Boolean, String> {
         for (tableName in REQUIRED_TABLE_COLUMNS.keys) {
-            val skipCol =
-                if (allowLegacyMissingMovementSource && tableName == "envelope_transactions") {
-                    "movement_source"
-                } else null
+            val skipCols = allowLegacyMissingColumns[tableName].orEmpty()
 
             val candidateCols = readColumnSpecs(
                 candidateDb.rawQuery("PRAGMA table_info(\"$tableName\");", null),
-                skipColumn = skipCol
+                skipColumns = skipCols
             )
             val referenceCols = readColumnSpecs(
                 referenceDb.query("PRAGMA table_info(\"$tableName\");"),
-                skipColumn = skipCol
+                skipColumns = skipCols
             )
             if (candidateCols.toSet() != referenceCols.toSet()) {
                 return Pair(false, "Column definition mismatch in table '$tableName'")
@@ -471,7 +485,8 @@ internal object BackupSqliteValidator {
         file: File,
         requireExportMetadata: Boolean = true,
         allowLegacyMissingPostingTag: Boolean = false,
-        allowLegacyMissingMovementSource: Boolean = allowLegacyMissingPostingTag
+        allowLegacyMissingMovementSource: Boolean = allowLegacyMissingPostingTag,
+        allowLegacyMissingIsPruned: Boolean = false
     ): Pair<Boolean, String> {
         return try {
             // Must use OPEN_READWRITE so SQLite can initialize companion -shm/-wal in cacheDir for WAL-mode files
@@ -507,14 +522,20 @@ internal object BackupSqliteValidator {
                 } else {
                     REQUIRED_TABLE_COLUMNS - "export_metadata"
                 }
+                val allowedLegacyColumns = buildMap<String, Set<String>> {
+                    if (allowLegacyMissingPostingTag) put("ledger_entries", setOf("posting_tag"))
+                    if (allowLegacyMissingMovementSource) {
+                        put("envelope_transactions", setOf("movement_source"))
+                    }
+                    if (allowLegacyMissingIsPruned) {
+                        put("account_fiscal_snapshots", setOf("is_pruned"))
+                    }
+                }
                 val requiredSchema =
-                    if (allowLegacyMissingPostingTag || allowLegacyMissingMovementSource) {
+                    if (allowedLegacyColumns.isNotEmpty()) {
                         baseSchema.mapValues { (table, cols) ->
-                            when {
-                                table == "ledger_entries" && allowLegacyMissingPostingTag -> cols - "posting_tag"
-                                table == "envelope_transactions" && allowLegacyMissingMovementSource -> cols - "movement_source"
-                                else -> cols
-                            }
+                            val skipped = allowedLegacyColumns[table]
+                            if (skipped != null) cols - skipped else cols
                         }
                     } else {
                         baseSchema

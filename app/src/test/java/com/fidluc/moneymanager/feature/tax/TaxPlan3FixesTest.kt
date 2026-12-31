@@ -6,10 +6,13 @@ import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.domain.tax.AdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
+import com.fidluc.moneymanager.domain.tax.TaxBracketModel
 import com.fidluc.moneymanager.domain.tax.TaxDeductions
 import com.fidluc.moneymanager.domain.tax.TaxHarvestingEngine
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
@@ -276,5 +279,52 @@ class TaxPlan3FixesTest {
             resolveAllowableDeductions(inProfile, policy, spending, income, override),
             0.01
         )
+    }
+
+    @Test
+    fun fiscalYearTaxRunner_reincludesTradingBusinessGains_andHandlesBusinessTaxpayer() {
+        val flatProfile = usProfile().copy(
+            standardDeduction = 50_000.0,
+            allowItemizedDeductions = true,
+            brackets = listOf(TaxBracketModel(upTo = 1.0E12, rate = 10.0))
+        )
+        val income = listOf(
+            CategorySpendingTuple(1L, "Salary", 100_000.0, 1)
+        )
+        val expenses = listOf(
+            CategorySpendingTuple(2L, "Operating Expense", 40_000.0, 1)
+        )
+        val cgSummary = CapitalGainsSummary(
+            tradingBusinessGains = 25_000.0,
+            totalCapitalGainsTax = 0.0
+        )
+
+        val salaried = FiscalYearTaxRunner.run(
+            profile = flatProfile,
+            policyConfig = TaxPolicyConfig(),
+            incomeCats = income,
+            spendingCats = expenses,
+            prepaid = PrepaidTaxTotalsTuple(0.0, 0.0),
+            capitalGainsSummary = cgSummary,
+            taxpayerType = TaxpayerType.SALARIED
+        )
+        // Gross = 100,000 + 25,000 tradingBusinessGains = 125,000; std ded = 50,000 -> taxable = 75,000 -> tax = 7,500
+        assertEquals(125_000.0, salaried.grossIncome, 0.01)
+        assertEquals(75_000.0, salaried.assessment.taxableIncome, 0.01)
+        assertEquals(7_500.0, salaried.assessment.totalTaxLiability, 0.01)
+
+        val business = FiscalYearTaxRunner.run(
+            profile = flatProfile,
+            policyConfig = TaxPolicyConfig(),
+            incomeCats = income,
+            spendingCats = expenses,
+            prepaid = PrepaidTaxTotalsTuple(0.0, 0.0),
+            capitalGainsSummary = cgSummary,
+            taxpayerType = TaxpayerType.BUSINESS
+        )
+        // Business base = 125,000 - 40,000 = 85,000; standard deduction forced to 0 -> tax = 8,500
+        assertEquals(125_000.0, business.grossIncome, 0.01)
+        assertEquals(85_000.0, business.assessment.taxableIncome, 0.01)
+        assertEquals(8_500.0, business.assessment.totalTaxLiability, 0.01)
     }
 }

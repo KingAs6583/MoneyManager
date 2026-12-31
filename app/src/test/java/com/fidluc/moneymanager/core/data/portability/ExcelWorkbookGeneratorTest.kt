@@ -2,7 +2,7 @@ package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
 import androidx.room.Room
-import androidx.room.RoomDatabase
+import com.fidluc.moneymanager.testutil.WorkerTestFixtures
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -38,14 +38,7 @@ class ExcelWorkbookGeneratorTest {
     fun generateFiscalYearWorkbook_writesSummaryPnlBalanceSheetAndNonEmptyMonthlySheets() =
         runBlocking<Unit> {
             val dbFile = tempFolder.newFile("fy_test.db")
-            val db = Room.databaseBuilder(
-                ApplicationProvider.getApplicationContext<Context>(),
-                MoneyManagerDatabase::class.java,
-                dbFile.absolutePath
-            )
-                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                .allowMainThreadQueries()
-                .build()
+            val db = WorkerTestFixtures.buildFileDatabase(nameOrPath = dbFile.absolutePath)
 
             try {
                 val bankId = db.accountDao().insertAccount(
@@ -273,14 +266,7 @@ class ExcelWorkbookGeneratorTest {
     fun generateFiscalYearWorkbook_writesSummaryEnvelopesSheetWithOpeningAndClosingBalances() =
         runBlocking<Unit> {
             val dbFile = tempFolder.newFile("fy_env_test.db")
-            val db = Room.databaseBuilder(
-                ApplicationProvider.getApplicationContext<Context>(),
-                MoneyManagerDatabase::class.java,
-                dbFile.absolutePath
-            )
-                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                .allowMainThreadQueries()
-                .build()
+            val db = WorkerTestFixtures.buildFileDatabase(nameOrPath = dbFile.absolutePath)
 
             try {
                 val envId = db.envelopeDao().insertEnvelope(
@@ -533,11 +519,10 @@ class ExcelWorkbookGeneratorTest {
     fun generateFiscalYearWorkbook_includesEquityRowsInBalanceSheet_andPreservesNetWorthFormula() =
         runBlocking {
             val dbFile = tempFolder.newFile("fy_equity_bs.db")
-            val db = Room.databaseBuilder(
-                androidx.test.core.app.ApplicationProvider.getApplicationContext(),
-                MoneyManagerDatabase::class.java,
-                dbFile.absolutePath
-            ).build()
+            val db = WorkerTestFixtures.buildFileDatabase(
+                nameOrPath = dbFile.absolutePath,
+                allowMainThreadQueries = false
+            )
             try {
                 val fyStart = 1_711_929_600_000L
                 val fyEnd = fyStart + 365L * 86_400_000L - 1L

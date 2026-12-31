@@ -57,6 +57,9 @@ interface AccountFiscalSnapshotDao {
     @Query("SELECT COUNT(*) FROM account_fiscal_snapshots WHERE fiscal_year = :fiscalYear AND is_closed = 1")
     suspend fun getClosedSnapshotCountForFiscalYear(fiscalYear: String): Int
 
+    @Query("SELECT COUNT(*) FROM account_fiscal_snapshots WHERE fiscal_year = :fiscalYear AND is_pruned = 1")
+    suspend fun getPrunedSnapshotCountForFiscalYear(fiscalYear: String): Int
+
     @Query("DELETE FROM account_fiscal_snapshots WHERE account_id = :accountId")
     suspend fun deleteSnapshotsByAccount(accountId: Long)
 

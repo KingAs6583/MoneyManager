@@ -13,6 +13,7 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
+import com.fidluc.moneymanager.testutil.assertNoEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -22,7 +23,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +32,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionDetailViewModelTest : BaseDatabaseTest() {
@@ -97,7 +99,7 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -452,7 +454,7 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             assertEquals(300.0, state.linkedSplits[1].amount, 0.001)
             assertFalse(state.linkedSplits[1].isNavigable)
         } finally {
-            splitVm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(splitVm)
         }
     }
 
@@ -565,13 +567,11 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             advanceUntilIdle()
             assertEquals(Unit, vm.actionSuccessEvent.first())
             assertTrue(vm.userMessage.first().contains("voided", ignoreCase = true))
-            assertNull(
-                "Second rapid void must be rejected by guard without emitting a second message",
-                withTimeoutOrNull(100L) { vm.userMessage.first() }
+            vm.userMessage.assertNoEvent(
+                "Second rapid void must be rejected by guard without emitting a second message"
             )
-            assertNull(
-                "Second rapid void must not emit a second success event",
-                withTimeoutOrNull(100L) { vm.actionSuccessEvent.first() }
+            vm.actionSuccessEvent.assertNoEvent(
+                "Second rapid void must not emit a second success event"
             )
 
             val original = ledgerDao.getJournalEntryById(journalId)
@@ -580,7 +580,7 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             val reversals = allJournals.filter { it.reversalOfId == journalId }
             assertEquals("Only one reversal journal should be created", 1, reversals.size)
         } finally {
-            vm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(vm)
         }
     }
 
@@ -607,14 +607,8 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             vm.viewModelScope.coroutineContext[Job]!!.children.last().cancel()
             advanceUntilIdle()
 
-            assertNull(
-                "Cancelled void must not emit an error message",
-                withTimeoutOrNull(100L) { vm.userMessage.first() }
-            )
-            assertNull(
-                "Cancelled void must not emit a success event",
-                withTimeoutOrNull(100L) { vm.actionSuccessEvent.first() }
-            )
+            vm.userMessage.assertNoEvent("Cancelled void must not emit an error message")
+            vm.actionSuccessEvent.assertNoEvent("Cancelled void must not emit a success event")
             assertFalse(
                 "Cancelled void must not void the journal",
                 ledgerDao.getJournalEntryById(journalId)?.isVoided == true
@@ -631,7 +625,7 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             assertTrue(vm.userMessage.first().contains("voided", ignoreCase = true))
             assertTrue(ledgerDao.getJournalEntryById(journalId)?.isVoided == true)
         } finally {
-            vm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(vm)
         }
     }
 }

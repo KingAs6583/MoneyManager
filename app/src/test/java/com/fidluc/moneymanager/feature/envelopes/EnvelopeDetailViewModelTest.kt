@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.envelopes
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -12,7 +11,6 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -23,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
@@ -86,7 +85,7 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 

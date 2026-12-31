@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.collections.immutable.toImmutableList
@@ -24,7 +25,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.util.Locale
 
 /**
  * Focused ViewModel for Stats -> Split tab (category breakdown, custom period comparison,
@@ -242,7 +242,7 @@ class StatsSplitViewModel(
                 } else null
                 val formattedTotalDelta = totalDeltaPct?.let { pct ->
                     val sign = if (pct > 0.0) "+" else ""
-                    "$sign${String.format(Locale.US, "%.1f%%", pct)} ${boundary.prevLabel}"
+                    "$sign${formatFixed(pct, 1)}% ${boundary.prevLabel}"
                 } ?: ""
 
                 val (projectedTotal, paceDeltaPct) = if (boundary.isOngoing && activeTotal > 0.0) {

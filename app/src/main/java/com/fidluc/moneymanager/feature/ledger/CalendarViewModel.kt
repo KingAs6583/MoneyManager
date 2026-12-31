@@ -580,13 +580,21 @@ class CalendarViewModel(
         cal.set(Calendar.MILLISECOND, 0)
     }
 
-    private fun formatKey(cal: Calendar): String = String.format(
-        Locale.US,
-        "%04d-%02d-%02d",
-        cal.get(Calendar.YEAR),
-        cal.get(Calendar.MONTH) + 1,
-        cal.get(Calendar.DAY_OF_MONTH)
-    )
+    private fun formatKey(cal: Calendar): String = buildString(10) {
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        if (year < 1000) append('0')
+        if (year < 100) append('0')
+        if (year < 10) append('0')
+        append(year)
+        append('-')
+        if (month < 10) append('0')
+        append(month)
+        append('-')
+        if (day < 10) append('0')
+        append(day)
+    }
 
     companion object {
         fun Factory(

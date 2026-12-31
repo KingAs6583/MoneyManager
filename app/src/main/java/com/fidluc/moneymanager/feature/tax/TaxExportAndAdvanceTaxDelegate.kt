@@ -18,7 +18,6 @@ import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.tax.AdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
-import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
 import com.fidluc.moneymanager.domain.tax.TaxDeductions
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
@@ -95,29 +94,16 @@ internal class TaxExportAndAdvanceTaxDelegate(
                 val spendingCats = loadSpendingCategories()
                 val cgSummary = loadCapitalGainsSummary()
                 val prepaid = loadPrepaidTaxes()
-                val runResult = FiscalYearTaxRunner.run(
-                    profile = profile,
-                    policyConfig = policyConfig,
+                val taxContext = ExcelWorkbookGenerator.buildWorkbookExportContext(
+                    taxpayerType = exportTaxpayerType,
+                    taxProfile = profile,
+                    taxPolicyConfig = policyConfig,
                     incomeCats = incomeCats,
                     spendingCats = spendingCats,
                     prepaid = prepaid,
                     capitalGainsSummary = cgSummary,
                     userDeductions = userDeductions,
-                    useItemizedDeductions = true,
-                    taxpayerType = exportTaxpayerType
-                )
-                val taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
-                    taxpayerType = exportTaxpayerType,
-                    profileName = profile.displayName,
-                    estimatedIncomeTax = runResult.ytdIncomeTaxOnly,
-                    allowableDeductions = runResult.assessment.allowableDeductions,
-                    standardDeduction = profile.standardDeduction,
-                    priorYearStcl = userDeductions?.priorYearStcl ?: 0.0,
-                    priorYearLtcl = userDeductions?.priorYearLtcl ?: 0.0,
-                    taxProfile = profile,
-                    taxPolicyConfig = runResult.effectivePolicy,
-                    cessOrSurtaxPct = profile.cessOrSurtaxPct,
-                    applyCessToCapitalGains = profile.applyCessToCapitalGains
+                    useItemizedDeductions = true
                 )
                 val rowCount = withContext(Dispatchers.IO) {
                     appContext.contentResolver.openOutputStreamTruncated(uri)?.use { os ->

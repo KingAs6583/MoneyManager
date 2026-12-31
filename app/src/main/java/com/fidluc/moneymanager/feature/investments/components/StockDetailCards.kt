@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
@@ -39,7 +40,6 @@ import com.fidluc.moneymanager.data.database.model.BrokerLotBadge
 import com.fidluc.moneymanager.data.database.model.CorporateActionType
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
 
 @Composable
@@ -256,7 +256,7 @@ internal fun BrokerBadgeCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = (if (lotPnlPositive) "+" else "") + formatter.formatOverview(lotPnl) +
-                            String.format(Locale.US, " (%+.1f%%)", lotReturnPct),
+                            " (${formatFixedSigned(lotReturnPct, 1)}%)",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
                     color = if (lotPnlPositive) finColors.income else finColors.expense,

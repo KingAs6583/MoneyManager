@@ -609,7 +609,8 @@ class TransactionRepository(
                     journalEntryId = null,
                     amount = roundedAllocated,
                     timestamp = timestamp,
-                    notes = "$notePrefix: $sanitizedDesc"
+                    notes = "$notePrefix: $sanitizedDesc",
+                    movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE
                 )
             } else null
         }

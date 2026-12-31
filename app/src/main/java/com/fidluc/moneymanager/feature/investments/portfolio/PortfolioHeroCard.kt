@@ -33,10 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.feature.investments.PortfolioChip
 import com.fidluc.moneymanager.feature.investments.PortfolioMetricsUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -133,7 +133,7 @@ fun PortfolioHeroCard(
                         val pctText = if (abs(returnPct) <= 0.005) {
                             "0.00%"
                         } else {
-                            String.format(Locale.US, "%+.2f%%", returnPct)
+                            "${formatFixedSigned(returnPct, 2)}%"
                         }
                         Text(
                             text = if (selectedChip == PortfolioChip.FIXED_INCOME) "ACCRUED INTEREST" else "UNREALIZED P&L",

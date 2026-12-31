@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +40,7 @@ import com.fidluc.moneymanager.core.achievements.AchievementItem
 import com.fidluc.moneymanager.core.achievements.BadgeTier
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.isAppInDarkTheme
 
 @Composable
 internal fun StreakLadderHeroCard(
@@ -196,7 +196,7 @@ private fun LadderCheckpointItem(
     badgeTier: BadgeTier,
     modifier: Modifier = Modifier
 ) {
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDarkTheme = isAppInDarkTheme()
     val reachedBrush = remember(badgeTier) { Brush.linearGradient(badgeTier.borderGradientColors) }
     val unreachedBrush =
         remember { Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)) }
@@ -255,7 +255,7 @@ internal fun GamifiedBadgeCard(
     val tier = item.tier
     val isUnlocked = item.isUnlocked
     val finColors = MaterialTheme.financialColors
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDarkTheme = isAppInDarkTheme()
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
     val unlockedBorderBrush = remember(tier) { Brush.linearGradient(tier.borderGradientColors) }
     val lockedBorderBrush = remember(outlineVariant) {

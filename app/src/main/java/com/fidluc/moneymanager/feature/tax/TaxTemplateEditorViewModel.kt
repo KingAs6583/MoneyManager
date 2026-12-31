@@ -187,6 +187,10 @@ class TaxTemplateEditorViewModel(
                 } else {
                     state.copy(
                         selectedTab = 0,
+                        bracketRows = state.bracketRows.map {
+                            it.copy(hasInvalidUpTo = false, hasInvalidRate = false)
+                        }.toImmutableList(),
+                        bracketSyncVersion = state.bracketSyncVersion + 1,
                         validationError = UNSYNCED_JSON_WARNING
                     )
                 }

@@ -31,9 +31,9 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.analytics.HealthScoreBreakdown
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -241,7 +241,7 @@ fun MonthlyDigestCard(
                     else finColors.expense.copy(alpha = 0.12f)
                 ) {
                     Text(
-                        text = String.format(Locale.US, "%.1f%% Saved", savingsRate),
+                        text = "${formatFixed(savingsRate, 1)}% Saved",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (savingsRate >= 20.0) finColors.income

@@ -345,12 +345,10 @@ internal fun UpdateAssetRateBottomSheet(
         mutableStateOf(
             when {
                 assetEntity.currentMarketRate > 0.0 ->
-                    FinancialMathUtils.roundTo(assetEntity.currentMarketRate, 4)
-                        .toBigDecimal().stripTrailingZeros().toPlainString()
+                    FinancialMathUtils.formatEditableRate(assetEntity.currentMarketRate)
 
                 assetEntity.unitPrice > 0.0 ->
-                    FinancialMathUtils.roundTo(assetEntity.unitPrice, 4)
-                        .toBigDecimal().stripTrailingZeros().toPlainString()
+                    FinancialMathUtils.formatEditableRate(assetEntity.unitPrice)
                 else -> ""
             }
         )

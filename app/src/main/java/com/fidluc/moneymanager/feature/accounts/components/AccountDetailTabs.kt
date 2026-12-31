@@ -25,12 +25,12 @@ import com.fidluc.moneymanager.core.ui.components.FinancialListItem
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.feature.accounts.AccountCategorySlice
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 @Composable
 internal fun AccountTransactionsTab(
@@ -157,11 +157,12 @@ internal fun AccountCategorySlicesTab(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = String.format(
-                                    Locale.US,
-                                    "%.1f%% of total account activity",
-                                    slice.percentageOfTotal
-                                ),
+                                text = "${
+                                    formatFixed(
+                                        slice.percentageOfTotal,
+                                        1
+                                    )
+                                }% of total account activity",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

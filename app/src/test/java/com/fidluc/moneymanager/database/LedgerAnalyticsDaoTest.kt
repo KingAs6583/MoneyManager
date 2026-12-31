@@ -924,4 +924,48 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
         assertEquals(5000.0, totals.advanceTaxPaid, 0.001)
         assertEquals(1200.0, totals.tdsWithheld, 0.001)
     }
+
+    @Test
+    fun observePrepaidTaxTotalsBetween_tdsAccountWithAdvanceTaxNoteStaysInTds() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val tdsExpenseId = accountDao.insertAccount(
+            AccountEntity(
+                name = "TDS Withheld",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val ts = localTime(2026, Calendar.NOVEMBER, 20, 10, 0)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "TDS Entry"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = tdsExpenseId,
+                    amount = 750.0,
+                    entryType = EntryType.DEBIT,
+                    notes = "advance tax adjustment"
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 750.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val totals = ledgerAnalyticsDao.observePrepaidTaxTotalsBetween(
+            localTime(2026, Calendar.NOVEMBER, 1, 0, 0),
+            localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+        ).first()
+        assertEquals(0.0, totals.advanceTaxPaid, 0.001)
+        assertEquals(750.0, totals.tdsWithheld, 0.001)
+    }
 }

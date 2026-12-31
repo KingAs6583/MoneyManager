@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.accounts
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -9,7 +8,6 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -20,6 +18,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountDetailViewModelTest : BaseDatabaseTest() {
@@ -65,7 +65,7 @@ class AccountDetailViewModelTest : BaseDatabaseTest() {
 
     @After
     fun tearDownViewModel() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
     }
 
     @Test
@@ -165,7 +165,7 @@ class AccountDetailViewModelTest : BaseDatabaseTest() {
                 shareText.contains("You Owe: ₹1,500.00")
             )
         } finally {
-            personVm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(personVm)
         }
     }
 
@@ -204,7 +204,7 @@ class AccountDetailViewModelTest : BaseDatabaseTest() {
             }
             assertEquals(AccountDetailViewMode.DAY, state.viewMode)
         } finally {
-            formattedVm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(formattedVm)
         }
     }
 }

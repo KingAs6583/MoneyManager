@@ -85,7 +85,7 @@ fun DetailKeyValueRow(
             color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f, fill = false)
         )
         Text(
             text = value,
@@ -94,8 +94,7 @@ fun DetailKeyValueRow(
             color = valueColor,
             textAlign = TextAlign.End,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

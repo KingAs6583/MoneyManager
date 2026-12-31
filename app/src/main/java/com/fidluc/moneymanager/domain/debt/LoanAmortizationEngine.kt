@@ -77,6 +77,7 @@ object LoanAmortizationEngine {
 
         val monthlyInterest = outstandingBalance * monthlyRate
         if (emiAmount <= monthlyInterest) return -1
+        if (emiAmount >= outstandingBalance + monthlyInterest) return 1
         val negRatio = -(monthlyInterest / emiAmount)
         if (negRatio <= -1.0 || !negRatio.isFinite()) return -1
         val denom = ln1p(monthlyRate)

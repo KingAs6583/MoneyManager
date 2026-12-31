@@ -2,8 +2,8 @@ package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.fidluc.moneymanager.testutil.WorkerTestFixtures
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -86,14 +86,7 @@ class DatabaseMergeEngineTest {
     }
 
     private fun buildFileDb(file: File): MoneyManagerDatabase {
-        return Room.databaseBuilder(
-            ApplicationProvider.getApplicationContext<Context>(),
-            MoneyManagerDatabase::class.java,
-            file.absolutePath
-        )
-            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-            .allowMainThreadQueries()
-            .build()
+        return WorkerTestFixtures.buildFileDatabase(nameOrPath = file.absolutePath)
     }
 
     @Test
@@ -1060,14 +1053,11 @@ class DatabaseMergeEngineTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val liveDbFile = tempFolder.newFile("live_wal.db")
         val backupFile = tempFolder.newFile("backup_wal.db")
-        val liveDb = Room.databaseBuilder(
-            context,
-            MoneyManagerDatabase::class.java,
-            liveDbFile.absolutePath
+        val liveDb = WorkerTestFixtures.buildFileDatabase(
+            context = context,
+            nameOrPath = liveDbFile.absolutePath,
+            journalMode = RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING
         )
-            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .allowMainThreadQueries()
-            .build()
         val backupDb = buildFileDb(backupFile)
         try {
             liveDb.exportMetadataDao().upsertMetadata(
@@ -1207,16 +1197,8 @@ class DatabaseMergeEngineTest {
             val liveFile = tempFolder.newFile("live_rule_lineage.db")
             val backupFile = tempFolder.newFile("backup_rule_lineage.db")
 
-            val liveDb = Room.databaseBuilder(
-                context,
-                MoneyManagerDatabase::class.java,
-                liveFile.absolutePath
-            ).build()
-            val backupDb = Room.databaseBuilder(
-                context,
-                MoneyManagerDatabase::class.java,
-                backupFile.absolutePath
-            ).build()
+            val liveDb = buildFileDb(liveFile)
+            val backupDb = buildFileDb(backupFile)
             try {
                 val sharedDevice = "device-rule-test"
                 liveDb.exportMetadataDao().upsertMetadata(

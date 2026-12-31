@@ -17,7 +17,6 @@ import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -32,6 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatementImportSessionTest : BaseDatabaseTest() {
@@ -62,7 +62,7 @@ class StatementImportSessionTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 

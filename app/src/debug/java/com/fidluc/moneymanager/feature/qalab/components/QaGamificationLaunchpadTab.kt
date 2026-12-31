@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -52,6 +51,7 @@ import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.feature.qalab.QaGamificationUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.isAppInDarkTheme
 
 @Composable
 internal fun QaGamificationLaunchpadTab(
@@ -81,7 +81,7 @@ internal fun QaGamificationLaunchpadTab(
     val configuration = LocalConfiguration.current
     val windowWidthDp =
         with(density) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDarkTheme = isAppInDarkTheme()
     var pendingBadgeConfirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
     pendingBadgeConfirm?.let { (label, action) ->

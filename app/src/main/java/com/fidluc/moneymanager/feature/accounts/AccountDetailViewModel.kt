@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
@@ -24,7 +26,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -516,95 +517,91 @@ class AccountDetailViewModel(
         _calendar.value = newCal
     }
 
+    private val saveGuard = SingleFlightGuard()
+
+    private fun runSavingAction(
+        onError: ((String) -> Unit)?,
+        onSuccess: () -> Unit,
+        fallbackError: String,
+        action: suspend () -> String
+    ) {
+        launchGuardedMutation(
+            guard = saveGuard,
+            userMessage = _userMessage,
+            errorMessage = fallbackError,
+            onStart = { _isSaving.value = true },
+            onFinish = { _isSaving.value = false },
+            onSuccess = onSuccess,
+            onError = onError,
+            block = action
+        )
+    }
+
     fun transferToEnvelope(
         envelopeId: Long,
         amount: Double,
         notes: String,
-        onError: (String) -> Unit = { _userMessage.trySend(it) },
+        onError: ((String) -> Unit)? = null,
         onSuccess: () -> Unit = {}
+    ) = runSavingAction(
+        onError = onError,
+        onSuccess = onSuccess,
+        fallbackError = "Failed to allocate funds to envelope"
     ) {
-        if (!_isSaving.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                require(envelopeId > 0L) { "Please select an envelope." }
-                require(amount.isFinite() && amount > 0.0) { "Amount must be greater than zero." }
-                envelopeRepository.allocateFunds(
-                    envelopeId = envelopeId,
-                    amount = amount,
-                    notes = notes.ifBlank { "Allocated from account" }
-                )
-                _userMessage.trySend("Funds allocated to envelope successfully.")
-                onSuccess()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onError(e.message ?: "Failed to allocate funds to envelope")
-            } finally {
-                _isSaving.value = false
-            }
-        }
+        require(envelopeId > 0L) { "Please select an envelope." }
+        require(amount.isFinite() && amount > 0.0) { "Amount must be greater than zero." }
+        envelopeRepository.allocateFunds(
+            envelopeId = envelopeId,
+            amount = amount,
+            notes = notes.ifBlank { "Allocated from account" }
+        )
+        "Funds allocated to envelope successfully."
     }
 
     fun transferToAccount(
         targetAccountId: Long,
         amount: Double,
         notes: String,
-        onError: (String) -> Unit = { _userMessage.trySend(it) },
+        onError: ((String) -> Unit)? = null,
         onSuccess: () -> Unit = {}
+    ) = runSavingAction(
+        onError = onError,
+        onSuccess = onSuccess,
+        fallbackError = "Failed to complete transfer"
     ) {
-        if (!_isSaving.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                require(targetAccountId > 0L) { "Please select a destination account." }
-                require(amount.isFinite() && amount > 0.0) { "Transfer amount must be greater than zero." }
-                transactionRepository.recordTransfer(
-                    amount = amount,
-                    fromAccountId = accountId,
-                    toAccountId = targetAccountId,
-                    description = notes.ifBlank { "Account Transfer" },
-                    notes = notes
-                )
-                _userMessage.trySend("Transfer completed successfully.")
-                onSuccess()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onError(e.message ?: "Failed to complete transfer")
-            } finally {
-                _isSaving.value = false
-            }
-        }
+        require(targetAccountId > 0L) { "Please select a destination account." }
+        require(amount.isFinite() && amount > 0.0) { "Transfer amount must be greater than zero." }
+        transactionRepository.recordTransfer(
+            amount = amount,
+            fromAccountId = accountId,
+            toAccountId = targetAccountId,
+            description = notes.ifBlank { "Account Transfer" },
+            notes = notes
+        )
+        "Transfer completed successfully."
     }
 
     fun payCreditCardBill(
         fromBankAccountId: Long,
         amount: Double,
         notes: String,
-        onError: (String) -> Unit = { _userMessage.trySend(it) },
+        onError: ((String) -> Unit)? = null,
         onSuccess: () -> Unit = {}
+    ) = runSavingAction(
+        onError = onError,
+        onSuccess = onSuccess,
+        fallbackError = "Failed to record card bill payment"
     ) {
-        if (!_isSaving.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                require(fromBankAccountId > 0L) { "Please select a source bank or cash account." }
-                require(amount.isFinite() && amount > 0.0) { "Payment amount must be greater than zero." }
-                transactionRepository.recordTransfer(
-                    amount = amount,
-                    fromAccountId = fromBankAccountId,
-                    toAccountId = accountId,
-                    description = notes.ifBlank { "Credit Card Bill Payment" },
-                    notes = notes
-                )
-                _userMessage.trySend("Card bill payment recorded successfully.")
-                onSuccess()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onError(e.message ?: "Failed to record card bill payment")
-            } finally {
-                _isSaving.value = false
-            }
-        }
+        require(fromBankAccountId > 0L) { "Please select a source bank or cash account." }
+        require(amount.isFinite() && amount > 0.0) { "Payment amount must be greater than zero." }
+        transactionRepository.recordTransfer(
+            amount = amount,
+            fromAccountId = fromBankAccountId,
+            toAccountId = accountId,
+            description = notes.ifBlank { "Credit Card Bill Payment" },
+            notes = notes
+        )
+        "Card bill payment recorded successfully."
     }
 
     companion object {

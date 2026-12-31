@@ -69,8 +69,6 @@ object FinancialMathUtils {
         }
     }
 
-    private val EUROPEAN_DECIMAL_REGEX = Regex("""^-?\d+,\d{1,2}$""")
-
     /**
      * Parses a user-entered numeric string handling grouping commas (e.g. "1,500", "1,00,000.50")
      * and single European decimal commas (e.g. "300,50").
@@ -81,21 +79,30 @@ object FinancialMathUtils {
         if (trimmed.isEmpty()) return null
         val hasComma = ',' in trimmed
         val hasDot = '.' in trimmed
+        val decimalCommaIdx = NumericInputGrouping.detectDecimalCommaIndex(
+            input = trimmed,
+            maxDecimals = 2,
+            allowIncomplete = false
+        )
         val cleaned = when {
+            decimalCommaIdx >= 0 -> {
+                if (hasDot) {
+                    // European layout: e.g. "1.234,50"
+                    trimmed.replace(".", "").replace(',', '.')
+                } else {
+                    // Single European decimal comma: e.g. "300,50"
+                    trimmed.replace(',', '.')
+                }
+            }
+
             hasComma && hasDot -> {
                 val lastComma = trimmed.lastIndexOf(',')
                 val lastDot = trimmed.lastIndexOf('.')
-                if (lastComma > lastDot) {
-                    // European layout: e.g. "1.234,50"
-                    if (trimmed.indexOf(',') != lastComma) return null
-                    trimmed.replace(".", "").replace(',', '.')
-                } else {
-                    // US / Indian layout: e.g. "1,234.50" or "1,00,000.50"
-                    if (trimmed.indexOf('.') != lastDot) return null
-                    trimmed.replace(",", "")
-                }
+                if (lastComma > lastDot) return null
+                // US / Indian layout: e.g. "1,234.50" or "1,00,000.50"
+                if (trimmed.indexOf('.') != lastDot) return null
+                trimmed.replace(",", "")
             }
-            EUROPEAN_DECIMAL_REGEX.matches(trimmed) -> trimmed.replace(',', '.')
             else -> trimmed.replace(",", "")
         }
         return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
@@ -127,6 +134,23 @@ object FinancialMathUtils {
             formatFixed(rounded, 2)
         }
     }
+
+    /**
+     * Formats a numeric rate for editable text inputs without grouping separators or trailing zeros.
+     */
+    fun formatEditableRate(value: Double, decimals: Int = 4): String =
+        roundTo(value, decimals).toBigDecimal().stripTrailingZeros().toPlainString()
+
+    /**
+     * Formats an editable monetary amount: omits decimals for exact whole numbers and
+     * preserves fixed trailing decimals (e.g. "10.50") otherwise.
+     */
+    fun formatEditableAmount(value: Double, decimals: Int = 2): String =
+        if (value % 1.0 == 0.0) {
+            value.toLong().toString()
+        } else {
+            formatFixed(value, decimals)
+        }
 
     /**
      * Formats a financial amount with grouping separators and 2 decimal places using

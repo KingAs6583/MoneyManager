@@ -11,7 +11,6 @@ import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
-import com.fidluc.moneymanager.domain.envelope.IncomeAllocationResult
 import kotlinx.coroutines.flow.first
 
 internal class AddTransactionPersistenceDelegate(
@@ -204,7 +203,8 @@ internal class AddTransactionPersistenceDelegate(
                 currentBalances = balances
             )
 
-            val (allocationPairs, spilloverFlags) = flattenAllocations(result)
+            val (allocationPairs, spilloverFlags) =
+                EnvelopeAllocationEngine.flattenAllocations(result)
             transactionRepository.recordIncomeWithAllocations(
                 amount = amount,
                 toAccountId = toAccountId,
@@ -385,7 +385,7 @@ internal class AddTransactionPersistenceDelegate(
                     envelopeMap = activeEnvelopes,
                     currentBalances = balances
                 )
-                flattenAllocations(result)
+                EnvelopeAllocationEngine.flattenAllocations(result)
             } else {
                 emptyList<Pair<Long, Double>>() to emptyList<Boolean>()
             }
@@ -428,21 +428,5 @@ internal class AddTransactionPersistenceDelegate(
             append(" - ")
             append(notes.trim())
         }
-    }
-
-    private fun flattenAllocations(
-        result: IncomeAllocationResult
-    ): Pair<List<Pair<Long, Double>>, List<Boolean>> {
-        val pairs = mutableListOf<Pair<Long, Double>>()
-        val flags = mutableListOf<Boolean>()
-        for (alloc in result.allocations) {
-            pairs.add(Pair(alloc.envelopeId, alloc.allocatedAmount))
-            flags.add(false)
-            if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
-                pairs.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
-                flags.add(true)
-            }
-        }
-        return pairs to flags
     }
 }

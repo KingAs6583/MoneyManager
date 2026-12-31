@@ -229,21 +229,8 @@ class StartupCatchUpEngine(
                         currentBalances = currentBalances
                     )
 
-                    val allocationPairs = mutableListOf<Pair<Long, Double>>()
-                    val spilloverFlags = mutableListOf<Boolean>()
-                    for (alloc in result.allocations) {
-                        allocationPairs.add(Pair(alloc.envelopeId, alloc.allocatedAmount))
-                        spilloverFlags.add(false)
-                        if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
-                            allocationPairs.add(
-                                Pair(
-                                    alloc.spilloverEnvelopeId,
-                                    alloc.spilloverAmount
-                                )
-                            )
-                            spilloverFlags.add(true)
-                        }
-                    }
+                    val (allocationPairs, spilloverFlags) =
+                        EnvelopeAllocationEngine.flattenAllocations(result)
 
                     transactionRepository.recordIncomeWithAllocations(
                         amount = recurring.amount,

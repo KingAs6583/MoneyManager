@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.dao.BackfillCandidateLegTuple
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
@@ -18,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /**
  * Clean, lightweight repository for virtual envelopes, allocation rules, and inter-bucket transfers.
@@ -276,8 +276,8 @@ class EnvelopeRepository(
         )
         val remaining = (100.0 - existingSum).coerceAtLeast(0.0)
         if (existingSum + rule.allocationValue > 100.0 + 1e-6) {
-            val formattedRemaining = String.format(Locale.US, "%.2f%%", remaining)
-            val formattedExisting = String.format(Locale.US, "%.2f%%", existingSum)
+            val formattedRemaining = "${formatFixed(remaining, 2)}%"
+            val formattedExisting = "${formatFixed(existingSum, 2)}%"
             throw IllegalStateException(
                 "Total allocation exceeds 100% (already allocated: $formattedExisting, remaining: $formattedRemaining)."
             )

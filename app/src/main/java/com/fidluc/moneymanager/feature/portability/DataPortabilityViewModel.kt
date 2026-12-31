@@ -383,8 +383,8 @@ class DataPortabilityViewModel(
                     )
                 )
             } finally {
-                _isInspectingBackup.value = false
                 inspectActionGuard.release()
+                _isInspectingBackup.value = false
             }
         }
     }

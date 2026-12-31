@@ -1,7 +1,7 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
-import androidx.room.Room
+import com.fidluc.moneymanager.testutil.WorkerTestFixtures
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -44,13 +44,10 @@ class FiscalYearArchiveEngineTest {
         context = ApplicationProvider.getApplicationContext()
         context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME).delete()
         File(context.filesDir, "backups").deleteRecursively()
-        fileDb = Room.databaseBuilder(
-            context,
-            MoneyManagerDatabase::class.java,
-            MoneyManagerDatabase.DATABASE_NAME
+        fileDb = WorkerTestFixtures.buildFileDatabase(
+            context = context,
+            nameOrPath = MoneyManagerDatabase.DATABASE_NAME
         )
-            .allowMainThreadQueries()
-            .build()
     }
 
     @After
@@ -336,11 +333,10 @@ class FiscalYearArchiveEngineTest {
             val context = ApplicationProvider.getApplicationContext<Context>()
             val dbName = "test_contra_fy_archive.db"
             context.deleteDatabase(dbName)
-            val archiveDb = Room.databaseBuilder(
-                context,
-                MoneyManagerDatabase::class.java,
-                dbName
-            ).allowMainThreadQueries().build()
+            val archiveDb = WorkerTestFixtures.buildFileDatabase(
+                context = context,
+                nameOrPath = dbName
+            )
 
             try {
                 val accountDao = archiveDb.accountDao()
@@ -892,5 +888,94 @@ class FiscalYearArchiveEngineTest {
         } finally {
             archiveFile.delete()
         }
+    }
+
+    @Test
+    fun exportWithoutPrune_allowsSubsequentPrune_andBlocksSecondPrune() = runTest {
+        val accountDao = fileDb.accountDao()
+        val ledgerDao = fileDb.ledgerDao()
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val salaryId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val fyStart = 1_711_929_600_000L // 2024-04-01 UTC
+        val fyEnd = 1_743_465_599_000L // 2025-03-31 UTC
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = fyStart + 10_000L, description = "FY Salary"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = salaryId,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        // 1. Export without pruning -> isPruned must be false
+        FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+            context = context,
+            database = fileDb,
+            fiscalYearLabel = "2024-25",
+            fyStartMillis = fyStart,
+            fyEndMillis = fyEnd,
+            exportOutputStream = ByteArrayOutputStream(),
+            password = null,
+            pruneAfterExport = false
+        )
+        assertEquals(
+            0,
+            fileDb.accountFiscalSnapshotDao().getPrunedSnapshotCountForFiscalYear("2024-25")
+        )
+
+        // 2. Subsequent archive with pruning MUST succeed and mark isPruned = true
+        FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+            context = context,
+            database = fileDb,
+            fiscalYearLabel = "2024-25",
+            fyStartMillis = fyStart,
+            fyEndMillis = fyEnd,
+            exportOutputStream = ByteArrayOutputStream(),
+            password = null,
+            pruneAfterExport = true
+        )
+        assertTrue(
+            fileDb.accountFiscalSnapshotDao().getPrunedSnapshotCountForFiscalYear("2024-25") > 0
+        )
+
+        // 3. Second prune attempt MUST be rejected
+        var secondPruneRejected = false
+        try {
+            FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                context = context,
+                database = fileDb,
+                fiscalYearLabel = "2024-25",
+                fyStartMillis = fyStart,
+                fyEndMillis = fyEnd,
+                exportOutputStream = ByteArrayOutputStream(),
+                password = null,
+                pruneAfterExport = true
+            )
+        } catch (e: IllegalStateException) {
+            secondPruneRejected =
+                e.message?.contains("already been closed", ignoreCase = true) == true
+        }
+        assertTrue("Second prune attempt must be rejected", secondPruneRejected)
     }
 }

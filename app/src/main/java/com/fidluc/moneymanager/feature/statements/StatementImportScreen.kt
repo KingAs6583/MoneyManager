@@ -74,7 +74,8 @@ private data class InlineCategoryPromptState(
 private data class InlineAccountPromptState(
     val prefillName: String,
     val initialSubType: AccountSubType,
-    val onCreated: (Long, String) -> Unit
+    val onCreated: (Long, String) -> Unit,
+    val allowSpecializedTypes: Boolean = false
 )
 
 /**
@@ -505,9 +506,10 @@ fun StatementImportScreen(
                                         },
                                         onCreateLoanAccountClick = { prefillName, onCreated ->
                                             inlineAccountPrefill = InlineAccountPromptState(
-                                                prefillName,
-                                                AccountSubType.LOAN,
-                                                onCreated
+                                                prefillName = prefillName,
+                                                initialSubType = AccountSubType.LOAN,
+                                                allowSpecializedTypes = true,
+                                                onCreated = onCreated
                                             )
                                         }
                                     )
@@ -540,7 +542,7 @@ fun StatementImportScreen(
         InlineAccountCreationSheet(
             initialName = prompt.prefillName,
             initialSubType = prompt.initialSubType,
-            allowSpecializedTypes = false,
+            allowSpecializedTypes = prompt.allowSpecializedTypes,
             onDismiss = { inlineAccountPrefill = null },
             onAccountCreated = { name, type, subType, initialBalance ->
                 inlineAccountPrefill = null

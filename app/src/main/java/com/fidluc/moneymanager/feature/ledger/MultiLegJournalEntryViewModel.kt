@@ -148,10 +148,9 @@ class MultiLegJournalEntryViewModel(
         selectableAccountsFlow
     ) { state, accounts ->
         val existingLegAccountIds = state.legs.mapNotNull { it.accountId }.toSet()
-        val isCreateMode = state.editJournalId == null
         val filtered = accounts.filter { acc ->
             (acc.isActive || acc.id in existingLegAccountIds) &&
-                    (!isCreateMode || !isProtectedPrincipalAccount(acc))
+                    (!isProtectedPrincipalAccount(acc) || acc.id in existingLegAccountIds)
         }
         state.copy(accounts = filtered)
     }.stateIn(
@@ -276,16 +275,11 @@ class MultiLegJournalEntryViewModel(
                     Triple(it.accountId, it.entryType, FinancialMathUtils.roundFiat(it.amount))
                 }
                 val mappedLegs = existing.legs.mapIndexed { index, leg ->
-                    val formattedAmount = if (leg.amount % 1.0 == 0.0) {
-                        leg.amount.toLong().toString()
-                    } else {
-                        String.format(Locale.US, "%.2f", leg.amount)
-                    }
                     JournalLegRowUi(
                         id = index + 1L,
                         accountId = leg.accountId,
                         entryType = leg.entryType,
-                        amountText = formattedAmount,
+                        amountText = FinancialMathUtils.formatEditableAmount(leg.amount),
                         notes = leg.notes
                     )
                 }

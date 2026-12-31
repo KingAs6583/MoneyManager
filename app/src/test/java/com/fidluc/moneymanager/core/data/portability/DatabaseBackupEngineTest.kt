@@ -1,8 +1,12 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.database.BaseDatabaseTest
+import com.fidluc.moneymanager.testutil.WorkerTestFixtures
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -153,18 +157,19 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
             "journal_entries" to "split_gross_friction_amount",
             "ledger_entries" to "posting_tag",
             "recurring_transactions" to "debt_loan_id",
-            "transaction_bookmarks" to "debt_loan_id"
+            "transaction_bookmarks" to "debt_loan_id",
+            "account_fiscal_snapshots" to "is_pruned"
         )
         val context = ApplicationProvider.getApplicationContext<Context>()
         val templateFile = File(context.cacheDir, "v1_template.db")
         val testFile = File(context.cacheDir, "missing_cols_test.db")
         try {
             if (templateFile.exists()) templateFile.delete()
-            val roomDb = androidx.room.Room.databaseBuilder(
-                context,
-                com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
-                templateFile.absolutePath
-            ).build()
+            val roomDb = WorkerTestFixtures.buildFileDatabase(
+                context = context,
+                nameOrPath = templateFile.absolutePath,
+                allowMainThreadQueries = false
+            )
             roomDb.openHelper.writableDatabase
             DatabaseBackupEngine.checkpointWal(roomDb)
             roomDb.close()
@@ -172,10 +177,10 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
             for ((dropTable, dropCol) in missingTargets) {
                 if (testFile.exists()) testFile.delete()
                 templateFile.copyTo(testFile, overwrite = true)
-                val sdb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                val sdb = SQLiteDatabase.openDatabase(
                     testFile.absolutePath,
                     null,
-                    android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                    SQLiteDatabase.OPEN_READWRITE
                 )
                 try {
                     val cols = mutableListOf<String>()
@@ -208,6 +213,17 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                     assertTrue(
                         "Merge validator must allow legacy backup missing ledger_entries.posting_tag (got: $mergeReason)",
                         isMergeValid
+                    )
+                }
+                if (dropTable == "account_fiscal_snapshots" && dropCol == "is_pruned") {
+                    val (isLegacyValid, legacyReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                        testFile,
+                        requireExportMetadata = false,
+                        allowLegacyMissingIsPruned = true
+                    )
+                    assertTrue(
+                        "Validator must allow legacy backup missing account_fiscal_snapshots.is_pruned (got: $legacyReason)",
+                        isLegacyValid
                     )
                 }
             }
@@ -321,11 +337,11 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val tempDbFile = File.createTempFile("validator_missing_col_", ".db", context.cacheDir)
         try {
-            val fileDb = androidx.room.Room.databaseBuilder(
-                context,
-                com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
-                tempDbFile.absolutePath
-            ).build()
+            val fileDb = WorkerTestFixtures.buildFileDatabase(
+                context = context,
+                nameOrPath = tempDbFile.absolutePath,
+                allowMainThreadQueries = false
+            )
             fileDb.openHelper.writableDatabase.query("SELECT 1").close()
             fileDb.close()
 
@@ -354,9 +370,7 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                 reason.contains("floor_amount") || reason.contains("source_rule_id")
             )
         } finally {
-            tempDbFile.delete()
-            File("${tempDbFile.absolutePath}-wal").delete()
-            File("${tempDbFile.absolutePath}-shm").delete()
+            WorkerTestFixtures.deleteDatabaseFiles(tempDbFile)
         }
     }
 
@@ -367,11 +381,11 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
             val tempDbFile =
                 File.createTempFile("validator_legacy_upgrade_", ".db", context.cacheDir)
             try {
-                val fileDb = androidx.room.Room.databaseBuilder(
-                    context,
-                    com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
-                    tempDbFile.absolutePath
-                ).build()
+                val fileDb = WorkerTestFixtures.buildFileDatabase(
+                    context = context,
+                    nameOrPath = tempDbFile.absolutePath,
+                    allowMainThreadQueries = false
+                )
                 fileDb.openHelper.writableDatabase.query("SELECT 1").close()
                 fileDb.close()
 
@@ -454,7 +468,7 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                     ).first
                 )
 
-                BackupSqliteValidator.ensureLegacyMovementSourceColumn(
+                BackupSqliteValidator.ensureLegacyV1Columns(
                     file = tempDbFile,
                     targetIdentityHash = expectedHash,
                     referenceDb = db.openHelper.readableDatabase
@@ -468,10 +482,10 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                 )
                 assertTrue("Expected upgraded DB to pass strict check: $postReason", postValid)
 
-                android.database.sqlite.SQLiteDatabase.openDatabase(
+                SQLiteDatabase.openDatabase(
                     tempDbFile.absolutePath,
                     null,
-                    android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+                    SQLiteDatabase.OPEN_READONLY
                 ).use { sqlite ->
                     val sources = mutableMapOf<Int, String>()
                     sqlite.rawQuery(
@@ -490,9 +504,7 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                     assertEquals("BACKFILL", sources[8])
                 }
             } finally {
-                tempDbFile.delete()
-                File("${tempDbFile.absolutePath}-wal").delete()
-                File("${tempDbFile.absolutePath}-shm").delete()
+                WorkerTestFixtures.deleteDatabaseFiles(tempDbFile)
             }
         }
 
@@ -504,11 +516,11 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                 File(context.cacheDir, "validator_legacy_bad_${System.nanoTime()}.db")
             tempDbFile.parentFile?.mkdirs()
             try {
-                val fileDb = androidx.room.Room.databaseBuilder(
-                    context,
-                    com.fidluc.moneymanager.data.database.MoneyManagerDatabase::class.java,
-                    tempDbFile.absolutePath
-                ).setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE).build()
+                val fileDb = WorkerTestFixtures.buildFileDatabase(
+                    context = context,
+                    nameOrPath = tempDbFile.absolutePath,
+                    allowMainThreadQueries = false
+                )
                 fileDb.openHelper.writableDatabase.query("SELECT 1").close()
                 fileDb.close()
 
@@ -532,7 +544,7 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
 
                 var threw = false
                 try {
-                    BackupSqliteValidator.ensureLegacyMovementSourceColumn(
+                    BackupSqliteValidator.ensureLegacyV1Columns(
                         file = tempDbFile,
                         targetIdentityHash = BackupSqliteValidator.CURRENT_SCHEMA_IDENTITY_HASH,
                         referenceDb = db.openHelper.readableDatabase
@@ -543,9 +555,97 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                 assertTrue("Expected incompatible schema to be rejected", threw)
                 assertEquals(staleHash, BackupSqliteValidator.readRoomIdentityHash(tempDbFile))
             } finally {
-                tempDbFile.delete()
-                File("${tempDbFile.absolutePath}-wal").delete()
-                File("${tempDbFile.absolutePath}-shm").delete()
+                WorkerTestFixtures.deleteDatabaseFiles(tempDbFile)
+            }
+        }
+
+    @Test
+    fun ensureLegacyV1Columns_addsIsPrunedAndSyncsIdentityHash() =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val tempDbFile =
+                File(context.cacheDir, "validator_legacy_pruned_${System.nanoTime()}.db")
+            tempDbFile.parentFile?.mkdirs()
+            try {
+                val fileDb = WorkerTestFixtures.buildFileDatabase(
+                    context = context,
+                    nameOrPath = tempDbFile.absolutePath,
+                    allowMainThreadQueries = false
+                )
+                fileDb.openHelper.writableDatabase.query("SELECT 1").close()
+                fileDb.close()
+
+                val expectedHash = BackupSqliteValidator.CURRENT_SCHEMA_IDENTITY_HASH
+                val now = System.currentTimeMillis()
+                SQLiteDatabase.openDatabase(
+                    tempDbFile.absolutePath,
+                    null,
+                    SQLiteDatabase.OPEN_READWRITE
+                ).use { sqlite ->
+                    sqlite.execSQL("PRAGMA foreign_keys = OFF")
+                    sqlite.execSQL(
+                        "UPDATE room_master_table SET identity_hash = '00000000000000000000000000000000' WHERE id = 42"
+                    )
+                    sqlite.execSQL("DROP TABLE account_fiscal_snapshots")
+                    sqlite.execSQL(
+                        """
+                        CREATE TABLE `account_fiscal_snapshots` (
+                            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                            `account_id` INTEGER NOT NULL,
+                            `fiscal_year` TEXT NOT NULL,
+                            `fy_start_timestamp` INTEGER NOT NULL,
+                            `fy_end_timestamp` INTEGER NOT NULL,
+                            `opening_balance` REAL NOT NULL,
+                            `total_debit` REAL NOT NULL,
+                            `total_credit` REAL NOT NULL,
+                            `closing_balance` REAL NOT NULL,
+                            `is_closed` INTEGER NOT NULL DEFAULT 1,
+                            `last_recalculated_at` INTEGER NOT NULL,
+                            FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                        )
+                        """.trimIndent()
+                    )
+                    sqlite.execSQL(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS `index_snapshot_account_fy` ON `account_fiscal_snapshots` (`account_id`, `fiscal_year`)"
+                    )
+                    sqlite.execSQL(
+                        "INSERT INTO accounts (id, name, type, sub_type, currency, is_active, created_at, updated_at) " +
+                                "VALUES (99, 'Legacy Cash', 'ASSET', 'CASH', 'INR', 1, $now, $now)"
+                    )
+                    sqlite.execSQL(
+                        "INSERT INTO account_fiscal_snapshots (account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) " +
+                                "VALUES (99, 'FY 2024-25', 1000, 2000, 100.0, 50.0, 20.0, 130.0, 1, $now)"
+                    )
+                }
+
+                BackupSqliteValidator.ensureLegacyV1Columns(
+                    file = tempDbFile,
+                    targetIdentityHash = expectedHash,
+                    referenceDb = db.openHelper.readableDatabase
+                )
+
+                val (postOk, postReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+                    file = tempDbFile,
+                    requireExportMetadata = false,
+                    allowLegacyMissingIsPruned = false
+                )
+                assertTrue("Expected upgraded backup to pass strict check: $postReason", postOk)
+                assertEquals(expectedHash, BackupSqliteValidator.readRoomIdentityHash(tempDbFile))
+                SQLiteDatabase.openDatabase(
+                    tempDbFile.absolutePath,
+                    null,
+                    SQLiteDatabase.OPEN_READONLY
+                ).use { sqlite ->
+                    sqlite.rawQuery(
+                        "SELECT is_pruned FROM account_fiscal_snapshots WHERE account_id = 99",
+                        null
+                    ).use { c ->
+                        assertTrue(c.moveToFirst())
+                        assertEquals(0, c.getInt(0))
+                    }
+                }
+            } finally {
+                WorkerTestFixtures.deleteDatabaseFiles(tempDbFile)
             }
         }
 }

@@ -406,7 +406,7 @@ fun AccountDetailScreen(
     if (showEnvelopeTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
         val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
-        AmountNotesTransferSheet(
+        AccountTransferActionSheet(
             title = "Move Money to Envelope",
             selectorLabel = "Target Envelope",
             items = pickersState.activeEnvelopes,
@@ -419,21 +419,15 @@ fun AccountDetailScreen(
             confirmText = "Confirm Transfer",
             isSaving = isSaving,
             errorMessage = transferSheetError,
-            onDismiss = {
-                transferSheetError = null
-                showEnvelopeTransferSheet = false
-            },
-            onConfirm = { envelope, amount, notes ->
-                transferSheetError = null
+            onErrorChange = { transferSheetError = it },
+            onClose = { showEnvelopeTransferSheet = false },
+            onExecute = { envelope, amount, notes, onError, onSuccess ->
                 viewModel.transferToEnvelope(
                     envelopeId = envelope.id,
                     amount = amount,
                     notes = notes,
-                    onError = { transferSheetError = it },
-                    onSuccess = {
-                        transferSheetError = null
-                        showEnvelopeTransferSheet = false
-                    }
+                    onError = onError,
+                    onSuccess = onSuccess
                 )
             }
         )
@@ -443,7 +437,7 @@ fun AccountDetailScreen(
     if (showPayCardBillSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
         val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
-        AmountNotesTransferSheet(
+        AccountTransferActionSheet(
             title = "Pay Card Bill",
             selectorLabel = "Pay From Account",
             items = pickersState.payFromBankAccounts,
@@ -457,21 +451,15 @@ fun AccountDetailScreen(
             confirmText = "Pay Bill",
             isSaving = isSaving,
             errorMessage = transferSheetError,
-            onDismiss = {
-                transferSheetError = null
-                showPayCardBillSheet = false
-            },
-            onConfirm = { target, amount, notes ->
-                transferSheetError = null
+            onErrorChange = { transferSheetError = it },
+            onClose = { showPayCardBillSheet = false },
+            onExecute = { target, amount, notes, onError, onSuccess ->
                 viewModel.payCreditCardBill(
                     fromBankAccountId = target.id,
                     amount = amount,
                     notes = notes,
-                    onError = { transferSheetError = it },
-                    onSuccess = {
-                        transferSheetError = null
-                        showPayCardBillSheet = false
-                    }
+                    onError = onError,
+                    onSuccess = onSuccess
                 )
             }
         )
@@ -481,7 +469,7 @@ fun AccountDetailScreen(
     if (showAccountTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
         val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
-        AmountNotesTransferSheet(
+        AccountTransferActionSheet(
             title = "Transfer to Another Account",
             selectorLabel = "Destination Account",
             items = pickersState.otherAccounts,
@@ -495,23 +483,76 @@ fun AccountDetailScreen(
             confirmText = "Execute Transfer",
             isSaving = isSaving,
             errorMessage = transferSheetError,
-            onDismiss = {
-                transferSheetError = null
-                showAccountTransferSheet = false
-            },
-            onConfirm = { target, amount, notes ->
-                transferSheetError = null
+            onErrorChange = { transferSheetError = it },
+            onClose = { showAccountTransferSheet = false },
+            onExecute = { target, amount, notes, onError, onSuccess ->
                 viewModel.transferToAccount(
                     targetAccountId = target.id,
                     amount = amount,
                     notes = notes,
-                    onError = { transferSheetError = it },
-                    onSuccess = {
-                        transferSheetError = null
-                        showAccountTransferSheet = false
-                    }
+                    onError = onError,
+                    onSuccess = onSuccess
                 )
             }
         )
     }
+}
+
+@Composable
+private fun <T> AccountTransferActionSheet(
+    title: String,
+    selectorLabel: String,
+    items: List<T>,
+    itemLabel: (T) -> String,
+    itemKey: (T) -> Any,
+    searchPlaceholder: String,
+    selectorPlaceholder: String,
+    amountLabel: String,
+    notesLabel: String,
+    confirmText: String,
+    isSaving: Boolean,
+    errorMessage: String?,
+    onErrorChange: (String?) -> Unit,
+    onClose: () -> Unit,
+    onExecute: (
+        item: T,
+        amount: Double,
+        notes: String,
+        onError: (String) -> Unit,
+        onSuccess: () -> Unit
+    ) -> Unit,
+    itemSecondaryLabel: ((T) -> String)? = null
+) {
+    AmountNotesTransferSheet(
+        title = title,
+        selectorLabel = selectorLabel,
+        items = items,
+        itemLabel = itemLabel,
+        itemSecondaryLabel = itemSecondaryLabel,
+        itemKey = itemKey,
+        searchPlaceholder = searchPlaceholder,
+        selectorPlaceholder = selectorPlaceholder,
+        amountLabel = amountLabel,
+        notesLabel = notesLabel,
+        confirmText = confirmText,
+        isSaving = isSaving,
+        errorMessage = errorMessage,
+        onDismiss = {
+            onErrorChange(null)
+            onClose()
+        },
+        onConfirm = { item, amount, notes ->
+            onErrorChange(null)
+            onExecute(
+                item,
+                amount,
+                notes,
+                { err -> onErrorChange(err) },
+                {
+                    onErrorChange(null)
+                    onClose()
+                }
+            )
+        }
+    )
 }

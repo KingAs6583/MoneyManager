@@ -236,35 +236,33 @@ interface LedgerAnalyticsDao {
                     WHEN a.type = 'ASSET'
                      AND a.sub_type = 'SECURITY_HOLDING'
                      AND l.entry_type = 'DEBIT'
-                     AND j.source_type != 'DEPRECIATION'
                     THEN l.amount ELSE 0.0 END), 0.0) AS invested_j,
                 COALESCE(SUM(CASE
                     WHEN a.type = 'LIABILITY'
                      AND a.sub_type IN ('LOAN', 'CREDIT_CARD')
                      AND l.entry_type = 'DEBIT'
-                     AND j.source_type != 'DEPRECIATION'
                     THEN l.amount ELSE 0.0 END), 0.0) AS debt_debit_j,
                 COALESCE(SUM(CASE
                     WHEN a.type = 'ASSET'
                      AND a.sub_type IN ('CASH', 'BANK', 'BROKERAGE')
                      AND l.entry_type = 'CREDIT'
                     THEN l.amount ELSE 0.0 END), 0.0) AS funding_credit_j
-            FROM journal_entries j
+            FROM (
+                SELECT DISTINCT le_t.journal_id
+                FROM accounts a_t
+                INNER JOIN ledger_entries le_t ON le_t.account_id = a_t.id
+                INNER JOIN journal_entries j_t ON j_t.id = le_t.journal_id
+                WHERE j_t.is_voided = 0 AND j_t.reversal_of_id IS NULL
+                  AND j_t.source_type != 'DEPRECIATION'
+                  AND j_t.timestamp >= :startTime AND j_t.timestamp <= :endTime
+                  AND (
+                      (a_t.type = 'ASSET' AND a_t.sub_type = 'SECURITY_HOLDING')
+                      OR (a_t.type = 'LIABILITY' AND a_t.sub_type IN ('LOAN', 'CREDIT_CARD'))
+                  )
+            ) target_j
+            INNER JOIN journal_entries j ON j.id = target_j.journal_id
             INNER JOIN ledger_entries l ON l.journal_id = j.id
             INNER JOIN accounts a ON a.id = l.account_id
-            WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND j.source_type != 'DEPRECIATION'
-              AND j.timestamp >= :startTime AND j.timestamp <= :endTime
-              AND EXISTS (
-                  SELECT 1
-                  FROM ledger_entries le_t
-                  INNER JOIN accounts a_t ON a_t.id = le_t.account_id
-                  WHERE le_t.journal_id = j.id
-                    AND (
-                        (a_t.type = 'ASSET' AND a_t.sub_type = 'SECURITY_HOLDING')
-                        OR (a_t.type = 'LIABILITY' AND a_t.sub_type IN ('LOAN', 'CREDIT_CARD'))
-                    )
-              )
             GROUP BY j.id
         )
     """
@@ -343,35 +341,52 @@ interface LedgerAnalyticsDao {
     @Query(
         """
         SELECT
-            COALESCE(SUM(CASE
-                WHEN LOWER(a.name) LIKE '%advance tax%'
-                  OR LOWER(a.name) LIKE '%estimated tax%'
-                  OR ((LOWER(a.name) LIKE '%tax%' OR LOWER(a.name) LIKE '%statutory%' OR LOWER(a.name) LIKE '%govt%' OR a.sub_type = 'RECEIVABLE')
-                      AND (LOWER(l.notes) LIKE '%advance tax%'
-                        OR LOWER(l.notes) LIKE '%estimated tax%'
-                        OR LOWER(l.notes) LIKE '%challan 280%'))
-                THEN l.amount ELSE 0.0 END), 0.0) AS advanceTaxPaid,
-            COALESCE(SUM(CASE
-                WHEN NOT (LOWER(a.name) LIKE '%advance tax%'
-                  OR LOWER(a.name) LIKE '%estimated tax%'
-                  OR ((LOWER(a.name) LIKE '%tax%' OR LOWER(a.name) LIKE '%statutory%' OR LOWER(a.name) LIKE '%govt%' OR a.sub_type = 'RECEIVABLE')
-                      AND (LOWER(l.notes) LIKE '%advance tax%'
-                        OR LOWER(l.notes) LIKE '%estimated tax%'
-                        OR LOWER(l.notes) LIKE '%challan 280%')))
-                 AND (LOWER(a.name) LIKE '%tds%'
-                  OR LOWER(a.name) LIKE '%withholding%'
-                  OR ((LOWER(a.name) LIKE '%tax%' OR LOWER(a.name) LIKE '%statutory%' OR LOWER(a.name) LIKE '%govt%' OR a.sub_type = 'RECEIVABLE')
-                      AND (LOWER(l.notes) LIKE '%tds%'
-                        OR LOWER(l.notes) LIKE '%tax deducted%'
-                        OR LOWER(l.notes) LIKE '%withholding%')))
-                THEN l.amount ELSE 0.0 END), 0.0) AS tdsWithheld
-        FROM ledger_entries l
-        INNER JOIN journal_entries j ON l.journal_id = j.id
-        INNER JOIN accounts a ON l.account_id = a.id
-        WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
-          AND l.entry_type = 'DEBIT'
-          AND (a.type = 'EXPENSE' OR a.sub_type = 'RECEIVABLE')
-          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+            COALESCE(SUM(CASE WHEN is_adv = 1 THEN amount ELSE 0.0 END), 0.0) AS advanceTaxPaid,
+            COALESCE(SUM(CASE WHEN is_adv = 0 AND is_tds = 1 THEN amount ELSE 0.0 END), 0.0) AS tdsWithheld
+        FROM (
+            SELECT
+                amount,
+                CASE
+                    WHEN lname LIKE '%advance tax%'
+                      OR lname LIKE '%estimated tax%'
+                      OR ((sub_type = 'RECEIVABLE'
+                           OR lname LIKE '%tax%'
+                           OR lname LIKE '%statutory%'
+                           OR lname LIKE '%govt%')
+                          AND (lnotes LIKE '%advance tax%'
+                            OR lnotes LIKE '%estimated tax%'
+                            OR lnotes LIKE '%challan 280%'))
+                    THEN 1 ELSE 0
+                END AS is_adv,
+                CASE
+                    WHEN lname LIKE '%tds%'
+                      OR lname LIKE '%withholding%'
+                      OR lnotes LIKE '%tds%'
+                      OR lnotes LIKE '%tax deducted%'
+                      OR lnotes LIKE '%withholding%'
+                    THEN 1 ELSE 0
+                END AS is_tds
+            FROM (
+                SELECT
+                    l.amount AS amount,
+                    LOWER(a.name) AS lname,
+                    LOWER(COALESCE(l.notes, '')) AS lnotes,
+                    a.sub_type AS sub_type
+                FROM journal_entries j
+                INNER JOIN ledger_entries l ON l.journal_id = j.id
+                INNER JOIN accounts a ON l.account_id = a.id
+                WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+                  AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+                  AND l.entry_type = 'DEBIT'
+                  AND (a.type = 'EXPENSE' OR a.sub_type = 'RECEIVABLE')
+            )
+            WHERE sub_type = 'RECEIVABLE'
+               OR lname LIKE '%tax%'
+               OR lname LIKE '%tds%'
+               OR lname LIKE '%withholding%'
+               OR lname LIKE '%statutory%'
+               OR lname LIKE '%govt%'
+        )
         """
     )
     fun observePrepaidTaxTotalsBetween(

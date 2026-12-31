@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.testutil
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import kotlinx.coroutines.test.runTest
@@ -32,6 +33,27 @@ internal object WorkerTestFixtures {
         }
     }
 
+    fun buildFileDatabase(
+        context: Context = ApplicationProvider.getApplicationContext(),
+        nameOrPath: String,
+        journalMode: RoomDatabase.JournalMode = RoomDatabase.JournalMode.TRUNCATE,
+        allowMainThreadQueries: Boolean = true
+    ): MoneyManagerDatabase = Room.databaseBuilder(
+        context,
+        MoneyManagerDatabase::class.java,
+        nameOrPath
+    )
+        .setJournalMode(journalMode)
+        .apply { if (allowMainThreadQueries) allowMainThreadQueries() }
+        .build()
+
+    fun deleteDatabaseFiles(dbFile: File) {
+        dbFile.delete()
+        File("${dbFile.absolutePath}-wal").delete()
+        File("${dbFile.absolutePath}-shm").delete()
+        File("${dbFile.absolutePath}-journal").delete()
+    }
+
     fun withFileDbAndCache(
         cacheDirName: String = "worker_file_test_cache_${System.nanoTime()}",
         createBackupsDir: Boolean = false,
@@ -41,13 +63,10 @@ internal object WorkerTestFixtures {
         val dbFile = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME).apply {
             parentFile?.mkdirs()
         }
-        val fileDb = Room.databaseBuilder(
-            context,
-            MoneyManagerDatabase::class.java,
-            MoneyManagerDatabase.DATABASE_NAME
+        val fileDb = buildFileDatabase(
+            context = context,
+            nameOrPath = MoneyManagerDatabase.DATABASE_NAME
         )
-            .allowMainThreadQueries()
-            .build()
         val cacheDir = File(context.cacheDir, cacheDirName).apply {
             deleteRecursively()
             mkdirs()
@@ -63,9 +82,7 @@ internal object WorkerTestFixtures {
             block(context, fileDb, cacheDir, backupsDir)
         } finally {
             fileDb.close()
-            dbFile.delete()
-            File("${dbFile.absolutePath}-wal").delete()
-            File("${dbFile.absolutePath}-shm").delete()
+            deleteDatabaseFiles(dbFile)
             cacheDir.deleteRecursively()
             if (createBackupsDir) {
                 backupsDir.deleteRecursively()

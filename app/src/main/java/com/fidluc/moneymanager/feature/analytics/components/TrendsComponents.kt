@@ -26,10 +26,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.analytics.MonthlyTrendPoint
 import com.fidluc.moneymanager.feature.analytics.StatsTrendsUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 @Composable
 internal fun TrendsSummaryCard(
@@ -83,7 +83,7 @@ internal fun TrendsSummaryCard(
                 )
                 Text(
                     text = state.formattedAvgSavingsRate.ifBlank {
-                        String.format(Locale.US, "%.1f%%", state.avgSavingsRate)
+                        "${formatFixed(state.avgSavingsRate, 1)}%"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
@@ -215,7 +215,7 @@ internal fun TrendMonthRowCard(
 
                 Text(
                     text = point.formattedSavingsRate.ifBlank {
-                        String.format(Locale.US, "%.1f%% Saved", point.savingsRate)
+                        "${formatFixed(point.savingsRate, 1)}% Saved"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,

@@ -10,7 +10,8 @@ import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Launches a single-flight guarded ViewModel mutation with consistent
- * [CancellationException] rethrow, error reporting to [userMessage], and guaranteed cleanup.
+ * [CancellationException] rethrow, guaranteed cleanup, and release-before-notify ordering
+ * so callbacks and message collectors can immediately start a follow-up mutation.
  */
 fun ViewModel.launchGuardedMutation(
     guard: SingleFlightGuard,
@@ -21,32 +22,43 @@ fun ViewModel.launchGuardedMutation(
     onStart: (() -> Unit)? = null,
     onFinish: (() -> Unit)? = null,
     onSuccess: (() -> Unit)? = null,
+    onError: ((String) -> Unit)? = null,
     block: suspend () -> String?
-) {
+): Boolean {
     if (!guard.tryAcquire()) {
         onBusy?.invoke()
-        return
+        return false
     }
     onStart?.invoke()
     viewModelScope.launch(dispatcher) {
+        var message: String? = null
+        var errorMsg: String? = null
+        var succeeded = false
         try {
-            val msg = block()
-            if (!msg.isNullOrBlank()) userMessage.trySend(msg)
-            onSuccess?.invoke()
+            message = block()
+            succeeded = true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            userMessage.trySend(e.message ?: errorMessage)
+            errorMsg = e.message ?: errorMessage
         } finally {
             onFinish?.invoke()
             guard.release()
         }
+        if (succeeded) {
+            if (!message.isNullOrBlank()) userMessage.trySend(message)
+            onSuccess?.invoke()
+        } else if (errorMsg != null) {
+            if (onError != null) onError(errorMsg) else userMessage.trySend(errorMsg)
+        }
     }
+    return true
 }
 
 /**
  * Launches a per-key guarded ViewModel mutation with consistent
- * [CancellationException] rethrow, error reporting to [userMessage], and guaranteed cleanup.
+ * [CancellationException] rethrow, guaranteed cleanup, and release-before-notify ordering
+ * so callbacks and message collectors can immediately start a follow-up mutation.
  */
 fun <K : Any> ViewModel.launchKeyedMutation(
     guard: KeyedFlightGuard<K>,
@@ -58,25 +70,35 @@ fun <K : Any> ViewModel.launchKeyedMutation(
     onStart: (() -> Unit)? = null,
     onFinish: (() -> Unit)? = null,
     onSuccess: (() -> Unit)? = null,
+    onError: ((String) -> Unit)? = null,
     block: suspend () -> String?
-) {
+): Boolean {
     if (!guard.tryAcquire(key)) {
         onBusy?.invoke()
-        return
+        return false
     }
     onStart?.invoke()
     viewModelScope.launch(dispatcher) {
+        var message: String? = null
+        var errorMsg: String? = null
+        var succeeded = false
         try {
-            val msg = block()
-            if (!msg.isNullOrBlank()) userMessage.trySend(msg)
-            onSuccess?.invoke()
+            message = block()
+            succeeded = true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            userMessage.trySend(e.message ?: errorMessage)
+            errorMsg = e.message ?: errorMessage
         } finally {
             onFinish?.invoke()
             guard.release(key)
         }
+        if (succeeded) {
+            if (!message.isNullOrBlank()) userMessage.trySend(message)
+            onSuccess?.invoke()
+        } else if (errorMsg != null) {
+            if (onError != null) onError(errorMsg) else userMessage.trySend(errorMsg)
+        }
     }
+    return true
 }

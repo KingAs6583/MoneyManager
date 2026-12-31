@@ -41,10 +41,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.analytics.MonthlyTrendPoint
 import com.fidluc.moneymanager.feature.analytics.PeriodComparisonUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 private val TrendsTnumTextStyle = TextStyle(fontFeatureSettings = "tnum")
 
@@ -89,7 +89,7 @@ internal fun ComparePeriodsCard(
         netDelta = pointA.netSurplus - pointB.netSurplus
         val srDelta = pointA.savingsRate - pointB.savingsRate
         rateDeltaText =
-            "${if (srDelta > 0) "+" else ""}${String.format(Locale.US, "%.1f pp", srDelta)}"
+            "${if (srDelta > 0) "+" else ""}${formatFixed(srDelta, 1)} pp"
         rateDeltaPositive = srDelta >= 0.0
     } else {
         return

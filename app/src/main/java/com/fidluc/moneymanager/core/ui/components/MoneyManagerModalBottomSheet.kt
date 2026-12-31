@@ -13,9 +13,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -36,6 +39,29 @@ object MoneyManagerBottomSheetDefaults {
             color = color
         )
     }
+}
+
+/**
+ * Remembers a [SheetState] that vetoes user dismissal/collapse while [isLocked] is true.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberLockedModalBottomSheetState(
+    isLocked: Boolean,
+    skipPartiallyExpanded: Boolean = true
+): SheetState {
+    val locked by rememberUpdatedState(isLocked)
+    return rememberModalBottomSheetState(
+        skipPartiallyExpanded = skipPartiallyExpanded,
+        confirmValueChange = { target ->
+            if (locked) {
+                target == SheetValue.Expanded ||
+                        (!skipPartiallyExpanded && target == SheetValue.PartiallyExpanded)
+            } else {
+                true
+            }
+        }
+    )
 }
 
 /**

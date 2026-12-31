@@ -152,3 +152,17 @@ fun formatFixed(value: Double, decimals: Int = 2): String {
         append(frac)
     }
 }
+
+/**
+ * Signed Locale.US-compatible fixed-decimal formatter matching String.format("%+.Nf", value).
+ */
+fun formatFixedSigned(value: Double, decimals: Int = 2): String {
+    if (!value.isFinite() || kotlin.math.abs(value) >= 1e15) {
+        return String.format(Locale.US, "%+.${decimals}f", value)
+    }
+    val formatted = formatFixed(value, decimals)
+    if (formatted.startsWith('-')) return formatted
+    val hasNegativeSign = value < 0.0 ||
+            java.lang.Double.doubleToRawLongBits(value) == java.lang.Double.doubleToRawLongBits(-0.0)
+    return if (hasNegativeSign) "-$formatted" else "+$formatted"
+}

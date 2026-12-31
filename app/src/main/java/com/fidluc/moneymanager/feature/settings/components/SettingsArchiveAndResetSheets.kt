@@ -9,11 +9,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.SheetActionButtonRow
+import com.fidluc.moneymanager.core.ui.components.rememberLockedModalBottomSheetState
 import com.fidluc.moneymanager.feature.settings.FyCloseProgressUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -155,10 +154,7 @@ fun FyOperationProgressSheet(
     state: FyCloseProgressUiState,
     modifier: Modifier = Modifier
 ) {
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { target -> target == SheetValue.Expanded }
-    )
+    val sheetState = rememberLockedModalBottomSheetState(isLocked = true)
     MoneyManagerModalBottomSheet(
         onDismissRequest = {},
         sheetState = sheetState,

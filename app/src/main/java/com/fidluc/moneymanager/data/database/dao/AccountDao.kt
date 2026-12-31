@@ -60,7 +60,7 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE name = :name AND is_active = 1 LIMIT 1")
     suspend fun getAccountByName(name: String): AccountEntity?
 
-    @Query("SELECT * FROM accounts WHERE name = :name COLLATE NOCASE AND type = :type LIMIT 1")
+    @Query("SELECT * FROM accounts WHERE name = :name COLLATE NOCASE AND type = :type ORDER BY (name = :name) DESC, id ASC LIMIT 1")
     suspend fun getAccountByNameAndTypeIncludingArchived(
         name: String,
         type: AccountType

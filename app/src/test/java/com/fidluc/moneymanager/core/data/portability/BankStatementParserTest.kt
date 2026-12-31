@@ -653,4 +653,35 @@ class BankStatementParserTest {
         assertEquals("IMPS", preview.validRows[1].paymentRail)
         assertEquals("NEFT", preview.validRows[2].paymentRail)
     }
+
+    @Test
+    fun parseStatementSource_fallbackDatePrecedence_ignoresPriorLowerPriorityCache() {
+        val csv = """
+            Date,Narration,Debit,Credit
+            01/15/2026,PRIOR US DATE,100.00,
+            02/03/2026,AMBIGUOUS DATE,200.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val mapping = StatementColumnMapping(
+            headerRowIndex = 0,
+            dateIndex = 0,
+            descIndex = 1,
+            debitIndex = 2,
+            creditIndex = 3,
+            dateFormat = "yyyy-MM-dd"
+        )
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(2, preview.validRows.size)
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = preview.validRows[1].timestamp
+        }
+        // dd/MM/yyyy has higher priority than MM/dd/yyyy -> 2 March 2026 (NOT 3 Feb 2026)
+        assertEquals(2, cal.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(java.util.Calendar.MARCH, cal.get(java.util.Calendar.MONTH))
+    }
 }

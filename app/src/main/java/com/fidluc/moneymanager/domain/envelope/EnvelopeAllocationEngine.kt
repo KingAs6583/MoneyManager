@@ -203,6 +203,26 @@ object EnvelopeAllocationEngine {
     }
 
     /**
+     * Flattens an [IncomeAllocationResult] into parallel `(envelopeId to amount)` pairs and
+     * `spilloverFlags` lists ready for ledger persistence.
+     */
+    fun flattenAllocations(
+        result: IncomeAllocationResult
+    ): Pair<List<Pair<Long, Double>>, List<Boolean>> {
+        val pairs = mutableListOf<Pair<Long, Double>>()
+        val flags = mutableListOf<Boolean>()
+        for (alloc in result.allocations) {
+            pairs.add(Pair(alloc.envelopeId, alloc.allocatedAmount))
+            flags.add(false)
+            if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
+                pairs.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
+                flags.add(true)
+            }
+        }
+        return pairs to flags
+    }
+
+    /**
      * Determines direct allocation and spillover based on envelope cap amount.
      */
     private fun computeCapAndSpillover(

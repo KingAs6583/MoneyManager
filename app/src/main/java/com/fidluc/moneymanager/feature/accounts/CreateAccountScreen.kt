@@ -61,7 +61,6 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 private data class AccountTypeOption(
     val label: String,
@@ -152,11 +151,7 @@ fun CreateAccountScreen(
 
             val existingOpeningBal = viewModel.getOpeningBalanceAmount(accountId)
             if (existingOpeningBal != null && existingOpeningBal > 0.0) {
-                initialBalanceText = if (existingOpeningBal % 1.0 == 0.0) {
-                    existingOpeningBal.toLong().toString()
-                } else {
-                    String.format(Locale.US, "%.2f", existingOpeningBal)
-                }
+                initialBalanceText = FinancialMathUtils.formatEditableAmount(existingOpeningBal)
             }
             prefilledAccountId = accountId
         }

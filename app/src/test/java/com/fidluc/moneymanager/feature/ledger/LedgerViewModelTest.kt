@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.ledger
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -14,7 +13,6 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -25,6 +23,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.util.Calendar
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LedgerViewModelTest : BaseDatabaseTest() {
@@ -56,7 +55,7 @@ class LedgerViewModelTest : BaseDatabaseTest() {
 
     @After
     fun tearDownViewModel() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
     }
 
     @Test

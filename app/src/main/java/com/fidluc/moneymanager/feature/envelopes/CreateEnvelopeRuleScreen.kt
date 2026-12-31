@@ -46,10 +46,10 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.RuleType
-import java.util.Locale
 
 /**
  * Dedicated Full-Screen Form to create or edit an Envelope Allocation Rule for an Income Category.
@@ -294,7 +294,7 @@ fun CreateEnvelopeRuleScreen(
                     parsedValue != null &&
                     parsedValue.isFinite() &&
                     (existingActivePctSum + parsedValue > 100.0 + 1e-6)
-            val formattedRemaining = String.format(Locale.US, "%.2f", remainingPct)
+            val formattedRemaining = formatFixed(remainingPct, 2)
                 .trimEnd('0').trimEnd('.')
 
             MoneyManagerTextField(

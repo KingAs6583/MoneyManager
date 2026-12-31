@@ -849,19 +849,13 @@ object BankStatementParser {
                 ?.let { return it.time }
         } catch (_: Exception) {
         }
-        if (cachedFallbackFormat != null && cachedFallbackFormat !== primaryFormat) {
-            try {
-                cachedFallbackFormat.parse(rawDate)
-                    ?.takeIf { isValidParsedDate(cachedFallbackFormat, rawDate, it) }
-                    ?.let { return it.time }
-            } catch (_: Exception) {
-            }
-        }
         for (sdf in fallbackFormats) {
-            if (sdf === primaryFormat || sdf === cachedFallbackFormat) continue
+            if (sdf === primaryFormat) continue
             try {
                 sdf.parse(rawDate)?.takeIf { isValidParsedDate(sdf, rawDate, it) }?.let {
-                    onFallbackMatched(sdf)
+                    if (sdf !== cachedFallbackFormat) {
+                        onFallbackMatched(sdf)
+                    }
                     return it.time
                 }
             } catch (_: Exception) {

@@ -369,4 +369,81 @@ class StatementSandboxRepositoryTest : BaseDatabaseTest() {
         val audit = QaIntegrityAuditor.runLedgerParityAudit(db)
         assertTrue("Ledger parity failed: ${audit.summary}", audit.passed)
     }
+
+    @Test
+    fun bulkMoveStagedToLedger_allowsOppositeDirectionAndDistinctDescriptionWithSameTitle() =
+        runTest {
+            val ts = 1_700_000_000_000L
+            val desc = "AMAZON ORDER 123"
+            val existingJournal = JournalEntryEntity(timestamp = ts, description = desc)
+            ledgerDao.insertBalancedTransaction(
+                existingJournal,
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = diningCatId,
+                        amount = 500.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 500.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Same timestamp/amount/description, opposite direction (CREDIT/refund vs existing DEBIT/expense)
+            val batchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "refund_and_title.csv",
+                rows = listOf(
+                    parsedRow(timestamp = ts, description = desc, debit = 0.0, credit = 500.0),
+                    parsedRow(
+                        timestamp = ts,
+                        description = "UNRELATED RAW NARRATION",
+                        debit = 500.0,
+                        credit = 0.0
+                    )
+                ),
+                existingCandidates = emptyList()
+            )
+            val rows = repository.observeStagedRows(batchId).first()
+            val refundRow = rows.first { it.creditAmount > 0.0 }
+            val otherRow = rows.first { it.debitAmount > 0.0 }
+            repository.overrideStagedCategory(
+                stagedId = refundRow.id,
+                categoryId = diningCatId,
+                categoryName = "Dining",
+                description = refundRow.description,
+                isExpense = false,
+                learnRule = false
+            )
+            repository.overrideStagedCategory(
+                stagedId = otherRow.id,
+                categoryId = diningCatId,
+                categoryName = "Dining",
+                description = otherRow.description,
+                isExpense = true,
+                learnRule = false
+            )
+            // Force same custom_title as existing journal description to prove title-only collision does not reject
+            db.openHelper.writableDatabase.execSQL(
+                "UPDATE staged_transactions SET custom_title = ? WHERE id = ?",
+                arrayOf<Any>(desc, otherRow.id)
+            )
+
+            val moved = repository.bulkMoveStagedToLedger(
+                batchId = batchId,
+                targetAccountId = bankId,
+                onlyCategorized = true
+            )
+            assertEquals(
+                "Opposite-direction row and distinct raw-description row sharing custom_title must both commit",
+                2,
+                moved
+            )
+            val remaining = repository.observeStagedRows(batchId).first()
+            assertTrue(remaining.isEmpty())
+        }
 }

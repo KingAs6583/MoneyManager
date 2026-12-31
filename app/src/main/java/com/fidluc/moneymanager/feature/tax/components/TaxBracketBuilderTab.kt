@@ -30,6 +30,24 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.domain.tax.TaxBracketModel
 import com.fidluc.moneymanager.ui.theme.financialColors
 
+private const val MAX_BRACKET_UP_TO = 1.0E12
+
+private fun parseBracketUpTo(raw: String): Double? =
+    if (raw.contains("Max", ignoreCase = true) || raw.isBlank()) {
+        MAX_BRACKET_UP_TO
+    } else {
+        FinancialMathUtils.parseDecimalInput(raw)?.takeIf { it.isFinite() && it >= 0.0 }
+    }
+
+private fun isValidBracketUpTo(raw: String): Boolean =
+    raw.isBlank() || parseBracketUpTo(raw) != null
+
+private fun parseBracketRate(raw: String): Double? =
+    FinancialMathUtils.parseDecimalInput(raw)?.takeIf { it.isFinite() && it in 0.0..100.0 }
+
+private fun isValidBracketRate(raw: String): Boolean =
+    raw.isBlank() || parseBracketRate(raw) != null
+
 /**
  * Individual row item representing a tax bracket slab in the multi-row builder.
  */
@@ -70,32 +88,14 @@ fun TaxBracketRowItem(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val upToInvalid = upToStr.isNotBlank() &&
-                    !upToStr.contains("Max", ignoreCase = true) &&
-                    FinancialMathUtils.parseDecimalInput(upToStr)
-                        ?.takeIf { v -> v.isFinite() && v >= 0.0 } == null
-            val rateInvalid = rateStr.isNotBlank() &&
-                    FinancialMathUtils.parseDecimalInput(rateStr)
-                        ?.takeIf { v -> v.isFinite() && v in 0.0..100.0 } == null
+            val upToInvalid = !isValidBracketUpTo(upToStr)
+            val rateInvalid = !isValidBracketRate(rateStr)
             OutlinedTextField(
                 value = upToStr,
                 onValueChange = {
                     upToStr = it
-                    val nextUpToInvalid = it.isNotBlank() &&
-                            !it.contains("Max", ignoreCase = true) &&
-                            FinancialMathUtils.parseDecimalInput(it)
-                                ?.takeIf { v -> v.isFinite() && v >= 0.0 } == null
-                    onValidationChange(nextUpToInvalid, rateInvalid)
-                    val parsedUpTo = if (it.contains(
-                            "Max",
-                            ignoreCase = true
-                        ) || it.isBlank()
-                    ) {
-                        1.0E12
-                    } else {
-                        FinancialMathUtils.parseDecimalInput(it)
-                            ?.takeIf { v -> v.isFinite() && v >= 0.0 }
-                    }
+                    onValidationChange(!isValidBracketUpTo(it), rateInvalid)
+                    val parsedUpTo = parseBracketUpTo(it)
                     if (parsedUpTo != null) {
                         onUpdate(bracket.copy(upTo = parsedUpTo))
                     }
@@ -111,12 +111,8 @@ fun TaxBracketRowItem(
                 value = rateStr,
                 onValueChange = {
                     rateStr = it
-                    val nextRateInvalid = it.isNotBlank() &&
-                            FinancialMathUtils.parseDecimalInput(it)
-                                ?.takeIf { v -> v.isFinite() && v in 0.0..100.0 } == null
-                    onValidationChange(upToInvalid, nextRateInvalid)
-                    val parsedRate = FinancialMathUtils.parseDecimalInput(it)
-                        ?.takeIf { v -> v.isFinite() && v in 0.0..100.0 }
+                    onValidationChange(upToInvalid, !isValidBracketRate(it))
+                    val parsedRate = parseBracketRate(it)
                     if (parsedRate != null) {
                         onUpdate(bracket.copy(rate = parsedRate))
                     }

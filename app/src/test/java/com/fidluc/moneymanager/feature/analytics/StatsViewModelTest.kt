@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.analytics
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
@@ -13,7 +12,6 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -26,6 +24,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.util.Calendar
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsViewModelTest : BaseDatabaseTest() {
@@ -66,9 +65,7 @@ class StatsViewModelTest : BaseDatabaseTest() {
 
     @After
     fun tearDownViewModel() {
-        healthViewModel.viewModelScope.cancel()
-        splitViewModel.viewModelScope.cancel()
-        trendsViewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(healthViewModel, splitViewModel, trendsViewModel)
     }
 
     private fun monthMidTimestamp(monthOffset: Int, dayOfMonth: Int = 10): Long {

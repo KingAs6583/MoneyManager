@@ -49,12 +49,17 @@ def advance_kt_state(
     n = len(line)
     in_string = False
     while i < n:
-        if in_block_comment:
-            end = line.find("*/", i)
-            if end < 0:
-                return "".join(out), in_file_annotation, True, in_raw_string, template_stack
-            i = end + 2
-            in_block_comment = False
+        if in_block_comment > 0:
+            open_pos = line.find("/*", i)
+            close_pos = line.find("*/", i)
+            if close_pos < 0:
+                return "".join(out), in_file_annotation, in_block_comment, in_raw_string, template_stack
+            if open_pos >= 0 and open_pos < close_pos:
+                in_block_comment += 1
+                i = open_pos + 2
+                continue
+            in_block_comment -= 1
+            i = close_pos + 2
             continue
         if in_raw_string:
             tpl = line.find("${", i)
@@ -110,7 +115,7 @@ def advance_kt_state(
         if line.startswith("//", i):
             break
         if line.startswith("/*", i):
-            in_block_comment = True
+            in_block_comment += 1
             i += 2
             continue
         if line.startswith('"""', i):
@@ -148,7 +153,7 @@ def check_file(filepath):
     fqn_warnings = []
     in_header = True
     in_file_annotation = False
-    in_block_comment = False
+    in_block_comment = 0
     in_raw_string = False
     template_stack = []
 
@@ -180,11 +185,36 @@ def check_file(filepath):
     return errors, fqn_warnings
 
 
+def scan_kt_file_for_inline_fqns(rel_file, allowed_lines=None):
+    """Scan a Kotlin file for inline FQNs, maintaining multiline lexer state."""
+    full_path = os.path.join(REPO_ROOT, rel_file)
+    if not os.path.isfile(full_path):
+        return []
+    violations = []
+    in_file_annotation = False
+    in_block_comment = 0
+    in_raw_string = False
+    template_stack = []
+    with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
+        for idx, line in enumerate(fp, 1):
+            code_only, in_file_annotation, in_block_comment, in_raw_string, template_stack = advance_kt_state(
+                line, in_file_annotation, in_block_comment, in_raw_string, template_stack
+            )
+            if allowed_lines is not None and idx not in allowed_lines:
+                continue
+            trimmed_code = code_only.strip()
+            if trimmed_code and not is_ignorable_kt_line(trimmed_code):
+                fqn_match = INLINE_FQN_PATTERN.search(code_only)
+                if fqn_match:
+                    violations.append((rel_file, idx, fqn_match.group(0)))
+    return violations
+
+
 def collect_new_inline_fqn_violations():
     violations = []
     # Check added lines in tracked files vs HEAD
     diff_proc = subprocess.run(
-        ["git", "diff", "-U0", "HEAD", "--", "app/src/"],
+        ["git", "diff", "-U0", "--inter-hunk-context=0", "HEAD", "--", "app/src/"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -209,28 +239,12 @@ def collect_new_inline_fqn_violations():
             if current_file and current_file.endswith(".kt"):
                 added_lines_by_file.setdefault(current_file, set()).add(new_line_no)
             new_line_no += 1
+        elif raw_line.startswith(" "):
+            new_line_no += 1
 
     # Determine lexer state from the complete file so block comments and raw strings stay accurate.
     for rel_file, added_set in added_lines_by_file.items():
-        full_path = os.path.join(REPO_ROOT, rel_file)
-        if not os.path.isfile(full_path):
-            continue
-        in_file_annotation = False
-        in_block_comment = False
-        in_raw_string = False
-        template_stack = []
-        with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-            for idx, line in enumerate(fp, 1):
-                code_only, in_file_annotation, in_block_comment, in_raw_string, template_stack = advance_kt_state(
-                    line, in_file_annotation, in_block_comment, in_raw_string, template_stack
-                )
-                if idx not in added_set:
-                    continue
-                trimmed_code = code_only.strip()
-                if trimmed_code and not is_ignorable_kt_line(trimmed_code):
-                    fqn_match = INLINE_FQN_PATTERN.search(code_only)
-                    if fqn_match:
-                        violations.append((rel_file, idx, fqn_match.group(0)))
+        violations.extend(scan_kt_file_for_inline_fqns(rel_file, allowed_lines=added_set))
 
     # Check untracked new Kotlin files under app/src/
     untracked_proc = subprocess.run(
@@ -249,23 +263,7 @@ def collect_new_inline_fqn_violations():
     for rel_file in untracked_proc.stdout.splitlines():
         if not rel_file.endswith(".kt"):
             continue
-        full_path = os.path.join(REPO_ROOT, rel_file)
-        if not os.path.isfile(full_path):
-            continue
-        in_file_annotation = False
-        in_block_comment = False
-        in_raw_string = False
-        template_stack = []
-        with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-            for idx, line in enumerate(fp, 1):
-                code_only, in_file_annotation, in_block_comment, in_raw_string, template_stack = advance_kt_state(
-                    line, in_file_annotation, in_block_comment, in_raw_string, template_stack
-                )
-                trimmed_code = code_only.strip()
-                if trimmed_code and not is_ignorable_kt_line(trimmed_code):
-                    fqn_match = INLINE_FQN_PATTERN.search(code_only)
-                    if fqn_match:
-                        violations.append((rel_file, idx, fqn_match.group(0)))
+        violations.extend(scan_kt_file_for_inline_fqns(rel_file))
 
     return violations
 

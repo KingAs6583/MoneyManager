@@ -245,9 +245,8 @@ class TestSettingsViewModel(
             val envelopeMovementsShifted = if (runCatchUp) {
                 database.envelopeDao().shiftAllMovementTimestampsBack(shiftMs)
             } else 0
-            val goalDatesShifted = if (runCatchUp) {
+            val goalDatesShifted =
                 database.envelopeDao().shiftActiveGoalTargetDatesBack(shiftMs)
-            } else 0
             if (runCatchUp) {
                 startupCatchUpEngine.catchUpIfNecessary()
                 achievementEngine.evaluateDailyStreak()

@@ -133,7 +133,6 @@ interface InvestmentDao {
         WHERE j.is_voided = 0
           AND j.reversal_of_id IS NULL
           AND a.type = 'INCOME'
-          AND a.name = 'Dividend Income' COLLATE NOCASE
           AND l.entry_type = 'CREDIT'
           AND UPPER(TRIM(l.notes)) = UPPER('Gross Dividend from ' || TRIM(:symbol))
           AND NOT EXISTS (

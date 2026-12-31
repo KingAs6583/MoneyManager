@@ -30,10 +30,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +52,7 @@ import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.QuickAmountChipsRow
 import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.ui.components.rememberLockedModalBottomSheetState
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
@@ -207,10 +206,8 @@ fun SavedTemplatesScreen(
 
         // 1-Tap Booking Double-Entry Confirmation Bottom Sheet
         templatesUiState.pendingBookingTemplate?.let { template ->
-            val sheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = true,
-                confirmValueChange = { !(templatesUiState.isBooking && it == SheetValue.Hidden) }
-            )
+            val sheetState =
+                rememberLockedModalBottomSheetState(isLocked = templatesUiState.isBooking)
             val fromAccount =
                 accountsMap[template.fromAccountId] ?: "Account #${template.fromAccountId}"
             val toAccount = accountsMap[template.toAccountId] ?: "Account #${template.toAccountId}"

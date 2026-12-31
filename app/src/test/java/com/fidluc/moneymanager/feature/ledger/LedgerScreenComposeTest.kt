@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
@@ -19,12 +18,12 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import com.fidluc.moneymanager.ui.theme.MoneyManagerTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LedgerScreenComposeTest : BaseDatabaseTest() {
@@ -76,7 +75,7 @@ class LedgerScreenComposeTest : BaseDatabaseTest() {
 
     @After
     fun tearDownVm() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
     }
 
     @Test

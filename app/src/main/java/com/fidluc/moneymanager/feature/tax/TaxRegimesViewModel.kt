@@ -362,7 +362,8 @@ class TaxRegimesViewModel(
         val prepaid: PrepaidTaxTotalsTuple,
         val activeProfile: TaxProfileModel,
         val deductions: TaxDeductions,
-        val policyConfig: TaxPolicyConfig
+        val policyConfig: TaxPolicyConfig,
+        val taxpayerType: TaxpayerType
     )
 
     private val baseTaxInputsFlow = combine(
@@ -375,42 +376,90 @@ class TaxRegimesViewModel(
         combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::BaseTaxCgPrepaidTuple),
         activeTaxProfile,
         _userDeductions,
-        taxPolicyConfig
-    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions, policyConfig ->
+        combine(taxPolicyConfig, _taxpayerType, ::Pair)
+    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions, (policyConfig, taxpayerType) ->
         val normalIncomeCats = FiscalYearTaxRunner.excludeCapitalGainIncome(flowInputs.incomeCats)
+        // Realized tradingBusinessGains are intentionally kept unannualized (matching capital gains)
+        // even when annualize && boundary.isOngoing is enabled for flowInputs.grossIncome.
+        val slabGrossIncome = FinancialMathUtils.roundFiat(
+            flowInputs.grossIncome + cgAndPrepaid.cgSummary.tradingBusinessGains
+        ).coerceAtLeast(0.0)
+        val (_, personalSpendingCats, _) = FiscalYearTaxRunner.prepareTaxpayerInputs(
+            grossIncome = slabGrossIncome,
+            spendingCats = flowInputs.spendingCats,
+            profile = activeProfile,
+            taxpayerType = taxpayerType
+        )
         val resolvedDeductions = resolveItemizedDeductions(
             profile = activeProfile,
-            spendingCats = flowInputs.spendingCats,
+            spendingCats = personalSpendingCats,
             incomeCats = normalIncomeCats,
             userDeductions = customDeductions
         )
         BaseTaxInputs(
-            grossIncome = flowInputs.grossIncome,
+            grossIncome = slabGrossIncome,
             incomeCats = normalIncomeCats,
             spendingCats = flowInputs.spendingCats,
             cgSummary = cgAndPrepaid.cgSummary,
             prepaid = cgAndPrepaid.prepaid,
             activeProfile = activeProfile,
             deductions = resolvedDeductions,
-            policyConfig = policyConfig
+            policyConfig = policyConfig,
+            taxpayerType = taxpayerType
+        )
+    }
+
+    private fun calculateUniversalTax(
+        inputs: BaseTaxInputs,
+        taxableBaseIncome: Double,
+        assessmentProfile: TaxProfileModel,
+        deductions: TaxDeductions,
+        effectivePolicyConfig: TaxPolicyConfig = inputs.policyConfig
+    ): UniversalTaxAssessment {
+        val allowableDeductions =
+            if (assessmentProfile.allowItemizedDeductions) {
+                deductions.totalAllowable(effectivePolicyConfig)
+            } else {
+                0.0
+            }
+        val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
+        return UniversalTaxEngine.calculateTax(
+            grossIncome = taxableBaseIncome,
+            allowableDeductions = allowableDeductions,
+            capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
+            prepaidCredits = totalPrepaid,
+            profile = assessmentProfile
+        )
+    }
+
+    private fun assessProfile(
+        inputs: BaseTaxInputs,
+        profile: TaxProfileModel,
+        deductions: TaxDeductions,
+        effectivePolicyConfig: TaxPolicyConfig = inputs.policyConfig
+    ): UniversalTaxAssessment {
+        val (taxableBaseIncome, _, assessmentProfile) =
+            FiscalYearTaxRunner.prepareTaxpayerInputs(
+                grossIncome = inputs.grossIncome,
+                spendingCats = inputs.spendingCats,
+                profile = profile,
+                taxpayerType = inputs.taxpayerType
+            )
+        return calculateUniversalTax(
+            inputs = inputs,
+            taxableBaseIncome = taxableBaseIncome,
+            assessmentProfile = assessmentProfile,
+            deductions = deductions,
+            effectivePolicyConfig = effectivePolicyConfig
         )
     }
 
     val universalTaxAssessmentUiState: StateFlow<UniversalTaxAssessment?> =
         baseTaxInputsFlow.map { inputs ->
-            val allowableDeductions =
-                if (inputs.activeProfile.allowItemizedDeductions) {
-                    inputs.deductions.totalAllowable(inputs.policyConfig)
-                } else {
-                    0.0
-                }
-            val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
-            UniversalTaxEngine.calculateTax(
-                grossIncome = inputs.grossIncome,
-                allowableDeductions = allowableDeductions,
-                capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
-                prepaidCredits = totalPrepaid,
-                profile = inputs.activeProfile
+            assessProfile(
+                inputs = inputs,
+                profile = inputs.activeProfile,
+                deductions = inputs.deductions
             )
         }.flowOn(Dispatchers.Default).stateIn(
             scope = viewModelScope,
@@ -439,41 +488,34 @@ class TaxRegimesViewModel(
         }
         val compProfile = compEntity?.let { TaxProfileParser.toDomain(it) } ?: activeProfile
 
-        val activeAllowable =
-            if (activeProfile.allowItemizedDeductions) {
-                deductions.totalAllowable(inputs.policyConfig)
-            } else {
-                0.0
-            }
-        val activeUniversal = UniversalTaxEngine.calculateTax(
-            grossIncome = inputs.grossIncome,
-            allowableDeductions = activeAllowable,
-            capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
-            prepaidCredits = totalPrepaid,
-            profile = activeProfile
+        val activeUniversal = assessProfile(
+            inputs = inputs,
+            profile = activeProfile,
+            deductions = deductions
         )
 
         val compUniversal = if (compProfile.id == activeProfile.id) {
             activeUniversal
         } else {
+            val (compTaxableBaseIncome, compPersonalSpendingCats, compAssessmentProfile) =
+                FiscalYearTaxRunner.prepareTaxpayerInputs(
+                    grossIncome = inputs.grossIncome,
+                    spendingCats = inputs.spendingCats,
+                    profile = compProfile,
+                    taxpayerType = inputs.taxpayerType
+                )
             val compDeductions = resolveItemizedDeductions(
-                profile = compProfile,
-                spendingCats = inputs.spendingCats,
+                profile = compAssessmentProfile,
+                spendingCats = compPersonalSpendingCats,
                 incomeCats = inputs.incomeCats,
                 userDeductions = _userDeductions.value
             )
-            val compAllowable =
-                if (compProfile.allowItemizedDeductions) {
-                    compDeductions.totalAllowable(compProfile.toPolicyConfig(inputs.policyConfig))
-                } else {
-                    0.0
-                }
-            UniversalTaxEngine.calculateTax(
-                grossIncome = inputs.grossIncome,
-                allowableDeductions = compAllowable,
-                capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
-                prepaidCredits = totalPrepaid,
-                profile = compProfile
+            calculateUniversalTax(
+                inputs = inputs,
+                taxableBaseIncome = compTaxableBaseIncome,
+                assessmentProfile = compAssessmentProfile,
+                deductions = compDeductions,
+                effectivePolicyConfig = compAssessmentProfile.toPolicyConfig(inputs.policyConfig)
             )
         }
 
@@ -505,7 +547,7 @@ class TaxRegimesViewModel(
                 recommendedProfileName = if (recommended == TaxRegime.NEW) activeProfile.displayName else compProfile.displayName
             ),
             deductions = deductions,
-            allowableDeductions = activeAllowable,
+            allowableDeductions = activeUniversal.allowableDeductions,
             isCustomComparison = compProfile.id != activeProfile.id,
             isLoading = false
         )

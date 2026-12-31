@@ -411,7 +411,7 @@ fun CalculatorScreen(
                 ) {
                     if (evaluatedAmount < 0.0) {
                         Text(
-                            text = "Enter a positive result to send to New Transaction",
+                            text = "The absolute value will be sent to New Transaction",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier

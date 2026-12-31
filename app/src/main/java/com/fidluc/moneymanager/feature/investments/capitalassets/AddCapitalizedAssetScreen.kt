@@ -294,6 +294,7 @@ fun AddCapitalizedAssetScreen(
     val formInput = remember(
         name,
         selectedCategory,
+        selectedDepreciationMethod,
         isEditMode,
         canEditCost,
         existingAsset,

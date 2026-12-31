@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.portability
 
 import android.app.Application
 import android.content.Context
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
@@ -14,15 +13,13 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import com.fidluc.moneymanager.feature.portability.components.BackupPasswordPurpose
 import com.fidluc.moneymanager.testutil.CancellingContentProvider
+import com.fidluc.moneymanager.testutil.assertNoEvent
+import com.fidluc.moneymanager.testutil.awaitEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DataPortabilityViewModelTest : BaseDatabaseTest() {
@@ -83,7 +81,7 @@ class DataPortabilityViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -145,27 +143,15 @@ class DataPortabilityViewModelTest : BaseDatabaseTest() {
     fun requestDatabaseAction_singleFlightGuardEmitsInspectionResult() = runTest {
         val dummyFile = File(application.cacheDir, "s9_missing_backup.db")
         viewModel.requestDatabaseAction(isMerge = false, uri = null, file = dummyFile)
-        val event = withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
-                viewModel.databaseActionEvent.first()
-            }
-        }
+        val event = viewModel.databaseActionEvent.awaitEvent()
         assertFalse(event.isMerge)
         assertEquals(dummyFile, event.file)
         assertFalse(event.isEncrypted)
 
         // Wait until guard releases and idle state resumes before issuing second request
-        withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
-                viewModel.isInspectingBackup.first { !it }
-            }
-        }
+        viewModel.isInspectingBackup.awaitEvent { !it }
         viewModel.requestDatabaseAction(isMerge = true, uri = null, file = dummyFile)
-        val second = withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
-                viewModel.databaseActionEvent.first()
-            }
-        }
+        val second = viewModel.databaseActionEvent.awaitEvent()
         assertTrue(second.isMerge)
     }
 
@@ -174,11 +160,7 @@ class DataPortabilityViewModelTest : BaseDatabaseTest() {
         val missingFile = File(application.cacheDir, "non_existent_merge_snapshot.db")
         viewModel.prepareMergeFromLocalBackup(missingFile, password = null)
 
-        val progress = withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
-                viewModel.backupProgressState.first { it.isError && !it.isProcessing }
-            }
-        }
+        val progress = viewModel.backupProgressState.awaitEvent { it.isError && !it.isProcessing }
         assertTrue(progress.isError)
         assertFalse(progress.isProcessing)
     }
@@ -196,24 +178,16 @@ class DataPortabilityViewModelTest : BaseDatabaseTest() {
 
             viewModel.requestDatabaseAction(isMerge = false, uri = cancelUri, file = null)
 
-            val cancelledEvent = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(300L) {
-                    viewModel.databaseActionEvent.first()
-                }
-            }
-            assertNull(
-                "CancellationException must not fall back to emitting a DatabaseActionInspectionResult",
-                cancelledEvent
+            viewModel.databaseActionEvent.assertNoEvent(
+                message = "CancellationException must not fall back to emitting a DatabaseActionInspectionResult",
+                timeoutMs = 300L,
+                onIo = true
             )
 
             // Guard must be released in finally so a subsequent request succeeds cleanly
             val dummyFile = File(application.cacheDir, "s9_after_cancel_backup.db")
             viewModel.requestDatabaseAction(isMerge = true, uri = null, file = dummyFile)
-            val followUp = withContext(Dispatchers.IO) {
-                withTimeout(5_000L) {
-                    viewModel.databaseActionEvent.first()
-                }
-            }
+            val followUp = viewModel.databaseActionEvent.awaitEvent()
             assertTrue(followUp.isMerge)
             assertEquals(dummyFile, followUp.file)
         }

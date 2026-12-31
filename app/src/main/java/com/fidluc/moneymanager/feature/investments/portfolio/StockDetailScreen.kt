@@ -57,11 +57,11 @@ import com.fidluc.moneymanager.core.ui.icons.ListAlt
 import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.feature.investments.components.BrokerBadgeCard
 import com.fidluc.moneymanager.feature.investments.components.CorporateActionCard
 import com.fidluc.moneymanager.feature.investments.components.StockHeroCard
 import com.fidluc.moneymanager.feature.investments.components.StockTradeHistoryCard
-import java.util.Locale
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,7 +100,7 @@ fun StockDetailScreen(
     val returnPctStr = if (abs(rawReturnPct) <= 0.005) {
         "0.00%"
     } else {
-        String.format(Locale.US, "%+.2f%%", rawReturnPct)
+        "${formatFixedSigned(rawReturnPct, 2)}%"
     }
     val qtyStr = if (holding != null) formatter.formatQuantity(holding.totalQuantity) else "0"
     val dateFormatPattern = LocalDateFormat.current

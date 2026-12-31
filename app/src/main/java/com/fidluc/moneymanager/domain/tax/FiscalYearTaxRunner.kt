@@ -33,6 +33,25 @@ object FiscalYearTaxRunner {
         it.categoryName.equals(SystemTradingAccounts.REALIZED_CAPITAL_GAIN, ignoreCase = true)
     }
 
+    /**
+     * Computes taxpayer-specific base income, personal deduction categories, and effective profile.
+     * Shared across [run], TaxRegimesViewModel, and advance-tax exports.
+     */
+    fun prepareTaxpayerInputs(
+        grossIncome: Double,
+        spendingCats: List<CategorySpendingTuple>,
+        profile: TaxProfileModel,
+        taxpayerType: TaxpayerType
+    ): Triple<Double, List<CategorySpendingTuple>, TaxProfileModel> {
+        val isBusiness = taxpayerType == TaxpayerType.BUSINESS
+        val businessExpenses = if (isBusiness) spendingCats.sumOf { it.totalAmount } else 0.0
+        val taxableBaseIncome = (grossIncome - businessExpenses).coerceAtLeast(0.0)
+        // Avoid double-counting operating expenses as personal itemized deductions for business taxpayers.
+        val personalDeductionSpendingCats = if (isBusiness) emptyList() else spendingCats
+        val assessmentProfile = if (isBusiness) profile.copy(standardDeduction = 0.0) else profile
+        return Triple(taxableBaseIncome, personalDeductionSpendingCats, assessmentProfile)
+    }
+
     fun run(
         profile: TaxProfileModel,
         policyConfig: TaxPolicyConfig,
@@ -46,16 +65,18 @@ object FiscalYearTaxRunner {
     ): FiscalYearTaxRunResult {
         val effectivePolicy = profile.toPolicyConfig(policyConfig)
         val normalIncomeCats = excludeCapitalGainIncome(incomeCats)
-        val grossIncome = normalIncomeCats.sumOf { it.totalAmount }
-        val isBusiness = taxpayerType == TaxpayerType.BUSINESS
-        val businessExpenses = if (isBusiness) {
-            spendingCats.sumOf { it.totalAmount }
-        } else {
-            0.0
-        }
-        val taxableBaseIncome = (grossIncome - businessExpenses).coerceAtLeast(0.0)
-        // Avoid double-counting operating expenses as personal itemized deductions for business taxpayers.
-        val personalDeductionSpendingCats = if (isBusiness) emptyList() else spendingCats
+        // Re-include short-term TRADING gains in normal slab income since UniversalCapitalGainsEngine
+        // excludes IntentTag.TRADING from capitalGainsSummary.totalCapitalGainsTax.
+        val grossIncome = FinancialMathUtils.roundFiat(
+            normalIncomeCats.sumOf { it.totalAmount } + capitalGainsSummary.tradingBusinessGains
+        ).coerceAtLeast(0.0)
+        val (taxableBaseIncome, personalDeductionSpendingCats, assessmentProfile) =
+            prepareTaxpayerInputs(
+                grossIncome = grossIncome,
+                spendingCats = spendingCats,
+                profile = profile,
+                taxpayerType = taxpayerType
+            )
         val allowableDeductions = if (useItemizedDeductions) {
             val deductions = resolveItemizedDeductions(
                 profile = profile,
@@ -72,7 +93,6 @@ object FiscalYearTaxRunner {
                 incomeCats = normalIncomeCats
             )
         }
-        val assessmentProfile = if (isBusiness) profile.copy(standardDeduction = 0.0) else profile
         val assessment = UniversalTaxEngine.calculateTax(
             grossIncome = taxableBaseIncome,
             allowableDeductions = allowableDeductions,

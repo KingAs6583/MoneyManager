@@ -26,9 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FixedIncomeCalculator
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -59,7 +59,7 @@ fun AggregatedHoldingCard(
     val returnPctStr = if (abs(holding.returnPercentage) <= 0.005) {
         "0.00%"
     } else {
-        String.format(Locale.US, "%+.2f%%", holding.returnPercentage)
+        "${formatFixedSigned(holding.returnPercentage, 2)}%"
     }
 
     Card(

@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.debts
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -9,7 +8,6 @@ import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -18,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
@@ -87,7 +86,7 @@ class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
             assertEquals(150.0, state.periodInflow, 0.001)
             assertEquals(500.0, state.periodOutflow, 0.001)
         } finally {
-            vm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(vm)
         }
     }
 
@@ -164,7 +163,7 @@ class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
                 assertEquals(500.0, state.periodOutflow, 0.001)
                 assertEquals(200.0, state.periodInflow, 0.001)
             } finally {
-                vm.viewModelScope.cancel()
+                cancelViewModelsAndJoinSuspend(vm)
             }
         }
 
@@ -181,7 +180,7 @@ class PersonDebtDetailViewModelTest : BaseDatabaseTest() {
             val msg = vm.userMessage.first()
             assertTrue(msg.contains("Could not find", ignoreCase = true))
         } finally {
-            vm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(vm)
         }
     }
 }

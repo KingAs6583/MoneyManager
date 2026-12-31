@@ -112,8 +112,8 @@ fun InvestmentsDebtsTab(
         state.lentDebts.sumOf { it.currentBalance }
     }
     val hasActiveDueDates = remember(state.borrowedDebts, state.lentDebts) {
-        state.borrowedDebts.any { it.dueDate != null && it.status != DebtStatus.SETTLED && it.currentBalance > 0.001 } ||
-                state.lentDebts.any { it.dueDate != null && it.status != DebtStatus.SETTLED && it.currentBalance > 0.001 }
+        state.borrowedDebts.any { it.hasActiveDueDate() } ||
+                state.lentDebts.any { it.hasActiveDueDate() }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -584,7 +584,7 @@ private fun PersonalDebtObligationCard(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val isLent = debt.debtType == DebtType.LENT_TO_OTHER
-    val isSettled = debt.status == DebtStatus.SETTLED || debt.currentBalance <= 0.001
+    val isSettled = debt.isEffectivelySettled()
     val repaid = (debt.principalAmount - debt.currentBalance).coerceAtLeast(0.0)
     val progress = if (debt.principalAmount > 0.0) (repaid / debt.principalAmount).toFloat()
         .coerceIn(0f, 1f) else 1f
@@ -713,3 +713,9 @@ private fun PersonalDebtObligationCard(
         }
     }
 }
+
+private fun DebtLoanSummaryTuple.isEffectivelySettled(): Boolean =
+    status == DebtStatus.SETTLED || currentBalance <= 0.001
+
+private fun DebtLoanSummaryTuple.hasActiveDueDate(): Boolean =
+    dueDate != null && !isEffectivelySettled()

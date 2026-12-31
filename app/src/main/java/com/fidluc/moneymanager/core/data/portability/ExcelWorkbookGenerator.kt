@@ -7,9 +7,14 @@ import com.fidluc.moneymanager.data.database.dao.AccountPeriodFlowTuple
 import com.fidluc.moneymanager.data.database.dao.EnvelopePeriodFlowTuple
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
+import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
+import com.fidluc.moneymanager.domain.tax.TaxDeductions
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
@@ -79,6 +84,46 @@ object ExcelWorkbookGenerator {
         val cessOrSurtaxPct: Double? = null,
         val applyCessToCapitalGains: Boolean = true
     )
+
+    /**
+     * Runs [FiscalYearTaxRunner] and assembles a [TaxWorkbookExportContext] for `.xlsx` exports.
+     */
+    fun buildWorkbookExportContext(
+        taxpayerType: TaxpayerType,
+        taxProfile: TaxProfileModel,
+        taxPolicyConfig: TaxPolicyConfig,
+        incomeCats: List<CategorySpendingTuple>,
+        spendingCats: List<CategorySpendingTuple>,
+        prepaid: PrepaidTaxTotalsTuple,
+        capitalGainsSummary: CapitalGainsSummary,
+        userDeductions: TaxDeductions? = null,
+        useItemizedDeductions: Boolean = false
+    ): TaxWorkbookExportContext {
+        val runResult = FiscalYearTaxRunner.run(
+            profile = taxProfile,
+            policyConfig = taxPolicyConfig,
+            incomeCats = incomeCats,
+            spendingCats = spendingCats,
+            prepaid = prepaid,
+            capitalGainsSummary = capitalGainsSummary,
+            userDeductions = userDeductions,
+            useItemizedDeductions = useItemizedDeductions,
+            taxpayerType = taxpayerType
+        )
+        return TaxWorkbookExportContext(
+            taxpayerType = taxpayerType,
+            profileName = taxProfile.displayName,
+            estimatedIncomeTax = runResult.ytdIncomeTaxOnly,
+            allowableDeductions = runResult.assessment.allowableDeductions,
+            standardDeduction = taxProfile.standardDeduction,
+            priorYearStcl = userDeductions?.priorYearStcl ?: 0.0,
+            priorYearLtcl = userDeductions?.priorYearLtcl ?: 0.0,
+            taxProfile = taxProfile,
+            taxPolicyConfig = runResult.effectivePolicy,
+            cessOrSurtaxPct = taxProfile.cessOrSurtaxPct,
+            applyCessToCapitalGains = taxProfile.applyCessToCapitalGains
+        )
+    }
 
     suspend fun generateFiscalYearWorkbook(
         database: MoneyManagerDatabase,

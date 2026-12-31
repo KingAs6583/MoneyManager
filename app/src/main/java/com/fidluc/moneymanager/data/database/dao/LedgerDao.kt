@@ -161,13 +161,15 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId
-          AND j.is_voided = 0
+        SELECT j.* FROM journal_entries j
+        WHERE j.is_voided = 0
           AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime
           AND j.timestamp <= :endTime
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
         ORDER BY j.timestamp DESC, j.id DESC
     """
     )
@@ -180,11 +182,13 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId
-          AND j.is_voided = 0
+        SELECT j.* FROM journal_entries j
+        WHERE j.is_voided = 0
           AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -215,8 +219,8 @@ interface LedgerDao {
         """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId 
-          AND j.description LIKE 'Opening Balance%' 
+        WHERE l.account_id = :accountId
+          AND j.description LIKE 'Opening Balance%'
           AND j.is_voided = 0
           AND j.reversal_of_id IS NULL
         ORDER BY j.timestamp ASC, j.id ASC

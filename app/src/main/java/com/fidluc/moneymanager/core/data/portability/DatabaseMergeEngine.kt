@@ -104,7 +104,8 @@ internal object DatabaseMergeEngine {
             val (isIntegrityValid, integrityReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
                 file = workingSqliteFile,
                 requireExportMetadata = false,
-                allowLegacyMissingPostingTag = true
+                allowLegacyMissingPostingTag = true,
+                allowLegacyMissingIsPruned = true
             )
             if (!isIntegrityValid) {
                 throw IllegalArgumentException("Database verification failed: $integrityReason")

@@ -175,5 +175,24 @@ class LoanAmortizationEngineTest {
                 InterestCalculationType.FLAT
             )
         )
+        // Exact one-month payoff boundary: $1,200 at 11% APR -> $11.00 monthly interest, $1,211.00 total due
+        assertEquals(
+            2,
+            LoanAmortizationEngine.estimateRemainingMonths(
+                1200.0,
+                11.0,
+                1210.99,
+                InterestCalculationType.REDUCING
+            )
+        )
+        assertEquals(
+            1,
+            LoanAmortizationEngine.estimateRemainingMonths(
+                1200.0,
+                11.0,
+                1211.0,
+                InterestCalculationType.REDUCING
+            )
+        )
     }
 }

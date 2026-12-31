@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.core
 
 import com.fidluc.moneymanager.core.utils.formatFixed
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.core.utils.toDisplaySentenceCase
 import com.fidluc.moneymanager.core.utils.toFtsQuery
 import com.fidluc.moneymanager.core.utils.toSentenceCase
@@ -106,6 +107,18 @@ class StringUtilsTest {
         assertEquals("0", formatFixed(-0.4, 0))
         assertEquals("NaN", formatFixed(Double.NaN, 2))
         assertEquals("Infinity", formatFixed(Double.POSITIVE_INFINITY, 2))
+    }
+
+    @Test
+    fun formatFixedSigned_matchesStringFormatSignBehavior() {
+        assertEquals("+12.50", formatFixedSigned(12.5, 2))
+        assertEquals("-12.50", formatFixedSigned(-12.5, 2))
+        assertEquals("+0.00", formatFixedSigned(0.0, 2))
+        assertEquals("-0.00", formatFixedSigned(-0.0, 2))
+        assertEquals("-0.0", formatFixedSigned(-0.001, 1))
+        assertEquals("+4.2", formatFixedSigned(4.24, 1))
+        assertEquals("-4.2", formatFixedSigned(-4.24, 1))
+        assertEquals("NaN", formatFixedSigned(Double.NaN, 2))
     }
 }
 

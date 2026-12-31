@@ -81,6 +81,7 @@ fun NavGraphBuilder.onboardingNavGraph(
                                     treeUri.toString(),
                                     displayPath
                                 )
+                                var restoreSucceeded = false
                                 val restoreResult = try {
                                     stream.use { input ->
                                         app.dataPortabilityRepository.restoreDatabaseFromStream(
@@ -88,29 +89,26 @@ fun NavGraphBuilder.onboardingNavGraph(
                                             input,
                                             password
                                         )
-                                    }
-                                } catch (e: Exception) {
-                                    withContext(NonCancellable) {
-                                        runCatching {
-                                            app.appSettingsDataStore.setUserWorkspaceFolder(
-                                                previousTreeUri,
-                                                previousDisplayPath
-                                            )
+                                    }.also { result ->
+                                        if (result.isSuccess) {
+                                            restoreSucceeded = true
+                                            runCatching {
+                                                UserWorkspaceFolders.ensureWorkspaceSubfolders(
+                                                    app,
+                                                    treeUri
+                                                )
+                                            }
                                         }
                                     }
-                                    throw e
-                                }
-                                if (restoreResult.isSuccess) {
-                                    runCatching {
-                                        UserWorkspaceFolders.ensureWorkspaceSubfolders(app, treeUri)
-                                    }
-                                } else {
-                                    withContext(NonCancellable) {
-                                        runCatching {
-                                            app.appSettingsDataStore.setUserWorkspaceFolder(
-                                                previousTreeUri,
-                                                previousDisplayPath
-                                            )
+                                } finally {
+                                    if (!restoreSucceeded) {
+                                        withContext(NonCancellable) {
+                                            runCatching {
+                                                app.appSettingsDataStore.setUserWorkspaceFolder(
+                                                    previousTreeUri,
+                                                    previousDisplayPath
+                                                )
+                                            }
                                         }
                                     }
                                 }

@@ -64,6 +64,7 @@ import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -329,11 +330,12 @@ fun CategoryDetailScreen(
                                         letterSpacing = 0.8.sp
                                     )
                                     Text(
-                                        text = String.format(
-                                            Locale.US,
-                                            "%.1f%%",
-                                            summaryState.spendSharePercentage
-                                        ),
+                                        text = "${
+                                            formatFixed(
+                                                summaryState.spendSharePercentage,
+                                                1
+                                            )
+                                        }%",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -494,10 +496,9 @@ fun CategoryDetailScreen(
                                             }
                                             Text(
                                                 text = "${
-                                                    String.format(
-                                                        Locale.US,
-                                                        "%.1f",
-                                                        sub.percentageOfParent
+                                                    formatFixed(
+                                                        sub.percentageOfParent,
+                                                        1
                                                     )
                                                 }% of total",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -643,7 +644,7 @@ fun CategoryDetailScreen(
                         onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                     )
                 }
-                if (directTransactions.size + transactions.size >= 500) {
+                if (transactions.size >= 500) {
                     item(key = "cat_direct_tx_limit_note") {
                         Text(
                             text = "Showing latest 500 transactions",

@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
@@ -75,6 +76,13 @@ class TaxPnlFlowsViewModel(
     private val policyConfigFlow =
         appSettingsDataStore?.taxPolicyConfigFlow ?: flowOf(TaxPolicyConfig())
 
+    private val taxpayerTypeFlow =
+        (appSettingsDataStore?.taxpayerTypeFlow ?: flowOf(TaxpayerType.SALARIED.name))
+            .map { raw ->
+                raw?.let { runCatching { TaxpayerType.valueOf(it) }.getOrNull() }
+                    ?: TaxpayerType.SALARIED
+            }
+
     private val activeFyTaxProvisionFlow = combine(
         activeFyTradesFlow,
         activeFyPrepaidTaxFlow,
@@ -83,7 +91,9 @@ class TaxPnlFlowsViewModel(
         taxTemplateRepository.activeProfileFlow
     ) { trades, prepaid, incomeCats, spendingCats, profile ->
         TaxPnlProvisionInputs(trades, prepaid, incomeCats, spendingCats, profile)
-    }.combine(policyConfigFlow) { inputs, policyConfig ->
+    }.combine(
+        combine(policyConfigFlow, taxpayerTypeFlow, ::Pair)
+    ) { inputs, (policyConfig, taxpayerType) ->
         val cg = UniversalCapitalGainsEngine.computeCapitalGains(
             inputs.trades,
             profile = inputs.profile
@@ -94,7 +104,8 @@ class TaxPnlFlowsViewModel(
             incomeCats = inputs.incomeCats,
             spendingCats = inputs.spendingCats,
             prepaid = inputs.prepaid,
-            capitalGainsSummary = cg
+            capitalGainsSummary = cg,
+            taxpayerType = taxpayerType
         ).assessment.totalTaxLiability
     }
 

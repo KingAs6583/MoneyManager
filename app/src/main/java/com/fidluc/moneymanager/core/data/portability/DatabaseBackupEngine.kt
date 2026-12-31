@@ -451,7 +451,8 @@ object DatabaseBackupEngine {
 
         val (isIntegrityValid, integrityReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
             file = workingSqliteFile,
-            allowLegacyMissingMovementSource = true
+            allowLegacyMissingMovementSource = true,
+            allowLegacyMissingIsPruned = true
         )
         if (!isIntegrityValid) {
             secureWipeAndDelete(workingSqliteFile)
@@ -468,7 +469,7 @@ object DatabaseBackupEngine {
         } ?: BackupSqliteValidator.CURRENT_SCHEMA_IDENTITY_HASH
 
         try {
-            BackupSqliteValidator.ensureLegacyMovementSourceColumn(
+            BackupSqliteValidator.ensureLegacyV1Columns(
                 file = workingSqliteFile,
                 targetIdentityHash = expectedIdentityHash,
                 referenceDb = database.openHelper.readableDatabase
@@ -482,7 +483,8 @@ object DatabaseBackupEngine {
         }
         val (isPostUpgradeValid, postUpgradeReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
             file = workingSqliteFile,
-            allowLegacyMissingMovementSource = false
+            allowLegacyMissingMovementSource = false,
+            allowLegacyMissingIsPruned = false
         )
         if (!isPostUpgradeValid) {
             secureWipeAndDelete(workingSqliteFile)

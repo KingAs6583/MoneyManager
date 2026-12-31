@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.settings
 
 import android.content.Context
 import android.net.Uri
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
@@ -22,16 +21,16 @@ import com.fidluc.moneymanager.database.BaseDatabaseTest
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.testutil.CancellingContentProvider
+import com.fidluc.moneymanager.testutil.assertNoEvent
+import com.fidluc.moneymanager.testutil.awaitEvent
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +40,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest : BaseDatabaseTest() {
@@ -77,7 +78,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
 
     @After
     fun tearDownViewModel() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
     }
 
     @Test
@@ -111,9 +112,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
     @Test
     fun preferenceMutators_persistToDataStoreAndEmitMessages() = runTest {
         viewModel.setThemeMode(ThemeMode.DARK)
-        val firstMsg = withContext(Dispatchers.IO) {
-            withTimeout(5_000L) { viewModel.userMessage.first() }
-        }
+        val firstMsg = viewModel.userMessage.awaitEvent()
         assertTrue(firstMsg.contains("Dark"))
 
         viewModel.setFirstDayOfWeek(FirstDayOfWeek.SUNDAY)
@@ -170,12 +169,8 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         viewModel.optimizeDatabase()
         viewModel.optimizeDatabase()
 
-        withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
-                assertFalse(viewModel.isOptimizingDatabase.first { !it })
-                assertFalse(viewModel.isDbMaintenanceBusy.first { !it })
-            }
-        }
+        assertFalse(viewModel.isOptimizingDatabase.awaitEvent { !it })
+        assertFalse(viewModel.isDbMaintenanceBusy.awaitEvent { !it })
         val msg = viewModel.userMessage.first()
         assertTrue(
             "Unexpected message: $msg",
@@ -209,12 +204,8 @@ class SettingsViewModelTest : BaseDatabaseTest() {
             pruneAfterExport = false
         )
 
-        withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
-                assertFalse(viewModel.isDbMaintenanceBusy.first { !it })
-                assertFalse(viewModel.fyCloseProgress.first { !it.isRunning }.isRunning)
-            }
-        }
+        assertFalse(viewModel.isDbMaintenanceBusy.awaitEvent { !it })
+        assertFalse(viewModel.fyCloseProgress.awaitEvent { !it.isRunning }.isRunning)
         val msg = viewModel.userMessage.first()
         assertTrue(
             "Expected failure message for invalid URI, got: $msg",
@@ -245,18 +236,12 @@ class SettingsViewModelTest : BaseDatabaseTest() {
             pruneAfterExport = false
         )
 
-        withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
-                assertFalse(viewModel.isDbMaintenanceBusy.first { !it })
-                assertFalse(viewModel.fyCloseProgress.first { !it.isRunning }.isRunning)
-            }
-        }
-        val cancelledMsg = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(300L) { viewModel.userMessage.first() }
-        }
-        assertNull(
-            "CancellationException must not emit an error snackbar, got: $cancelledMsg",
-            cancelledMsg
+        assertFalse(viewModel.isDbMaintenanceBusy.awaitEvent { !it })
+        assertFalse(viewModel.fyCloseProgress.awaitEvent { !it.isRunning }.isRunning)
+        viewModel.userMessage.assertNoEvent(
+            message = "CancellationException must not emit an error snackbar",
+            timeoutMs = 300L,
+            onIo = true
         )
 
         // Follow-up call must execute (proving SingleFlightGuard was released in finally)
@@ -269,9 +254,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
             exportUri = invalidUri,
             pruneAfterExport = false
         )
-        val followUpMsg = withContext(Dispatchers.IO) {
-            withTimeout(5_000L) { viewModel.userMessage.first() }
-        }
+        val followUpMsg = viewModel.userMessage.awaitEvent()
         assertTrue(
             "Expected follow-up failure message, got: $followUpMsg",
             followUpMsg.isNotBlank()
@@ -305,11 +288,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
 
         viewModel.resetAllDataToDefaults()
 
-        withContext(Dispatchers.IO) {
-            withTimeout(5_000L) {
-                assertFalse(viewModel.isDbMaintenanceBusy.first { !it })
-            }
-        }
+        assertFalse(viewModel.isDbMaintenanceBusy.awaitEvent { !it })
         val msg = viewModel.userMessage.first()
         assertTrue(
             "Expected reset confirmation, got: $msg",
@@ -337,11 +316,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         )
         try {
             vmWithoutConfig.resetAllDataToDefaults()
-            withContext(Dispatchers.IO) {
-                withTimeout(5_000L) {
-                    assertFalse(vmWithoutConfig.isDbMaintenanceBusy.first { !it })
-                }
-            }
+            assertFalse(vmWithoutConfig.isDbMaintenanceBusy.awaitEvent { !it })
             val msg = vmWithoutConfig.userMessage.first()
             assertTrue(
                 "Expected reset confirmation, got: $msg",
@@ -351,7 +326,7 @@ class SettingsViewModelTest : BaseDatabaseTest() {
                 )
             )
         } finally {
-            vmWithoutConfig.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(vmWithoutConfig)
         }
     }
 
@@ -369,14 +344,13 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         viewModel.restoreAccount(account)
         viewModel.restoreAccount(account)
 
-        val msg = withContext(Dispatchers.IO) {
-            withTimeout(5_000L) { viewModel.userMessage.first() }
-        }
+        val msg = viewModel.userMessage.awaitEvent()
         assertTrue(msg.contains("Archived Wallet"))
-        val secondMsg = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(250L) { viewModel.userMessage.first() }
-        }
-        assertNull("Second rapid tap should be dropped by KeyedFlightGuard", secondMsg)
+        viewModel.userMessage.assertNoEvent(
+            message = "Second rapid tap should be dropped by KeyedFlightGuard",
+            timeoutMs = 250L,
+            onIo = true
+        )
     }
 
     @Test
@@ -391,22 +365,19 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         viewModel.restoreEnvelope(envelope)
         viewModel.restoreEnvelope(envelope)
 
-        val restoreMsg = withContext(Dispatchers.IO) {
-            withTimeout(5_000L) { viewModel.userMessage.first() }
-        }
+        val restoreMsg = viewModel.userMessage.awaitEvent()
         assertTrue(restoreMsg.contains("Old Vacation"))
-        val secondRestore = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(250L) { viewModel.userMessage.first() }
-        }
-        assertNull("Second rapid restoreEnvelope should be dropped", secondRestore)
+        viewModel.userMessage.assertNoEvent(
+            message = "Second rapid restoreEnvelope should be dropped",
+            timeoutMs = 250L,
+            onIo = true
+        )
 
         // Delete active (unarchived) envelope reports guarded message once
         viewModel.deleteArchivedEnvelope(envelope)
         viewModel.deleteArchivedEnvelope(envelope)
 
-        val deleteMsg = withContext(Dispatchers.IO) {
-            withTimeout(5_000L) { viewModel.userMessage.first() }
-        }
+        val deleteMsg = viewModel.userMessage.awaitEvent()
         assertTrue(
             "Expected archived-only guard message, got: $deleteMsg",
             deleteMsg.contains("only archived", ignoreCase = true)
@@ -414,9 +385,10 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         val surviving = envelopeDao.getEnvelopeById(envelope.id)
         assertNotNull("Unarchived envelope must remain in DB", surviving)
         assertFalse(surviving!!.isArchived)
-        val secondDelete = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(250L) { viewModel.userMessage.first() }
-        }
-        assertNull("Second rapid deleteArchivedEnvelope should be dropped", secondDelete)
+        viewModel.userMessage.assertNoEvent(
+            message = "Second rapid deleteArchivedEnvelope should be dropped",
+            timeoutMs = 250L,
+            onIo = true
+        )
     }
 }

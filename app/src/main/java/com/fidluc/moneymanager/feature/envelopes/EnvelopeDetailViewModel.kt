@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
@@ -213,28 +214,20 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("No matching transactions to apply")
             return false
         }
-        if (!mutationGuard.tryAcquire()) {
-            _userMessage.trySend("Another operation is in progress. Please try again.")
-            return false
+        return launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _userMessage,
+            errorMessage = "Backfill failed",
+            onBusy = { _userMessage.trySend("Another operation is in progress. Please try again.") },
+            onStart = { _isApplyingBackfill.value = true },
+            onFinish = { _isApplyingBackfill.value = false },
+            onSuccess = onSuccess
+        ) {
+            envelopeRepository.applyBackfill(envelopeId, preview.rowsToInsert)
+            val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
+            _backfillPreview.value = null
+            "Backfilled ${preview.matchedCount} $unitLabel successfully"
         }
-        _isApplyingBackfill.value = true
-        viewModelScope.launch {
-            try {
-                envelopeRepository.applyBackfill(envelopeId, preview.rowsToInsert)
-                val unitLabel = if (preview.matchedCount == 1) "entry" else "entries"
-                _backfillPreview.value = null
-                _userMessage.trySend("Backfilled ${preview.matchedCount} $unitLabel successfully")
-                onSuccess()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Backfill failed")
-            } finally {
-                _isApplyingBackfill.value = false
-                mutationGuard.release()
-            }
-        }
-        return true
     }
 
     val allEnvelopes: StateFlow<List<EnvelopeBalanceTuple>> = envelopeRepository
@@ -269,29 +262,19 @@ class EnvelopeDetailViewModel(
         toEnvelopeId: Long,
         amount: Double,
         notes: String
-    ): Boolean {
-        if (!mutationGuard.tryAcquire()) {
-            _userMessage.trySend("Another operation is in progress. Please try again.")
-            return false
-        }
-        viewModelScope.launch {
-            try {
-                envelopeRepository.transferBetweenEnvelopes(
-                    fromEnvelopeId = fromEnvelopeId,
-                    toEnvelopeId = toEnvelopeId,
-                    amount = amount,
-                    notes = notes
-                )
-                _userMessage.trySend("Transferred successfully")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Transfer failed")
-            } finally {
-                mutationGuard.release()
-            }
-        }
-        return true
+    ): Boolean = launchGuardedMutation(
+        guard = mutationGuard,
+        userMessage = _userMessage,
+        errorMessage = "Transfer failed",
+        onBusy = { _userMessage.trySend("Another operation is in progress. Please try again.") }
+    ) {
+        envelopeRepository.transferBetweenEnvelopes(
+            fromEnvelopeId = fromEnvelopeId,
+            toEnvelopeId = toEnvelopeId,
+            amount = amount,
+            notes = notes
+        )
+        "Transferred successfully"
     }
 
     fun fundEnvelope(amount: Double, notes: String): Boolean {
@@ -299,27 +282,19 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("Amount must be greater than zero")
             return false
         }
-        if (!mutationGuard.tryAcquire()) {
-            _userMessage.trySend("Another operation is in progress. Please try again.")
-            return false
+        return launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _userMessage,
+            errorMessage = "Funding failed",
+            onBusy = { _userMessage.trySend("Another operation is in progress. Please try again.") }
+        ) {
+            envelopeRepository.allocateFunds(
+                envelopeId = envelopeId,
+                amount = amount,
+                notes = notes
+            )
+            "Funded envelope successfully"
         }
-        viewModelScope.launch {
-            try {
-                envelopeRepository.allocateFunds(
-                    envelopeId = envelopeId,
-                    amount = amount,
-                    notes = notes
-                )
-                _userMessage.trySend("Funded envelope successfully")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Funding failed")
-            } finally {
-                mutationGuard.release()
-            }
-        }
-        return true
     }
 
     fun releaseToPool(amount: Double, notes: String): Boolean {
@@ -327,75 +302,53 @@ class EnvelopeDetailViewModel(
             _userMessage.trySend("Amount must be greater than zero")
             return false
         }
-        if (!mutationGuard.tryAcquire()) {
-            _userMessage.trySend("Another operation is in progress. Please try again.")
-            return false
+        return launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _userMessage,
+            errorMessage = "Release failed",
+            onBusy = { _userMessage.trySend("Another operation is in progress. Please try again.") }
+        ) {
+            envelopeRepository.releaseToPool(
+                envelopeId = envelopeId,
+                amount = amount,
+                notes = notes
+            )
+            "Released funds to unallocated pool"
         }
-        viewModelScope.launch {
-            try {
-                envelopeRepository.releaseToPool(
-                    envelopeId = envelopeId,
-                    amount = amount,
-                    notes = notes
-                )
-                _userMessage.trySend("Released funds to unallocated pool")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Release failed")
-            } finally {
-                mutationGuard.release()
-            }
-        }
-        return true
     }
 
-    fun deleteManualMovement(txId: Long): Boolean {
-        if (!mutationGuard.tryAcquire()) {
-            _userMessage.trySend("Another operation is in progress. Please try again.")
-            return false
+    fun deleteManualMovement(txId: Long): Boolean = launchGuardedMutation(
+        guard = mutationGuard,
+        userMessage = _userMessage,
+        errorMessage = "Failed to delete movement",
+        onBusy = { _userMessage.trySend("Another operation is in progress. Please try again.") }
+    ) {
+        val deleted = envelopeRepository.deleteManualEnvelopeTransaction(txId)
+        if (deleted) {
+            "Manual movement deleted"
+        } else {
+            "Only manual non-transfer movements can be deleted here."
         }
-        viewModelScope.launch {
-            try {
-                val deleted = envelopeRepository.deleteManualEnvelopeTransaction(txId)
-                if (deleted) {
-                    _userMessage.trySend("Manual movement deleted")
-                } else {
-                    _userMessage.trySend("Only manual non-transfer movements can be deleted here.")
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to delete movement")
-            } finally {
-                mutationGuard.release()
-            }
-        }
-        return true
     }
 
     fun archiveEnvelope(onSuccess: () -> Unit): Boolean {
-        if (!mutationGuard.tryAcquire()) {
-            _userMessage.trySend("Another operation is in progress. Please try again.")
-            return false
-        }
-        viewModelScope.launch {
-            try {
-                val entity = envelopeRepository.getEnvelopeById(envelopeId)
-                if (entity != null) {
-                    envelopeRepository.archiveEnvelope(entity)
-                    _userMessage.trySend("Envelope archived")
-                    onSuccess()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to archive envelope")
-            } finally {
-                mutationGuard.release()
+        var archived = false
+        return launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to archive envelope",
+            onBusy = { _userMessage.trySend("Another operation is in progress. Please try again.") },
+            onSuccess = { if (archived) onSuccess() }
+        ) {
+            val entity = envelopeRepository.getEnvelopeById(envelopeId)
+            if (entity != null) {
+                envelopeRepository.archiveEnvelope(entity)
+                archived = true
+                "Envelope archived"
+            } else {
+                null
             }
         }
-        return true
     }
 
     companion object {

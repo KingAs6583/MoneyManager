@@ -21,7 +21,7 @@ class NumericInputGroupingTest {
             "1234.56",
             NumericInputGrouping.sanitizeDecimalInput("1.234,56", maxDecimals = 2)
         )
-        assertEquals("12.", NumericInputGrouping.sanitizeDecimalInput("12,", maxDecimals = 2))
+        assertEquals("12", NumericInputGrouping.sanitizeDecimalInput("12,", maxDecimals = 2))
         assertEquals(
             "20000000",
             NumericInputGrouping.sanitizeDecimalInput("2.0E7", maxDecimals = 2)
@@ -316,5 +316,33 @@ class NumericInputGroupingTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun sanitizeDecimalInput_europeanDotGroupingAndKeystrokeTyping() {
+        // Keystroke-by-keystroke typing of "1,000" must not turn "1," into "1." -> "1.00"
+        assertEquals("1", NumericInputGrouping.sanitizeDecimalInput("1", maxDecimals = 2))
+        assertEquals("1", NumericInputGrouping.sanitizeDecimalInput("1,", maxDecimals = 2))
+        assertEquals("1.0", NumericInputGrouping.sanitizeDecimalInput("1,0", maxDecimals = 2))
+        assertEquals("1000", NumericInputGrouping.sanitizeDecimalInput("1,000", maxDecimals = 2))
+        // European dot-grouping with truncation to maxDecimals
+        assertEquals(
+            "1234.56",
+            NumericInputGrouping.sanitizeDecimalInput("1.234,567", maxDecimals = 2)
+        )
+        assertEquals(
+            "1234.50",
+            NumericInputGrouping.sanitizeDecimalInput("+1.234,50", maxDecimals = 2)
+        )
+        assertEquals(
+            "1234.50",
+            NumericInputGrouping.sanitizeDecimalInput(" 1.234,50", maxDecimals = 2)
+        )
+        assertEquals(
+            "1234.50",
+            NumericInputGrouping.sanitizeDecimalInput(" +1.234,50 ", maxDecimals = 2)
+        )
+        // Invalid European grouping with non-3-digit groups must not be stripped as European dots
+        assertEquals("1.23", NumericInputGrouping.sanitizeDecimalInput("1.2.3,4", maxDecimals = 2))
     }
 }

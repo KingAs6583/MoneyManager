@@ -62,9 +62,11 @@ fun EnvelopeMovementItem(
     val finColors = MaterialTheme.financialColors
     val isTransfer = transaction.transferToEnvelopeId != null
     val isPositive = transaction.amount > 0.0
+    val trimmedNotes = transaction.notes.trim()
     val isSpillover =
-        transaction.movementSource == EnvelopeTransactionEntity.SOURCE_INCOME_RULE &&
-                transaction.notes.trim().endsWith("(Spillover)", ignoreCase = true)
+        (transaction.movementSource == EnvelopeTransactionEntity.SOURCE_INCOME_RULE &&
+                trimmedNotes.endsWith("(Spillover)", ignoreCase = true)) ||
+                trimmedNotes.startsWith("Auto-allocation (Spillover):", ignoreCase = true)
 
     val titleText = when {
         isTransfer -> {

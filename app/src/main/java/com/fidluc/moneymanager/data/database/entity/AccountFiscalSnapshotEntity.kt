@@ -66,6 +66,9 @@ data class AccountFiscalSnapshotEntity(
     @ColumnInfo(name = "is_closed", defaultValue = "1")
     val isClosed: Boolean = true, // 1 = Closed/Locked, 0 = Active/Draft
 
+    @ColumnInfo(name = "is_pruned", defaultValue = "0")
+    val isPruned: Boolean = false, // 1 = FY entries pruned after export, 0 = Export-only or active
+
     @ColumnInfo(name = "last_recalculated_at")
     val lastRecalculatedAt: Long = System.currentTimeMillis()
 )

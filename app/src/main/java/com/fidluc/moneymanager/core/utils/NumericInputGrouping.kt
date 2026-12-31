@@ -13,6 +13,122 @@ import kotlin.math.floor
  */
 object NumericInputGrouping {
 
+    private val SCIENTIFIC_NOTATION_REGEX =
+        Regex("""^[+-]?\d+(?:[.,]\d+)?[eE][+-]?\d+$""")
+
+    /**
+     * Returns `true` when `input[start until endExclusive]` strictly matches
+     * European dot-grouping (`^\d{1,3}(?:\.\d{3})+$`) without regex or allocation.
+     */
+    private fun isEuropeanDotGrouped(input: String, start: Int, endExclusive: Int): Boolean {
+        val len = endExclusive - start
+        if (len < 5) return false // Minimum: "1.000"
+        var groupDigits = 0
+        var dotCount = 0
+        for (i in start until endExclusive) {
+            val c = input[i]
+            when {
+                c in '0'..'9' -> {
+                    groupDigits++
+                    if (groupDigits > 3) return false
+                }
+
+                c == '.' -> {
+                    if (dotCount == 0) {
+                        if (groupDigits !in 1..3) return false
+                    } else {
+                        if (groupDigits != 3) return false
+                    }
+                    dotCount++
+                    groupDigits = 0
+                }
+
+                else -> return false
+            }
+        }
+        return dotCount > 0 && groupDigits == 3
+    }
+
+    private fun hasOnlyDigitsOrWhitespaceAfter(input: String, separatorIndex: Int): Boolean {
+        for (i in (separatorIndex + 1) until input.length) {
+            val c = input[i]
+            if (c !in '0'..'9' && !c.isWhitespace()) return false
+        }
+        return true
+    }
+
+    /**
+     * Returns the index of the active European decimal comma in [input], or `-1` when
+     * input should be treated as US/Indian format (dot decimal, comma grouping).
+     *
+     * Zero-regex and allocation-free so it can run on live text-entry hot paths.
+     */
+    internal fun detectDecimalCommaIndex(
+        input: String,
+        maxDecimals: Int = 2,
+        allowIncomplete: Boolean = true
+    ): Int {
+        if (maxDecimals <= 0) return -1
+        val len = input.length
+        var lastDotIdx = -1
+        var commaCount = 0
+        var lastCommaIdx = -1
+        var trailingDigitsAfterComma = 0
+        for (i in 0 until len) {
+            when (input[i]) {
+                '.' -> lastDotIdx = i
+                ',' -> {
+                    commaCount++
+                    lastCommaIdx = i
+                    trailingDigitsAfterComma = 0
+                }
+
+                in '0'..'9' -> if (commaCount > 0) trailingDigitsAfterComma++
+            }
+        }
+        if (commaCount == 0) return -1
+        if (lastDotIdx >= 0) {
+            if (lastCommaIdx <= lastDotIdx) return -1
+            if (commaCount != 1) return -1
+            // Validate European dot-grouping (e.g. "1.234,50" or "12.345.678,9") before stripping dots.
+            val intStart = if (input[0] == '-' || input[0] == '+') 1 else 0
+            if (!isEuropeanDotGrouped(input, intStart, lastCommaIdx)) return -1
+            if (allowIncomplete) {
+                return if (hasOnlyDigitsOrWhitespaceAfter(input, lastCommaIdx)) lastCommaIdx else -1
+            }
+            return if (trailingDigitsAfterComma in 1..maxDecimals &&
+                lastCommaIdx + trailingDigitsAfterComma + 1 == len
+            ) {
+                lastCommaIdx
+            } else {
+                -1
+            }
+        }
+        // Without dots, require at least 1 digit after the comma even when allowIncomplete is true
+        // so typing "1,000" keystroke by keystroke does not convert "1," into "1." -> "1.00".
+        if (commaCount != 1 ||
+            trailingDigitsAfterComma !in 1..2 ||
+            trailingDigitsAfterComma > maxDecimals
+        ) {
+            return -1
+        }
+        if (allowIncomplete) {
+            return if (hasOnlyDigitsOrWhitespaceAfter(input, lastCommaIdx)) lastCommaIdx else -1
+        }
+        for (i in 0 until lastCommaIdx) {
+            val c = input[i]
+            if (c !in '0'..'9' && !(i == 0 && (c == '-' || c == '+'))) return -1
+        }
+        return if (lastCommaIdx > 0 &&
+            !(lastCommaIdx == 1 && (input[0] == '-' || input[0] == '+')) &&
+            lastCommaIdx + trailingDigitsAfterComma + 1 == len
+        ) {
+            lastCommaIdx
+        } else {
+            -1
+        }
+    }
+
     /**
      * Sanitizes a user-typed or pasted numeric string into clean ungrouped ASCII digits
      * with an optional leading `-` and optional single decimal point.
@@ -23,9 +139,6 @@ object NumericInputGrouping {
      *   [maxDecimals] > 0 and no `.` is present.
      * - Enforcing at most one decimal point and at most [maxDecimals] fractional digits.
      */
-    private val SCIENTIFIC_NOTATION_REGEX =
-        Regex("""^[+-]?\d+(?:[.,]\d+)?[eE][+-]?\d+$""")
-
     fun sanitizeDecimalInput(
         raw: String,
         maxDecimals: Int = 2,
@@ -41,63 +154,18 @@ object NumericInputGrouping {
                 bd.toPlainString()
             }.getOrElse { return "" }
         } else {
-            raw
+            trimmed
         }
         val len = normalized.length
 
         // Identify the active decimal separator BEFORE truncating fractional digits.
-        var lastDotIdx = -1
-        var commaCount = 0
-        var lastCommaIdx = -1
-        var trailingDigitsAfterComma = 0
-        for (i in 0 until len) {
-            val ch = normalized[i]
-            when {
-                ch == '.' -> lastDotIdx = i
-                ch == ',' -> {
-                    commaCount++
-                    lastCommaIdx = i
-                    trailingDigitsAfterComma = 0
-                }
-
-                ch in '0'..'9' -> if (commaCount > 0) trailingDigitsAfterComma++
-            }
-        }
-
-        var europeanCommaIndex = -1
-        var ignoreAllDots = false
-        if (maxDecimals > 0 && commaCount > 0) {
-            if (lastDotIdx >= 0 && lastCommaIdx > lastDotIdx) {
-                // European grouped decimal (e.g. "1.234,56" or "1.234,")
-                var validTail = true
-                for (i in (lastCommaIdx + 1) until len) {
-                    val c = normalized[i]
-                    if (c !in '0'..'9' && !c.isWhitespace()) {
-                        validTail = false
-                        break
-                    }
-                }
-                if (validTail) {
-                    europeanCommaIndex = lastCommaIdx
-                    ignoreAllDots = true
-                }
-            } else if (lastDotIdx < 0 && commaCount == 1 &&
-                trailingDigitsAfterComma in 0..2 && trailingDigitsAfterComma <= maxDecimals
-            ) {
-                // Single decimal comma including incomplete live entry (e.g. "12,", "12,5", "300,50")
-                var validTail = true
-                for (i in (lastCommaIdx + 1) until len) {
-                    val c = normalized[i]
-                    if (c !in '0'..'9' && !c.isWhitespace()) {
-                        validTail = false
-                        break
-                    }
-                }
-                if (validTail) {
-                    europeanCommaIndex = lastCommaIdx
-                }
-            }
-        }
+        val europeanCommaIndex = detectDecimalCommaIndex(
+            input = normalized,
+            maxDecimals = maxDecimals,
+            allowIncomplete = true
+        )
+        val ignoreAllDots = europeanCommaIndex >= 0 &&
+                normalized.indexOf('.') in 0 until europeanCommaIndex
 
         val sb = StringBuilder(len)
         var hasDot = false

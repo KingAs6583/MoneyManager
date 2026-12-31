@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,7 +20,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -262,9 +261,8 @@ fun AccountCategoryHubScreen(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 // Segmented Tabs Header
-                SecondaryScrollableTabRow(
+                SecondaryTabRow(
                     selectedTabIndex = pagerState.currentPage,
-                    edgePadding = 12.dp,
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.primary,
                     divider = {},
@@ -278,7 +276,6 @@ fun AccountCategoryHubScreen(
                                     pagerState.animateScrollToPage(index)
                                 }
                             },
-                            modifier = Modifier.padding(horizontal = 4.dp),
                             text = {
                                 Text(
                                     text = title,

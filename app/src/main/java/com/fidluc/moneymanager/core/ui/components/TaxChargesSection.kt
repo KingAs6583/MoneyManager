@@ -360,7 +360,7 @@ fun TaxChargesSection(
                                 if (isIncomeMode) {
                                     "Optional fixed deductions withheld from this paycheck."
                                 } else {
-                                    "Posted to Banking Charges when tax is applied; otherwise tracked in this expense category. Use Journal for custom split legs."
+                                    "Posted to Banking Charges when a tax account is selected and tax is positive; otherwise tracked in this expense category. Use Journal for custom split legs."
                                 }
                             )
                         },

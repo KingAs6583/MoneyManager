@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,7 +80,7 @@ fun InterEnvelopeTransferSheet(
     val defaultFrom = envelopes.firstOrNull { it.envelopeId == initialFromId }
         ?: envelopes.firstOrNull { !it.isProtected }
         ?: envelopes.first()
-    var fromEnvelopeId by remember { mutableStateOf(defaultFrom.envelopeId) }
+    var fromEnvelopeId by remember { mutableLongStateOf(defaultFrom.envelopeId) }
     var toEnvelopeId by remember {
         mutableStateOf(envelopes.firstOrNull { it.envelopeId == initialToId }?.envelopeId)
     }

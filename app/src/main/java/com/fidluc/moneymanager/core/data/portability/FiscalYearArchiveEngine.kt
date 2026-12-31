@@ -203,7 +203,7 @@ object FiscalYearArchiveEngine {
                                     throw RetryWalSnapshotException()
                                 }
                                 if (pruneAfterExport &&
-                                    snapshotDao.getClosedSnapshotCountForFiscalYear(fiscalYearLabel) > 0
+                                    snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0
                                 ) {
                                     throw IllegalStateException(
                                         "Fiscal Year $fiscalYearLabel has already been closed and archived."
@@ -286,6 +286,7 @@ object FiscalYearArchiveEngine {
                                             totalCredit = credit,
                                             closingBalance = closing,
                                             isClosed = true,
+                                            isPruned = pruneAfterExport,
                                             lastRecalculatedAt = System.currentTimeMillis()
                                         )
                                     )
@@ -353,7 +354,7 @@ object FiscalYearArchiveEngine {
                 if (pruneAfterExport) {
                     onProgress?.invoke("Posting carry-forward opening balances & pruning...", 0.80f)
                     database.withTransaction {
-                        if (snapshotDao.getClosedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
+                        if (snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
                             throw IllegalStateException(
                                 "Fiscal Year $fiscalYearLabel has already been closed and archived. No data was pruned."
                             )
@@ -482,8 +483,8 @@ object FiscalYearArchiveEngine {
                             INSERT OR REPLACE INTO account_fiscal_snapshots (
                                 account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp,
                                 opening_balance, total_debit, total_credit, closing_balance,
-                                is_closed, last_recalculated_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                is_closed, is_pruned, last_recalculated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                             """.trimIndent(),
                             arrayOf<Any>(
                                 snap.accountId,
@@ -495,6 +496,7 @@ object FiscalYearArchiveEngine {
                                 snap.totalCredit,
                                 snap.closingBalance,
                                 if (snap.isClosed) 1 else 0,
+                                if (snap.isPruned) 1 else 0,
                                 snap.lastRecalculatedAt
                             )
                         )

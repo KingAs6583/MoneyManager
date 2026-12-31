@@ -29,6 +29,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -87,8 +88,8 @@ fun EnvelopeBackfillSheet(
     val yearAgo = remember(now) { now - 365L * 24L * 60L * 60L * 1000L }
 
     var selectedAccount by remember { mutableStateOf<AccountEntity?>(null) }
-    var startTime by remember { mutableStateOf(yearAgo) }
-    var endTime by remember { mutableStateOf(now) }
+    var startTime by remember { mutableLongStateOf(yearAgo) }
+    var endTime by remember { mutableLongStateOf(now) }
     var isFill by remember { mutableStateOf(true) }
     var isFixedAmount by remember { mutableStateOf(true) }
     var valueText by remember { mutableStateOf("") }
