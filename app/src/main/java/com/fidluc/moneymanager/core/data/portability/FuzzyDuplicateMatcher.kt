@@ -11,7 +11,8 @@ data class ExistingLedgerCandidate(
     val description: String,
     val fingerprint: String,
     val isDebit: Boolean = true,
-    val referenceNo: String = ""
+    val referenceNo: String = "",
+    val isTransferLeg: Boolean = false
 )
 
 data class DuplicateMatchResult(

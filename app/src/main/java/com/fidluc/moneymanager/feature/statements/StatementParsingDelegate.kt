@@ -142,6 +142,7 @@ internal class StatementParsingDelegate(
         fallbackCategoryId: Long?,
         preview: StatementImportPreview?,
         onlyCategorized: Boolean,
+        onlyUncategorized: Boolean = false,
         useRawDescriptions: Boolean,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>,
         accountIdFilter: Long? = null,
@@ -160,6 +161,7 @@ internal class StatementParsingDelegate(
                 fallbackExpenseId = 0L,
                 fallbackIncomeId = 0L,
                 onlyCategorized = onlyCategorized,
+                onlyUncategorized = onlyUncategorized,
                 useRawDescriptions = useRawDescriptions,
                 rawDetailsByFingerprint = rawDescriptionMap.toMap(),
                 accountIdFilter = accountIdFilter,
@@ -176,10 +178,10 @@ internal class StatementParsingDelegate(
             sandboxRepository.importStatementTransactions(
                 targetAccountId = targetAccountId,
                 fallbackCategoryId = fallbackCategoryId ?: defaultUncatExpenseId,
-                rows = if (onlyCategorized) {
-                    preview.validRows.filter { it.suggestedCategoryId != null }
-                } else {
-                    preview.validRows
+                rows = when {
+                    onlyCategorized -> preview.validRows.filter { it.suggestedCategoryId != null }
+                    onlyUncategorized -> preview.validRows.filter { it.suggestedCategoryId == null }
+                    else -> preview.validRows
                 }
             )
         } else {

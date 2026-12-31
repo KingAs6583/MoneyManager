@@ -413,19 +413,33 @@ internal class StatementSandboxActionsDelegate(
         }
     }
 
-    fun commitImportedTransactions(onlyCategorized: Boolean = false) {
+    fun commitImportedTransactions(
+        onlyCategorized: Boolean = false,
+        onlyUncategorized: Boolean = false
+    ) {
         if (!isLoading.compareAndSet(expect = false, update = true)) return
         val wizard = wizardStateProvider()
         val previewState = previewStateProvider()
         val accountFilter = previewState.sandboxAccountFilterId
-        val scopedSummaries = if (accountFilter != null) {
-            previewState.sandboxAccountSummaries.filter { it.accountId == accountFilter }
+        val baseSummaries =
+            if (wizard.dateRangeStartMillis != null || wizard.dateRangeEndMillis != null) {
+                previewState.scopedSandboxAccountSummaries
         } else {
             previewState.sandboxAccountSummaries
         }
+        val scopedSummaries = if (accountFilter != null) {
+            baseSummaries.filter { it.accountId == accountFilter }
+        } else {
+            baseSummaries
+        }
         val readyCount = scopedSummaries.sumOf { it.readyCount }
+        val uncatCount = scopedSummaries.sumOf { it.uncategorizedCount }
         val totalCount = scopedSummaries.sumOf { it.totalCount }
-        val hasStagedRows = if (onlyCategorized) readyCount > 0 else totalCount > 0
+        val hasStagedRows = when {
+            onlyCategorized -> readyCount > 0
+            onlyUncategorized -> uncatCount > 0
+            else -> totalCount > 0
+        }
         val preview = previewState.livePreview ?: wizard.importPreview
 
         if (!hasStagedRows && (preview == null || preview.validRows.none { it.isIncluded })) {
@@ -464,6 +478,7 @@ internal class StatementSandboxActionsDelegate(
                     fallbackCategoryId = wizard.selectedFallbackCategoryId,
                     preview = preview,
                     onlyCategorized = onlyCategorized,
+                    onlyUncategorized = onlyUncategorized,
                     useRawDescriptions = wizardState.value.useRawDescriptions,
                     rawDescriptionMap = rawDescriptionMap,
                     accountIdFilter = accountFilter,
@@ -485,7 +500,8 @@ internal class StatementSandboxActionsDelegate(
                     }
                 }
                 lastImportedCount.value = count
-                if (!onlyCategorized) {
+                val isPartialMove = onlyCategorized || onlyUncategorized
+                if (!isPartialMove) {
                     val remainingPending = sandboxRepository.getPendingCount()
                     if (remainingPending <= 0) {
                         rawDescriptionMap.clear()
@@ -502,6 +518,11 @@ internal class StatementSandboxActionsDelegate(
                         )
                     }
                     userMessage.trySend("Moved $count transaction(s) into double-entry ledger.$skippedSuffix")
+                } else if (onlyUncategorized) {
+                    wizardState.update {
+                        it.copy(preferredSandboxTab = null)
+                    }
+                    userMessage.trySend("Moved $count uncategorized transaction(s) as Uncategorized.$skippedSuffix")
                 } else {
                     wizardState.update {
                         it.copy(preferredSandboxTab = null)
@@ -520,18 +541,24 @@ internal class StatementSandboxActionsDelegate(
         }
     }
 
-    fun resetSandbox() {
+    fun resetSandbox(uncategorizedOnly: Boolean = false, clearAllAccounts: Boolean = false) {
         if (!isLoading.compareAndSet(expect = false, update = true)) return
         scope.launch(Dispatchers.IO) {
             try {
                 runSandboxAction("Failed to reset Sandbox") {
-                    val accountFilter = wizardState.value.sandboxAccountFilterId
-                    val batchId = if (accountFilter != null || wizardState.value.isAllSandboxMode) {
+                    val accountFilter =
+                        if (clearAllAccounts) null else wizardState.value.sandboxAccountFilterId
+                    val batchId =
+                        if (clearAllAccounts || accountFilter != null || wizardState.value.isAllSandboxMode) {
                         null
                     } else {
                         wizardState.value.activeBatchId
                     }
-                    val removed = sandboxRepository.resetSandboxForAccount(batchId, accountFilter)
+                    val removed = if (uncategorizedOnly) {
+                        sandboxRepository.resetUncategorizedSandbox(batchId, accountFilter)
+                    } else {
+                        sandboxRepository.resetSandboxForAccount(batchId, accountFilter)
+                    }
                     val remainingAny = sandboxRepository.getPendingCount() > 0
                     if (!remainingAny) {
                         rawDescriptionMap.clear()
@@ -540,15 +567,17 @@ internal class StatementSandboxActionsDelegate(
                         it.copy(
                             importStep = if (remainingAny) 4 else 1,
                             importPreview = null,
-                            activeBatchId = null,
-                            sandboxAccountFilterId = null,
+                            activeBatchId = if (uncategorizedOnly) it.activeBatchId else null,
+                            sandboxAccountFilterId = if (remainingAny && uncategorizedOnly) it.sandboxAccountFilterId else null,
                             preferredSandboxTab = null,
                             isAllSandboxMode = remainingAny,
                             showUncategorizedOnly = false,
                             pdfPassword = null
                         )
                     }
-                    userMessage.trySend("Cleared $removed staged items from Sandbox.")
+                    val label =
+                        if (uncategorizedOnly) "uncategorized staged items" else "staged items"
+                    userMessage.trySend("Cleared $removed $label from Sandbox.")
                 }
             } finally {
                 isLoading.value = false

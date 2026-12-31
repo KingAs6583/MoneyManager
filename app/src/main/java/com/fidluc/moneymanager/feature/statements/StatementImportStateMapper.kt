@@ -87,6 +87,7 @@ internal data class SandboxPageQueryKey(
 internal data class SandboxDataStreams(
     val triageRows: List<StagedTransactionEntity>,
     val accountSummaries: List<SandboxAccountSummaryTuple>,
+    val scopedAccountSummaries: List<SandboxAccountSummaryTuple> = accountSummaries,
     val rawPagedRows: List<StagedSandboxRowTuple>,
     val readyBreakdown: List<SandboxCategoryBreakdownTuple> = emptyList(),
     val uncategorizedGroups: List<SandboxDescriptionGroup> = emptyList()
@@ -139,7 +140,7 @@ internal fun buildWizardUiState(
     currency: String,
     lastImportedCount: Int?
 ): StatementWizardUiState {
-    val selectedTargetId = wizard.selectedTargetAccountId ?: aux.activeAccounts.firstOrNull()?.id
+    val selectedTargetId = wizard.selectedTargetAccountId
     val selectedTargetAcc = aux.activeAccounts.firstOrNull { it.id == selectedTargetId }
     val targetBalance =
         balances.firstOrNull { it.accountId == selectedTargetId }?.currentBalance ?: 0.0
@@ -220,7 +221,7 @@ internal fun buildSandboxPreviewUiState(
     rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
 ): StatementSandboxPreviewUiState {
     val capitalAssetsById = aux.capitalAssets.associateBy { it.id }
-    val selectedTargetId = wizard.selectedTargetAccountId ?: aux.activeAccounts.firstOrNull()?.id
+    val selectedTargetId = wizard.selectedTargetAccountId
     val selectedTargetAcc = aux.activeAccounts.firstOrNull { it.id == selectedTargetId }
 
     val livePreview = if (stagedData.triageRows.isNotEmpty()) {
@@ -248,9 +249,9 @@ internal fun buildSandboxPreviewUiState(
     }
 
     val scopedSummaries = if (wizard.sandboxAccountFilterId != null) {
-        stagedData.accountSummaries.filter { it.accountId == wizard.sandboxAccountFilterId }
+        stagedData.scopedAccountSummaries.filter { it.accountId == wizard.sandboxAccountFilterId }
     } else {
-        stagedData.accountSummaries
+        stagedData.scopedAccountSummaries
     }
     val readyTotalForScope = scopedSummaries.sumOf { it.readyCount }
     val effectiveSandboxTab = wizard.preferredSandboxTab ?: if (readyTotalForScope > 0) {
@@ -272,6 +273,7 @@ internal fun buildSandboxPreviewUiState(
         activeSandboxTab = effectiveSandboxTab,
         sandboxAccountFilterId = wizard.sandboxAccountFilterId,
         sandboxAccountSummaries = stagedData.accountSummaries.toImmutableList(),
+        scopedSandboxAccountSummaries = stagedData.scopedAccountSummaries.toImmutableList(),
         pagedSandboxRows = visiblePagedRows.toImmutableList(),
         hasMoreSandboxRows = hasMoreRows,
         readyCategoryBreakdown = stagedData.readyBreakdown.toImmutableList(),

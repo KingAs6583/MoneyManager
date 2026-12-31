@@ -43,6 +43,7 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -113,6 +114,8 @@ fun AddTransactionScreen(
     // Tax & Frictional Charges State (hoisted above tab switch helper)
     var taxAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
     var frictionalCost by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var pendingInheritedTaxIsIncome by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var pendingInheritedTaxMode by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTaxAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
     var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -151,6 +154,8 @@ fun AddTransactionScreen(
         selectedTabTypeIndex = newIndex
         taxAmount = 0.0
         frictionalCost = 0.0
+        pendingInheritedTaxIsIncome = null
+        pendingInheritedTaxMode = null
         selectedTaxAccountId = null
         showAdditionalDetails = false
         selectedEnvelopeId = null
@@ -550,7 +555,11 @@ fun AddTransactionScreen(
                 onDatePickerClick = { showDatePickerDialog = true },
                 amountText = amountText,
                 onAmountChange = { amountText = it },
-                onCalculatorClick = { onNavigateToCalculator(amountText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(amountText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = themeTabColor
             )
@@ -578,6 +587,14 @@ fun AddTransactionScreen(
                     selectedTaxAccountId = applied.selectedTaxAccountId
                     taxAmount = applied.taxAmount
                     showAdditionalDetails = applied.showAdditionalDetails
+                    if (applied.pendingInheritedTaxProfile) {
+                        pendingInheritedTaxIsIncome =
+                            template.transactionType.equals("INCOME", ignoreCase = true)
+                        pendingInheritedTaxMode = template.taxMode
+                    } else {
+                        pendingInheritedTaxIsIncome = null
+                        pendingInheritedTaxMode = null
+                    }
                     when (applied.tabIndex) {
                         0 -> {
                             selectedIncomeCategoryId = applied.fromAccountId
@@ -598,6 +615,32 @@ fun AddTransactionScreen(
                         snackbarHostState.showSnackbar("Loaded '${template.title}'")
                     }
                 }
+            }
+
+            LaunchedEffect(activeTaxProfile, pendingInheritedTaxIsIncome) {
+                val profile = activeTaxProfile ?: return@LaunchedEffect
+                val isIncomeTemplate = pendingInheritedTaxIsIncome ?: return@LaunchedEffect
+                val effectiveRate = if (isIncomeTemplate) {
+                    profile.defaultWithholdingRate
+                } else {
+                    profile.defaultIndirectTaxRate
+                }
+                val effectiveTaxMode = profile.defaultIndirectTaxMode.ifBlank {
+                    pendingInheritedTaxMode.orEmpty()
+                }
+                val baseAmt = FinancialMathUtils.parseDecimalInput(amountText)?.takeIf { it > 0.0 }
+                if (effectiveRate > 0.0 && baseAmt != null && baseAmt.isFinite()) {
+                    taxAmount = if (isIncomeTemplate) {
+                        FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))
+                    } else if (effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
+                        FinancialMathUtils.extractInclusiveGst(baseAmt, effectiveRate).gstAmount
+                    } else {
+                        FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))
+                    }
+                    showAdditionalDetails = true
+                }
+                pendingInheritedTaxIsIncome = null
+                pendingInheritedTaxMode = null
             }
 
             if (!isEditMode) {
@@ -662,6 +705,8 @@ fun AddTransactionScreen(
                 taxAmount = taxAmount,
                 frictionalCost = frictionalCost,
                 onChargesChanged = { calcTax, calcFrict ->
+                    pendingInheritedTaxIsIncome = null
+                    pendingInheritedTaxMode = null
                     taxAmount = calcTax
                     frictionalCost = calcFrict
                 },

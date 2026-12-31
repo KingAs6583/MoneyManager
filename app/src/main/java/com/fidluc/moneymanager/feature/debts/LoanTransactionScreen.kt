@@ -424,7 +424,11 @@ fun LoanTransactionScreen(
                     autoPrefilledEmi = false
                     principalText = it
                 },
-                onCalculatorClick = { onNavigateToCalculator(principalText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(principalText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = accentColor
             )

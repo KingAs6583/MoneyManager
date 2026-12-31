@@ -253,7 +253,8 @@ internal data class AppliedTemplateResult(
     val showAdditionalDetails: Boolean,
     val tabIndex: Int,
     val fromAccountId: Long?,
-    val toAccountId: Long?
+    val toAccountId: Long?,
+    val pendingInheritedTaxProfile: Boolean = false
 )
 
 internal fun resolveAppliedTemplate(
@@ -277,11 +278,14 @@ internal fun resolveAppliedTemplate(
         }
     }
 
+    val pendingInheritedTaxProfile = template.inheritTaxFromProfile && activeTaxProfile == null
     val effectiveRate = if (template.inheritTaxFromProfile) {
-        if (template.transactionType.equals("INCOME", ignoreCase = true)) {
-            activeTaxProfile?.defaultWithholdingRate ?: 0.0
+        if (activeTaxProfile == null) {
+            0.0
+        } else if (template.transactionType.equals("INCOME", ignoreCase = true)) {
+            activeTaxProfile.defaultWithholdingRate
         } else {
-            activeTaxProfile?.defaultIndirectTaxRate ?: 0.0
+            activeTaxProfile.defaultIndirectTaxRate
         }
     } else {
         template.taxRate
@@ -326,6 +330,7 @@ internal fun resolveAppliedTemplate(
         showAdditionalDetails = updatedShowAdditionalDetails,
         tabIndex = tabIndex,
         fromAccountId = template.fromAccountId,
-        toAccountId = template.toAccountId
+        toAccountId = template.toAccountId,
+        pendingInheritedTaxProfile = pendingInheritedTaxProfile
     )
 }

@@ -54,6 +54,8 @@ class StatementSandboxRepository(
         minTimestamp: Long? = null,
         maxTimestamp: Long? = null
     ): List<ExistingLedgerCandidate> = withContext(ioDispatcher) {
+        val accountTypesById = database.accountDao().getAllAccounts()
+            .associate { it.id to it.type }
         if (minTimestamp != null && maxTimestamp != null) {
             val rows = database.ledgerDao().getTransactionsForAccountInRange(
                 accountId = accountId,
@@ -62,6 +64,10 @@ class StatementSandboxRepository(
             )
             return@withContext rows.map { tx ->
                 val leg = tx.legs.firstOrNull { it.accountId == accountId }
+                val counterpartyType = tx.legs.firstOrNull { it.accountId != accountId }
+                    ?.let { accountTypesById[it.accountId] }
+                val isTransferLeg = counterpartyType == AccountType.ASSET ||
+                        counterpartyType == AccountType.LIABILITY
                 val amount = leg?.amount ?: 0.0
                 val isDebit = leg?.entryType == EntryType.CREDIT
                 val ledgerRef = tx.journal.referenceNo
@@ -80,7 +86,8 @@ class StatementSandboxRepository(
                         ledgerRef
                     ),
                     isDebit = isDebit,
-                    referenceNo = tx.journal.referenceNo
+                    referenceNo = tx.journal.referenceNo,
+                    isTransferLeg = isTransferLeg
                 )
             }
         }
@@ -94,6 +101,10 @@ class StatementSandboxRepository(
                 .first()
             for (tx in page) {
                 val leg = tx.legs.firstOrNull { it.accountId == accountId }
+                val counterpartyType = tx.legs.firstOrNull { it.accountId != accountId }
+                    ?.let { accountTypesById[it.accountId] }
+                val isTransferLeg = counterpartyType == AccountType.ASSET ||
+                        counterpartyType == AccountType.LIABILITY
                 val amount = leg?.amount ?: 0.0
                 val isDebit = leg?.entryType == EntryType.CREDIT
                 val ledgerRef = tx.journal.referenceNo
@@ -114,7 +125,8 @@ class StatementSandboxRepository(
                         description = tx.journal.description,
                         fingerprint = fp,
                         isDebit = isDebit,
-                        referenceNo = tx.journal.referenceNo
+                        referenceNo = tx.journal.referenceNo,
+                        isTransferLeg = isTransferLeg
                     )
                 )
             }
@@ -394,8 +406,15 @@ class StatementSandboxRepository(
     fun observeTriageRows(batchId: Long?) =
         database.stagedImportDao().observeTriageRows(batchId).distinctUntilChanged()
 
-    fun observeSandboxAccountSummaries(batchId: Long?) =
-        database.stagedImportDao().observeSandboxAccountSummaries(batchId).distinctUntilChanged()
+    fun observeSandboxAccountSummaries(
+        batchId: Long?,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
+    ) = database.stagedImportDao().observeSandboxAccountSummaries(
+        batchId = batchId,
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
+    ).distinctUntilChanged()
 
     fun observePagedSandboxRows(
         batchId: Long?,
@@ -494,6 +513,11 @@ class StatementSandboxRepository(
                 accountId != null -> database.stagedImportDao().deletePendingByAccount(accountId)
                 else -> database.stagedImportDao().deleteAllPending()
             }
+        }
+
+    suspend fun resetUncategorizedSandbox(batchId: Long?, accountId: Long?): Int =
+        withContext(ioDispatcher) {
+            database.stagedImportDao().deletePendingUncategorized(batchId, accountId)
         }
 
     suspend fun toggleStagedRowSelection(stagedId: Long, isSelected: Boolean) =
@@ -860,6 +884,7 @@ class StatementSandboxRepository(
         fallbackExpenseId: Long = 0L,
         fallbackIncomeId: Long = 0L,
         onlyCategorized: Boolean = false,
+        onlyUncategorized: Boolean = false,
         useRawDescriptions: Boolean = false,
         rawDetailsByFingerprint: Map<String, Pair<String, String?>> = emptyMap(),
         accountIdFilter: Long? = null,
@@ -876,6 +901,7 @@ class StatementSandboxRepository(
         fallbackExpenseId = fallbackExpenseId,
         fallbackIncomeId = fallbackIncomeId,
         onlyCategorized = onlyCategorized,
+        onlyUncategorized = onlyUncategorized,
         useRawDescriptions = useRawDescriptions,
         rawDetailsByFingerprint = rawDetailsByFingerprint,
         accountIdFilter = accountIdFilter,

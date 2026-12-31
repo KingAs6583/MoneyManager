@@ -293,7 +293,7 @@ class Section05LoansCardsAndP2pUiTest {
 
         openWealthDebtsTab()
         composeRule.waitForText("Car Loan", substring = true)
-        composeRule.onNodeWithText("Car Loan", substring = true).performClick()
+        composeRule.onAllNodesWithText("Car Loan", substring = true).onLast().performClick()
 
         composeRule.waitForText("REMAINING LIABILITY")
         composeRule.onNodeWithText("Monthly EMI").assertIsDisplayed()

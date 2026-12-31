@@ -359,8 +359,78 @@ fun AddCapitalizedAssetScreen(
     }
 
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
-    val isFormDirty =
-        !isEditMode && (name != initialName || costText.isNotBlank() && initialCost == null || frictionalText.isNotBlank() || salvageText.isNotBlank())
+    val initialCreateCostText = remember(initialCost, initialFinancedAmount) {
+        val prefillCost = when {
+            initialCost != null && initialCost > 0.0 -> initialCost
+            initialFinancedAmount != null && initialFinancedAmount > 0.0 -> initialFinancedAmount
+            else -> null
+        }
+        if (prefillCost != null) FinancialMathUtils.formatEditableAmount(prefillCost) else ""
+    }
+    val initialCreatePurchaseTs = rememberSaveable(assetId) { purchaseTimestamp }
+    val isFormDirty = if (isEditMode) {
+        val orig = existingAsset
+        hasPrefilled && orig != null && run {
+            val origCostText = FinancialMathUtils.formatEditableAmount(orig.purchaseCost)
+            val origFrictionalText = if (orig.frictionalCost > 0.0) {
+                FinancialMathUtils.formatEditableAmount(orig.frictionalCost)
+            } else ""
+            val origSalvageText = if (orig.salvageValue > 0.0) {
+                FinancialMathUtils.formatEditableAmount(orig.salvageValue)
+            } else ""
+            val origYears = (orig.usefulLifeMonths / 12).let { if (it > 0) it.toString() else "" }
+            val origMonths = (orig.usefulLifeMonths % 12).let { if (it > 0) it.toString() else "" }
+            name != orig.assetName ||
+                    selectedCategory != orig.category ||
+                    costText != origCostText ||
+                    frictionalText != origFrictionalText ||
+                    salvageText != origSalvageText ||
+                    yearsText != origYears ||
+                    monthsText != origMonths ||
+                    selectedDepreciationMethod != orig.depreciationMethod ||
+                    notes != orig.notes ||
+                    purchaseTimestamp != orig.purchaseDate ||
+                    includeInNetWorth != orig.includeInNetWorth ||
+                    quantityText != orig.quantity.toString() ||
+                    unitText != orig.unit ||
+                    purityText != orig.purity ||
+                    expectedReturnRateText != FinancialMathUtils.formatEditableAmount(orig.expectedReturnRate) ||
+                    opportunityCostRateText != FinancialMathUtils.formatEditableAmount(orig.opportunityCostRate) ||
+                    enableSinkingFund != (orig.reserveEnvelopeId != null) ||
+                    selectedEnvelopeId != orig.reserveEnvelopeId
+        }
+    } else {
+        val origFinancedText = if (initialFinancedAmount != null && initialFinancedAmount > 0.0) {
+            FinancialMathUtils.formatEditableAmount(initialFinancedAmount)
+        } else ""
+        val origLoanRateText = if (initialInterestRate != null && initialInterestRate > 0.0) {
+            FinancialMathUtils.formatEditableAmount(initialInterestRate)
+        } else ""
+        val origPaymentOption = when (initialPaymentOption?.uppercase()) {
+            "LOAN", "SPLIT" -> initialPaymentOption.uppercase()
+            else -> "CASH"
+        }
+        name != initialName ||
+                selectedCategory != null ||
+                costText != initialCreateCostText ||
+                frictionalText.isNotBlank() ||
+                salvageText.isNotBlank() ||
+                yearsText != "3" ||
+                monthsText.isNotBlank() ||
+                selectedDepreciationMethod != DepreciationMethod.STRAIGHT_LINE ||
+                notes != initialNotes ||
+                purchaseTimestamp != initialCreatePurchaseTs ||
+                includeInNetWorth != initialIncludeInNetWorth ||
+                paymentOption != origPaymentOption ||
+                financedText != origFinancedText ||
+                newLoanName != initialLoanCounterpartyName ||
+                loanInterestRateText != origLoanRateText ||
+                downPaymentText.isNotBlank() ||
+                selectedBankAccountId != null ||
+                selectedLoanAccountId != null ||
+                enableSinkingFund ||
+                selectedEnvelopeId != null
+    }
     val handleDismiss: () -> Unit = {
         if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
     }

@@ -412,14 +412,12 @@ class Section02AccountsAndCategoriesUiTest {
     @Test
     fun tc02_10_createAccountDirtyFormShowsDiscardDialog() {
         // 1. Clean form: pressing back navigates immediately without discard dialog
-        composeRule.onNodeWithContentDescription("Add Account").performClick()
-        composeRule.waitForText("Create New Account")
+        openCreateAccountScreen()
         androidx.test.espresso.Espresso.pressBack()
-        composeRule.waitForText("Accounts")
+        composeRule.waitForText("Cash & Banks", ignoreCase = true)
 
         // 2. Dirty form: pressing back shows "Discard Account" confirmation dialog
-        composeRule.onNodeWithContentDescription("Add Account").performClick()
-        composeRule.waitForText("Create New Account")
+        openCreateAccountScreen()
         composeRule.onNodeWithText("Account Name").performScrollTo()
             .performTextInput("Draft Savings")
         androidx.test.espresso.Espresso.closeSoftKeyboard()
@@ -435,7 +433,7 @@ class Section02AccountsAndCategoriesUiTest {
         androidx.test.espresso.Espresso.pressBack()
         composeRule.waitForText("Discard Account")
         composeRule.onNodeWithText("Discard").performClick()
-        composeRule.waitForText("Accounts")
+        composeRule.waitForText("Cash & Banks", ignoreCase = true)
         LedgerInvariantAsserter.assertAllInvariants()
     }
 }

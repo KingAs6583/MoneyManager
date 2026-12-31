@@ -176,6 +176,7 @@ internal class StatementLedgerCommitDelegate(
         fallbackExpenseId: Long = 0L,
         fallbackIncomeId: Long = 0L,
         onlyCategorized: Boolean = false,
+        onlyUncategorized: Boolean = false,
         useRawDescriptions: Boolean = false,
         rawDetailsByFingerprint: Map<String, Pair<String, String?>> = emptyMap(),
         accountIdFilter: Long? = null,
@@ -193,14 +194,18 @@ internal class StatementLedgerCommitDelegate(
             database.stagedImportDao().getAllPending()
         }.filter { row ->
             val effectiveAccId = row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
+            val isClassified = (row.suggestedCategoryId != null && row.suggestedCategoryId > 0L) ||
+                    !row.capitalizeAssetName.isNullOrBlank()
             row.isSelectedForMove &&
                     (accountIdFilter == null || effectiveAccId == accountIdFilter) &&
                     (startTimestamp == null || row.timestamp >= startTimestamp) &&
                     (endTimestamp == null || row.timestamp <= endTimestamp) &&
-                    (!onlyCategorized ||
-                            (row.suggestedCategoryId != null && row.suggestedCategoryId > 0L) ||
-                            !row.capitalizeAssetName.isNullOrBlank())
-        }
+                    when {
+                        onlyCategorized -> isClassified
+                        onlyUncategorized -> !isClassified
+                        else -> true
+                    }
+        }.sortedWith(compareBy<StagedTransactionEntity> { it.timestamp }.thenBy { it.id })
         if (stagedRows.isEmpty()) return@withContext 0
 
         val (defaultUncatExpenseId, defaultUncatIncomeId) = if (onlyCategorized) {
@@ -460,6 +465,16 @@ internal class StatementLedgerCommitDelegate(
                                     rowFp = rowFp,
                                     rowFingerprint = row.fingerprint,
                                     timestamp = row.timestamp
+                                )
+                                committedEntries.add(
+                                    CommittedDupEntry(
+                                        accountId = rowTargetAccountId,
+                                        signedCents = signedCents,
+                                        refKey = refKey,
+                                        rowFp = rowFp,
+                                        rowFingerprint = row.fingerprint,
+                                        timestamp = row.timestamp
+                                    )
                                 )
                                 chunkHandledIds.add(row.id)
                                 movedCount++

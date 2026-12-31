@@ -192,7 +192,7 @@ fun CreateRecurringTransactionScreen(
                     amountText != initialAmountText ||
                     selectedTypeIndex != initialTypeIndex ||
                     selectedFromAccount?.id != rule.fromAccountId ||
-                    selectedToAccount?.id != rule.toAccountId ||
+                    (if (selectedTypeIndex == 3) selectedLoan?.accountId else selectedToAccount?.id) != rule.toAccountId ||
                     selectedLoan?.id != rule.debtLoanId ||
                     (selectedEnvelope?.id ?: missingStoredEnvelopeId) != rule.envelopeId ||
                     selectedFrequencyIndex != initialFrequencyIndex ||

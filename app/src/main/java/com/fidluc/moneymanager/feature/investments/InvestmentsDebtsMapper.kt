@@ -180,26 +180,38 @@ internal object InvestmentsMappers {
             }
         }
 
+        val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        val nowYear = nowCal.get(java.util.Calendar.YEAR)
+        val nowMonth = nowCal.get(java.util.Calendar.MONTH)
+        val paymentCal = java.util.Calendar.getInstance()
         for (loan in debtSummaries) {
             if (loan.status == DebtStatus.ACTIVE &&
                 loan.debtType == DebtType.FORMAL_LOAN &&
                 loan.currentBalance > 0.001
             ) {
+                val paidThisMonth = loan.lastPaymentTimestamp?.let { ts ->
+                    paymentCal.timeInMillis = ts
+                    paymentCal.get(java.util.Calendar.YEAR) == nowYear &&
+                            paymentCal.get(java.util.Calendar.MONTH) == nowMonth
+                } ?: false
+                if (paidThisMonth) continue
                 val dueDay = loan.paymentDueDay ?: continue
                 if (dueDay in 1..31) {
                     val daysUntilDue = DateUtils.daysUntilDayOfMonth(dueDay)
                     if (daysUntilDue in 0..7) {
                         val badge =
                             if (daysUntilDue == 0) "Due Today" else "Due in ${daysUntilDue}d"
-                        val emiAmount = loan.emiAmount?.takeIf { it > 0.0 } ?: loan.currentBalance
+                        val knownEmi = loan.emiAmount?.takeIf { it > 0.0 }
+                        val subtitle =
+                            if (knownEmi != null) "Loan EMI" else "Loan EMI • Amount not set"
                         urgentList.add(
                             UrgentObligationItem(
                                 id = "loan_${loan.id}",
                                 targetId = loan.accountId,
                                 type = UrgentObligationType.FORMAL_LOAN,
                                 title = loan.counterpartyName,
-                                subtitle = "Loan EMI",
-                                amount = emiAmount,
+                                subtitle = subtitle,
+                                amount = knownEmi ?: 0.0,
                                 isOverdue = false,
                                 badgeText = badge
                             )

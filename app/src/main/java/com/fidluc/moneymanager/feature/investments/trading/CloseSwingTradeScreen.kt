@@ -314,7 +314,7 @@ fun CloseSwingTradeScreen(
                         value = exitQtyText,
                         onValueChange = {
                             exitQtyText =
-                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 8)
                         },
                         label = "Quantity to Exit (Max ${formatQty(currentTrade.quantity)})",
                         placeholder = formatQty(currentTrade.quantity),
@@ -335,9 +335,9 @@ fun CloseSwingTradeScreen(
                             1.0 to "100% (Full)"
                         ).forEach { (frac, label) ->
                             val targetQty =
-                                FinancialMathUtils.roundTo(currentTrade.quantity * frac, 4)
+                                FinancialMathUtils.roundTo(currentTrade.quantity * frac, 8)
                             FilterChip(
-                                selected = abs(exitQty - targetQty) < 0.0001,
+                                selected = abs(exitQty - targetQty) < 1e-8,
                                 onClick = { exitQtyText = formatQty(targetQty) },
                                 label = { Text(label, fontSize = 11.sp, maxLines = 1) }
                             )
@@ -744,4 +744,4 @@ private fun SummaryMetricRow(
 }
 
 private fun formatQty(qty: Double): String =
-    FinancialMathUtils.formatEditableRate(qty, 4)
+    FinancialMathUtils.formatEditableRate(qty, 8)

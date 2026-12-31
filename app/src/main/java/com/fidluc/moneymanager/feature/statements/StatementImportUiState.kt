@@ -155,6 +155,7 @@ data class StatementSandboxPreviewUiState(
     val activeSandboxTab: SandboxTab = SandboxTab.UNCATEGORIZED,
     val sandboxAccountFilterId: Long? = null,
     val sandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
+    val scopedSandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
     val pagedSandboxRows: ImmutableList<StagedSandboxRowTuple> = persistentListOf(),
     val hasMoreSandboxRows: Boolean = false,
     val readyCategoryBreakdown: ImmutableList<SandboxCategoryBreakdownTuple> = persistentListOf(),

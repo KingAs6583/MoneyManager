@@ -320,7 +320,7 @@ class BiometricAuthManager(private val context: Context) {
                     removeFragmentSafely()
                     errorCb?.invoke(
                         BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
-                        "Device credential prompt is unavailable."
+                        "Device credential prompt is unavailable. Open device Security Settings to check your screen lock or re-enroll biometrics."
                     )
                 } catch (_: SecurityException) {
                     val errorCb = onError
@@ -328,7 +328,7 @@ class BiometricAuthManager(private val context: Context) {
                     removeFragmentSafely()
                     errorCb?.invoke(
                         BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
-                        "Device credential prompt was denied by the system."
+                        "Device credential prompt was denied by the system. Open device Security Settings to check your screen lock or re-enroll biometrics."
                     )
                 }
             } else if (!launched && savedInstanceState != null && isAdded) {

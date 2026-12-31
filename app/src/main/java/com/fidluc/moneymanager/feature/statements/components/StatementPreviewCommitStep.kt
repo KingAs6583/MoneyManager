@@ -119,6 +119,7 @@ fun StatementPreviewCommitStep(
     onCommitReadyClick: () -> Unit,
     onCommitRemainingUncatClick: () -> Unit,
     modifier: Modifier = Modifier,
+    scopedAccountSummaries: List<SandboxAccountSummaryTuple> = accountSummaries,
     readyCategoryBreakdown: List<SandboxCategoryBreakdownTuple> = emptyList(),
     readyCategoryFilterId: Long? = null,
     groupByCleanDescription: Boolean = false,
@@ -138,20 +139,27 @@ fun StatementPreviewCommitStep(
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
     val dateFormatPattern = LocalDateFormat.current
 
-    val scopedSummaries = remember(accountSummaries, selectedAccountFilterId) {
+    val accountBoundsSummaries = remember(accountSummaries, selectedAccountFilterId) {
         if (selectedAccountFilterId != null) {
             accountSummaries.filter { it.accountId == selectedAccountFilterId }
         } else {
             accountSummaries
         }
     }
+    val scopedSummaries = remember(scopedAccountSummaries, selectedAccountFilterId) {
+        if (selectedAccountFilterId != null) {
+            scopedAccountSummaries.filter { it.accountId == selectedAccountFilterId }
+        } else {
+            scopedAccountSummaries
+        }
+    }
     val allTotalCount = remember(accountSummaries) { accountSummaries.sumOf { it.totalCount } }
     val scopedTotalCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
-    val scopedMinTimestamp = remember(scopedSummaries) {
-        scopedSummaries.mapNotNull { it.minTimestamp }.minOrNull()
+    val scopedMinTimestamp = remember(accountBoundsSummaries) {
+        accountBoundsSummaries.mapNotNull { it.minTimestamp }.minOrNull()
     }
-    val scopedMaxTimestamp = remember(scopedSummaries) {
-        scopedSummaries.mapNotNull { it.maxTimestamp }.maxOrNull()
+    val scopedMaxTimestamp = remember(accountBoundsSummaries) {
+        accountBoundsSummaries.mapNotNull { it.maxTimestamp }.maxOrNull()
     }
     var showDateRangePicker by remember { mutableStateOf(false) }
     val isDateFiltered = dateRangeStartMillis != null || dateRangeEndMillis != null
@@ -162,6 +170,8 @@ fun StatementPreviewCommitStep(
         var dup = 0
         var readyIn = 0.0
         var readyOut = 0.0
+        var uncatIn = 0.0
+        var uncatOut = 0.0
         for (s in scopedSummaries) {
             selectedForMove += s.selectedForMoveCount
             ready += s.readyCount
@@ -169,6 +179,8 @@ fun StatementPreviewCommitStep(
             dup += s.duplicateCount
             readyIn += s.readyInflow
             readyOut += s.readyOutflow
+            uncatIn += s.uncatInflow
+            uncatOut += s.uncatOutflow
         }
         ScopedSandboxStats(
             selectedForMoveCount = selectedForMove,
@@ -176,7 +188,9 @@ fun StatementPreviewCommitStep(
             uncatCount = uncat,
             dupCount = dup,
             readyInflow = readyIn,
-            readyOutflow = readyOut
+            readyOutflow = readyOut,
+            uncatInflow = uncatIn,
+            uncatOutflow = uncatOut
         )
     }
     val scopedSelectedForMoveCount = scopedStats.selectedForMoveCount
@@ -185,6 +199,8 @@ fun StatementPreviewCommitStep(
     val scopedDupCount = scopedStats.dupCount
     val scopedReadyInflow = scopedStats.readyInflow
     val scopedReadyOutflow = scopedStats.readyOutflow
+    val scopedUncatInflow = scopedStats.uncatInflow
+    val scopedUncatOutflow = scopedStats.uncatOutflow
 
     val visibleStagedIds = remember(pagedRows) { pagedRows.map { it.id } }
 
@@ -792,13 +808,39 @@ fun StatementPreviewCommitStep(
 
         item(key = "sandbox_footer") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (activeTab == SandboxTab.UNCATEGORIZED && scopedSelectedForMoveCount > 0) {
+                if (activeTab == SandboxTab.UNCATEGORIZED && scopedUncatCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "In: ${privacyFormatter.formatExact(scopedUncatInflow)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = finColors.income
+                            )
+                            Text(
+                                text = "Out: ${privacyFormatter.formatExact(scopedUncatOutflow)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = finColors.expense
+                            )
+                        }
+                    }
                     OutlinedButton(
                         onClick = onCommitRemainingUncatClick,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Move Queued for Import ($scopedSelectedForMoveCount)",
+                            text = "Move Uncategorized ($scopedUncatCount)",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -909,7 +951,9 @@ private data class ScopedSandboxStats(
     val uncatCount: Int,
     val dupCount: Int,
     val readyInflow: Double,
-    val readyOutflow: Double
+    val readyOutflow: Double,
+    val uncatInflow: Double,
+    val uncatOutflow: Double
 )
 
 @Composable

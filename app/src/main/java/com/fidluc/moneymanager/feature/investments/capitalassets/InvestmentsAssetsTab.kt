@@ -159,7 +159,22 @@ fun InvestmentsAssetsTab(
                 contentType = { "disposed_asset_card" }
             ) { disposed ->
                 val statusLabel = when (disposed.status) {
-                    AssetStatus.DEPRECIATED -> "Fully Depreciated"
+                    AssetStatus.DEPRECIATED -> {
+                        val isExplicitDisposal =
+                            disposed.notes.contains("scrap", ignoreCase = true) ||
+                                    disposed.notes.contains("donat", ignoreCase = true) ||
+                                    disposed.notes.contains("dispos", ignoreCase = true)
+                        val elapsedMonths =
+                            ((System.currentTimeMillis() - disposed.purchaseDate) / (30.4375 * 86_400_000.0))
+                        if (!isExplicitDisposal &&
+                            disposed.usefulLifeMonths > 0 &&
+                            elapsedMonths >= disposed.usefulLifeMonths
+                        ) {
+                            "Fully Depreciated"
+                        } else {
+                            "Scrapped / Donated"
+                        }
+                    }
                     else -> disposed.status.name
                 }
                 Surface(

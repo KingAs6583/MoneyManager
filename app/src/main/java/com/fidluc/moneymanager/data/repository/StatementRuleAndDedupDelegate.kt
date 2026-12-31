@@ -82,6 +82,8 @@ internal class StatementRuleAndDedupDelegate(
         }
         if (pending.isEmpty()) return@withContext 0
 
+        val allPendingForTransferCheck = database.stagedImportDao().getAllPending()
+        val twoDaysMs = 2L * 86_400_000L
         val now = System.currentTimeMillis()
         var duplicateCount = 0
         val byAccount = pending.groupBy { it.targetAccountId }
@@ -97,7 +99,8 @@ internal class StatementRuleAndDedupDelegate(
                     isDebit = c.isDebit,
                     description = c.description,
                     fingerprint = c.fingerprint,
-                    referenceNo = c.referenceNo
+                    referenceNo = c.referenceNo,
+                    isTransferLeg = c.isTransferLeg
                 )
             }
             val peerSandbox = database.stagedImportDao().getPendingByAccount(accId)
@@ -137,7 +140,7 @@ internal class StatementRuleAndDedupDelegate(
                     )
                     // Keep the lowest-ID row of an identical or fuzzy-matched sandbox group active
                     // so all copies aren't dropped, using the matched peer's staged row ID directly.
-                    val effectiveStatus =
+                    var effectiveStatus =
                         if (match.status == StagedDuplicateStatus.EXACT_DUPLICATE &&
                             match.matchedJournalId == null
                         ) {
@@ -160,15 +163,59 @@ internal class StatementRuleAndDedupDelegate(
                         } else {
                             match.status
                         }
+                    var effectiveMatchedJournalId =
+                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedJournalId
+                    var effectiveMatchedDescription =
+                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedDescription
+
+                    // Cross-account transfer check (±2 days for NEFT/IMPS settlement lag):
+                    // never auto-drop; flag as POSSIBLE_DUPLICATE for user review.
+                    if (effectiveStatus == StagedDuplicateStatus.NONE && amount > 0.0) {
+                        val ledgerTransferHit = ledgerCandidates.firstOrNull { cand ->
+                            cand.journalId != null &&
+                                    cand.isTransferLeg &&
+                                    cand.isDebit == isDebit &&
+                                    kotlin.math.abs(cand.amount - amount) < 0.01 &&
+                                    kotlin.math.abs(cand.timestamp - row.timestamp) <= twoDaysMs
+                        }
+                        val sandboxTransferHit = if (ledgerTransferHit == null) {
+                            allPendingForTransferCheck.firstOrNull { peer ->
+                                if (peer.targetAccountId == accId) return@firstOrNull false
+                                val linksAccounts = peer.suggestedCategoryId == accId ||
+                                        row.suggestedCategoryId == peer.targetAccountId
+                                if (!linksAccounts) return@firstOrNull false
+                                val peerIsDebit = peer.debitAmount > 0.0 || peer.creditAmount == 0.0
+                                val peerAmount =
+                                    if (peerIsDebit) peer.debitAmount else peer.creditAmount
+                                peerIsDebit != isDebit &&
+                                        kotlin.math.abs(peerAmount - amount) < 0.01 &&
+                                        kotlin.math.abs(peer.timestamp - row.timestamp) <= twoDaysMs
+                            }
+                        } else {
+                            null
+                        }
+                        when {
+                            ledgerTransferHit != null -> {
+                                effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
+                                effectiveMatchedJournalId = ledgerTransferHit.journalId
+                                effectiveMatchedDescription =
+                                    "Possible transfer match in ledger: ${ledgerTransferHit.description}"
+                            }
+
+                            sandboxTransferHit != null -> {
+                                effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
+                                effectiveMatchedJournalId = null
+                                effectiveMatchedDescription =
+                                    "Possible transfer match in another account's Sandbox: ${sandboxTransferHit.description}"
+                            }
+                        }
+                    }
+
                     val shouldSelect =
                         effectiveStatus != StagedDuplicateStatus.EXACT_DUPLICATE && row.isSelectedForMove
                     if (effectiveStatus != StagedDuplicateStatus.NONE) {
                         duplicateCount++
                     }
-                    val effectiveMatchedJournalId =
-                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedJournalId
-                    val effectiveMatchedDescription =
-                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedDescription
                     if (effectiveStatus != row.duplicateStatus ||
                         effectiveMatchedJournalId != row.matchedJournalId ||
                         effectiveMatchedDescription != row.matchedDescription

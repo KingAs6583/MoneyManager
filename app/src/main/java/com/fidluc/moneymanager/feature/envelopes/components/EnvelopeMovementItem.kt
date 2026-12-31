@@ -55,12 +55,15 @@ internal fun isSpilloverMovement(
     notes: String
 ): Boolean {
     val trimmedNotes = notes.trim()
-    val isIncomeRuleOrLegacyManual =
-        movementSource == EnvelopeTransactionEntity.SOURCE_INCOME_RULE ||
-                (movementSource == EnvelopeTransactionEntity.SOURCE_MANUAL &&
-                        journalEntryId != null)
-    return isIncomeRuleOrLegacyManual &&
-            trimmedNotes.startsWith("Auto-allocation (Spillover):", ignoreCase = true)
+    val hasSpilloverPrefix =
+        trimmedNotes.startsWith("Auto-allocation (Spillover):", ignoreCase = true)
+    if (movementSource == EnvelopeTransactionEntity.SOURCE_INCOME_RULE) {
+        return hasSpilloverPrefix ||
+                trimmedNotes.endsWith("(Spillover)", ignoreCase = true)
+    }
+    return movementSource == EnvelopeTransactionEntity.SOURCE_MANUAL &&
+            journalEntryId != null &&
+            hasSpilloverPrefix
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)

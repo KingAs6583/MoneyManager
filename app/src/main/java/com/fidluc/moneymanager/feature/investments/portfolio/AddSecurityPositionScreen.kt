@@ -249,8 +249,63 @@ fun AddSecurityPositionScreen(
     }
 
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
-    val isFormDirty =
-        !isEditMode && (symbol != initialSymbol || name != initialCompanyName || quantityText.isNotBlank() || (buyPriceText.isNotBlank() && resolvedInitialPrice.isEmpty()))
+    val initialSecuritySnapshot = remember(
+        editingPosition?.id,
+        resolvedInitialPrice,
+        initialSymbol,
+        initialCompanyName,
+        initialAssetType
+    ) {
+        val computedTenure = editingPosition?.let { pos ->
+            val mat = pos.maturityDate
+            if (mat != null && mat > pos.startDate) {
+                val startCal = Calendar.getInstance().apply { timeInMillis = pos.startDate }
+                val matCal = Calendar.getInstance().apply { timeInMillis = mat }
+                val months = (matCal.get(Calendar.YEAR) - startCal.get(Calendar.YEAR)) * 12 +
+                        (matCal.get(Calendar.MONTH) - startCal.get(Calendar.MONTH))
+                months.takeIf { it > 0 }?.toString()
+            } else null
+        } ?: "12"
+        val initQty = editingPosition?.quantity?.takeIf { it > 0.0 }?.let {
+            if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+        } ?: ""
+        val initCurPrice =
+            editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
+        val initRate = editingPosition?.interestRate?.takeIf { it > 0.0 }?.toString() ?: ""
+        val initFaceValue = if (editingPosition != null) {
+            if (editingPosition.faceValue == 0.0) "0" else editingPosition.faceValue.toString()
+        } else {
+            "1000"
+        }
+        val initAssetType =
+            (editingPosition?.assetType ?: initialAssetType).ifBlank { "EQUITY" }.uppercase()
+        SecurityPositionFormSnapshot(
+            symbol = editingPosition?.symbol ?: initialSymbol,
+            name = editingPosition?.name ?: initialCompanyName,
+            assetType = initAssetType,
+            quantityText = initQty,
+            buyPriceText = resolvedInitialPrice,
+            currentPriceText = initCurPrice,
+            interestRateText = initRate,
+            tenureMonthsText = computedTenure,
+            faceValueText = initFaceValue,
+            payoutBankAccountId = editingPosition?.payoutBankAccountId,
+            brokerageFeeText = "",
+            taxesText = ""
+        )
+    }
+    val isFormDirty = symbol != initialSecuritySnapshot.symbol ||
+            name != initialSecuritySnapshot.name ||
+            selectedAssetType != initialSecuritySnapshot.assetType ||
+            quantityText != initialSecuritySnapshot.quantityText ||
+            buyPriceText != initialSecuritySnapshot.buyPriceText ||
+            currentPriceText != initialSecuritySnapshot.currentPriceText ||
+            interestRateText != initialSecuritySnapshot.interestRateText ||
+            tenureMonthsText != initialSecuritySnapshot.tenureMonthsText ||
+            faceValueText != initialSecuritySnapshot.faceValueText ||
+            selectedPayoutBankAccountId != initialSecuritySnapshot.payoutBankAccountId ||
+            brokerageFeeText != initialSecuritySnapshot.brokerageFeeText ||
+            taxesText != initialSecuritySnapshot.taxesText
     val handleDismiss: () -> Unit = {
         if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
     }
@@ -607,3 +662,18 @@ fun AddSecurityPositionScreen(
         )
     }
 }
+
+private data class SecurityPositionFormSnapshot(
+    val symbol: String,
+    val name: String,
+    val assetType: String,
+    val quantityText: String,
+    val buyPriceText: String,
+    val currentPriceText: String,
+    val interestRateText: String,
+    val tenureMonthsText: String,
+    val faceValueText: String,
+    val payoutBankAccountId: Long?,
+    val brokerageFeeText: String,
+    val taxesText: String
+)

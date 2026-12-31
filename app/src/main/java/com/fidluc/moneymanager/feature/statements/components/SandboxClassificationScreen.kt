@@ -179,12 +179,8 @@ fun SandboxClassificationScreen(
         }
     }
 
-    val tabTitles = remember(advancedOptionsEnabled) {
-        if (advancedOptionsEnabled) {
-            listOf("Category", "Transfer / P2P", "Asset Service")
-        } else {
-            listOf("Category", "Transfer / P2P")
-        }
+    val tabTitles = remember {
+        listOf("Category", "Transfer / P2P", "Asset Service")
     }
 
     val submitSelection: (Long?, String, Long?, Boolean) -> Unit =

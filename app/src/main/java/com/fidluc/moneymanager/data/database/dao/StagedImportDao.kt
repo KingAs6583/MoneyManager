@@ -27,6 +27,8 @@ data class SandboxAccountSummaryTuple(
     val duplicateCount: Int,
     val readyInflow: Double,
     val readyOutflow: Double,
+    val uncatInflow: Double = 0.0,
+    val uncatOutflow: Double = 0.0,
     val minTimestamp: Long? = null,
     val maxTimestamp: Long? = null
 )
@@ -386,6 +388,18 @@ interface StagedImportDao {
 
     @Query(
         """
+        DELETE FROM staged_transactions
+        WHERE status IN ('PENDING', 'UNCATEGORIZED')
+          AND (suggested_category_id IS NULL OR suggested_category_id <= 0)
+          AND capitalize_asset_name IS NULL
+          AND (:batchId IS NULL OR batch_id = :batchId)
+          AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
+        """
+    )
+    suspend fun deletePendingUncategorized(batchId: Long?, accountIdFilter: Long?): Int
+
+    @Query(
+        """
         SELECT * FROM staged_transactions
         WHERE status IN ('PENDING', 'UNCATEGORIZED')
           AND (:batchId IS NULL OR batch_id = :batchId)
@@ -408,17 +422,25 @@ interface StagedImportDao {
             SUM(CASE WHEN s.duplicate_status != 'NONE' THEN 1 ELSE 0 END) AS duplicateCount,
             SUM(CASE WHEN s.is_selected_for_move = 1 AND ((s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0) OR s.capitalize_asset_name IS NOT NULL) THEN s.credit_amount ELSE 0.0 END) AS readyInflow,
             SUM(CASE WHEN s.is_selected_for_move = 1 AND ((s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0) OR s.capitalize_asset_name IS NOT NULL) THEN s.debit_amount ELSE 0.0 END) AS readyOutflow,
+            SUM(CASE WHEN s.is_selected_for_move = 1 AND (s.suggested_category_id IS NULL OR s.suggested_category_id <= 0) AND s.capitalize_asset_name IS NULL THEN s.credit_amount ELSE 0.0 END) AS uncatInflow,
+            SUM(CASE WHEN s.is_selected_for_move = 1 AND (s.suggested_category_id IS NULL OR s.suggested_category_id <= 0) AND s.capitalize_asset_name IS NULL THEN s.debit_amount ELSE 0.0 END) AS uncatOutflow,
             MIN(s.timestamp) AS minTimestamp,
             MAX(s.timestamp) AS maxTimestamp
         FROM staged_transactions s
         LEFT JOIN accounts a ON s.target_account_id = a.id
         WHERE s.status IN ('PENDING', 'UNCATEGORIZED')
           AND (:batchId IS NULL OR s.batch_id = :batchId)
+          AND (:startTimestamp IS NULL OR s.timestamp >= :startTimestamp)
+          AND (:endTimestamp IS NULL OR s.timestamp <= :endTimestamp)
         GROUP BY s.target_account_id
         ORDER BY a.name ASC, s.target_account_id ASC
         """
     )
-    fun observeSandboxAccountSummaries(batchId: Long?): Flow<List<SandboxAccountSummaryTuple>>
+    fun observeSandboxAccountSummaries(
+        batchId: Long?,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
+    ): Flow<List<SandboxAccountSummaryTuple>>
 
     @Query(
         """

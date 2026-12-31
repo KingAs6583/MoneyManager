@@ -135,7 +135,14 @@ interface DebtLoanDao {
                         ELSE 0.0
                     END
                 ), 0.0
-            ) AS current_balance
+            ) AS current_balance,
+            MAX(
+                CASE
+                    WHEN j.id IS NOT NULL AND a.type IN ('ASSET', 'EXPENSE') AND l.entry_type = 'CREDIT' THEN j.timestamp
+                    WHEN j.id IS NOT NULL AND a.type NOT IN ('ASSET', 'EXPENSE') AND l.entry_type = 'DEBIT' THEN j.timestamp
+                    ELSE NULL
+                END
+            ) AS last_payment_timestamp
         FROM debt_loans d
         INNER JOIN accounts a ON d.account_id = a.id
         LEFT JOIN asset_holdings ast ON d.asset_id = ast.id

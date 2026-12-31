@@ -83,7 +83,8 @@ object ExcelWorkbookGenerator {
         val taxProfile: TaxProfileModel? = null,
         val taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig(),
         val cessOrSurtaxPct: Double? = null,
-        val applyCessToCapitalGains: Boolean = true
+        val applyCessToCapitalGains: Boolean = true,
+        val deductibleOperatingExpenses: Double? = null
     )
 
     /**
@@ -111,6 +112,14 @@ object ExcelWorkbookGenerator {
             useItemizedDeductions = useItemizedDeductions,
             taxpayerType = taxpayerType
         )
+        val tradingExpenseNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+            .map { it.lowercase(Locale.ROOT) }
+            .toSet()
+        val filteredDeductibleExpenses = round2(
+            spendingCats
+                .filterNot { it.categoryName.lowercase(Locale.ROOT) in tradingExpenseNames }
+                .sumOf { it.totalAmount }
+        )
         return TaxWorkbookExportContext(
             taxpayerType = taxpayerType,
             profileName = taxProfile.displayName,
@@ -122,7 +131,8 @@ object ExcelWorkbookGenerator {
             taxProfile = taxProfile,
             taxPolicyConfig = runResult.effectivePolicy,
             cessOrSurtaxPct = taxProfile.cessOrSurtaxPct,
-            applyCessToCapitalGains = taxProfile.applyCessToCapitalGains
+            applyCessToCapitalGains = taxProfile.applyCessToCapitalGains,
+            deductibleOperatingExpenses = filteredDeductibleExpenses
         )
     }
 
@@ -301,13 +311,14 @@ object ExcelWorkbookGenerator {
         )
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
-        val tradingExpenseNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
-            .map { it.lowercase(Locale.ROOT) }
-            .toSet()
+        val journalAwareExpenseRows = database.ledgerAnalyticsDao()
+            .observeCategorySpendingExcludingTradingIntentBetween(
+                startTime = startTime,
+                endTime = endTime,
+                excludedCategoryNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+            ).first()
         val businessOperatingExpenses = round2(
-            expenseRows
-                .filterNot { it.first.lowercase(Locale.ROOT) in tradingExpenseNames }
-                .sumOf { it.second }
+            journalAwareExpenseRows.sumOf { it.totalAmount }
         )
         val taxableOperatingIncome = round2(
             incomeRows
@@ -589,7 +600,13 @@ object ExcelWorkbookGenerator {
                         row {
                             cell("Deductible Operating Expenses")
                             cell("OPERATING_PNL")
-                            cell(businessOperatingExpenses, PredefinedStyle.EXPENSE)
+                            cell(
+                                round2(
+                                    taxContext?.deductibleOperatingExpenses
+                                        ?: businessOperatingExpenses
+                                ),
+                                PredefinedStyle.EXPENSE
+                            )
                         }
                         row {
                             cell("Net Operating Profit (PBT)", PredefinedStyle.BOLD)

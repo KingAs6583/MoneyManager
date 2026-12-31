@@ -161,6 +161,8 @@ fun CreateEnvelopeRuleScreen(
                 )
     } else {
         valueText.isNotBlank() ||
+                selectedRuleType != RuleType.PERCENTAGE ||
+                priorityText != "1" ||
                 (selectedCategory != null && selectedCategory?.id != viewModel.initialCategoryId) ||
                 (selectedTargetEnvelope != null && selectedTargetEnvelope?.id != viewModel.initialEnvelopeId) ||
                 selectedSpilloverEnvelope != null

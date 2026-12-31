@@ -377,4 +377,44 @@ class NumericInputGroupingTest {
         org.junit.Assert.assertFalse(NumericInputGrouping.isPendingDecimalComma("12,345"))
         org.junit.Assert.assertFalse(NumericInputGrouping.isPendingDecimalComma("12.5"))
     }
+
+    @Test
+    fun normalizeDecimalCommaForCalculator_preservesGroupingAndConvertsDecimalComma() {
+        assertEquals("12.5", NumericInputGrouping.normalizeDecimalCommaForCalculator("12,5"))
+        assertEquals("12.50", NumericInputGrouping.normalizeDecimalCommaForCalculator("12,50"))
+        assertEquals("12.", NumericInputGrouping.normalizeDecimalCommaForCalculator("12,"))
+        assertEquals("1234.50", NumericInputGrouping.normalizeDecimalCommaForCalculator("1.234,50"))
+        assertEquals("1,234", NumericInputGrouping.normalizeDecimalCommaForCalculator("1,234"))
+        assertEquals("12,345", NumericInputGrouping.normalizeDecimalCommaForCalculator("12,345"))
+        assertEquals("12.5", NumericInputGrouping.normalizeDecimalCommaForCalculator("12.5"))
+        assertEquals("", NumericInputGrouping.normalizeDecimalCommaForCalculator(""))
+    }
+
+    @Test
+    fun sanitizeLiveDecimalInput_preservesActiveDecimalCommaWhenAppending() {
+        assertEquals(
+            "12,5",
+            NumericInputGrouping.sanitizeLiveDecimalInput("12,", "12,5", maxDecimals = 2)
+        )
+        assertEquals(
+            "12,50",
+            NumericInputGrouping.sanitizeLiveDecimalInput("12,5", "12,50", maxDecimals = 2)
+        )
+        assertEquals(
+            "12,50",
+            NumericInputGrouping.sanitizeLiveDecimalInput("12,50", "12,500", maxDecimals = 2)
+        )
+        assertEquals(
+            "1234",
+            NumericInputGrouping.sanitizeLiveDecimalInput("", "1,234", maxDecimals = 2)
+        )
+        assertEquals(
+            "12345",
+            NumericInputGrouping.sanitizeLiveDecimalInput("", "12,345", maxDecimals = 2)
+        )
+        assertEquals(
+            "12,5",
+            NumericInputGrouping.sanitizeLiveDecimalInput("12,", "12,50", maxDecimals = 1)
+        )
+    }
 }

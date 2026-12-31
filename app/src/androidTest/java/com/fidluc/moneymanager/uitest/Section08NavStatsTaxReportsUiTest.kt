@@ -344,7 +344,7 @@ class Section08NavStatsTaxReportsUiTest {
 
         composeRule.onNodeWithText("Stats").performClick()
         composeRule.waitForText("Stats")
-        scrollToTextInMainList("FINANCIAL HEALTH SCORECARD", ignoreCase = true)
+        scrollToTextInMainList("Savings Rate", ignoreCase = true)
         composeRule.onNodeWithText("Savings Rate", substring = true, ignoreCase = true)
             .assertIsDisplayed()
 
@@ -967,7 +967,7 @@ class Section08NavStatsTaxReportsUiTest {
             )
             assertEquals("India C11 formula", "SUM(C9:C10)", indiaCells["C11"]?.formula)
             assertEquals("India C12 formula", "C5+C8-C11", indiaCells["C12"]?.formula)
-            assertEquals("India C14 formula", "C2-C13-C5-C8", indiaCells["C14"]?.formula)
+            assertEquals("India C15 formula", "C14-C13-C5-C8", indiaCells["C15"]?.formula)
 
             // Verify Test B (Australia): C5=1020, C8=300 (= 1000 * 0.30, NO 2% Medicare), formulas intact
             val auCells = readXlsxSheetCells(fileAu, "Tax_and_Annual_PnL")
@@ -980,7 +980,7 @@ class Section08NavStatsTaxReportsUiTest {
             )
             assertEquals("AU C11 formula", "SUM(C9:C10)", auCells["C11"]?.formula)
             assertEquals("AU C12 formula", "C5+C8-C11", auCells["C12"]?.formula)
-            assertEquals("AU C14 formula", "C2-C13-C5-C8", auCells["C14"]?.formula)
+            assertEquals("AU C15 formula", "C14-C13-C5-C8", auCells["C15"]?.formula)
         } finally {
             fileIndia.delete()
             fileAu.delete()

@@ -171,7 +171,16 @@ fun CreateEnvelopeScreen(
             false
         }
     } else {
-        name.isNotBlank() || targetText.isNotBlank() || capText.isNotBlank() || floorText.isNotBlank() || initialBalanceText.isNotBlank()
+        name.isNotBlank() ||
+                targetText.isNotBlank() ||
+                capText.isNotBlank() ||
+                floorText.isNotBlank() ||
+                initialBalanceText.isNotBlank() ||
+                selectedEnvelopeType != EnvelopeType.SPENDING ||
+                selectedRolloverMode != RolloverMode.ACCUMULATE ||
+                isProtected ||
+                targetDateMillis != null ||
+                linkedAccountId != null
     }
     val handleDismiss: () -> Unit = {
         if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()

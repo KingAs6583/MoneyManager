@@ -105,6 +105,7 @@ fun CreateAccountScreen(
     var nameError by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var initialBalanceText by remember { mutableStateOf("") }
+    var initialOpeningBalanceText by remember { mutableStateOf("") }
     var creditLimitText by remember { mutableStateOf("") }
     var billingCycleDayText by remember { mutableStateOf("15") }
     var paymentDueDayText by remember { mutableStateOf("5") }
@@ -160,9 +161,13 @@ fun CreateAccountScreen(
                     .toString() else "100"
 
             val existingOpeningBal = viewModel.getOpeningBalanceAmount(accountId)
-            if (existingOpeningBal != null && existingOpeningBal > 0.0) {
-                initialBalanceText = FinancialMathUtils.formatEditableAmount(existingOpeningBal)
+            val resolvedOpeningText = if (existingOpeningBal != null && existingOpeningBal > 0.0) {
+                FinancialMathUtils.formatEditableAmount(existingOpeningBal)
+            } else {
+                ""
             }
+            initialBalanceText = resolvedOpeningText
+            initialOpeningBalanceText = resolvedOpeningText
             prefilledAccountId = accountId
         }
     }
@@ -190,6 +195,7 @@ fun CreateAccountScreen(
                     .toString() else "100"
             name != orig.name ||
                     notes != orig.notes ||
+                    initialBalanceText != initialOpeningBalanceText ||
                     includeInNetWorth != orig.includeInNetWorth ||
                     creditLimitText != origCreditLimitText ||
                     billingCycleDayText != orig.billingCycleDay.toString() ||
@@ -200,7 +206,15 @@ fun CreateAccountScreen(
             false
         }
     } else {
-        name.isNotBlank() || initialBalanceText.isNotBlank() || creditLimitText.isNotBlank() || notes.isNotBlank()
+        val exposesCardDays = selectedTypeOption.subType == AccountSubType.CREDIT_CARD
+        name.isNotBlank() ||
+                initialBalanceText.isNotBlank() ||
+                creditLimitText.isNotBlank() ||
+                notes.isNotBlank() ||
+                selectedTypeOption.subType != STANDARD_ACCOUNT_TYPE_OPTIONS.first().subType ||
+                !includeInNetWorth ||
+                stealthPercentageText != "100" ||
+                (exposesCardDays && (billingCycleDayText != "15" || paymentDueDayText != "5"))
     }
     val handleDismiss: () -> Unit = {
         if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()

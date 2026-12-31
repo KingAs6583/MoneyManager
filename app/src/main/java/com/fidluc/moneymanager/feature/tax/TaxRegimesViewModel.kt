@@ -380,8 +380,14 @@ class TaxRegimesViewModel(
         expenseMultiplier: Double
     ): List<CategorySpendingTuple> =
         if (taxpayerType == TaxpayerType.BUSINESS && expenseMultiplier != 1.0) {
+            val tradingExpenseNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+                .mapTo(HashSet()) { it.lowercase(java.util.Locale.ROOT) }
             spendingCats.map {
-                it.copy(totalAmount = FinancialMathUtils.roundFiat(it.totalAmount * expenseMultiplier))
+                if (it.categoryName.lowercase(java.util.Locale.ROOT) in tradingExpenseNames) {
+                    it
+                } else {
+                    it.copy(totalAmount = FinancialMathUtils.roundFiat(it.totalAmount * expenseMultiplier))
+                }
             }
         } else {
             spendingCats

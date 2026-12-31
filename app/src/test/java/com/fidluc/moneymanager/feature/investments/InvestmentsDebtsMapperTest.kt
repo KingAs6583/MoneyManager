@@ -20,7 +20,8 @@ class InvestmentsDebtsMapperTest {
         status: DebtStatus = DebtStatus.ACTIVE,
         debtType: DebtType = DebtType.BORROWED_FROM_OTHER,
         paymentDueDay: Int? = null,
-        emiAmount: Double? = null
+        emiAmount: Double? = null,
+        lastPaymentTimestamp: Long? = null
     ) = DebtLoanSummaryTuple(
         id = id,
         accountId = id + 100L,
@@ -34,7 +35,8 @@ class InvestmentsDebtsMapperTest {
         notes = "",
         currentBalance = currentBalance,
         paymentDueDay = paymentDueDay,
-        emiAmount = emiAmount
+        emiAmount = emiAmount,
+        lastPaymentTimestamp = lastPaymentTimestamp
     )
 
     @Test
@@ -146,7 +148,8 @@ class InvestmentsDebtsMapperTest {
         val urgentFallback = state.urgentObligations.first { it.id == "loan_11" }
         assertEquals(UrgentObligationType.FORMAL_LOAN, urgentFallback.type)
         assertEquals("Due in 3d", urgentFallback.badgeText)
-        assertEquals(42_000.0, urgentFallback.amount, 0.001)
+        assertEquals("Loan EMI • Amount not set", urgentFallback.subtitle)
+        assertEquals(0.0, urgentFallback.amount, 0.001)
     }
 
     @Test
@@ -196,5 +199,39 @@ class InvestmentsDebtsMapperTest {
         )
 
         assertTrue(state.urgentObligations.none { it.type == UrgentObligationType.FORMAL_LOAN })
+    }
+
+    @Test
+    fun buildDebtsTabUiState_formalLoanAlreadyPaidThisMonth_omittedFromUrgent() {
+        val todayDay = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+        val paidThisMonthTs = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 10)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val paidLoan = sampleDebt(
+            id = 30L,
+            name = "HDFC Home Loan",
+            dueDate = null,
+            currentBalance = 1_500_000.0,
+            status = DebtStatus.ACTIVE,
+            debtType = DebtType.FORMAL_LOAN,
+            paymentDueDay = todayDay,
+            emiAmount = 25_000.0,
+            lastPaymentTimestamp = paidThisMonthTs
+        )
+
+        val state = InvestmentsMappers.buildDebtsTabUiState(
+            cards = emptyList(),
+            liabilities = emptyList(),
+            debtSummaries = listOf(paidLoan),
+            query = "",
+            totalAssets = 0.0
+        )
+
+        assertTrue(state.urgentObligations.none { it.id == "loan_30" })
     }
 }

@@ -22,6 +22,7 @@ import com.fidluc.moneymanager.feature.onboarding.OnboardingScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,6 +62,10 @@ fun NavGraphBuilder.onboardingNavGraph(
                 isRestoring = true
                 restoreErrorMessage = null
                 scope.launch {
+                    val prevUri = app.appSettingsDataStore.userWorkspaceTreeUriFlow.first()
+                    val prevDisplay = app.appSettingsDataStore.userWorkspaceDisplayPathFlow.first()
+                    val newDisplayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
+                    var wroteNewFolder = false
                     try {
                         val result = try {
                             withContext(Dispatchers.IO) {
@@ -69,6 +74,12 @@ fun NavGraphBuilder.onboardingNavGraph(
                                         isSuccess = false,
                                         message = "Unable to open the selected backup file."
                                     )
+                                // Persist workspace folder before restore can trigger process restart.
+                                app.appSettingsDataStore.setUserWorkspaceFolder(
+                                    treeUri.toString(),
+                                    newDisplayPath
+                                )
+                                wroteNewFolder = true
                                 stream.use { input ->
                                     app.dataPortabilityRepository.restoreDatabaseFromStream(
                                         app,
@@ -77,24 +88,34 @@ fun NavGraphBuilder.onboardingNavGraph(
                                     )
                                 }.also { restoreResult ->
                                     if (restoreResult.isSuccess) {
-                                        val displayPath =
-                                            UserWorkspaceFolders.extractDisplayPath(treeUri)
-                                        app.appSettingsDataStore.setUserWorkspaceFolder(
-                                            treeUri.toString(),
-                                            displayPath
-                                        )
                                         runCatching {
                                             UserWorkspaceFolders.ensureWorkspaceSubfolders(
                                                 app,
                                                 treeUri
                                             )
                                         }
+                                    } else {
+                                        app.appSettingsDataStore.setUserWorkspaceFolder(
+                                            prevUri,
+                                            prevDisplay
+                                        )
+                                        wroteNewFolder = false
                                     }
                                 }
                             }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            if (wroteNewFolder) {
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        app.appSettingsDataStore.setUserWorkspaceFolder(
+                                            prevUri,
+                                            prevDisplay
+                                        )
+                                    }
+                                }
+                            }
                             AppLogger.e("OnboardingNavGraph", "Local backup restore failed", e)
                             DatabaseRestoreResult(
                                 isSuccess = false,
@@ -113,6 +134,16 @@ fun NavGraphBuilder.onboardingNavGraph(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        if (wroteNewFolder) {
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    app.appSettingsDataStore.setUserWorkspaceFolder(
+                                        prevUri,
+                                        prevDisplay
+                                    )
+                                }
+                            }
+                        }
                         AppLogger.e("OnboardingNavGraph", "Unexpected restore error", e)
                         isRestoring = false
                         restoreErrorMessage = e.message

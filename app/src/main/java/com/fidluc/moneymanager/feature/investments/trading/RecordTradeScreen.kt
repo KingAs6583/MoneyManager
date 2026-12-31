@@ -299,10 +299,62 @@ fun RecordTradeScreen(
     val finalDpCharges = parsedCharges.dpCharges
     val finalTotalCharges = parsedCharges.total
 
+    var initialTradeBaseline by remember(editingTrade?.id, initialSymbol, initialPrice) {
+        mutableStateOf<TradeFormBaseline?>(null)
+    }
+    LaunchedEffect(
+        editingTrade?.id,
+        hasInitializedFromHoldings,
+        prefilledEditChargeSignature
+    ) {
+        if (initialTradeBaseline != null) return@LaunchedEffect
+        val ready = if (editingTrade != null) {
+            prefilledEditChargeSignature != null
+        } else {
+            hasInitializedFromHoldings
+        }
+        if (ready) {
+            initialTradeBaseline = TradeFormBaseline(
+                mode = mode,
+                symbol = symbol,
+                companyName = companyName,
+                quantityText = quantityText,
+                priceText = priceText,
+                exitPriceText = exitPriceText,
+                notes = notes,
+                brokerId = selectedBrokerId,
+                entryTs = entryTimestamp,
+                exitTs = exitTimestamp,
+                brokerage = customBrokerageText,
+                stt = customSttText,
+                stampDuty = customStampDutyText,
+                exchange = customExchangeText,
+                gst = customGstText,
+                dpCharges = customDpChargesText
+            )
+        }
+    }
+
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
-    val isFormDirty =
-        (editingTrade == null) && (qty > 0.0 || (entryPrice > 0.0 && initialPrice == null) || symbol != (prefillHolding?.symbol
-            ?: initialSymbol))
+    val baseline = initialTradeBaseline
+    val isFormDirty = baseline != null && (
+            mode != baseline.mode ||
+                    symbol != baseline.symbol ||
+                    companyName != baseline.companyName ||
+                    quantityText != baseline.quantityText ||
+                    priceText != baseline.priceText ||
+                    exitPriceText != baseline.exitPriceText ||
+                    notes != baseline.notes ||
+                    selectedBrokerId != baseline.brokerId ||
+                    entryTimestamp != baseline.entryTs ||
+                    exitTimestamp != baseline.exitTs ||
+                    customBrokerageText != baseline.brokerage ||
+                    customSttText != baseline.stt ||
+                    customStampDutyText != baseline.stampDuty ||
+                    customExchangeText != baseline.exchange ||
+                    customGstText != baseline.gst ||
+                    customDpChargesText != baseline.dpCharges
+            )
     val handleDismiss: () -> Unit = {
         if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
     }
@@ -857,3 +909,22 @@ fun RecordTradeScreen(
         )
     }
 }
+
+private data class TradeFormBaseline(
+    val mode: TradeEntryMode,
+    val symbol: String,
+    val companyName: String,
+    val quantityText: String,
+    val priceText: String,
+    val exitPriceText: String,
+    val notes: String,
+    val brokerId: Long?,
+    val entryTs: Long,
+    val exitTs: Long,
+    val brokerage: String,
+    val stt: String,
+    val stampDuty: String,
+    val exchange: String,
+    val gst: String,
+    val dpCharges: String
+)
