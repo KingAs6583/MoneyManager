@@ -319,8 +319,11 @@ fun CreateAccountScreen(
                 MoneyManagerTextField(
                     value = creditLimitText,
                     onValueChange = {
-                        creditLimitText =
+                        creditLimitText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                            it
+                        } else {
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        }
                     },
                     label = "Credit Card Limit (${formatter.currencySymbol})",
                     placeholder = "100,000.00",

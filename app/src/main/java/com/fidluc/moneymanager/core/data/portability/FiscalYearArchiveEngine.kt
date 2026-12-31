@@ -203,11 +203,9 @@ object FiscalYearArchiveEngine {
                                 if (walFile.exists() && walFile.length() > 0L) {
                                     throw RetryWalSnapshotException()
                                 }
-                                if (pruneAfterExport &&
-                                    snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0
-                                ) {
+                                if (snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
                                     throw IllegalStateException(
-                                        "Fiscal Year $fiscalYearLabel has already been closed and archived."
+                                        "Fiscal Year $fiscalYearLabel has already been closed and pruned."
                                     )
                                 }
                                 val allAccounts = accountDao.getAllAccounts()
@@ -410,6 +408,11 @@ object FiscalYearArchiveEngine {
                     onPruneCommitted?.invoke()
                 } else {
                     database.withTransaction {
+                        if (snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
+                            throw IllegalStateException(
+                                "Fiscal Year $fiscalYearLabel has already been closed and pruned. No snapshots were overwritten."
+                            )
+                        }
                         val currentStamp = readFyStateStamp(database, fyEndMillis)
                         if (currentStamp != captured.stateStamp) {
                             throw IllegalStateException(

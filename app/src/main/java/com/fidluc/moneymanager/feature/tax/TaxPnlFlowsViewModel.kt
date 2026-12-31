@@ -72,6 +72,13 @@ class TaxPnlFlowsViewModel(
         )
     }
 
+    private val activeFyTaxSpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeCategorySpendingExcludingTradingIntentBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
+    }
+
     private val activeFyTradesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
         investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime)
     }
@@ -94,7 +101,7 @@ class TaxPnlFlowsViewModel(
         activeFyTradesFlow,
         activeFyPrepaidTaxFlow,
         activeFyIncomeCategoriesFlow,
-        activeFySpendingCategoriesFlow,
+        activeFyTaxSpendingCategoriesFlow,
         taxTemplateRepository.activeProfileFlow
     ) { trades, prepaid, incomeCats, spendingCats, profile ->
         TaxPnlProvisionInputs(trades, prepaid, incomeCats, spendingCats, profile)

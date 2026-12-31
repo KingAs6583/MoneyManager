@@ -111,12 +111,16 @@ fun CurrencyAmountField(
         value = value,
         onValueChange = {
             if (!readOnly) {
-                onValueChange(
+                val nextValue =
+                    if (maxDecimals > 0 && NumericInputGrouping.isPendingDecimalComma(it)) {
+                        it
+                    } else {
                     NumericInputGrouping.sanitizeDecimalInput(
                         it,
                         maxDecimals = maxDecimals
                     )
-                )
+                    }
+                onValueChange(nextValue)
             }
         },
         label = label,

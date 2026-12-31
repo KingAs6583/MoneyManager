@@ -57,6 +57,82 @@ object NumericInputGrouping {
         return true
     }
 
+    private fun isAllowedCurrencyAffixChar(c: Char): Boolean =
+        c.isWhitespace() || c.category == CharCategory.CURRENCY_SYMBOL
+
+    /**
+     * Skips leading whitespace, currency symbols, and at most one sign (`+`/`-`).
+     * Returns the index of the first ASCII digit, or `-1` if an unexpected character appears.
+     */
+    private fun findNumericStart(input: String, endExclusive: Int): Int {
+        var i = 0
+        var seenSign = false
+        while (i < endExclusive) {
+            val c = input[i]
+            when {
+                c in '0'..'9' -> return i
+                c == '-' || c == '+' -> {
+                    if (seenSign) return -1
+                    seenSign = true
+                    i++
+                }
+
+                isAllowedCurrencyAffixChar(c) -> i++
+                else -> return -1
+            }
+        }
+        return -1
+    }
+
+    /**
+     * Returns the exclusive end index of the contiguous ASCII digit span starting at [start],
+     * or `-1` if any disallowed trailing character appears (only whitespace, currency symbols,
+     * and ISO currency code letters like `EUR`/`USD` are allowed after digits).
+     */
+    private fun findFractionEnd(input: String, start: Int): Int {
+        var i = start
+        val len = input.length
+        while (i < len && input[i] in '0'..'9') {
+            i++
+        }
+        val fracEnd = i
+        while (i < len) {
+            val c = input[i]
+            if (!isAllowedCurrencyAffixChar(c) && c !in 'A'..'Z' && c !in 'a'..'z') return -1
+            i++
+        }
+        return fracEnd
+    }
+
+    /**
+     * Returns true when [input] is an in-progress European decimal comma entry
+     * (optional sign + 1+ ASCII digits + single `,` + 0..2 ASCII digits), e.g. `"12,"` or `"12,5"`.
+     * Zero regex allocations (safe on every keystroke).
+     */
+    fun isPendingDecimalComma(input: String): Boolean {
+        if (input.isEmpty()) return false
+        var i = 0
+        if (input[0] == '-' || input[0] == '+') {
+            i = 1
+            if (i >= input.length) return false
+        }
+        var intDigits = 0
+        while (i < input.length && input[i] in '0'..'9') {
+            intDigits++
+            i++
+        }
+        if (intDigits == 0 || i >= input.length || input[i] != ',') return false
+        i++ // skip ','
+        var fracDigits = 0
+        while (i < input.length) {
+            if (input[i] !in '0'..'9') return false
+            fracDigits++
+            if (fracDigits > 2) return false
+            i++
+        }
+        return true
+    }
+
     /**
      * Returns the index of the active European decimal comma in [input], or `-1` when
      * input should be treated as US/Indian format (dot decimal, comma grouping).
@@ -90,15 +166,16 @@ object NumericInputGrouping {
         if (lastDotIdx >= 0) {
             if (lastCommaIdx <= lastDotIdx) return -1
             if (commaCount != 1) return -1
-            // Validate European dot-grouping (e.g. "1.234,50" or "12.345.678,9") before stripping dots.
-            val intStart = if (input[0] == '-' || input[0] == '+') 1 else 0
-            if (!isEuropeanDotGrouped(input, intStart, lastCommaIdx)) return -1
+            // Validate European dot-grouping (e.g. "€1.234,50", "-€1.234,50", "1.234,50 EUR") before stripping dots.
+            val intStart = findNumericStart(input, lastCommaIdx)
+            if (intStart < 0 || !isEuropeanDotGrouped(input, intStart, lastCommaIdx)) return -1
+            val fracEnd = findFractionEnd(input, lastCommaIdx + 1)
+            if (fracEnd < 0) return -1
+            val fracDigits = fracEnd - (lastCommaIdx + 1)
             if (allowIncomplete) {
-                return if (hasOnlyDigitsOrWhitespaceAfter(input, lastCommaIdx)) lastCommaIdx else -1
+                return lastCommaIdx
             }
-            return if (trailingDigitsAfterComma in 1..maxDecimals &&
-                lastCommaIdx + trailingDigitsAfterComma + 1 == len
-            ) {
+            return if (fracDigits in 1..maxDecimals && fracDigits == trailingDigitsAfterComma) {
                 lastCommaIdx
             } else {
                 -1

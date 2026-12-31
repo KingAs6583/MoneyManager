@@ -297,6 +297,11 @@ internal object BackupSqliteValidator {
                             sqlite.execSQL(
                                 "ALTER TABLE `account_fiscal_snapshots` ADD COLUMN `is_pruned` INTEGER NOT NULL DEFAULT 0"
                             )
+                            // Conservatively mark legacy closed snapshots as pruned so restored backups
+                            // cannot be pruned a second time.
+                            sqlite.execSQL(
+                                "UPDATE `account_fiscal_snapshots` SET `is_pruned` = 1 WHERE `is_closed` = 1"
+                            )
                         }
                         if (referenceDb != null) {
                             val (postOk, postReason) = verifySchemaParityAgainstReference(

@@ -182,4 +182,16 @@ class FinancialMathUtilsTest {
             Locale.setDefault(Locale.Category.FORMAT, original)
         }
     }
+
+    @Test
+    fun formatEditableRate_preservesSmallCryptoPrecisionAt8Decimals() {
+        assertEquals("0.00005", FinancialMathUtils.formatEditableRate(0.00005, 8))
+    }
+
+    @Test
+    fun parseDecimalInput_europeanCurrencyAffixes_parsesCorrectly() {
+        assertEquals(1234.5, FinancialMathUtils.parseDecimalInput("€1.234,50")!!, 0.0001)
+        assertEquals(-1234.5, FinancialMathUtils.parseDecimalInput("-€1.234,50")!!, 0.0001)
+        assertEquals(1234.5, FinancialMathUtils.parseDecimalInput("1.234,50 EUR")!!, 0.0001)
+    }
 }

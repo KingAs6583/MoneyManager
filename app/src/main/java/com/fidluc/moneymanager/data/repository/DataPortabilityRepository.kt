@@ -291,7 +291,11 @@ class DataPortabilityRepository(
         }
         val analyticsDao = database.ledgerAnalyticsDao()
         val incomeCats = analyticsDao.observeCategoryIncomeBetween(startTime, endTime).first()
-        val spendingCats = analyticsDao.observeCategorySpendingBetween(startTime, endTime).first()
+        val spendingCats = analyticsDao.observeCategorySpendingExcludingTradingIntentBetween(
+            startTime = startTime,
+            endTime = endTime,
+            excludedCategoryNames = com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+        ).first()
         val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaid = analyticsDao.observePrepaidTaxTotalsBetween(startTime, endTime).first()
         val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(

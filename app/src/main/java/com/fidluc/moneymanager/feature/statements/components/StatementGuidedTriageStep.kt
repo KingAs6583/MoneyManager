@@ -626,6 +626,12 @@ private fun EmiLoansTriageCard(
                             onCheckedChange = { splitLoanPrincipal = it }
                         )
                     }
+                } else if (chosenLoanInfo != null) {
+                    Text(
+                        text = "0% interest configured — EMI will post as 100% principal. Update the loan terms if it carries interest.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

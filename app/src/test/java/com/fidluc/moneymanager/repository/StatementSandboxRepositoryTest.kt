@@ -522,4 +522,63 @@ class StatementSandboxRepositoryTest : BaseDatabaseTest() {
         val remaining = repository.observeStagedRows(batchId).first()
         assertTrue("Zero-amount row must be marked handled, not left pending", remaining.isEmpty())
     }
+
+    @Test
+    fun bulkMoveStagedToLedger_crossPageDuplicateInCategoryOnlyMode_blocksSecondPageRow() =
+        runTest {
+            val baseTs = 1_700_000_000_000L
+            val dupRow = parsedRow(
+                timestamp = baseTs,
+                description = "DUPLICATE COFFEE SHOP",
+                debit = 250.0,
+                suggestedCatId = diningCatId,
+                suggestedCatName = "Dining"
+            )
+            val rows = buildList(205) {
+                add(dupRow)
+                for (i in 1..203) {
+                    add(
+                        parsedRow(
+                            timestamp = baseTs + i * 1_000L,
+                            description = "UNIQUE MERCHANT $i",
+                            debit = 100.0 + i,
+                            suggestedCatId = diningCatId,
+                            suggestedCatName = "Dining"
+                        )
+                    )
+                }
+                // Identical reference-free row on page 2 (index 204 >= 200)
+                add(dupRow)
+            }
+            val batchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "cross_page_dup.csv",
+                rows = rows,
+                existingCandidates = emptyList()
+            )
+            val moved = repository.bulkMoveStagedToLedger(
+                batchId = batchId,
+                targetAccountId = bankId,
+                onlyCategorized = true,
+                titleMode = StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY,
+                useRawDescriptions = false
+            )
+            assertEquals("Row 204 on page 2 must be blocked as cross-page duplicate", 204, moved)
+            val remaining = repository.observeStagedRows(batchId).first()
+            assertTrue(remaining.isEmpty())
+        }
+
+    @Test
+    fun createInlineAccountWithDomainRecord_loanWithInterestRate_storesInterestRate() = runTest {
+        val loanAccountId = repository.createInlineAccountWithDomainRecord(
+            name = "Test Villa Loan",
+            type = AccountType.LIABILITY,
+            subType = AccountSubType.LOAN,
+            initialBalance = 500_000.0,
+            annualInterestRate = 9.5
+        )
+        val debtLoan = db.debtLoanDao().getDebtLoanByAccountId(loanAccountId)
+        assertNotNull(debtLoan)
+        assertEquals(9.5, debtLoan!!.interestRate, 0.001)
+    }
 }

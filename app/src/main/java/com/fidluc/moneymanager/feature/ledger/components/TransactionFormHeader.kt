@@ -135,12 +135,15 @@ fun TransactionFormHeader(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { input ->
-                    onAmountChange(
+                    val nextAmount = if (NumericInputGrouping.isPendingDecimalComma(input)) {
+                        input
+                    } else {
                         NumericInputGrouping.sanitizeDecimalInput(
                             input,
                             maxDecimals = 2
                         )
-                    )
+                    }
+                    onAmountChange(nextAmount)
                 },
                 prefix = {
                     Text(

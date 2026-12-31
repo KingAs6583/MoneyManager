@@ -898,12 +898,14 @@ class StatementSandboxRepository(
         name: String,
         type: AccountType,
         subType: AccountSubType,
-        initialBalance: Double = 0.0
+        initialBalance: Double = 0.0,
+        annualInterestRate: Double = 0.0
     ): Long = commitDelegate.createInlineAccountWithDomainRecord(
         name = name,
         type = type,
         subType = subType,
-        initialBalance = initialBalance
+        initialBalance = initialBalance,
+        annualInterestRate = annualInterestRate
     )
 
     fun observeImportBatchById(batchId: Long): Flow<ImportBatchEntity?> =

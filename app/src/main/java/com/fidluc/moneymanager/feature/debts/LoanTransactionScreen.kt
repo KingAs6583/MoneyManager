@@ -506,8 +506,11 @@ fun LoanTransactionScreen(
                     value = interestText,
                     onValueChange = {
                         autoPrefilledEmi = false
-                        interestText =
+                        interestText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                            it
+                        } else {
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        }
                     },
                     label = "Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
@@ -580,8 +583,11 @@ fun LoanTransactionScreen(
                     value = interestText,
                     onValueChange = {
                         autoPrefilledEmi = false
-                        interestText =
+                        interestText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                            it
+                        } else {
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        }
                     },
                     label = "Accrued Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
@@ -598,7 +604,11 @@ fun LoanTransactionScreen(
                     value = foreclosureChargesText,
                     onValueChange = {
                         foreclosureChargesText =
+                            if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                                it
+                            } else {
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                            }
                     },
                     label = "Foreclosure / Prepayment Charges (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00 (e.g. 2% bank penalty + GST)",

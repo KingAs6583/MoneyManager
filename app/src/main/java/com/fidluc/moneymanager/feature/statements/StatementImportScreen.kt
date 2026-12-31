@@ -550,9 +550,16 @@ fun StatementImportScreen(
             initialSubType = prompt.initialSubType,
             allowSpecializedTypes = prompt.allowSpecializedTypes,
             onDismiss = { inlineAccountPrefill = null },
-            onAccountCreated = { name, type, subType, initialBalance ->
+            onAccountCreated = { name, type, subType, initialBalance, annualInterestRate ->
                 inlineAccountPrefill = null
-                viewModel.createAccountInline(name, type, subType, initialBalance, prompt.onCreated)
+                viewModel.createAccountInline(
+                    name = name,
+                    type = type,
+                    subType = subType,
+                    initialBalance = initialBalance,
+                    annualInterestRate = annualInterestRate,
+                    onCreated = prompt.onCreated
+                )
             }
         )
     }

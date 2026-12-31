@@ -91,6 +91,15 @@ internal class StatementLedgerCommitDelegate(
         val existingSignedCents: HashMap<Long, MutableList<Long>>
     )
 
+    private data class CommittedDupEntry(
+        val accountId: Long,
+        val signedCents: Long,
+        val refKey: Pair<String, Long>?,
+        val rowFp: FingerprintPair,
+        val rowFingerprint: String,
+        val timestamp: Long
+    )
+
     private data class ResolvedCommitText(
         val title: String,
         val bankNarration: String?
@@ -203,6 +212,10 @@ internal class StatementLedgerCommitDelegate(
         val oneDayMs = 86_400_000L
         var skippedMissingAccountCount = 0
         var skippedZeroAmountCount = 0
+        val sessionRefByAccount = HashMap<Long, MutableSet<Pair<String, Long>>>()
+        val sessionCurrentFpByAccount = HashMap<Long, MutableSet<String>>()
+        val sessionLegacyFpByAccount = HashMap<Long, MutableSet<String>>()
+        val sessionSignedCentsByAccount = HashMap<Long, MutableMap<Long, MutableList<Long>>>()
 
         // Paged commit (200 rows/page) keeps peak RAM flat on low-budget devices
         for (page in stagedRows.chunked(200)) {
@@ -236,6 +249,12 @@ internal class StatementLedgerCommitDelegate(
                 val existingCurrentFp = HashSet<String>(windowTx.size)
                 val existingLegacyFp = HashSet<String>(windowTx.size)
                 val existingSignedCents = HashMap<Long, MutableList<Long>>(windowTx.size)
+                sessionRefByAccount[accId]?.let { existingRefSignedCents.addAll(it) }
+                sessionCurrentFpByAccount[accId]?.let { existingCurrentFp.addAll(it) }
+                sessionLegacyFpByAccount[accId]?.let { existingLegacyFp.addAll(it) }
+                sessionSignedCentsByAccount[accId]?.forEach { (cents, times) ->
+                    existingSignedCents.getOrPut(cents) { ArrayList(times.size) }.addAll(times)
+                }
                 for (tx in windowTx) {
                     val ref = tx.journal.referenceNo
                     val leg = tx.legs.firstOrNull { it.accountId == accId } ?: continue
@@ -285,8 +304,9 @@ internal class StatementLedgerCommitDelegate(
             }
 
             for (chunk in page.chunked(100)) {
-                database.withTransaction {
+                val chunkCommitted = database.withTransaction {
                     val chunkHandledIds = ArrayList<Long>(chunk.size)
+                    val committedEntries = ArrayList<CommittedDupEntry>(chunk.size)
                     for (row in chunk) {
                         val roundedDebit = FinancialMathUtils.roundFiat(row.debitAmount)
                         val roundedCredit = FinancialMathUtils.roundFiat(row.creditAmount)
@@ -601,10 +621,37 @@ internal class StatementLedgerCommitDelegate(
                             rowFingerprint = row.fingerprint,
                             timestamp = row.timestamp
                         )
+                        committedEntries.add(
+                            CommittedDupEntry(
+                                accountId = rowTargetAccountId,
+                                signedCents = signedCents,
+                                refKey = refKey,
+                                rowFp = rowFp,
+                                rowFingerprint = row.fingerprint,
+                                timestamp = row.timestamp
+                            )
+                        )
                     }
                     if (chunkHandledIds.isNotEmpty()) {
                         database.stagedImportDao().markMoved(chunkHandledIds, now)
                     }
+                    committedEntries
+                }
+                for (entry in chunkCommitted) {
+                    val sessRef = sessionRefByAccount.getOrPut(entry.accountId) { HashSet() }
+                    val sessCurr = sessionCurrentFpByAccount.getOrPut(entry.accountId) { HashSet() }
+                    val sessLeg = sessionLegacyFpByAccount.getOrPut(entry.accountId) { HashSet() }
+                    val sessCents =
+                        sessionSignedCentsByAccount.getOrPut(entry.accountId) { HashMap() }
+                    if (entry.refKey != null) sessRef.add(entry.refKey)
+                    sessCurr.add("${entry.signedCents}|${entry.rowFp.current}")
+                    if (entry.rowFingerprint == entry.rowFp.legacy && entry.rowFingerprint != entry.rowFp.current) {
+                        sessLeg.add("${entry.signedCents}|${entry.rowFingerprint}")
+                    } else {
+                        sessCurr.add("${entry.signedCents}|${entry.rowFingerprint}")
+                    }
+                    sessLeg.add("${entry.signedCents}|${entry.rowFp.legacy}")
+                    sessCents.getOrPut(entry.signedCents) { ArrayList(2) }.add(entry.timestamp)
                 }
             }
         }
@@ -712,14 +759,19 @@ internal class StatementLedgerCommitDelegate(
         name: String,
         type: AccountType,
         subType: AccountSubType,
-        initialBalance: Double = 0.0
+        initialBalance: Double = 0.0,
+        annualInterestRate: Double = 0.0
     ): Long = withContext(ioDispatcher) {
         val stdName = name.toStandardizedName()
         require(stdName.isNotEmpty()) { "Account name must not be blank" }
         require(initialBalance.isFinite() && initialBalance >= 0.0) {
             "Initial balance must be finite and non-negative: $initialBalance"
         }
+        require(annualInterestRate.isFinite() && annualInterestRate in 0.0..100.0) {
+            "Annual interest rate must be finite and between 0 and 100: $annualInterestRate"
+        }
         val roundedBalance = FinancialMathUtils.roundFiat(initialBalance)
+        val roundedInterestRate = FinancialMathUtils.roundTo(annualInterestRate, 2)
         val now = System.currentTimeMillis()
 
         database.withTransaction {
@@ -780,7 +832,7 @@ internal class StatementLedgerCommitDelegate(
                         counterpartyName = cleanCounterparty,
                         debtType = debtType,
                         principalAmount = roundedBalance,
-                        interestRate = 0.0,
+                        interestRate = roundedInterestRate,
                         startDate = now,
                         status = DebtStatus.ACTIVE,
                         updatedAt = now

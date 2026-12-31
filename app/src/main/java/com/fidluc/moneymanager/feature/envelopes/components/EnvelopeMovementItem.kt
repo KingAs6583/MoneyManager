@@ -49,6 +49,20 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
 /**
  * Rich Cash Movement Item in the Envelope Audit Ledger.
  */
+internal fun isSpilloverMovement(
+    movementSource: String,
+    journalEntryId: Long?,
+    notes: String
+): Boolean {
+    val trimmedNotes = notes.trim()
+    val isIncomeRuleOrLegacyManual =
+        movementSource == EnvelopeTransactionEntity.SOURCE_INCOME_RULE ||
+                (movementSource == EnvelopeTransactionEntity.SOURCE_MANUAL &&
+                        journalEntryId != null)
+    return isIncomeRuleOrLegacyManual &&
+            trimmedNotes.startsWith("Auto-allocation (Spillover):", ignoreCase = true)
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun EnvelopeMovementItem(
@@ -63,10 +77,11 @@ fun EnvelopeMovementItem(
     val isTransfer = transaction.transferToEnvelopeId != null
     val isPositive = transaction.amount > 0.0
     val trimmedNotes = transaction.notes.trim()
-    val isSpillover =
-        (transaction.movementSource == EnvelopeTransactionEntity.SOURCE_INCOME_RULE &&
-                trimmedNotes.endsWith("(Spillover)", ignoreCase = true)) ||
-                trimmedNotes.startsWith("Auto-allocation (Spillover):", ignoreCase = true)
+    val isSpillover = isSpilloverMovement(
+        movementSource = transaction.movementSource,
+        journalEntryId = transaction.journalEntryId,
+        notes = trimmedNotes
+    )
 
     val titleText = when {
         isTransfer -> {

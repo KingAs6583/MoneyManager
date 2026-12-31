@@ -345,4 +345,36 @@ class NumericInputGroupingTest {
         // Invalid European grouping with non-3-digit groups must not be stripped as European dots
         assertEquals("1.23", NumericInputGrouping.sanitizeDecimalInput("1.2.3,4", maxDecimals = 2))
     }
+
+    @Test
+    fun sanitizeDecimalInput_europeanCurrencyAffixesAndPendingComma() {
+        assertEquals(
+            "1234.50",
+            NumericInputGrouping.sanitizeDecimalInput("€1.234,50", maxDecimals = 2)
+        )
+        assertEquals(
+            "-1234.50",
+            NumericInputGrouping.sanitizeDecimalInput(
+                "-€1.234,50",
+                maxDecimals = 2,
+                allowNegative = true
+            )
+        )
+        assertEquals(
+            "1234.50",
+            NumericInputGrouping.sanitizeDecimalInput("1.234,50 EUR", maxDecimals = 2)
+        )
+        assertEquals(
+            "1.23",
+            NumericInputGrouping.sanitizeDecimalInput("1.23,50", maxDecimals = 2)
+        )
+
+        assertTrue(NumericInputGrouping.isPendingDecimalComma("12,"))
+        assertTrue(NumericInputGrouping.isPendingDecimalComma("12,5"))
+        assertTrue(NumericInputGrouping.isPendingDecimalComma("12,50"))
+        assertTrue(NumericInputGrouping.isPendingDecimalComma("-0,5"))
+        org.junit.Assert.assertFalse(NumericInputGrouping.isPendingDecimalComma("1,000"))
+        org.junit.Assert.assertFalse(NumericInputGrouping.isPendingDecimalComma("12,345"))
+        org.junit.Assert.assertFalse(NumericInputGrouping.isPendingDecimalComma("12.5"))
+    }
 }

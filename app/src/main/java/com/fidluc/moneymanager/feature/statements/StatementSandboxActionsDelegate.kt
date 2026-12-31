@@ -589,6 +589,7 @@ internal class StatementSandboxActionsDelegate(
         type: AccountType,
         subType: AccountSubType,
         initialBalance: Double = 0.0,
+        annualInterestRate: Double = 0.0,
         onCreated: (Long, String) -> Unit
     ) {
         val trimmed = name.trim()
@@ -597,13 +598,19 @@ internal class StatementSandboxActionsDelegate(
             userMessage.trySend("Invalid initial balance")
             return
         }
+        val clampedInterestRate = if (annualInterestRate.isFinite()) {
+            annualInterestRate.coerceIn(0.0, 100.0)
+        } else {
+            0.0
+        }
         scope.launch(Dispatchers.IO) {
             try {
                 val id = sandboxRepository.createInlineAccountWithDomainRecord(
                     name = trimmed,
                     type = type,
                     subType = subType,
-                    initialBalance = initialBalance
+                    initialBalance = initialBalance,
+                    annualInterestRate = clampedInterestRate
                 )
                 withContext(Dispatchers.Main) {
                     onCreated(id, trimmed)

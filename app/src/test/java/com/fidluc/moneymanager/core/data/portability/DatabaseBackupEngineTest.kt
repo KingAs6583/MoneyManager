@@ -613,8 +613,16 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                                 "VALUES (99, 'Legacy Cash', 'ASSET', 'CASH', 'INR', 1, $now, $now)"
                     )
                     sqlite.execSQL(
+                        "INSERT INTO accounts (id, name, type, sub_type, currency, is_active, created_at, updated_at) " +
+                                "VALUES (100, 'Legacy Bank', 'ASSET', 'BANK', 'INR', 1, $now, $now)"
+                    )
+                    sqlite.execSQL(
                         "INSERT INTO account_fiscal_snapshots (account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) " +
                                 "VALUES (99, 'FY 2024-25', 1000, 2000, 100.0, 50.0, 20.0, 130.0, 1, $now)"
+                    )
+                    sqlite.execSQL(
+                        "INSERT INTO account_fiscal_snapshots (account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) " +
+                                "VALUES (100, 'FY 2025-26', 2001, 3000, 130.0, 10.0, 0.0, 140.0, 0, $now)"
                     )
                 }
 
@@ -641,7 +649,14 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                         null
                     ).use { c ->
                         assertTrue(c.moveToFirst())
-                        assertEquals(0, c.getInt(0))
+                        assertEquals("Legacy closed snapshot must be marked pruned", 1, c.getInt(0))
+                    }
+                    sqlite.rawQuery(
+                        "SELECT is_pruned FROM account_fiscal_snapshots WHERE account_id = 100",
+                        null
+                    ).use { c ->
+                        assertTrue(c.moveToFirst())
+                        assertEquals("Legacy open snapshot must stay unpruned", 0, c.getInt(0))
                     }
                 }
             } finally {

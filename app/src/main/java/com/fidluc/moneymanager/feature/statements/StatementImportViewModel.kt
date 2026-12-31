@@ -846,6 +846,14 @@ class StatementImportViewModel(
         type: AccountType,
         subType: AccountSubType,
         initialBalance: Double = 0.0,
+        annualInterestRate: Double = 0.0,
         onCreated: (Long, String) -> Unit
-    ) = actionsDelegate.createAccountInline(name, type, subType, initialBalance, onCreated)
+    ) = actionsDelegate.createAccountInline(
+        name = name,
+        type = type,
+        subType = subType,
+        initialBalance = initialBalance,
+        annualInterestRate = annualInterestRate,
+        onCreated = onCreated
+    )
 }

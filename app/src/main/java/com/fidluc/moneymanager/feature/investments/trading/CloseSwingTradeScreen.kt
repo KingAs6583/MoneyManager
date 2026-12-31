@@ -107,7 +107,7 @@ fun CloseSwingTradeScreen(
     var exitPriceText by remember { mutableStateOf("") }
     var exitQtyText by remember(trade?.id) {
         mutableStateOf(
-            trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 4) } ?: ""
+            trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 8) } ?: ""
         )
     }
     var destinationAccountId by remember(trade?.id) {
