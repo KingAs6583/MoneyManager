@@ -345,6 +345,8 @@ class Section08NavStatsTaxReportsUiTest {
         composeRule.onNodeWithText("Stats").performClick()
         composeRule.waitForText("Stats")
         scrollToTextInMainList("FINANCIAL HEALTH SCORECARD", ignoreCase = true)
+        composeRule.onNodeWithText("Savings Rate", substring = true, ignoreCase = true)
+            .assertIsDisplayed()
 
         // Verify Stats top-bar Reports icon button
         composeRule.waitForContentDescription("Financial Reports & Tax Statements")

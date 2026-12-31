@@ -593,6 +593,10 @@ class StatementImportViewModel(
         _wizardState.update { it.copy(advancedOptionsEnabled = !it.advancedOptionsEnabled) }
     }
 
+    fun toggleShowImportOptions() {
+        _wizardState.update { it.copy(showImportOptions = !it.showImportOptions) }
+    }
+
     fun toggleMultiSelectMode() {
         _wizardState.update { state ->
             val next = !state.isMultiSelectMode

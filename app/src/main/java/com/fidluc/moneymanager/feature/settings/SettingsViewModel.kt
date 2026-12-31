@@ -265,12 +265,14 @@ class SettingsViewModel(
     fun setCurrencySymbol(symbol: String) {
         viewModelScope.launch {
             appSettingsDataStore.setCurrencySymbol(symbol)
+            _userMessage.trySend("Currency symbol set to $symbol")
         }
     }
 
     fun setDateFormat(format: String) {
         viewModelScope.launch {
             appSettingsDataStore.setDateFormat(format)
+            _userMessage.trySend("Date format set to $format")
         }
     }
 

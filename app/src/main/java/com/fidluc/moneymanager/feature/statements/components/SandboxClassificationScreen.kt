@@ -20,6 +20,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -75,7 +76,8 @@ fun SandboxClassificationScreen(
     modifier: Modifier = Modifier,
     onCapitalizeAsset: ((stagedId: Long, assetName: String, purchaseDate: Long) -> Unit)? = null,
     onCreateCategoryClick: (isExpense: Boolean, onCreated: (Long, String) -> Unit) -> Unit,
-    onCreateAccountClick: (prefillName: String, onCreated: (Long, String) -> Unit) -> Unit
+    onCreateAccountClick: (prefillName: String, onCreated: (Long, String) -> Unit) -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     BackHandler(onBack = onClose)
 
@@ -202,6 +204,7 @@ fun SandboxClassificationScreen(
 
     AppScreenContainer(
         isStandalone = true,
+        snackbarHostState = snackbarHostState,
         topBar = {
             DrilldownTopBar(
                 title = "Classify & Map",

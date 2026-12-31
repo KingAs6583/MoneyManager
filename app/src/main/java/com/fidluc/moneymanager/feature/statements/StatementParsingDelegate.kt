@@ -149,7 +149,9 @@ internal class StatementParsingDelegate(
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true,
         onSkippedMissingAccount: ((Int) -> Unit)? = null,
-        onSkippedZeroAmount: ((Int) -> Unit)? = null
+        onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Int {
         return if (batchId != null || isAllSandbox) {
             sandboxRepository.bulkMoveStagedToLedger(
@@ -165,7 +167,9 @@ internal class StatementParsingDelegate(
                 includeRawInNotesForClassified = includeRawInNotesForClassified,
                 includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
                 onSkippedMissingAccount = onSkippedMissingAccount,
-                onSkippedZeroAmount = onSkippedZeroAmount
+                onSkippedZeroAmount = onSkippedZeroAmount,
+                startTimestamp = startTimestamp,
+                endTimestamp = endTimestamp
             )
         } else if (preview != null) {
             val (defaultUncatExpenseId, _) = sandboxRepository.ensureUncategorizedCategoryIds()

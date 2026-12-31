@@ -22,8 +22,6 @@ import com.fidluc.moneymanager.feature.onboarding.OnboardingScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -71,48 +69,28 @@ fun NavGraphBuilder.onboardingNavGraph(
                                         isSuccess = false,
                                         message = "Unable to open the selected backup file."
                                     )
-                                val previousTreeUri =
-                                    app.appSettingsDataStore.userWorkspaceTreeUriFlow.first()
-                                val previousDisplayPath =
-                                    app.appSettingsDataStore.userWorkspaceDisplayPathFlow.first()
-                                val displayPath =
-                                    UserWorkspaceFolders.extractDisplayPath(treeUri)
-                                app.appSettingsDataStore.setUserWorkspaceFolder(
-                                    treeUri.toString(),
-                                    displayPath
-                                )
-                                var restoreSucceeded = false
-                                val restoreResult = try {
-                                    stream.use { input ->
-                                        app.dataPortabilityRepository.restoreDatabaseFromStream(
-                                            app,
-                                            input,
-                                            password
+                                stream.use { input ->
+                                    app.dataPortabilityRepository.restoreDatabaseFromStream(
+                                        app,
+                                        input,
+                                        password
+                                    )
+                                }.also { restoreResult ->
+                                    if (restoreResult.isSuccess) {
+                                        val displayPath =
+                                            UserWorkspaceFolders.extractDisplayPath(treeUri)
+                                        app.appSettingsDataStore.setUserWorkspaceFolder(
+                                            treeUri.toString(),
+                                            displayPath
                                         )
-                                    }.also { result ->
-                                        if (result.isSuccess) {
-                                            restoreSucceeded = true
-                                            runCatching {
-                                                UserWorkspaceFolders.ensureWorkspaceSubfolders(
-                                                    app,
-                                                    treeUri
-                                                )
-                                            }
-                                        }
-                                    }
-                                } finally {
-                                    if (!restoreSucceeded) {
-                                        withContext(NonCancellable) {
-                                            runCatching {
-                                                app.appSettingsDataStore.setUserWorkspaceFolder(
-                                                    previousTreeUri,
-                                                    previousDisplayPath
-                                                )
-                                            }
+                                        runCatching {
+                                            UserWorkspaceFolders.ensureWorkspaceSubfolders(
+                                                app,
+                                                treeUri
+                                            )
                                         }
                                     }
                                 }
-                                restoreResult
                             }
                         } catch (e: CancellationException) {
                             throw e

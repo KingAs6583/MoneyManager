@@ -301,6 +301,14 @@ object ExcelWorkbookGenerator {
         )
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
+        val tradingExpenseNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+            .map { it.lowercase(Locale.ROOT) }
+            .toSet()
+        val businessOperatingExpenses = round2(
+            expenseRows
+                .filterNot { it.first.lowercase(Locale.ROOT) in tradingExpenseNames }
+                .sumOf { it.second }
+        )
         val taxableOperatingIncome = round2(
             incomeRows
                 .filterNot {
@@ -581,7 +589,7 @@ object ExcelWorkbookGenerator {
                         row {
                             cell("Deductible Operating Expenses")
                             cell("OPERATING_PNL")
-                            cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
+                            cell(businessOperatingExpenses, PredefinedStyle.EXPENSE)
                         }
                         row {
                             cell("Net Operating Profit (PBT)", PredefinedStyle.BOLD)
@@ -649,15 +657,30 @@ object ExcelWorkbookGenerator {
                             cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
                         }
                         row {
+                            cell("Total Ledger Income (incl. Capital Gains)")
+                            cell("SUMMARY")
+                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                        }
+                        row {
                             cell("Personal Net Cash Surplus After Tax", PredefinedStyle.BOLD)
                             cell("SUMMARY", PredefinedStyle.BOLD)
-                            formula("C2-C13-C5-C8", PredefinedStyle.BOLD)
+                            formula("C14-C13-C5-C8", PredefinedStyle.BOLD)
                         }
                     } else {
                         row {
+                            cell("Total Ledger Income (incl. Capital Gains)")
+                            cell("SUMMARY")
+                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                        }
+                        row {
+                            cell("Total Ledger Expenses (incl. Trading Charges & Losses)")
+                            cell("SUMMARY")
+                            cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
+                        }
+                        row {
                             cell("Net Profit After Tax (PAT)", PredefinedStyle.BOLD)
                             cell("SUMMARY", PredefinedStyle.BOLD)
-                            formula("C4-C5-C8", PredefinedStyle.BOLD)
+                            formula("C13-C14-C5-C8", PredefinedStyle.BOLD)
                         }
                     }
                 }

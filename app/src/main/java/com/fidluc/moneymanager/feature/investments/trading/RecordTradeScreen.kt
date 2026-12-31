@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.trading
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
@@ -297,6 +299,29 @@ fun RecordTradeScreen(
     val finalDpCharges = parsedCharges.dpCharges
     val finalTotalCharges = parsedCharges.total
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty =
+        (editingTrade == null) && (qty > 0.0 || (entryPrice > 0.0 && initialPrice == null) || symbol != (prefillHolding?.symbol
+            ?: initialSymbol))
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Trade",
+            message = "You have unsaved trade details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
@@ -310,7 +335,7 @@ fun RecordTradeScreen(
                         TradeEntryMode.COMPLETED_SWING -> "Journal Closed Swing"
                     }
                 },
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.TRADING_AND_FRICTIONAL_COSTS,
@@ -805,24 +830,28 @@ fun RecordTradeScreen(
     }
 
     if (showEntryDatePicker && onEntryDateChange != null) {
-        val entryPickerState = rememberDatePickerState(initialSelectedDateMillis = entryTimestamp)
+        val entryPickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(entryTimestamp)
+        )
         MoneyManagerDatePickerDialog(
             state = entryPickerState,
             onDismissRequest = { showEntryDatePicker = false },
             onConfirm = { millis ->
-                millis?.let { onEntryDateChange(it) }
+                millis?.let { onEntryDateChange(DateUtils.utcPickerMillisToLocalStartOfDay(it)) }
                 showEntryDatePicker = false
             }
         )
     }
 
     if (showExitDatePicker && onExitDateChange != null) {
-        val exitPickerState = rememberDatePickerState(initialSelectedDateMillis = exitTimestamp)
+        val exitPickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(exitTimestamp)
+        )
         MoneyManagerDatePickerDialog(
             state = exitPickerState,
             onDismissRequest = { showExitDatePicker = false },
             onConfirm = { millis ->
-                millis?.let { onExitDateChange(it) }
+                millis?.let { onExitDateChange(DateUtils.utcPickerMillisToLocalStartOfDay(it)) }
                 showExitDatePicker = false
             }
         )

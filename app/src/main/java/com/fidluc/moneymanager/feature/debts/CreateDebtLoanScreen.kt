@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.debts
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
@@ -223,8 +225,8 @@ fun CreateDebtLoanScreen(
                 interestRateText =
                     if (existing.interestRate > 0.0) existing.interestRate.toString() else ""
                 interestTypeName = existing.interestType.name
-                tenureMonthsText = existing.tenureMonths?.toString() ?: "36"
-                paymentDueDayText = existing.paymentDueDay?.toString() ?: "5"
+                tenureMonthsText = existing.tenureMonths?.toString() ?: ""
+                paymentDueDayText = existing.paymentDueDay?.toString() ?: ""
                 val savedEmi = existing.emiAmount
                 if (savedEmi != null && savedEmi > 0.0) {
                     emiText = if (savedEmi % 1.0 == 0.0) savedEmi.toLong()
@@ -252,6 +254,29 @@ fun CreateDebtLoanScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = counterpartyName != (prefilledCounterpartyName ?: "") ||
+            amountText.isNotBlank() ||
+            notes.isNotBlank()
+    val handleDismiss: () -> Unit = {
+        if (!isEditMode && isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Loan Entry",
+            message = "You have unsaved loan details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
@@ -268,7 +293,7 @@ fun CreateDebtLoanScreen(
                         else -> "Record Debt Borrowed"
                     }
                 },
-                onDismiss = onNavigateBack
+                onDismiss = handleDismiss
             )
         },
         bottomBar = {
@@ -353,7 +378,8 @@ fun CreateDebtLoanScreen(
                                     null
                                 }
                                 val emiVal = if (debtType == DebtType.FORMAL_LOAN) {
-                                    parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }
+                                    if (isEditMode) parsedEmi
+                                    else parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }
                                 } else {
                                     null
                                 }

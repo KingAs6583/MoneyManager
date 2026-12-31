@@ -319,7 +319,7 @@ class BiometricAuthManager(private val context: Context) {
                     clearCallbacks()
                     removeFragmentSafely()
                     errorCb?.invoke(
-                        BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
+                        BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
                         "Device credential prompt is unavailable."
                     )
                 } catch (_: SecurityException) {
@@ -327,7 +327,7 @@ class BiometricAuthManager(private val context: Context) {
                     clearCallbacks()
                     removeFragmentSafely()
                     errorCb?.invoke(
-                        BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
+                        BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
                         "Device credential prompt was denied by the system."
                     )
                 }

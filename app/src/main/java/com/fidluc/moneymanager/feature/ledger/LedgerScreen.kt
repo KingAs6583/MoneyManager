@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -258,12 +259,22 @@ fun LedgerScreen(
                         )
                     },
                     summarySlot = {
-                        CashFlowSummaryStrip(
-                            inflow = kpiState.monthTotalIncome,
-                            outflow = kpiState.monthTotalExpense,
-                            showNet = false,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                        )
+                        Column {
+                            CashFlowSummaryStrip(
+                                inflow = kpiState.monthTotalIncome,
+                                outflow = kpiState.monthTotalExpense,
+                                showNet = false,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                            )
+                            if (filterState.searchQuery.isNotBlank()) {
+                                Text(
+                                    text = "Search totals reflect current period",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 )
 

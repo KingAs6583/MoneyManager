@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.portfolio
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
@@ -131,6 +133,11 @@ fun AddSecurityPositionScreen(
             editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
         )
     }
+    var equityCurrentPriceText by remember(editingPosition?.id, resolvedInitialPrice) {
+        mutableStateOf(
+            editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
+        )
+    }
 
     var interestRateText by remember(editingPosition?.id) {
         mutableStateOf(editingPosition?.interestRate?.takeIf { it > 0.0 }?.toString() ?: "")
@@ -194,6 +201,7 @@ fun AddSecurityPositionScreen(
     val compoundingOptions = COMPOUNDING_OPTIONS
 
     val isFormValid = remember(
+        editingPosition,
         isEditMode,
         isFixedDeposit,
         isBond,
@@ -240,6 +248,28 @@ fun AddSecurityPositionScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty =
+        !isEditMode && (symbol != initialSymbol || name != initialCompanyName || quantityText.isNotBlank() || (buyPriceText.isNotBlank() && resolvedInitialPrice.isEmpty()))
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Position",
+            message = "You have unsaved position details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
@@ -250,7 +280,7 @@ fun AddSecurityPositionScreen(
                     isBond -> "Add Bond / SGB"
                     else -> "Add Security Position"
                 },
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.SECURITY_POSITION_GUIDE,
@@ -286,10 +316,16 @@ fun AddSecurityPositionScreen(
                 selectedAssetType = selectedAssetType,
                 onSelectAssetType = { newType ->
                     if (!isEditMode || newType in setOf("FIXED_DEPOSIT", "BOND", "SGB")) {
-                        selectedAssetType = newType
-                        if (newType == "BOND" || newType == "FIXED_DEPOSIT") {
+                        val wasFixed =
+                            selectedAssetType == "BOND" || selectedAssetType == "FIXED_DEPOSIT"
+                        val willBeFixed = newType == "BOND" || newType == "FIXED_DEPOSIT"
+                        if (!wasFixed && willBeFixed) {
+                            equityCurrentPriceText = currentPriceText
                             currentPriceText = ""
+                        } else if (wasFixed && !willBeFixed) {
+                            currentPriceText = equityCurrentPriceText
                         }
+                        selectedAssetType = newType
                     }
                 },
                 symbol = symbol,

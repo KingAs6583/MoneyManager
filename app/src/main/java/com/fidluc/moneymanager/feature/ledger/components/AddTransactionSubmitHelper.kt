@@ -279,9 +279,9 @@ internal fun resolveAppliedTemplate(
 
     val effectiveRate = if (template.inheritTaxFromProfile) {
         if (template.transactionType.equals("INCOME", ignoreCase = true)) {
-            activeTaxProfile?.defaultWithholdingRate ?: 10.0
+            activeTaxProfile?.defaultWithholdingRate ?: 0.0
         } else {
-            activeTaxProfile?.defaultIndirectTaxRate ?: 18.0
+            activeTaxProfile?.defaultIndirectTaxRate ?: 0.0
         }
     } else {
         template.taxRate

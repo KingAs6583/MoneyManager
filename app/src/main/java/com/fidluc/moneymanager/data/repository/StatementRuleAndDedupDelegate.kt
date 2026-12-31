@@ -100,7 +100,9 @@ internal class StatementRuleAndDedupDelegate(
                     referenceNo = c.referenceNo
                 )
             }
-            val peerSandbox = database.stagedImportDao().getPendingByAccount(accId).map { s ->
+            val peerSandbox = database.stagedImportDao().getPendingByAccount(accId)
+                .sortedBy { it.id }
+                .map { s ->
                 val isDebit = s.debitAmount > 0.0 || s.creditAmount == 0.0
                 CalendarCandidate(
                     journalId = null,

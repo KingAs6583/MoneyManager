@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.envelopes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
@@ -111,11 +113,15 @@ fun CreateEnvelopeScreen(
 
     val isEditMode = envelopeId != null && envelopeId > 0L
     var prefilledEnvelopeId by remember { mutableStateOf<Long?>(null) }
+    var initialEditEnvelope by remember {
+        mutableStateOf<com.fidluc.moneymanager.data.database.entity.EnvelopeEntity?>(null)
+    }
 
     LaunchedEffect(envelopeId) {
         if (envelopeId != null && envelopeId > 0L) {
             val entity = viewModel.getEnvelopeById(envelopeId)
             if (entity != null) {
+                initialEditEnvelope = entity
                 name = entity.name
                 targetText =
                     if (entity.targetMonthlyBudget > 0.0) entity.targetMonthlyBudget.toString() else ""
@@ -144,11 +150,53 @@ fun CreateEnvelopeScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = if (isEditMode) {
+        val orig = initialEditEnvelope
+        if (prefilledEnvelopeId == envelopeId && orig != null) {
+            val origTargetText =
+                if (orig.targetMonthlyBudget > 0.0) orig.targetMonthlyBudget.toString() else ""
+            val origCapText = if (orig.capAmount > 0.0) orig.capAmount.toString() else ""
+            val origFloorText = if (orig.floorAmount > 0.0) orig.floorAmount.toString() else ""
+            name != orig.name ||
+                    isProtected != orig.isProtected ||
+                    selectedEnvelopeType != orig.envelopeType ||
+                    selectedRolloverMode != orig.rolloverMode ||
+                    targetText != origTargetText ||
+                    capText != origCapText ||
+                    floorText != origFloorText ||
+                    targetDateMillis != orig.targetDate ||
+                    linkedAccountId != orig.linkedAccountId
+        } else {
+            false
+        }
+    } else {
+        name.isNotBlank() || targetText.isNotBlank() || capText.isNotBlank() || floorText.isNotBlank() || initialBalanceText.isNotBlank()
+    }
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Envelope",
+            message = "You have unsaved envelope details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Budget Envelope" else "Create Budget Envelope",
-                onDismiss = onNavigateBack
+                onDismiss = handleDismiss
             )
         },
         snackbarHostState = snackbarHostState,

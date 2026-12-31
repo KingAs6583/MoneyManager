@@ -180,6 +180,35 @@ internal object InvestmentsMappers {
             }
         }
 
+        for (loan in debtSummaries) {
+            if (loan.status == DebtStatus.ACTIVE &&
+                loan.debtType == DebtType.FORMAL_LOAN &&
+                loan.currentBalance > 0.001
+            ) {
+                val dueDay = loan.paymentDueDay ?: continue
+                if (dueDay in 1..31) {
+                    val daysUntilDue = DateUtils.daysUntilDayOfMonth(dueDay)
+                    if (daysUntilDue in 0..7) {
+                        val badge =
+                            if (daysUntilDue == 0) "Due Today" else "Due in ${daysUntilDue}d"
+                        val emiAmount = loan.emiAmount?.takeIf { it > 0.0 } ?: loan.currentBalance
+                        urgentList.add(
+                            UrgentObligationItem(
+                                id = "loan_${loan.id}",
+                                targetId = loan.accountId,
+                                type = UrgentObligationType.FORMAL_LOAN,
+                                title = loan.counterpartyName,
+                                subtitle = "Loan EMI",
+                                amount = emiAmount,
+                                isOverdue = false,
+                                badgeText = badge
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
         addDebtObligations(
             borrowed,
             UrgentObligationType.BORROWED_DEBT,

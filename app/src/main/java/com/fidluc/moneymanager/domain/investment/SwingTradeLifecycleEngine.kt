@@ -185,6 +185,13 @@ class SwingTradeLifecycleEngine(
         if (trade.tradeStatus == TradeStatus.CLOSED) {
             throw IllegalStateException("Swing trade is already closed")
         }
+        val entryDay =
+            com.fidluc.moneymanager.core.utils.DateUtils.localMillisToUtcPickerMillis(trade.tradeTimestamp)
+        val exitDay =
+            com.fidluc.moneymanager.core.utils.DateUtils.localMillisToUtcPickerMillis(exitTimestamp)
+        require(exitDay >= entryDay) { "Exit date cannot be earlier than entry date." }
+        val effectiveExitTimestamp =
+            if (exitDay == entryDay) maxOf(exitTimestamp, trade.tradeTimestamp) else exitTimestamp
         val qtyToClose = (exitQuantity ?: trade.quantity).coerceAtLeast(0.0)
         if (qtyToClose <= 0.0 || qtyToClose > trade.quantity + 0.0001) {
             throw IllegalArgumentException("Invalid exit quantity: $qtyToClose (open: ${trade.quantity})")
@@ -307,7 +314,7 @@ class SwingTradeLifecycleEngine(
         }
 
         val journal = JournalEntryEntity(
-            timestamp = exitTimestamp,
+            timestamp = effectiveExitTimestamp,
             description = "Close Swing $qtyToClose ${trade.symbol} @ $exitPrice",
             sourceType = SourceType.MANUAL
         )
@@ -341,7 +348,7 @@ class SwingTradeLifecycleEngine(
                     id = 0,
                     quantity = qtyToClose,
                     exitPrice = exitPrice,
-                    exitTimestamp = exitTimestamp,
+                    exitTimestamp = effectiveExitTimestamp,
                     brokerageFee = FinancialMathUtils.roundTo(
                         closedEntryBrokerage + exitBrokerage,
                         2
@@ -365,7 +372,7 @@ class SwingTradeLifecycleEngine(
             tDao.updateTrade(
                 trade.copy(
                     exitPrice = exitPrice,
-                    exitTimestamp = exitTimestamp,
+                    exitTimestamp = effectiveExitTimestamp,
                     brokerageFee = FinancialMathUtils.roundTo(
                         trade.brokerageFee + exitBrokerage,
                         2
@@ -404,6 +411,15 @@ class SwingTradeLifecycleEngine(
         FinancialMathUtils.requireFinitePositive(entryPrice, "Entry price")
         FinancialMathUtils.requireFinitePositive(exitPrice, "Exit price")
         FinancialMathUtils.requireFiniteNonNegative(totalCharges, "Total charges")
+        val exitDayClose =
+            com.fidluc.moneymanager.core.utils.DateUtils.localMillisToUtcPickerMillis(exitTimestamp)
+        val entryDayClose =
+            com.fidluc.moneymanager.core.utils.DateUtils.localMillisToUtcPickerMillis(entryTimestamp)
+        require(exitDayClose >= entryDayClose) { "Exit date cannot be earlier than entry date." }
+        val effectiveCompletedExitTs = if (exitDayClose == entryDayClose) maxOf(
+            exitTimestamp,
+            entryTimestamp
+        ) else exitTimestamp
         val sym = symbol.trim().uppercase()
         val lDao = ledgerDao ?: throw IllegalStateException("LedgerDao required")
         val accDao = accountDao ?: throw IllegalStateException("AccountDao required")
@@ -535,9 +551,9 @@ class SwingTradeLifecycleEngine(
         }
 
         val exitJournal = JournalEntryEntity(
-            timestamp = exitTimestamp,
+            timestamp = effectiveCompletedExitTs,
             description = "Swing Exit $quantity $sym @ $exitPrice",
-            referenceNo = "SWING-EXIT-$sym-$exitTimestamp",
+            referenceNo = "SWING-EXIT-$sym-$effectiveCompletedExitTs",
             sourceType = SourceType.MANUAL
         )
         val journalId = lDao.insertBalancedTransaction(exitJournal, exitLegs)
@@ -550,7 +566,7 @@ class SwingTradeLifecycleEngine(
             intentTag = IntentTag.TRADING,
             tradeType = TradeType.SWING,
             tradeTimestamp = entryTimestamp,
-            exitTimestamp = exitTimestamp,
+            exitTimestamp = effectiveCompletedExitTs,
             quantity = quantity,
             entryPrice = entryPrice,
             exitPrice = exitPrice,

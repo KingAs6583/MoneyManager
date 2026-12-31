@@ -183,7 +183,9 @@ internal class StatementLedgerCommitDelegate(
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true,
         onSkippedMissingAccount: ((Int) -> Unit)? = null,
-        onSkippedZeroAmount: ((Int) -> Unit)? = null
+        onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Int = withContext(ioDispatcher) {
         val stagedRows = if (batchId != null) {
             database.stagedImportDao().getPendingByBatch(batchId)
@@ -193,6 +195,8 @@ internal class StatementLedgerCommitDelegate(
             val effectiveAccId = row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
             row.isSelectedForMove &&
                     (accountIdFilter == null || effectiveAccId == accountIdFilter) &&
+                    (startTimestamp == null || row.timestamp >= startTimestamp) &&
+                    (endTimestamp == null || row.timestamp <= endTimestamp) &&
                     (!onlyCategorized ||
                             (row.suggestedCategoryId != null && row.suggestedCategoryId > 0L) ||
                             !row.capitalizeAssetName.isNullOrBlank())

@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.statements
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -147,7 +148,8 @@ fun StatementImportScreen(
                 onCreateAccountClick = { prefillName, onCreated ->
                     inlineAccountPrefill =
                         InlineAccountPromptState(prefillName, AccountSubType.RECEIVABLE, onCreated)
-                }
+                },
+                snackbarHostState = snackbarHostState
             )
         }
 
@@ -193,7 +195,8 @@ fun StatementImportScreen(
                             AccountSubType.RECEIVABLE,
                             onCreated
                         )
-                    }
+                    },
+                    snackbarHostState = snackbarHostState
                 )
             } else {
                 androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -203,6 +206,24 @@ fun StatementImportScreen(
         }
 
         SandboxSubScreen.WIZARD -> {
+            BackHandler(enabled = wizardState.importStep > 1) {
+                when (wizardState.importStep) {
+                    4 -> when {
+                        previewState.triageSummary.availableStages.isNotEmpty() -> viewModel.setImportStep(
+                            3
+                        )
+
+                        wizardState.isAllSandboxMode -> viewModel.setImportStep(1)
+                        else -> viewModel.setImportStep(2)
+                    }
+
+                    3 -> if (wizardState.isAllSandboxMode) viewModel.setImportStep(1) else viewModel.setImportStep(
+                        2
+                    )
+
+                    2 -> viewModel.setImportStep(1)
+                }
+            }
             AppScreenContainer(
                 isStandalone = true,
                 topBar = {
@@ -301,7 +322,6 @@ fun StatementImportScreen(
                             includeRawInNotesForUncategorized = wizardState.includeRawInNotesForUncategorized,
                             searchQuery = wizardState.searchQuery,
                             activeFilter = wizardState.activeFilter,
-                            advancedOptionsEnabled = wizardState.advancedOptionsEnabled,
                             isMultiSelectMode = wizardState.isMultiSelectMode,
                             selectedStagedIds = wizardState.selectedStagedIds,
                             statementClosingBalanceInput = wizardState.statementClosingBalanceInput,
@@ -319,7 +339,6 @@ fun StatementImportScreen(
                             },
                             onSearchQueryChange = { viewModel.setSearchQuery(it) },
                             onFilterSelected = { viewModel.setSandboxFilter(it) },
-                            onToggleAdvancedOptions = { viewModel.toggleAdvancedOptions() },
                             onToggleMultiSelectMode = { viewModel.toggleMultiSelectMode() },
                             onToggleBulkRowSelect = { viewModel.toggleBulkRowSelection(it) },
                             onSelectAllVisible = { viewModel.selectAllVisibleRows(it) },
@@ -366,6 +385,8 @@ fun StatementImportScreen(
                             },
                             dateRangeStartMillis = wizardState.dateRangeStartMillis,
                             dateRangeEndMillis = wizardState.dateRangeEndMillis,
+                            showImportOptions = wizardState.showImportOptions,
+                            onToggleImportOptions = { viewModel.toggleShowImportOptions() },
                             onDateRangeChange = { start, end ->
                                 viewModel.setDateRangeFilter(start, end)
                             },

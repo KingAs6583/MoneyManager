@@ -116,7 +116,11 @@ internal class PersonalDebtLedgerDelegate(
                 "No prior bad debt write-off exists for this contact."
             }
             require(roundedAmount <= unrecoveredWriteOff + 0.005) {
-                "Recovery amount ($roundedAmount) exceeds unrecovered write-off ($unrecoveredWriteOff)."
+                "Recovery amount (${FinancialMathUtils.formatCurrency(roundedAmount)}) exceeds unrecovered write-off (${
+                    FinancialMathUtils.formatCurrency(
+                        unrecoveredWriteOff
+                    )
+                })."
             }
             val recoveryIncomeId = SystemCategoryProvisioner.ensureSystemCategory(
                 accountDao = accountDao,

@@ -87,7 +87,6 @@ fun StatementPreviewCommitStep(
     includeRawInNotesForUncategorized: Boolean,
     searchQuery: String,
     activeFilter: SandboxRowFilter,
-    advancedOptionsEnabled: Boolean,
     isMultiSelectMode: Boolean,
     selectedStagedIds: Set<Long>,
     statementClosingBalanceInput: String,
@@ -101,7 +100,6 @@ fun StatementPreviewCommitStep(
     onToggleIncludeRawInNotesDefault: (isClassifiedTab: Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterSelected: (SandboxRowFilter) -> Unit,
-    onToggleAdvancedOptions: () -> Unit,
     onToggleMultiSelectMode: () -> Unit,
     onToggleBulkRowSelect: (Long) -> Unit,
     onSelectAllVisible: (List<Long>) -> Unit,
@@ -132,7 +130,9 @@ fun StatementPreviewCommitStep(
     dateRangeStartMillis: Long? = null,
     dateRangeEndMillis: Long? = null,
     onDateRangeChange: (startMillis: Long?, endMillis: Long?) -> Unit = { _, _ -> },
-    onClearDateRange: () -> Unit = {}
+    onClearDateRange: () -> Unit = {},
+    showImportOptions: Boolean = false,
+    onToggleImportOptions: () -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
@@ -155,14 +155,36 @@ fun StatementPreviewCommitStep(
     }
     var showDateRangePicker by remember { mutableStateOf(false) }
     val isDateFiltered = dateRangeStartMillis != null || dateRangeEndMillis != null
-    val scopedSelectedForMoveCount =
-        remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
-    val scopedReadyCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.readyCount } }
-    val scopedUncatCount =
-        remember(scopedSummaries) { scopedSummaries.sumOf { it.uncategorizedCount } }
-    val scopedDupCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.duplicateCount } }
-    val scopedReadyInflow = remember(scopedSummaries) { scopedSummaries.sumOf { it.readyInflow } }
-    val scopedReadyOutflow = remember(scopedSummaries) { scopedSummaries.sumOf { it.readyOutflow } }
+    val scopedStats = remember(scopedSummaries) {
+        var selectedForMove = 0
+        var ready = 0
+        var uncat = 0
+        var dup = 0
+        var readyIn = 0.0
+        var readyOut = 0.0
+        for (s in scopedSummaries) {
+            selectedForMove += s.selectedForMoveCount
+            ready += s.readyCount
+            uncat += s.uncategorizedCount
+            dup += s.duplicateCount
+            readyIn += s.readyInflow
+            readyOut += s.readyOutflow
+        }
+        ScopedSandboxStats(
+            selectedForMoveCount = selectedForMove,
+            readyCount = ready,
+            uncatCount = uncat,
+            dupCount = dup,
+            readyInflow = readyIn,
+            readyOutflow = readyOut
+        )
+    }
+    val scopedSelectedForMoveCount = scopedStats.selectedForMoveCount
+    val scopedReadyCount = scopedStats.readyCount
+    val scopedUncatCount = scopedStats.uncatCount
+    val scopedDupCount = scopedStats.dupCount
+    val scopedReadyInflow = scopedStats.readyInflow
+    val scopedReadyOutflow = scopedStats.readyOutflow
 
     val visibleStagedIds = remember(pagedRows) { pagedRows.map { it.id } }
 
@@ -177,27 +199,32 @@ fun StatementPreviewCommitStep(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = false,
+                OutlinedButton(
                     onClick = onOpenRulesScreen,
-                    modifier = Modifier.weight(1f),
-                    label = {
-                        Text(
-                            "Rules ($merchantRulesCount)",
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                )
-                FilterChip(
-                    selected = false,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        "Rules ($merchantRulesCount)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                OutlinedButton(
                     onClick = onRecheckDuplicates,
-                    modifier = Modifier.weight(1f),
-                    label = {
-                        Text("Check Dups", fontSize = 12.sp, maxLines = 1, softWrap = false)
-                    }
-                )
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        "Check Dups",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
 
@@ -379,8 +406,9 @@ fun StatementPreviewCommitStep(
 
         if (activeTab == SandboxTab.READY_PREVIEW) {
             item(key = "ready_preview_controls") {
-                val sampleReadyRow = remember(pagedRows) {
-                    pagedRows.firstOrNull {
+                val exampleTitle = remember(showImportOptions, pagedRows, ledgerTitleMode) {
+                    if (!showImportOptions) return@remember null
+                    val sampleReadyRow = pagedRows.firstOrNull {
                         it.suggestedCategoryId != null &&
                                 !it.suggestedCategoryName.startsWith(
                                     "Transfer:",
@@ -388,8 +416,6 @@ fun StatementPreviewCommitStep(
                                 ) &&
                                 !it.suggestedCategoryName.startsWith("P2P:", ignoreCase = true)
                     }
-                }
-                val exampleTitle = remember(sampleReadyRow, ledgerTitleMode) {
                     sampleReadyRow?.let { row ->
                         row.customTitle?.trim()?.takeIf { it.isNotEmpty() }?.let { return@let it }
                         val cat = row.suggestedCategoryName.trim()
@@ -427,7 +453,20 @@ fun StatementPreviewCommitStep(
                     onSetLedgerTitleMode = onSetLedgerTitleMode,
                     onToggleIncludeRawInNotesDefault = onToggleIncludeRawInNotesDefault,
                     onCommitReadyClick = onCommitReadyClick,
-                    exampleTitle = exampleTitle
+                    exampleTitle = exampleTitle,
+                    importOptionsExpanded = showImportOptions,
+                    onToggleImportOptions = onToggleImportOptions,
+                    reconciliationContent = {
+                        SandboxReconciliationPanel(
+                            selectedAccountFilterId = selectedAccountFilterId,
+                            statementClosingBalanceInput = statementClosingBalanceInput,
+                            targetAccountBalance = targetAccountBalance,
+                            scopedReadyInflow = scopedReadyInflow,
+                            scopedReadyOutflow = scopedReadyOutflow,
+                            privacyFormatter = privacyFormatter,
+                            onClosingBalanceInputChange = onClosingBalanceInputChange
+                        )
+                    }
                 )
             }
 
@@ -548,85 +587,15 @@ fun StatementPreviewCommitStep(
                         placeholder = "Search narration, title, or amount..."
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val uncatFilters = remember {
-                            listOf(
-                                SandboxRowFilter.ALL to "All",
-                                SandboxRowFilter.DUPLICATES to "Dups",
-                                SandboxRowFilter.INFLOW to "Inflow",
-                                SandboxRowFilter.OUTFLOW to "Outflow"
-                            )
-                        }
-                        uncatFilters.forEach { (filter, label) ->
-                            FilterChip(
-                                selected = activeFilter == filter,
-                                onClick = { onFilterSelected(filter) },
-                                label = {
-                                    Text(
-                                        label,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            )
-                        }
-                        FilterChip(
-                            selected = groupByCleanDescription,
-                            onClick = onToggleGroupByCleanDescription,
-                            label = {
-                                Text(
-                                    "Group",
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = onRerunAutoMatch,
-                            label = {
-                                Text(
-                                    "Re-run Rules",
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        )
-                        if (!groupByCleanDescription) {
-                            FilterChip(
-                                selected = isMultiSelectMode,
-                                onClick = onToggleMultiSelectMode,
-                                label = {
-                                    Text(
-                                        "Select",
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            )
-                        }
-                        FilterChip(
-                            selected = advancedOptionsEnabled,
-                            onClick = onToggleAdvancedOptions,
-                            label = {
-                                Text(
-                                    "Reconcile",
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        )
-                    }
+                    UncategorizedToolbarSection(
+                        activeFilter = activeFilter,
+                        groupByCleanDescription = groupByCleanDescription,
+                        isMultiSelectMode = isMultiSelectMode,
+                        onFilterSelected = onFilterSelected,
+                        onToggleGroupByCleanDescription = onToggleGroupByCleanDescription,
+                        onToggleMultiSelectMode = onToggleMultiSelectMode,
+                        onRerunAutoMatch = onRerunAutoMatch
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -644,75 +613,6 @@ fun StatementPreviewCommitStep(
                             checked = includeRawInNotesForUncategorized,
                             onCheckedChange = { onToggleIncludeRawInNotesDefault(false) }
                         )
-                    }
-
-                    if (advancedOptionsEnabled && selectedAccountFilterId == null) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Select a specific account above to reconcile against its closing balance.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    } else if (advancedOptionsEnabled) {
-                        val enteredClosing = remember(statementClosingBalanceInput) {
-                            FinancialMathUtils.parseDecimalInput(statementClosingBalanceInput)
-                                ?.takeIf { it.isFinite() }
-                        }
-                        val projectedBalance =
-                            targetAccountBalance + scopedReadyInflow - scopedReadyOutflow
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = statementClosingBalanceInput,
-                                    onValueChange = onClosingBalanceInputChange,
-                                    label = { Text("Statement Closing Balance (Optional)") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Projected (Ready): ${
-                                            privacyFormatter.formatExact(
-                                                projectedBalance
-                                            )
-                                        }",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (enteredClosing != null) {
-                                        val diff = enteredClosing - projectedBalance
-                                        val isReconciled = abs(diff) < 0.01
-                                        Text(
-                                            text = if (isReconciled) "Reconciled" else "Diff: ${
-                                                privacyFormatter.formatExact(
-                                                    diff
-                                                )
-                                            }",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isReconciled) finColors.income else finColors.gold
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     if (isMultiSelectMode) {
@@ -999,6 +899,175 @@ fun StatementPreviewCommitStep(
                 colors = MoneyManagerDatePickerDefaults.colors(),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+private data class ScopedSandboxStats(
+    val selectedForMoveCount: Int,
+    val readyCount: Int,
+    val uncatCount: Int,
+    val dupCount: Int,
+    val readyInflow: Double,
+    val readyOutflow: Double
+)
+
+@Composable
+private fun UncategorizedToolbarSection(
+    activeFilter: SandboxRowFilter,
+    groupByCleanDescription: Boolean,
+    isMultiSelectMode: Boolean,
+    onFilterSelected: (SandboxRowFilter) -> Unit,
+    onToggleGroupByCleanDescription: () -> Unit,
+    onToggleMultiSelectMode: () -> Unit,
+    onRerunAutoMatch: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val uncatFilters = remember {
+                listOf(
+                    SandboxRowFilter.ALL to "All",
+                    SandboxRowFilter.DUPLICATES to "Dups",
+                    SandboxRowFilter.INFLOW to "Inflow",
+                    SandboxRowFilter.OUTFLOW to "Outflow"
+                )
+            }
+            uncatFilters.forEach { (filter, label) ->
+                FilterChip(
+                    selected = activeFilter == filter,
+                    onClick = { onFilterSelected(filter) },
+                    label = {
+                        Text(
+                            label,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = groupByCleanDescription,
+                onClick = onToggleGroupByCleanDescription,
+                label = {
+                    Text(
+                        "Group",
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            )
+            if (!groupByCleanDescription) {
+                FilterChip(
+                    selected = isMultiSelectMode,
+                    onClick = onToggleMultiSelectMode,
+                    label = {
+                        Text(
+                            "Select",
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                )
+            }
+            TextButton(onClick = onRerunAutoMatch) {
+                Text(
+                    "Re-run Rules",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SandboxReconciliationPanel(
+    selectedAccountFilterId: Long?,
+    statementClosingBalanceInput: String,
+    targetAccountBalance: Double,
+    scopedReadyInflow: Double,
+    scopedReadyOutflow: Double,
+    privacyFormatter: com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter,
+    onClosingBalanceInputChange: (String) -> Unit
+) {
+    val finColors = MaterialTheme.financialColors
+    if (selectedAccountFilterId == null) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Select a specific account above to reconcile against its closing balance.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(10.dp)
+            )
+        }
+        return
+    }
+    val enteredClosing = remember(statementClosingBalanceInput) {
+        FinancialMathUtils.parseDecimalInput(statementClosingBalanceInput)
+            ?.takeIf { it.isFinite() }
+    }
+    val projectedBalance = targetAccountBalance + scopedReadyInflow - scopedReadyOutflow
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedTextField(
+                value = statementClosingBalanceInput,
+                onValueChange = onClosingBalanceInputChange,
+                label = { Text("Closing balance") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Projected (Ready): ${privacyFormatter.formatExact(projectedBalance)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (enteredClosing != null) {
+                    val diff = enteredClosing - projectedBalance
+                    val isReconciled = abs(diff) < 0.01
+                    Text(
+                        text = if (isReconciled) "Reconciled" else "Diff: ${
+                            privacyFormatter.formatExact(diff)
+                        }",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isReconciled) finColors.income else finColors.gold
+                    )
+                }
+            }
         }
     }
 }

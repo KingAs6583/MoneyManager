@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -171,13 +172,45 @@ fun CreateRecurringTransactionScreen(
     }
 
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = if (isEditMode) {
+        val rule = uiState.existingRule
+        if (rule == null || !didPrefillExisting) {
+            false
+        } else {
+            val initialAmountText = if (rule.amount % 1.0 == 0.0) rule.amount.toLong()
+                .toString() else rule.amount.toString()
+            val initialTypeIndex = when {
+                rule.debtLoanId != null -> 3
+                uiState.incomeAccounts.any { it.id == rule.fromAccountId } -> 1
+                uiState.expenseAccounts.any { it.id == rule.toAccountId } -> 0
+                else -> 2
+            }
+            val initialFrequencyIndex = frequencyOptions
+                .indexOfFirst { it.first == rule.frequency }
+                .takeIf { it >= 0 } ?: 3
+            title != rule.title ||
+                    amountText != initialAmountText ||
+                    selectedTypeIndex != initialTypeIndex ||
+                    selectedFromAccount?.id != rule.fromAccountId ||
+                    selectedToAccount?.id != rule.toAccountId ||
+                    selectedLoan?.id != rule.debtLoanId ||
+                    (selectedEnvelope?.id ?: missingStoredEnvelopeId) != rule.envelopeId ||
+                    selectedFrequencyIndex != initialFrequencyIndex ||
+                    nextDueDateMillis != rule.nextDueDate ||
+                    autoPost != rule.autoPost
+        }
+    } else {
+        title.isNotBlank() || amountText.isNotBlank()
+    }
     val handleDismiss: () -> Unit = {
-        if (title.isNotBlank() || amountText.isNotBlank()) {
+        if (isFormDirty) {
             showDiscardConfirmDialog = true
         } else {
             onNavigateBack()
         }
     }
+
+    BackHandler { handleDismiss() }
 
     if (showDiscardConfirmDialog) {
         com.fidluc.moneymanager.core.ui.components.ConfirmationDialog(

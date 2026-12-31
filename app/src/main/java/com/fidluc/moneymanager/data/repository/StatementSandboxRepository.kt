@@ -867,7 +867,9 @@ class StatementSandboxRepository(
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true,
         onSkippedMissingAccount: ((Int) -> Unit)? = null,
-        onSkippedZeroAmount: ((Int) -> Unit)? = null
+        onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Int = commitDelegate.bulkMoveStagedToLedger(
         batchId = batchId,
         targetAccountId = targetAccountId,
@@ -881,7 +883,9 @@ class StatementSandboxRepository(
         includeRawInNotesForClassified = includeRawInNotesForClassified,
         includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
         onSkippedMissingAccount = onSkippedMissingAccount,
-        onSkippedZeroAmount = onSkippedZeroAmount
+        onSkippedZeroAmount = onSkippedZeroAmount,
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
     )
 
     suspend fun importStatementTransactions(

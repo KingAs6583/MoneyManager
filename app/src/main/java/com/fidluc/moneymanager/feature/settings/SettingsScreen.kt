@@ -495,6 +495,7 @@ fun SettingsScreen(
                         },
                         icon = Icons.Default.Delete,
                         showArrow = !isDbMaintenanceBusy,
+                        isDestructive = true,
                         onClick = {
                             if (!isDbMaintenanceBusy) {
                                 showResetKeepAccountsSheet = true
@@ -511,6 +512,7 @@ fun SettingsScreen(
                         },
                         icon = Icons.Default.Delete,
                         showArrow = !isDbMaintenanceBusy,
+                        isDestructive = true,
                         onClick = {
                             if (!isDbMaintenanceBusy) {
                                 showResetConfirmDialog = true

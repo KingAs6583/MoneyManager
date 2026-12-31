@@ -143,4 +143,46 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
             regimesViewModel.taxProfileSummaryUiState.first { it.taxpayerType == TaxpayerType.BUSINESS }
         assertEquals(TaxpayerType.BUSINESS, updated.taxpayerType)
     }
+
+    @Test
+    fun regimeComparisonUiState_excludesCapitalGainIncomeFromComparisonProfileDeductions() =
+        runTest {
+            val now = System.currentTimeMillis()
+            val capGainCatId = accountRepository.createAccount(
+                name = com.fidluc.moneymanager.domain.investment.SystemTradingAccounts.REALIZED_CAPITAL_GAIN,
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+
+            transactionRepository.recordIncome(
+                amount = 800_000.0,
+                toAccountId = cashAccountId,
+                categoryAccountId = incomeCatId,
+                description = "Annual Salary",
+                timestamp = now
+            )
+            transactionRepository.recordIncome(
+                amount = 200_000.0,
+                toAccountId = cashAccountId,
+                categoryAccountId = capGainCatId,
+                description = "Equity LTCG",
+                timestamp = now
+            )
+
+            val comparisonState = regimesViewModel.regimeComparisonUiState.first {
+                !it.isLoading && it.comparison != null
+            }
+            val comparison = comparisonState.comparison!!
+            // Verify active and comparison profiles ran with capital gain income excluded from normal-slab deductions
+            assertEquals(
+                800_000.0,
+                comparison.oldRegime.grossIncome,
+                0.001
+            )
+            assertEquals(
+                800_000.0,
+                comparison.newRegime.grossIncome,
+                0.001
+            )
+        }
 }

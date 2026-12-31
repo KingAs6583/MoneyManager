@@ -1037,7 +1037,7 @@ class Section06AssetsAndDepreciationUiTest {
     /**
      * TC-06-09 (S6-Q2 & S6-Q4): Scrap an asset with a positive disposal fee and funding account.
      * Verifies bank balance drops by the fee, ledger balances, and the disposed card shows
-     * "Scrapped / Donated" instead of legacy "DEPRECIATED".
+     * "Fully Depreciated" instead of legacy "DEPRECIATED".
      */
     @Test
     fun tc06_09_scrappedWithDisposalFee_andBadgeLabel() {
@@ -1073,7 +1073,7 @@ class Section06AssetsAndDepreciationUiTest {
             .performClick()
 
         composeRule.waitForText("SOLD & DISPOSED ASSETS (1)")
-        composeRule.waitForText("Scrapped / Donated", substring = true)
+        composeRule.waitForText("Fully Depreciated", substring = true)
 
         val bankAfter = bankBalance()
         assertTrue(

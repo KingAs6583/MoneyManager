@@ -901,5 +901,33 @@ class EnvelopeDaoTest : BaseDatabaseTest() {
         assertEquals(65.0, saved!!.allocationValue, 0.001)
         assertEquals(2, saved.priority)
     }
+
+    @Test
+    fun allocateFundsIfAvailable_insufficientPoolErrorUsesFormattedCurrency() = runTest {
+        val envId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(name = "Travel", colorHex = "#10B981", iconName = "plane")
+        )
+        val requested = 1234.56
+        var err: IllegalStateException? = null
+        try {
+            envelopeDao.allocateFundsIfAvailable(envId, requested, "Over pool")
+        } catch (e: IllegalStateException) {
+            err = e
+        }
+        assertNotNull(err)
+        val msg = err!!.message!!
+        val expectedAvailable =
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(0.0)
+        val expectedRequested =
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(requested)
+        assertTrue(
+            "Expected formatted available '$expectedAvailable' in '$msg'",
+            msg.contains(expectedAvailable)
+        )
+        assertTrue(
+            "Expected formatted requested '$expectedRequested' in '$msg'",
+            msg.contains(expectedRequested)
+        )
+    }
 }
 

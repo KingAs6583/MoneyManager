@@ -471,7 +471,9 @@ internal class StatementSandboxActionsDelegate(
                     includeRawInNotesForClassified = wizardState.value.includeRawInNotesForClassified,
                     includeRawInNotesForUncategorized = wizardState.value.includeRawInNotesForUncategorized,
                     onSkippedMissingAccount = { skippedMissingCount = it },
-                    onSkippedZeroAmount = { skippedZeroAmountCount = it }
+                    onSkippedZeroAmount = { skippedZeroAmountCount = it },
+                    startTimestamp = wizardState.value.dateRangeStartMillis,
+                    endTimestamp = wizardState.value.dateRangeEndMillis
                 )
 
                 val skippedSuffix = buildString {

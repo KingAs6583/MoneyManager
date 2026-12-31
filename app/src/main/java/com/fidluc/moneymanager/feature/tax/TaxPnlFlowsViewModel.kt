@@ -127,9 +127,12 @@ class TaxPnlFlowsViewModel(
         activeFyIncomeCategoriesFlow,
         activeFySpendingCategoriesFlow
     ) { income, spending ->
+        val operatingSpending = spending.filterNot {
+            it.categoryName.contains("Depreciation", ignoreCase = true)
+        }
         TaxCategoryBreakdownUiState(
             incomeCategories = income.toImmutableList(),
-            expenseCategories = spending.toImmutableList(),
+            expenseCategories = operatingSpending.toImmutableList(),
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

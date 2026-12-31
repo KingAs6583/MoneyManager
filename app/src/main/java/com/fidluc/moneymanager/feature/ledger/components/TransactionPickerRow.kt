@@ -48,7 +48,8 @@ fun <T> TransactionBottomSheetSelector(
     isSectionHeader: (T) -> Boolean = { false },
     onAddNewClick: (() -> Unit)? = null,
     onAddNewWithQuery: ((String) -> Unit)? = null,
-    addNewLabel: String = "+ Add New"
+    addNewLabel: String = "+ Add New",
+    onClearSelection: (() -> Unit)? = null
 ) {
     SearchableBottomSheetSelector(
         modifier = modifier,
@@ -65,6 +66,7 @@ fun <T> TransactionBottomSheetSelector(
         isSectionHeader = isSectionHeader,
         onAddNewClick = onAddNewClick,
         onAddNewWithQuery = onAddNewWithQuery,
-        addNewLabel = addNewLabel
+        addNewLabel = addNewLabel,
+        onClearSelection = onClearSelection
     )
 }

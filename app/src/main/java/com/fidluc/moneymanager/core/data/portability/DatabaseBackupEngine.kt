@@ -231,7 +231,16 @@ object DatabaseBackupEngine {
         val timeString = DateUtils.formatFileTimestamp(timestamp, includeSeconds = true)
         val isEncrypted = !password.isNullOrBlank()
         val extension = if (isEncrypted) "db.enc" else "db"
-        val backupFile = File(backupsDir, "QuickBackup_$timeString.$extension")
+        val backupFile = run {
+            var candidate = File(backupsDir, "QuickBackup_$timeString.$extension")
+            var suffix = 1
+            while (!candidate.createNewFile()) {
+                candidate = File(backupsDir, "QuickBackup_${timeString}_$suffix.$extension")
+                suffix++
+            }
+            candidate
+        }
+        val createdBackupFile = true
 
         onProgress?.invoke(
             if (isEncrypted) "Encrypting database with AES-256-GCM..." else "Copying database snapshot...",
@@ -289,7 +298,7 @@ object DatabaseBackupEngine {
             if (tempSnapshotFile.exists()) {
                 secureWipeAndDelete(tempSnapshotFile)
             }
-            if (!writeCompleted && backupFile.exists()) {
+            if (!writeCompleted && createdBackupFile && backupFile.exists()) {
                 secureWipeAndDelete(backupFile)
             }
         }

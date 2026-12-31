@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.capitalassets
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
@@ -356,11 +358,33 @@ fun AddCapitalizedAssetScreen(
         if (currentValidationError == null) validationErrorMessage = null
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty =
+        !isEditMode && (name != initialName || costText.isNotBlank() && initialCost == null || frictionalText.isNotBlank() || salvageText.isNotBlank())
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Asset",
+            message = "You have unsaved asset details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Physical Asset" else "Capitalize Physical Asset",
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.CAPITALIZED_ASSET_DEPRECIATION,

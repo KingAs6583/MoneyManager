@@ -408,4 +408,34 @@ class Section02AccountsAndCategoriesUiTest {
         composeRule.onNodeWithText("All Time").assertIsDisplayed()
         LedgerInvariantAsserter.assertAllInvariants()
     }
+
+    @Test
+    fun tc02_10_createAccountDirtyFormShowsDiscardDialog() {
+        // 1. Clean form: pressing back navigates immediately without discard dialog
+        composeRule.onNodeWithContentDescription("Add Account").performClick()
+        composeRule.waitForText("Create New Account")
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForText("Accounts")
+
+        // 2. Dirty form: pressing back shows "Discard Account" confirmation dialog
+        composeRule.onNodeWithContentDescription("Add Account").performClick()
+        composeRule.waitForText("Create New Account")
+        composeRule.onNodeWithText("Account Name").performScrollTo()
+            .performTextInput("Draft Savings")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForText("Discard Account")
+
+        // Dismiss keeps draft on screen
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForText("Create New Account")
+        composeRule.onNodeWithText("Draft Savings").assertIsDisplayed()
+
+        // Confirm discards and returns to Accounts hub
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForText("Discard Account")
+        composeRule.onNodeWithText("Discard").performClick()
+        composeRule.waitForText("Accounts")
+        LedgerInvariantAsserter.assertAllInvariants()
+    }
 }

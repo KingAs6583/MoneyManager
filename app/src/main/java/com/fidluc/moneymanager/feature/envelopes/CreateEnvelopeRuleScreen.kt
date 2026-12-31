@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.envelopes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
@@ -145,11 +147,48 @@ fun CreateEnvelopeRuleScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = if (isEditMode) {
+        val orig = existingRule
+        didPrefillExisting && orig != null && (
+                selectedRuleType != orig.ruleType ||
+                        valueText != orig.allocationValue.toString() ||
+                        priorityText != orig.priority.toString() ||
+                        selectedCategory?.id != orig.incomeCategoryId ||
+                        selectedTargetEnvelope?.id != orig.envelopeId ||
+                        (selectedSpilloverEnvelope?.id
+                            ?: preservedArchivedSpilloverId) != orig.spilloverEnvelopeId
+                )
+    } else {
+        valueText.isNotBlank() ||
+                (selectedCategory != null && selectedCategory?.id != viewModel.initialCategoryId) ||
+                (selectedTargetEnvelope != null && selectedTargetEnvelope?.id != viewModel.initialEnvelopeId) ||
+                selectedSpilloverEnvelope != null
+    }
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Allocation Rule",
+            message = "You have unsaved allocation rule details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Allocation Rule" else "Create Allocation Rule",
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.ENVELOPE_ALLOCATION_RULES,

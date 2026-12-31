@@ -456,6 +456,15 @@ class Section05LoansCardsAndP2pUiTest {
 
         composeRule.waitForText("OWES YOU")
         composeRule.onAllNodesWithText("All Time").onLast().performClick()
+        composeRule.waitForIdle()
+        assertTrue(
+            "PeriodSummaryHeader should hide Previous arrow in All Time mode",
+            composeRule.onAllNodesWithContentDescription("Previous").fetchSemanticsNodes().isEmpty()
+        )
+        assertTrue(
+            "PeriodSummaryHeader should hide Next arrow in All Time mode",
+            composeRule.onAllNodesWithContentDescription("Next").fetchSemanticsNodes().isEmpty()
+        )
         composeRule.onAllNodesWithText("Month").onLast().performClick()
 
         // Overdue-only buttons must be visible

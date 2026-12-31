@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -334,6 +335,21 @@ class StockDetailViewModel(
         if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
+                val latestTradeTs = tradesFlow.first()
+                    .filter { trade ->
+                        val typeMatch = _activeAssetType.value.isNullOrBlank() ||
+                                trade.assetType.equals(_activeAssetType.value, ignoreCase = true)
+                        val brokerMatch =
+                            brokerAccountId == null || trade.accountId == brokerAccountId
+                        typeMatch && brokerMatch
+                    }
+                    .maxOfOrNull { it.tradeTimestamp }
+                if (latestTradeTs != null && actionDate < latestTradeTs) {
+                    _userMessage.trySend(
+                        "Cannot apply a stock split dated before the latest trade for this position."
+                    )
+                    return@launch
+                }
                 investmentRepository.recordStockSplit(
                     symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
@@ -367,6 +383,21 @@ class StockDetailViewModel(
         if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
+                val latestTradeTs = tradesFlow.first()
+                    .filter { trade ->
+                        val typeMatch = _activeAssetType.value.isNullOrBlank() ||
+                                trade.assetType.equals(_activeAssetType.value, ignoreCase = true)
+                        val brokerMatch =
+                            brokerAccountId == null || trade.accountId == brokerAccountId
+                        typeMatch && brokerMatch
+                    }
+                    .maxOfOrNull { it.tradeTimestamp }
+                if (latestTradeTs != null && actionDate < latestTradeTs) {
+                    _userMessage.trySend(
+                        "Cannot apply a bonus issue dated before the latest trade for this position."
+                    )
+                    return@launch
+                }
                 investmentRepository.recordBonusShares(
                     symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,

@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.accounts
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -198,6 +199,36 @@ fun CreateCategoryScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val handleDismiss: () -> Unit = {
+        val isDirty = if (isEditMode) {
+            prefilledCategoryId == categoryId && run {
+                val orig = allCategoryNodes.firstOrNull { it.accountId == categoryId }
+                    ?: allCategoryNodes.flatMap { it.children }
+                        .firstOrNull { it.accountId == categoryId }
+                orig != null && (name != orig.name || activeParentId != orig.parentId)
+            }
+        } else {
+            name.isNotBlank()
+        }
+        if (isDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Category",
+            message = "You have unsaved category details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             var showOverflowMenu by remember { mutableStateOf(false) }
@@ -208,7 +239,7 @@ fun CreateCategoryScreen(
                     isSubcategoryMode -> "New Subcategory"
                     else -> "New Parent Category"
                 },
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     if (isEditMode) {
                         Box {

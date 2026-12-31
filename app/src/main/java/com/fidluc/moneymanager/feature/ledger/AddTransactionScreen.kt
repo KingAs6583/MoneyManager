@@ -428,9 +428,11 @@ fun AddTransactionScreen(
                     snapSecondary != snap.secondaryAccountId ||
                     selectedEnvelopeId != snap.envelopeId ||
                     selectedLinkedAssetId != snap.linkedAssetId ||
+                    selectedTaxAccountId != snap.taxAccountId ||
                     kotlin.math.abs(taxAmount - snap.taxAmount) > 0.005 ||
                     kotlin.math.abs(frictionalCost - snap.frictionalCost) > 0.005 ||
                     isSplitEnabled != snap.isSplitEnabled ||
+                    splitMode != snap.splitMode ||
                     splitParticipants != snap.splitParticipants
         }
     } else {

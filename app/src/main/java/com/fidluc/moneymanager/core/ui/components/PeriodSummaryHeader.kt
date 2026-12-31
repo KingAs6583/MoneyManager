@@ -34,6 +34,7 @@ fun PeriodSummaryHeader(
     onNextClick: () -> Unit,
     onDateClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showSteppers: Boolean = true,
     actionsSlot: @Composable () -> Unit = {},
     summarySlot: @Composable () -> Unit = {}
 ) {
@@ -55,18 +56,20 @@ fun PeriodSummaryHeader(
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                     .padding(horizontal = 3.dp, vertical = 2.dp)
             ) {
-                IconButton(
-                    onClick = onPreviousClick,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronLeft,
-                        contentDescription = "Previous",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (showSteppers) {
+                    IconButton(
+                        onClick = onPreviousClick,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronLeft,
+                            contentDescription = "Previous",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 Text(
@@ -79,22 +82,24 @@ fun PeriodSummaryHeader(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onDateClick() }
+                        .clickable(enabled = showSteppers) { onDateClick() }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
 
-                IconButton(
-                    onClick = onNextClick,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = "Next",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (showSteppers) {
+                    IconButton(
+                        onClick = onNextClick,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = "Next",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 

@@ -534,13 +534,15 @@ fun RecordCorporateActionScreen(
 
     if (showActionDatePicker && onActionDateChange != null) {
         val datePickerState = androidx.compose.material3.rememberDatePickerState(
-            initialSelectedDateMillis = actionDate
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(actionDate)
         )
         MoneyManagerDatePickerDialog(
             state = datePickerState,
             onDismissRequest = { showActionDatePicker = false },
             onConfirm = { millis ->
-                millis?.let { onActionDateChange(it) }
+                millis?.let {
+                    onActionDateChange(DateUtils.utcPickerMillisToLocalStartOfDay(it))
+                }
                 showActionDatePicker = false
             }
         )

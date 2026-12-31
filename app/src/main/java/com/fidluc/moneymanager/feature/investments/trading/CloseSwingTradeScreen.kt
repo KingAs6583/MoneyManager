@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.trading
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -167,11 +168,32 @@ fun CloseSwingTradeScreen(
     val exitDp = parsedExitCharges[4]
     val exitChargesTotal = parsedExitCharges[5]
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = exitPriceText.isNotBlank()
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Exit Details",
+            message = "You have unsaved exit details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = "Close Swing Trade",
-                onDismiss = onNavigateBack
+                onDismiss = handleDismiss
             )
         },
         snackbarHostState = snackbarHostState,
@@ -674,12 +696,16 @@ fun CloseSwingTradeScreen(
     }
 
     if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = exitTimestamp)
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(exitTimestamp)
+        )
         MoneyManagerDatePickerDialog(
             state = datePickerState,
             onDismissRequest = { showDatePicker = false },
             onConfirm = {
-                datePickerState.selectedDateMillis?.let { exitTimestamp = it }
+                datePickerState.selectedDateMillis?.let {
+                    exitTimestamp = DateUtils.utcPickerMillisToLocalStartOfDay(it)
+                }
                 showDatePicker = false
             }
         )

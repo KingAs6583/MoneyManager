@@ -119,6 +119,7 @@ data class StatementWizardUiState(
     val searchQuery: String = "",
     val activeFilter: SandboxRowFilter = SandboxRowFilter.ALL,
     val advancedOptionsEnabled: Boolean = false,
+    val showImportOptions: Boolean = false,
     val isMultiSelectMode: Boolean = false,
     val selectedStagedIds: ImmutableSet<Long> = persistentSetOf(),
     val statementClosingBalanceInput: String = "",

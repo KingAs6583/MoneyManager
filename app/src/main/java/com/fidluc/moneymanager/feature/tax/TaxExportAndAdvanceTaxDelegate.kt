@@ -198,7 +198,7 @@ internal class TaxExportAndAdvanceTaxDelegate(
             recentPayments = recentPayments.toImmutableList(),
             showAdvanceTaxNotice = taxpayerType == TaxpayerType.BUSINESS ||
                     (liability - prepaid.tdsWithheld) >= profile.advanceTaxThreshold,
-            isLoading = false
+            isLoading = profile.id == "loading"
         )
     }
 

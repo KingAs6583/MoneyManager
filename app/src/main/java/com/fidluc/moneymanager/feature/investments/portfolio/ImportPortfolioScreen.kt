@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +98,11 @@ fun ImportPortfolioScreen(
     var isParsingFile by remember { mutableStateOf(false) }
 
     var selectedBrokerId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(brokerageAccounts) {
+        if (selectedBrokerId == null && brokerageAccounts.size == 1) {
+            selectedBrokerId = brokerageAccounts.first().id
+        }
+    }
     var newBrokerName by remember { mutableStateOf("Main Brokerage") }
     var importMode by remember { mutableStateOf(HoldingImportMode.UPSERT) }
     var selectedIntent by remember { mutableStateOf(IntentTag.LONG_TERM) }
