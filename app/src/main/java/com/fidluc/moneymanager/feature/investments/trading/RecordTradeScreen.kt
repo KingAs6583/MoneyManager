@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,11 +46,13 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -89,6 +92,10 @@ fun RecordTradeScreen(
     editOriginalBrokerOutflow: Double? = null,
     snackbarHostState: SnackbarHostState? = null,
     onVoidTrade: ((Long) -> Unit)? = null,
+    entryTimestamp: Long = editingTrade?.tradeTimestamp ?: System.currentTimeMillis(),
+    exitTimestamp: Long = System.currentTimeMillis(),
+    onEntryDateChange: ((Long) -> Unit)? = null,
+    onExitDateChange: ((Long) -> Unit)? = null,
     onSaveTrade: (
         brokerId: Long,
         symbol: String,
@@ -118,6 +125,8 @@ fun RecordTradeScreen(
         }))
     }
     var showHoldingPickerSheet by remember { mutableStateOf(false) }
+    var showEntryDatePicker by remember { mutableStateOf(false) }
+    var showExitDatePicker by remember { mutableStateOf(false) }
     var selectedHolding by remember(initialSymbol) {
         mutableStateOf(existingHoldings.find { it.symbol.equals(initialSymbol, ignoreCase = true) }
             ?: existingHoldings.firstOrNull())
@@ -664,6 +673,38 @@ fun RecordTradeScreen(
                 )
             }
 
+            if (onEntryDateChange != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showEntryDatePicker = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (mode == TradeEntryMode.COMPLETED_SWING) {
+                                "Entry: ${DateUtils.formatDate(entryTimestamp)}"
+                            } else {
+                                "Date: ${DateUtils.formatDate(entryTimestamp)}"
+                            },
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (mode == TradeEntryMode.COMPLETED_SWING && onExitDateChange != null) {
+                        OutlinedButton(
+                            onClick = { showExitDatePicker = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Exit: ${DateUtils.formatDate(exitTimestamp)}",
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+
             Button(
                 onClick = {
                     if (isFormValid) {
@@ -760,6 +801,30 @@ fun RecordTradeScreen(
                 onVoidTrade(editingTrade.id)
             },
             onDismiss = { showVoidConfirmSheet = false }
+        )
+    }
+
+    if (showEntryDatePicker && onEntryDateChange != null) {
+        val entryPickerState = rememberDatePickerState(initialSelectedDateMillis = entryTimestamp)
+        MoneyManagerDatePickerDialog(
+            state = entryPickerState,
+            onDismissRequest = { showEntryDatePicker = false },
+            onConfirm = { millis ->
+                millis?.let { onEntryDateChange(it) }
+                showEntryDatePicker = false
+            }
+        )
+    }
+
+    if (showExitDatePicker && onExitDateChange != null) {
+        val exitPickerState = rememberDatePickerState(initialSelectedDateMillis = exitTimestamp)
+        MoneyManagerDatePickerDialog(
+            state = exitPickerState,
+            onDismissRequest = { showExitDatePicker = false },
+            onConfirm = { millis ->
+                millis?.let { onExitDateChange(it) }
+                showExitDatePicker = false
+            }
         )
     }
 }

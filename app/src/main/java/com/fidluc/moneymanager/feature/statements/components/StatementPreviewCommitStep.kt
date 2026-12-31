@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.statements.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,8 +35,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDefaults
 import com.fidluc.moneymanager.core.ui.icons.AccountBalance
 import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
@@ -65,6 +74,7 @@ import kotlin.math.abs
  * Step 4: Account-Scoped, SQL-Paginated 2-Tab Sandbox ('Ready Preview' & 'Uncategorized').
  * Backed by LazyColumn virtualization and compact Room query tuples to keep RAM & GC flat.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatementPreviewCommitStep(
     accountSummaries: List<SandboxAccountSummaryTuple>,
@@ -118,7 +128,11 @@ fun StatementPreviewCommitStep(
     onSelectReadyCategoryFilter: (Long?) -> Unit = {},
     onToggleGroupByCleanDescription: () -> Unit = {},
     onUnclassifySelectedRows: (List<Long>) -> Unit = {},
-    onAttachDuplicateToExisting: (Long) -> Unit = {}
+    onAttachDuplicateToExisting: (Long) -> Unit = {},
+    dateRangeStartMillis: Long? = null,
+    dateRangeEndMillis: Long? = null,
+    onDateRangeChange: (startMillis: Long?, endMillis: Long?) -> Unit = { _, _ -> },
+    onClearDateRange: () -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
@@ -132,6 +146,15 @@ fun StatementPreviewCommitStep(
         }
     }
     val allTotalCount = remember(accountSummaries) { accountSummaries.sumOf { it.totalCount } }
+    val scopedTotalCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
+    val scopedMinTimestamp = remember(scopedSummaries) {
+        scopedSummaries.mapNotNull { it.minTimestamp }.minOrNull()
+    }
+    val scopedMaxTimestamp = remember(scopedSummaries) {
+        scopedSummaries.mapNotNull { it.maxTimestamp }.maxOrNull()
+    }
+    var showDateRangePicker by remember { mutableStateOf(false) }
+    val isDateFiltered = dateRangeStartMillis != null || dateRangeEndMillis != null
     val scopedSelectedForMoveCount =
         remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
     val scopedReadyCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.readyCount } }
@@ -252,6 +275,72 @@ fun StatementPreviewCommitStep(
                                 )
                             }
                         )
+                    }
+                }
+            }
+        }
+
+        if (scopedTotalCount > 0 && scopedMinTimestamp != null && scopedMaxTimestamp != null) {
+            item(key = "captured_date_range") {
+                val activeStart = dateRangeStartMillis ?: scopedMinTimestamp
+                val activeEnd = dateRangeEndMillis ?: scopedMaxTimestamp
+                val rangeText = remember(activeStart, activeEnd, scopedTotalCount, isDateFiltered) {
+                    val start = DateUtils.formatDate(activeStart, "dd MMM yyyy")
+                    val end = DateUtils.formatDate(activeEnd, "dd MMM yyyy")
+                    val rowLabel = if (scopedTotalCount == 1) "row" else "rows"
+                    if (isDateFiltered) {
+                        "Filtered: $start – $end (of $scopedTotalCount $rowLabel)"
+                    } else {
+                        "$start – $end · $scopedTotalCount $rowLabel"
+                    }
+                }
+                val tintColor = if (isDateFiltered) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showDateRangePicker = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "Filter by date range",
+                            tint = tintColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = rangeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tintColor,
+                            fontWeight = if (isDateFiltered) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isDateFiltered) {
+                        TextButton(
+                            onClick = onClearDateRange,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = "Reset",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
@@ -836,6 +925,80 @@ fun StatementPreviewCommitStep(
                     }
                 }
             }
+        }
+    }
+
+    if (showDateRangePicker && scopedMinTimestamp != null && scopedMaxTimestamp != null) {
+        val initialStartUtc = remember(dateRangeStartMillis, scopedMinTimestamp) {
+            DateUtils.localMillisToUtcPickerMillis(dateRangeStartMillis ?: scopedMinTimestamp)
+        }
+        val initialEndUtc = remember(dateRangeEndMillis, scopedMaxTimestamp) {
+            DateUtils.localMillisToUtcPickerMillis(dateRangeEndMillis ?: scopedMaxTimestamp)
+        }
+        val pickerState = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = initialStartUtc,
+            initialSelectedEndDateMillis = initialEndUtc
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDateRangePicker = false },
+            shape = MoneyManagerDatePickerDefaults.Shape,
+            colors = MoneyManagerDatePickerDefaults.colors(),
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val rawStart = pickerState.selectedStartDateMillis
+                        val rawEnd = pickerState.selectedEndDateMillis
+                        if (rawStart != null && rawEnd != null) {
+                            onDateRangeChange(
+                                DateUtils.utcPickerMillisToLocalStartOfDay(rawStart),
+                                DateUtils.utcPickerMillisToLocalEndOfDay(rawEnd)
+                            )
+                        } else if (rawStart != null) {
+                            onDateRangeChange(
+                                DateUtils.utcPickerMillisToLocalStartOfDay(rawStart),
+                                DateUtils.utcPickerMillisToLocalEndOfDay(rawStart)
+                            )
+                        }
+                        showDateRangePicker = false
+                    }
+                ) {
+                    Text(
+                        text = "Apply",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (isDateFiltered) {
+                        TextButton(
+                            onClick = {
+                                onClearDateRange()
+                                showDateRangePicker = false
+                            }
+                        ) {
+                            Text(
+                                text = "Reset",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    TextButton(onClick = { showDateRangePicker = false }) {
+                        Text(
+                            text = "Cancel",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        ) {
+            DateRangePicker(
+                state = pickerState,
+                showModeToggle = true,
+                colors = MoneyManagerDatePickerDefaults.colors(),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

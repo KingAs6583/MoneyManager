@@ -122,8 +122,8 @@ fun LedgerScreen(
             for (tx in selectedTxs) {
                 if (tx.journal.isVoided || tx.journal.reversalOfId != null) return@remember null
                 val txType = when {
-                    tx.legs.any { txState.accountMap[it.accountId]?.type == AccountType.EXPENSE } -> AccountType.EXPENSE
                     tx.legs.any { txState.accountMap[it.accountId]?.type == AccountType.INCOME } -> AccountType.INCOME
+                    tx.legs.any { txState.accountMap[it.accountId]?.type == AccountType.EXPENSE } -> AccountType.EXPENSE
                     else -> return@remember null
                 }
                 if (detected == null) {

@@ -141,6 +141,27 @@ interface LedgerAnalyticsDao {
     fun observeTotalExpenseBetween(startTime: Long, endTime: Long): Flow<Double>
 
     /**
+     * Scalar total net expense excluding DEPRECIATION journals so P&L can report
+     * operatingExpenses and depreciationCost as strictly disjoint figures.
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END), 0.0)
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
+        WHERE a.type = 'EXPENSE'
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.source_type != 'DEPRECIATION'
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+    """
+    )
+    fun observeOperatingExpenseTotalExcludingDepreciationBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<Double>
+
+    /**
      * Scalar total net income in a date range (avoids full category GROUP BY when inactive).
      */
     @Query(

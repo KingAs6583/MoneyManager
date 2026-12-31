@@ -65,6 +65,13 @@ class TaxPnlFlowsViewModel(
         transactionRepository.observeDepreciationTotalBetween(boundary.startTime, boundary.endTime)
     }
 
+    private val activeFyOperatingExpenseExclDepFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeOperatingExpenseTotalExcludingDepreciationBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
+    }
+
     private val activeFyTradesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
         investmentRepository.observeTradesBetween(boundary.startTime, boundary.endTime)
     }
@@ -127,12 +134,12 @@ class TaxPnlFlowsViewModel(
     val pnlSummaryUiState: StateFlow<PnlSummaryUiState> = combine(
         fyBoundaryFlow,
         activeFyIncomeCategoriesFlow,
-        activeFySpendingCategoriesFlow,
+        activeFyOperatingExpenseExclDepFlow,
         activeFyDepreciationFlow,
         activeFyTaxProvisionFlow
-    ) { boundary, incomeCats, spendingCats, depreciation, taxProvision ->
+    ) { boundary, incomeCats, operatingExpenseExclDep, depreciation, taxProvision ->
         val grossIncome = incomeCats.sumOf { it.totalAmount }
-        val operatingExpenses = spendingCats.sumOf { it.totalAmount }
+        val operatingExpenses = operatingExpenseExclDep
         val pbt = FinancialMathUtils.roundTo(grossIncome - operatingExpenses - depreciation, 2)
         val pat = FinancialMathUtils.roundTo(pbt - taxProvision, 2)
         val savingsRate =

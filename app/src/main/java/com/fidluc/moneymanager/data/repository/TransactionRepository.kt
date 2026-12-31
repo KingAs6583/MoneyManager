@@ -236,6 +236,13 @@ class TransactionRepository(
     fun observeDepreciationTotalBetween(startTime: Long, endTime: Long): Flow<Double> =
         analyticsDao.observeDepreciationTotalBetween(startTime, endTime).distinctUntilChanged()
 
+    fun observeOperatingExpenseTotalExcludingDepreciationBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<Double> =
+        analyticsDao.observeOperatingExpenseTotalExcludingDepreciationBetween(startTime, endTime)
+            .distinctUntilChanged()
+
     fun observeTransactionsForDateRange(
         startTime: Long,
         endTime: Long
@@ -320,7 +327,8 @@ class TransactionRepository(
                     envelopeId = envelopeId,
                     amount = -grossTotal,
                     timestamp = timestamp,
-                    notes = sanitizedDesc
+                    notes = sanitizedDesc,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
                 )
             )
         } else {
@@ -328,6 +336,14 @@ class TransactionRepository(
         }
 
         ledgerDao.insertBalancedTransaction(journal, legs, envelopeAllocations)
+    }
+
+    suspend fun isTradeLinkedJournal(journalId: Long): Boolean = withContext(ioDispatcher) {
+        ledgerDao.findTradeLinkedJournalIds(listOf(journalId)).isNotEmpty()
+    }
+
+    suspend fun isDepreciationLinkedJournal(journalId: Long): Boolean = withContext(ioDispatcher) {
+        ledgerDao.findDepreciationLinkedJournalIds(listOf(journalId)).isNotEmpty()
     }
 
     /**

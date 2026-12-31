@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.core.security
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -235,6 +236,7 @@ class BiometricAuthManager(private val context: Context) {
         if (existing != null) {
             existing.onAuthenticated = onSuccess
             existing.onCanceled = onCancel
+            existing.onError = onError
             return
         }
 
@@ -255,6 +257,7 @@ class BiometricAuthManager(private val context: Context) {
             pendingIntent = credentialIntent
             onAuthenticated = onSuccess
             onCanceled = onCancel
+            this.onError = onError
         }
         fm.beginTransaction()
             .add(fragment, LEGACY_CREDENTIAL_FRAGMENT_TAG)
@@ -265,26 +268,36 @@ class BiometricAuthManager(private val context: Context) {
         var pendingIntent: Intent? = null
         var onAuthenticated: (() -> Unit)? = null
         var onCanceled: (() -> Unit)? = null
+        var onError: ((errorCode: Int, errString: CharSequence) -> Unit)? = null
         private var launched = false
 
         private val launcher =
             registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
                 val successCb = onAuthenticated
                 val cancelCb = onCanceled
-                onAuthenticated = null
-                onCanceled = null
-                pendingIntent = null
-                if (isAdded) {
-                    parentFragmentManager.beginTransaction()
-                        .remove(this)
-                        .commitAllowingStateLoss()
-                }
+                clearCallbacks()
+                removeFragmentSafely()
                 if (result.resultCode == Activity.RESULT_OK) {
                     successCb?.invoke()
                 } else {
                     cancelCb?.invoke()
                 }
             }
+
+        private fun clearCallbacks() {
+            onAuthenticated = null
+            onCanceled = null
+            onError = null
+            pendingIntent = null
+        }
+
+        private fun removeFragmentSafely() {
+            if (isAdded) {
+                parentFragmentManager.beginTransaction()
+                    .remove(this)
+                    .commitAllowingStateLoss()
+            }
+        }
 
         override fun onSaveInstanceState(outState: Bundle) {
             super.onSaveInstanceState(outState)
@@ -299,12 +312,28 @@ class BiometricAuthManager(private val context: Context) {
             val intent = pendingIntent
             if (!launched && intent != null) {
                 launched = true
-                launcher.launch(intent)
+                try {
+                    launcher.launch(intent)
+                } catch (_: ActivityNotFoundException) {
+                    val errorCb = onError
+                    clearCallbacks()
+                    removeFragmentSafely()
+                    errorCb?.invoke(
+                        BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
+                        "Device credential prompt is unavailable."
+                    )
+                } catch (_: SecurityException) {
+                    val errorCb = onError
+                    clearCallbacks()
+                    removeFragmentSafely()
+                    errorCb?.invoke(
+                        BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
+                        "Device credential prompt was denied by the system."
+                    )
+                }
             } else if (!launched && savedInstanceState != null && isAdded) {
                 // Only clean up if the credential prompt was never launched before recreation.
-                parentFragmentManager.beginTransaction()
-                    .remove(this)
-                    .commitAllowingStateLoss()
+                removeFragmentSafely()
             }
         }
 

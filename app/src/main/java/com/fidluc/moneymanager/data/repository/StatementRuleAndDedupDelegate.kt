@@ -119,22 +119,7 @@ internal class StatementRuleAndDedupDelegate(
                 pendingSandboxCandidates = peerSandbox
             )
             database.withTransaction {
-                val accRowIds = accRows.mapTo(HashSet()) { it.id }
-                val minOutOfBatchIdByKey = HashMap<String, Long>()
-                for (peer in peerSandbox) {
-                    val peerId = peer.stagedId ?: continue
-                    if (peerId !in accRowIds) {
-                        val peerDay = CalendarDayDeduplicator.toEpochDay(peer.timestamp)
-                        val peerCents =
-                            CalendarDayDeduplicator.toSignedCents(peer.amount, peer.isDebit)
-                        val key = "$peerDay|$peerCents|${peer.fingerprint}|${peer.description}"
-                        val prevMin = minOutOfBatchIdByKey[key]
-                        if (prevMin == null || peerId < prevMin) {
-                            minOutOfBatchIdByKey[key] = peerId
-                        }
-                    }
-                }
-                val seenSandboxDupKeys = HashSet<String>()
+                val processedAsKeptIds = HashSet<Long>()
                 for (row in accRows.sortedBy { it.id }) {
                     val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     val amount = if (isDebit) row.debitAmount else row.creditAmount
@@ -148,24 +133,28 @@ internal class StatementRuleAndDedupDelegate(
                             ?.let { "REF-$it" },
                         excludeStagedId = row.id
                     )
-                    // Keep the lowest-ID row of an identical sandbox group active so all copies aren't dropped
-                    val sandboxDupKey = if (match.status == StagedDuplicateStatus.EXACT_DUPLICATE &&
-                        match.matchedJournalId == null
-                    ) {
-                        val day = CalendarDayDeduplicator.toEpochDay(row.timestamp)
-                        val cents = CalendarDayDeduplicator.toSignedCents(amount, isDebit)
-                        "$day|$cents|${row.fingerprint}|${match.matchedDescription.orEmpty()}"
-                    } else {
-                        null
-                    }
-                    val hasEarlierOutOfBatchPeer = sandboxDupKey != null &&
-                            (minOutOfBatchIdByKey[sandboxDupKey] ?: Long.MAX_VALUE) < row.id
+                    // Keep the lowest-ID row of an identical or fuzzy-matched sandbox group active
+                    // so all copies aren't dropped, using the matched peer's staged row ID directly.
                     val effectiveStatus =
-                        if (sandboxDupKey != null && !hasEarlierOutOfBatchPeer && seenSandboxDupKeys.add(
-                                sandboxDupKey
-                            )
+                        if (match.status == StagedDuplicateStatus.EXACT_DUPLICATE &&
+                            match.matchedJournalId == null
                         ) {
-                            StagedDuplicateStatus.NONE
+                            val matchedPeerId = match.matchedStagedId
+                            when {
+                                matchedPeerId != null && matchedPeerId > row.id && matchedPeerId !in processedAsKeptIds -> {
+                                    processedAsKeptIds.add(row.id)
+                                    StagedDuplicateStatus.NONE
+                                }
+
+                                matchedPeerId != null && matchedPeerId < row.id -> {
+                                    StagedDuplicateStatus.EXACT_DUPLICATE
+                                }
+
+                                else -> {
+                                    processedAsKeptIds.add(row.id)
+                                    StagedDuplicateStatus.NONE
+                                }
+                            }
                         } else {
                             match.status
                         }

@@ -404,7 +404,9 @@ class StatementSandboxRepository(
         tabMode: Int,
         filterMode: Int,
         searchQuery: String,
-        limit: Int
+        limit: Int,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ) = database.stagedImportDao().observePagedSandboxRows(
         batchId = batchId,
         accountIdFilter = accountIdFilter,
@@ -414,29 +416,39 @@ class StatementSandboxRepository(
         searchPattern = searchQuery.trim().lowercase(Locale.ROOT).let {
             if (it.isEmpty()) "" else "%$it%"
         },
-        limit = limit
+        limit = limit,
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
     ).distinctUntilChanged()
 
     fun observeReadyCategoryBreakdown(
         batchId: Long?,
-        accountIdFilter: Long?
+        accountIdFilter: Long?,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ) = database.stagedImportDao().observeReadyCategoryBreakdown(
         batchId = batchId,
-        accountIdFilter = accountIdFilter
+        accountIdFilter = accountIdFilter,
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
     ).distinctUntilChanged()
 
     fun observeUncategorizedForGrouping(
         batchId: Long?,
         accountIdFilter: Long?,
         filterMode: Int,
-        searchQuery: String
+        searchQuery: String,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ) = database.stagedImportDao().observeUncategorizedForGrouping(
         batchId = batchId,
         accountIdFilter = accountIdFilter,
         filterMode = filterMode,
         searchPattern = searchQuery.trim().lowercase(Locale.ROOT).let {
             if (it.isEmpty()) "" else "%$it%"
-        }
+        },
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
     ).distinctUntilChanged()
 
     suspend fun unclassifyStagedRows(stagedIds: List<Long>) = withContext(ioDispatcher) {
@@ -854,7 +866,8 @@ class StatementSandboxRepository(
         titleMode: LedgerTitleMode = LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true,
-        onSkippedMissingAccount: ((Int) -> Unit)? = null
+        onSkippedMissingAccount: ((Int) -> Unit)? = null,
+        onSkippedZeroAmount: ((Int) -> Unit)? = null
     ): Int = commitDelegate.bulkMoveStagedToLedger(
         batchId = batchId,
         targetAccountId = targetAccountId,
@@ -867,7 +880,8 @@ class StatementSandboxRepository(
         titleMode = titleMode,
         includeRawInNotesForClassified = includeRawInNotesForClassified,
         includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
-        onSkippedMissingAccount = onSkippedMissingAccount
+        onSkippedMissingAccount = onSkippedMissingAccount,
+        onSkippedZeroAmount = onSkippedZeroAmount
     )
 
     suspend fun importStatementTransactions(

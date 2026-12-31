@@ -968,4 +968,91 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
         assertEquals(0.0, totals.advanceTaxPaid, 0.001)
         assertEquals(750.0, totals.tdsWithheld, 0.001)
     }
+
+    @Test
+    fun observeOperatingExpenseTotalExcludingDepreciationBetween_excludesDepreciationOnly() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val diningId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Dining",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val depExpenseId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Depreciation Expense",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val accumDepId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Accumulated Depreciation",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.PHYSICAL_ASSET
+                )
+            )
+            val ts = localTime(2026, Calendar.NOVEMBER, 15, 10, 0)
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = ts,
+                    description = "Dinner",
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = diningId,
+                        amount = 400.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 400.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = ts,
+                    description = "Laptop Depreciation",
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.DEPRECIATION
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = depExpenseId,
+                        amount = 1200.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = accumDepId,
+                        amount = 1200.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val start = localTime(2026, Calendar.NOVEMBER, 1, 0, 0)
+            val end = localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+            val totalInclDep = ledgerAnalyticsDao.observeTotalExpenseBetween(start, end).first()
+            val operatingExclDep =
+                ledgerAnalyticsDao.observeOperatingExpenseTotalExcludingDepreciationBetween(
+                    start,
+                    end
+                ).first()
+            assertEquals(1600.0, totalInclDep, 0.001)
+            assertEquals(400.0, operatingExclDep, 0.001)
+        }
 }

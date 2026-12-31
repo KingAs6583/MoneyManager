@@ -7,6 +7,7 @@ import androidx.core.database.sqlite.transaction
 import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AccountFiscalSnapshotEntity
@@ -663,7 +664,12 @@ object FiscalYearArchiveEngine {
                                 row.timestamp
                             )
                         )
-                    },$safeDesc,${row.kind},$safeRouting,${row.amount},${row.isVoided}"
+                    },$safeDesc,${row.kind},$safeRouting,${
+                        formatFixed(
+                            row.amount,
+                            2
+                        )
+                    },${row.isVoided}"
                 )
             }
         }

@@ -1,10 +1,6 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -12,9 +8,6 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
-import com.fidluc.moneymanager.data.database.model.AccountSubType
-import com.fidluc.moneymanager.data.database.model.AccountType
-import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.feature.debts.CreateDebtLoanScreen
 import com.fidluc.moneymanager.feature.debts.DebtLoanViewModel
 import com.fidluc.moneymanager.feature.debts.LoanDetailScreen
@@ -24,6 +17,7 @@ import com.fidluc.moneymanager.feature.debts.LoanTransactionViewModel
 import com.fidluc.moneymanager.feature.debts.PersonDebtDetailScreen
 import com.fidluc.moneymanager.feature.debts.PersonDebtDetailViewModel
 import com.fidluc.moneymanager.feature.debts.PersonalDebtTransactionScreen
+import com.fidluc.moneymanager.feature.debts.PersonalDebtTransactionViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 
 /**
@@ -122,66 +116,39 @@ internal fun NavGraphBuilder.debtLoanRoutes(
     // 2a-2. Clean Personal IOU Transaction Screen (Lend/Receive/Borrow/Pay Back)
     composable<AppRoutes.PersonalDebtTransactionRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.PersonalDebtTransactionRoute>()
-        val debtSummaries by app.debtLoanRepository
-            .observeDebtLoanSummaries()
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val rawAssetAccounts by app.accountRepository
-            .observeAccountsByType(AccountType.ASSET)
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val bankAccounts = remember(rawAssetAccounts) {
-            rawAssetAccounts.filter {
-                it.subType == AccountSubType.BANK || it.subType == AccountSubType.CASH
-            }
-        }
-        val accountBalances by app.accountRepository
-            .observeAccountBalances()
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val bankBalanceMap = remember(accountBalances) {
-            accountBalances.associate { it.accountId to it.currentBalance }
-        }
+        val personalDebtVm: PersonalDebtTransactionViewModel = viewModel(
+            factory = PersonalDebtTransactionViewModel.Factory(
+                editingJournalId = route.editingJournalId,
+                debtLoanRepository = app.debtLoanRepository,
+                accountRepository = app.accountRepository
+            )
+        )
+        val formState by personalDebtVm.formState.collectAsStateWithLifecycle()
         val calculatorResult by backStackEntry.savedStateHandle
             .getStateFlow<Double?>("calculator_result", null)
             .collectAsStateWithLifecycle()
-        val editingJournalId = route.editingJournalId
-        val isEditMode = editingJournalId != null && editingJournalId > 0L
-        var editingJournal by remember(editingJournalId) { mutableStateOf<JournalWithLegs?>(null) }
-        LaunchedEffect(editingJournalId) {
-            if (isEditMode) {
-                editingJournal = app.debtLoanRepository.getJournalWithLegsById(editingJournalId)
-            }
-        }
-        val isEditDataReady = !isEditMode || editingJournal != null
         PersonalDebtTransactionScreen(
             initialMode = route.initialMode,
             initialDebtId = route.debtLoanId,
-            editingJournal = editingJournal,
-            isEditDataReady = isEditDataReady,
-            personalSummaries = debtSummaries,
-            bankAccounts = bankAccounts,
-            bankAccountBalances = bankBalanceMap,
-            onRecordPersonalIou = { counterpartyName, action, amount, bankId, notes, timestamp, dueDate ->
-                app.debtLoanRepository.recordPersonalIouWithNetting(
+            editingJournal = formState.editingJournal,
+            isEditDataReady = formState.isEditDataReady,
+            isSaving = formState.isSaving,
+            personalSummaries = formState.personalSummaries,
+            bankAccounts = formState.bankAccounts,
+            bankAccountBalances = formState.bankAccountBalances,
+            onSavePersonalIou = { counterpartyName, action, amount, bankId, notes, timestamp, dueDate, onSuccess ->
+                personalDebtVm.savePersonalIou(
                     counterpartyName = counterpartyName,
                     action = action,
                     amount = amount,
                     bankAccountId = bankId,
                     notes = notes,
                     timestamp = timestamp,
-                    dueDate = dueDate
+                    dueDate = dueDate,
+                    onSuccess = onSuccess
                 )
             },
-            onUpdatePersonalIou = { journalId, counterpartyName, action, amount, bankId, notes, timestamp, dueDate ->
-                app.debtLoanRepository.updatePersonalIouTransaction(
-                    journalId = journalId,
-                    counterpartyName = counterpartyName,
-                    action = action,
-                    amount = amount,
-                    bankAccountId = bankId,
-                    notes = notes,
-                    timestamp = timestamp,
-                    dueDate = dueDate
-                )
-            },
+            userMessageFlow = personalDebtVm.userMessage,
             onCreateNewContactDebt = { debtType ->
                 navController.navigate(AppRoutes.CreateDebtLoanRoute(initialType = debtType)) {
                     launchSingleTop = true

@@ -239,6 +239,7 @@ object DatabaseBackupEngine {
         )
 
         val tempSnapshotFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+        var writeCompleted = false
         try {
             withConsistentSnapshotLock(database, liveDbFile) {
                 FileInputStream(liveDbFile).use { input ->
@@ -283,9 +284,13 @@ object DatabaseBackupEngine {
                     }
                 }
             }
+            writeCompleted = true
         } finally {
             if (tempSnapshotFile.exists()) {
                 secureWipeAndDelete(tempSnapshotFile)
+            }
+            if (!writeCompleted && backupFile.exists()) {
+                secureWipeAndDelete(backupFile)
             }
         }
 
@@ -445,7 +450,7 @@ object DatabaseBackupEngine {
 
         onProgress?.invoke("Validating SQLite integrity & schema...", 0.65f)
         if (!BackupSqliteValidator.isSQLiteHeaderValid(workingSqliteFile)) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException("The selected file is not a valid SQLite database.")
         }
 
@@ -455,7 +460,7 @@ object DatabaseBackupEngine {
             allowLegacyMissingIsPruned = true
         )
         if (!isIntegrityValid) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed: $integrityReason")
         }
         val expectedIdentityHash = try {
@@ -475,7 +480,7 @@ object DatabaseBackupEngine {
                 referenceDb = database.openHelper.readableDatabase
             )
         } catch (e: Exception) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException(
                 "Database schema upgrade failed: ${e.message}",
                 e
@@ -487,12 +492,12 @@ object DatabaseBackupEngine {
             allowLegacyMissingIsPruned = false
         )
         if (!isPostUpgradeValid) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed after schema upgrade: $postUpgradeReason")
         }
         val candidateIdentityHash = BackupSqliteValidator.readRoomIdentityHash(workingSqliteFile)
         if (candidateIdentityHash != expectedIdentityHash) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException(
                 "Database schema identity mismatch after upgrade ($candidateIdentityHash != $expectedIdentityHash)."
             )
@@ -500,7 +505,7 @@ object DatabaseBackupEngine {
 
         val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
         if (archiveFy != null) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException(
                 "This file is a Fiscal Year Audit Archive (FY $archiveFy), not a full database backup. Open it in the Read-Only Audit Archive Viewer instead."
             )
@@ -511,7 +516,7 @@ object DatabaseBackupEngine {
         val safetySnapshotFile = try {
             File.createTempFile("ss_", ".db", context.cacheDir)
         } catch (e: Exception) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw e
         }
 
@@ -630,7 +635,7 @@ object DatabaseBackupEngine {
             if (!preserveSafetySnapshot && safetySnapshotFile.exists()) {
                 secureWipeAndDelete(safetySnapshotFile)
             }
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
         }
     }
 

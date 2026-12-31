@@ -239,4 +239,57 @@ class InvestmentRepositoryTest : BaseDatabaseTest() {
         assertEquals(initialAccounts, accountDao.getAllAccounts().size)
         assertEquals(initialPositions, investmentDao.observeAllPositions().first().size)
     }
+
+    @Test
+    fun updateHoldingDetails_mergeIntoExistingTicker_reassignsLedgerLegs() = runTest {
+        val brokerAccountId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Broker Merge",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE
+            )
+        )
+        investmentRepository.buySecurityFromBrokerageWallet(
+            brokerageAccountId = brokerAccountId,
+            symbol = "OLDT",
+            name = "Old Ticker Corp",
+            quantity = 10.0,
+            buyPrice = 100.0
+        )
+        investmentRepository.buySecurityFromBrokerageWallet(
+            brokerageAccountId = brokerAccountId,
+            symbol = "NEWT",
+            name = "New Ticker Corp",
+            quantity = 5.0,
+            buyPrice = 200.0
+        )
+
+        val oldAccBefore = accountDao.getAccountByNameAndTypeIncludingArchived(
+            "Portfolio: OLDT",
+            AccountType.ASSET
+        )!!
+        val newAccBefore = accountDao.getAccountByNameAndTypeIncludingArchived(
+            "Portfolio: NEWT",
+            AccountType.ASSET
+        )!!
+
+        investmentRepository.updateHoldingDetails(
+            oldSymbol = "OLDT",
+            newSymbol = "NEWT",
+            newName = "New Ticker Corp",
+            newAssetType = "STOCK",
+            newCurrentPrice = 210.0
+        )
+
+        val allLegs = ledgerDao.getAllLedgerEntries()
+        val oldLegs = allLegs.filter { it.accountId == oldAccBefore.id }
+        val newLegs = allLegs.filter { it.accountId == newAccBefore.id }
+        assertTrue("Old Portfolio account should have no remaining legs", oldLegs.isEmpty())
+        assertEquals(
+            "Merged Portfolio account should own both buy legs (10*100 + 5*200)",
+            2000.0,
+            newLegs.sumOf { if (it.entryType == EntryType.DEBIT) it.amount else -it.amount },
+            0.01
+        )
+    }
 }

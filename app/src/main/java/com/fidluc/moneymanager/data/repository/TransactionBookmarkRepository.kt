@@ -64,6 +64,9 @@ class TransactionBookmarkRepository(
         val template = bookmarkDao.getBookmarkById(templateId)
             ?: throw IllegalArgumentException("Template $templateId not found")
 
+        require(customAmount == null || customAmount.isFinite()) {
+            "Transaction amount must be a finite number"
+        }
         val effectiveAmount = FinancialMathUtils.roundFiat(customAmount ?: template.amount)
         require(effectiveAmount > 0.0) { "Transaction amount must be strictly greater than 0" }
 
@@ -119,6 +122,9 @@ class TransactionBookmarkRepository(
             }
         } else {
             template.taxRate
+        }
+        require(effectiveTaxRate.isFinite() && effectiveTaxRate >= 0.0) {
+            "Tax rate must be a finite non-negative number"
         }
 
         val effectiveTaxMode = if (template.inheritTaxFromProfile && activeProfile != null) {
@@ -318,7 +324,12 @@ class TransactionBookmarkRepository(
                         journalEntryId = 0,
                         amount = if (txTypeUpper == "INCOME") principalAmount else -totalAmount,
                         timestamp = timestamp,
-                        notes = template.notes
+                        notes = template.notes,
+                        movementSource = if (txTypeUpper == "INCOME") {
+                            EnvelopeTransactionEntity.SOURCE_INCOME_RULE
+                        } else {
+                            EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
+                        }
                     )
                 )
             } else {

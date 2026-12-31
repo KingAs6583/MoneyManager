@@ -35,6 +35,8 @@ internal data class WizardState(
     val classificationTarget: SandboxClassificationTarget? = null,
     val readyCategoryFilterId: Long? = null,
     val groupByCleanDescription: Boolean = true,
+    val dateRangeStartMillis: Long? = null,
+    val dateRangeEndMillis: Long? = null,
     val selectedFileUri: Uri? = null,
     val selectedTargetAccountId: Long? = null,
     val selectedFallbackCategoryId: Long? = null,
@@ -76,7 +78,9 @@ internal data class SandboxPageQueryKey(
     val filterMode: Int,
     val searchQuery: String,
     val fetchLimit: Int,
-    val groupByCleanDescription: Boolean
+    val groupByCleanDescription: Boolean,
+    val startTimestamp: Long? = null,
+    val endTimestamp: Long? = null
 )
 
 internal data class SandboxDataStreams(
@@ -198,7 +202,9 @@ internal fun buildWizardUiState(
         includeRawInNotesForUncategorized = wizard.includeRawInNotesForUncategorized,
         classificationTarget = wizard.classificationTarget,
         readyCategoryFilterId = wizard.readyCategoryFilterId,
-        groupByCleanDescription = wizard.groupByCleanDescription
+        groupByCleanDescription = wizard.groupByCleanDescription,
+        dateRangeStartMillis = wizard.dateRangeStartMillis,
+        dateRangeEndMillis = wizard.dateRangeEndMillis
     )
 }
 

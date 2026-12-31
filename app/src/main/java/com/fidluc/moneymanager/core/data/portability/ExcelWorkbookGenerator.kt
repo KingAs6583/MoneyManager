@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
+import com.fidluc.moneymanager.domain.investment.SystemTradingAccounts
 import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
 import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
 import com.fidluc.moneymanager.domain.tax.TaxDeductions
@@ -300,6 +301,16 @@ object ExcelWorkbookGenerator {
         )
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
+        val taxableOperatingIncome = round2(
+            incomeRows
+                .filterNot {
+                    it.first.equals(
+                        SystemTradingAccounts.REALIZED_CAPITAL_GAIN,
+                        ignoreCase = true
+                    )
+                }
+                .sumOf { it.second } + cgSummary.tradingBusinessGains
+        )
 
         val dateFormatter = DateUtils.getFormatter("yyyy-MM-dd", Locale.US)
         val reusableDate = Date()
@@ -539,7 +550,7 @@ object ExcelWorkbookGenerator {
                         row {
                             cell("Total Gross Income")
                             cell("INCOME")
-                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                            cell(taxableOperatingIncome, PredefinedStyle.INCOME)
                         }
                         row {
                             cell(
@@ -565,7 +576,7 @@ object ExcelWorkbookGenerator {
                         row {
                             cell("Total Operating Income")
                             cell("OPERATING_PNL")
-                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                            cell(taxableOperatingIncome, PredefinedStyle.INCOME)
                         }
                         row {
                             cell("Deductible Operating Expenses")

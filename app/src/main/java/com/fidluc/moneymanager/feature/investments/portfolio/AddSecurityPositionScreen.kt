@@ -287,6 +287,9 @@ fun AddSecurityPositionScreen(
                 onSelectAssetType = { newType ->
                     if (!isEditMode || newType in setOf("FIXED_DEPOSIT", "BOND", "SGB")) {
                         selectedAssetType = newType
+                        if (newType == "BOND" || newType == "FIXED_DEPOSIT") {
+                            currentPriceText = ""
+                        }
                     }
                 },
                 symbol = symbol,
@@ -473,9 +476,7 @@ fun AddSecurityPositionScreen(
                                 FinancialMathUtils.parseDecimalInput(faceValueText) ?: 1000.0
                             val bondQty = FinancialMathUtils.parseDecimalInput(quantityText) ?: 1.0
                             val buyP = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: faceVal
-                            val currP =
-                                FinancialMathUtils.parseDecimalInput(currentPriceText)
-                                    ?.takeIf { it > 0.0 } ?: buyP
+                            val currP = buyP
                             if (symbol.isNotBlank() && bondQty > 0.0 && buyP > 0.0) {
                                 onConfirm(
                                     symbol,

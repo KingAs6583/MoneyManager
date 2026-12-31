@@ -92,7 +92,8 @@ internal class MultiLegAndSplitDelegate(
                     envelopeId = envelopeId,
                     amount = -rounded.myGrossTotal,
                     timestamp = timestamp,
-                    notes = sanitizedDesc
+                    notes = sanitizedDesc,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
                 )
             )
         } else {
@@ -178,7 +179,8 @@ internal class MultiLegAndSplitDelegate(
                     journalEntryId = journalId,
                     amount = -rounded.myGrossTotal,
                     timestamp = timestamp,
-                    notes = sanitizedDesc
+                    notes = sanitizedDesc,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
                 )
             )
         } else {

@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.MultiLegInput
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -271,6 +272,35 @@ class MultiLegJournalEntryViewModel(
                     _userMessage.send(reason)
                     return@launch
                 }
+                if (transactionRepository.isTradeLinkedJournal(journalId)) {
+                    val reason =
+                        "Investment trade journals cannot be edited in the multi-leg editor."
+                    isEditBlocked = true
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isEditBlocked = true,
+                            editBlockedReason = reason,
+                            isDirty = false
+                        )
+                    }
+                    _userMessage.send(reason)
+                    return@launch
+                }
+                if (transactionRepository.isDepreciationLinkedJournal(journalId)) {
+                    val reason = "Depreciation journals cannot be edited in the multi-leg editor."
+                    isEditBlocked = true
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isEditBlocked = true,
+                            editBlockedReason = reason,
+                            isDirty = false
+                        )
+                    }
+                    _userMessage.send(reason)
+                    return@launch
+                }
                 initialLegsSnapshot = existing.legs.map {
                     Triple(it.accountId, it.entryType, FinancialMathUtils.roundFiat(it.amount))
                 }
@@ -299,6 +329,8 @@ class MultiLegJournalEntryViewModel(
                         isDirty = false
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false) }
                 _userMessage.send(e.message ?: "Failed to load journal entry.")
@@ -448,6 +480,8 @@ class MultiLegJournalEntryViewModel(
                 }
                 _uiState.update { it.copy(isSaving = false) }
                 _saveSuccessEvent.send(journalId)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
                 _userMessage.send(e.message ?: "Failed to save journal entry.")

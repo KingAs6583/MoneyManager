@@ -599,7 +599,10 @@ fun CreateEnvelopeScreen(
                             snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative opening allocation") }
                             return@Button
                         }
-                        if (initBal > availableUnallocated) {
+                        if (FinancialMathUtils.roundFiat(initBal) > FinancialMathUtils.roundFiat(
+                                availableUnallocated
+                            )
+                        ) {
                             snackbarScope.launch { snackbarHostState.showSnackbar("Initial allocation exceeds available unallocated cash") }
                             return@Button
                         }

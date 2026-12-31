@@ -202,7 +202,7 @@ fun TransactionDetailScreen(
                                 expanded = showTopOverflowMenu,
                                 onDismissRequest = { showTopOverflowMenu = false }
                             ) {
-                                if (!transaction.journal.isVoided) {
+                                if (!transaction.journal.isVoided && transaction.journal.reversalOfId == null) {
                                     val editTarget = resolveTransactionEditTarget(
                                         transaction = transaction,
                                         accountMap = uiState.accountMap

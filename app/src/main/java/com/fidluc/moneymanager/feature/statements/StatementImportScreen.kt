@@ -364,6 +364,12 @@ fun StatementImportScreen(
                                     it
                                 )
                             },
+                            dateRangeStartMillis = wizardState.dateRangeStartMillis,
+                            dateRangeEndMillis = wizardState.dateRangeEndMillis,
+                            onDateRangeChange = { start, end ->
+                                viewModel.setDateRangeFilter(start, end)
+                            },
+                            onClearDateRange = { viewModel.clearDateRangeFilter() },
                             modifier = Modifier.weight(1f)
                         )
                         if (showCommitUncatDialog) {

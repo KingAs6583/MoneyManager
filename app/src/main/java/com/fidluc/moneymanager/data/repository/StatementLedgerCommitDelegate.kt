@@ -173,7 +173,8 @@ internal class StatementLedgerCommitDelegate(
         titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true,
-        onSkippedMissingAccount: ((Int) -> Unit)? = null
+        onSkippedMissingAccount: ((Int) -> Unit)? = null,
+        onSkippedZeroAmount: ((Int) -> Unit)? = null
     ): Int = withContext(ioDispatcher) {
         val stagedRows = if (batchId != null) {
             database.stagedImportDao().getPendingByBatch(batchId)
@@ -201,6 +202,7 @@ internal class StatementLedgerCommitDelegate(
         val now = System.currentTimeMillis()
         val oneDayMs = 86_400_000L
         var skippedMissingAccountCount = 0
+        var skippedZeroAmountCount = 0
 
         // Paged commit (200 rows/page) keeps peak RAM flat on low-budget devices
         for (page in stagedRows.chunked(200)) {
@@ -288,7 +290,11 @@ internal class StatementLedgerCommitDelegate(
                     for (row in chunk) {
                         val roundedDebit = FinancialMathUtils.roundFiat(row.debitAmount)
                         val roundedCredit = FinancialMathUtils.roundFiat(row.creditAmount)
-                        if (roundedDebit <= 0.0 && roundedCredit <= 0.0) continue
+                        if (roundedDebit <= 0.0 && roundedCredit <= 0.0) {
+                            skippedZeroAmountCount++
+                            chunkHandledIds.add(row.id)
+                            continue
+                        }
 
                         val rowTargetAccountId =
                             row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
@@ -604,6 +610,9 @@ internal class StatementLedgerCommitDelegate(
         }
         if (skippedMissingAccountCount > 0) {
             onSkippedMissingAccount?.invoke(skippedMissingAccountCount)
+        }
+        if (skippedZeroAmountCount > 0) {
+            onSkippedZeroAmount?.invoke(skippedZeroAmountCount)
         }
         movedCount
     }

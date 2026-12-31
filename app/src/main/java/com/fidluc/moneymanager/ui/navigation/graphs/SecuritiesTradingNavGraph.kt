@@ -262,6 +262,15 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
             }
         }
 
+        var selectedEntryTs by rememberSaveable(route.editTradeId) {
+            mutableStateOf(editingTrade?.tradeTimestamp ?: System.currentTimeMillis())
+        }
+        var selectedExitTs by rememberSaveable(route.editTradeId) {
+            mutableStateOf(System.currentTimeMillis())
+        }
+        LaunchedEffect(editingTrade?.id) {
+            editingTrade?.tradeTimestamp?.let { selectedEntryTs = it }
+        }
         RecordTradeScreen(
             brokerAccounts = auxState.brokerageAccounts,
             brokerBalances = auxState.brokerBalances,
@@ -279,6 +288,10 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
             editingTrade = editingTrade,
             editOriginalBrokerOutflow = editOriginalBrokerOutflow,
             snackbarHostState = snackbarHostState,
+            entryTimestamp = selectedEntryTs,
+            exitTimestamp = selectedExitTs,
+            onEntryDateChange = { selectedEntryTs = it },
+            onExitDateChange = { selectedExitTs = it },
             onVoidTrade = { tradeId ->
                 investmentsViewModel.voidTrade(tradeId) {
                     navController.popBackStack()
@@ -304,6 +317,8 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
                         dpCharges = dp,
                         notes = notes,
                         sinkingFundAssetId = sinkingFundAssetId,
+                        entryTimestamp = selectedEntryTs,
+                        exitTimestamp = selectedExitTs,
                         onSuccess = { navController.popBackStack() }
                     )
                 } else {
@@ -324,6 +339,8 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
                         dpCharges = dp,
                         notes = notes,
                         sinkingFundAssetId = sinkingFundAssetId,
+                        entryTimestamp = selectedEntryTs,
+                        exitTimestamp = selectedExitTs,
                         onSuccess = { navController.popBackStack() }
                     )
                 }
@@ -552,20 +569,32 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
                 snackbarHostState.showSnackbar(msg)
             }
         }
+        var selectedActionDate by rememberSaveable(route.symbol) {
+            mutableStateOf(System.currentTimeMillis())
+        }
         RecordCorporateActionScreen(
             symbol = route.symbol,
             brokerAccounts = uiState.brokerAccounts,
             bankAccounts = uiState.bankAccounts,
             currentQuantity = currentQty,
+            actionDate = selectedActionDate,
+            onActionDateChange = { selectedActionDate = it },
             onNavigateBack = { navController.popBackStack() },
             onRecordDividend = { brokerId, destBankId, gross, tax, notes ->
-                stockViewModel.recordDividend(brokerId, destBankId, gross, tax, notes)
+                stockViewModel.recordDividend(
+                    brokerId,
+                    destBankId,
+                    gross,
+                    tax,
+                    notes,
+                    selectedActionDate
+                )
             },
             onRecordSplit = { brokerId, num, den, notes ->
-                stockViewModel.recordStockSplit(brokerId, num, den, notes)
+                stockViewModel.recordStockSplit(brokerId, num, den, notes, selectedActionDate)
             },
             onRecordBonus = { brokerId, num, den, notes ->
-                stockViewModel.recordBonusShares(brokerId, num, den, notes)
+                stockViewModel.recordBonusShares(brokerId, num, den, notes, selectedActionDate)
             },
             snackbarHostState = snackbarHostState,
             submissionResetKey = submissionResetKey,

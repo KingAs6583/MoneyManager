@@ -648,4 +648,93 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                 WorkerTestFixtures.deleteDatabaseFiles(tempDbFile)
             }
         }
+
+    @Test
+    fun secureDeleteSessionFile_removesWalAndShmCompanions() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tempDb = java.io.File.createTempFile("session_test_", ".db", context.cacheDir)
+        val wal = java.io.File("${tempDb.absolutePath}-wal")
+        val shm = java.io.File("${tempDb.absolutePath}-shm")
+        tempDb.writeText("db-bytes")
+        wal.writeText("wal-bytes")
+        shm.writeText("shm-bytes")
+
+        DatabaseMergeHelpers.secureDeleteSessionFile(tempDb)
+
+        assertTrue("Main session file must be deleted", !tempDb.exists())
+        assertTrue("-wal companion file must be deleted", !wal.exists())
+        assertTrue("-shm companion file must be deleted", !shm.exists())
+    }
+
+    @Test
+    fun computeMergePreview_ignoresTypeMismatchAndReportsRenameCollision() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val now = 1_700_000_000_000L
+        val liveFile = java.io.File.createTempFile("live_preview_", ".db", context.cacheDir)
+        val backupFile = java.io.File.createTempFile("backup_preview_", ".db", context.cacheDir)
+        try {
+            fun initSchema(file: java.io.File, deviceId: String, version: Long) {
+                SQLiteDatabase.openOrCreateDatabase(file, null).use { sqlite ->
+                    sqlite.execSQL(
+                        "CREATE TABLE export_metadata (id INTEGER PRIMARY KEY, device_id TEXT, export_version INTEGER, exported_at INTEGER)"
+                    )
+                    sqlite.execSQL(
+                        "INSERT INTO export_metadata VALUES (1, '$deviceId', $version, $now)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT, type TEXT, updated_at INTEGER)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE TABLE journal_entries (id INTEGER PRIMARY KEY, created_at INTEGER, updated_at INTEGER, timestamp INTEGER, description TEXT, source_type TEXT, reference_no TEXT, tax_amount REAL, frictional_cost REAL, linked_asset_id INTEGER, reversal_of_id INTEGER, is_voided INTEGER DEFAULT 0)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE TABLE ledger_entries (id INTEGER PRIMARY KEY, journal_id INTEGER, account_id INTEGER, amount REAL, entry_type TEXT, envelope_id INTEGER)"
+                    )
+                }
+            }
+            initSchema(liveFile, "dev-1", 10L)
+            initSchema(backupFile, "dev-1", 11L)
+
+            SQLiteDatabase.openDatabase(liveFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+                .use { live ->
+                    live.execSQL("INSERT INTO accounts VALUES (1, 'Checking', 'ASSET', ${now - 1000})")
+                    live.execSQL("INSERT INTO accounts VALUES (2, 'Savings', 'ASSET', ${now - 1000})")
+                    live.execSQL("INSERT INTO accounts VALUES (3, 'Food', 'EXPENSE', ${now - 1000})")
+                }
+            SQLiteDatabase.openDatabase(
+                backupFile.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READWRITE
+            )
+                .use { backup ->
+                    // ID 1 renamed to 'Savings' -> collides with live ID 2 (ASSET)
+                    backup.execSQL("INSERT INTO accounts VALUES (1, 'Savings', 'ASSET', $now)")
+                    // ID 3 has same ID but mismatched type ('INCOME' vs 'EXPENSE') -> treated as new
+                    backup.execSQL("INSERT INTO accounts VALUES (3, 'Food', 'INCOME', $now)")
+                }
+
+            SQLiteDatabase.openDatabase(liveFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+                .use { live ->
+                    SQLiteDatabase.openDatabase(
+                        backupFile.absolutePath,
+                        null,
+                        SQLiteDatabase.OPEN_READONLY
+                    )
+                        .use { backup ->
+                            val preview = DatabaseMergeHelpers.computeMergePreview(
+                                liveReader = SqliteMergeDbReader(live),
+                                backupReader = SqliteMergeDbReader(backup),
+                                fallbackTimestamp = now,
+                                sessionFilePath = backupFile.absolutePath
+                            )
+                            assertEquals(1, preview.newAccountsCount)
+                            assertEquals(0, preview.updatedAccountsCount)
+                            assertEquals(1, preview.accountRenameCollisions.size)
+                        }
+                }
+        } finally {
+            DatabaseMergeHelpers.secureDeleteSessionFile(liveFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(backupFile)
+        }
+    }
 }

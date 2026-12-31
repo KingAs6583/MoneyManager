@@ -17,7 +17,8 @@ data class ExistingLedgerCandidate(
 data class DuplicateMatchResult(
     val status: StagedDuplicateStatus,
     val matchedJournalId: Long? = null,
-    val matchedDescription: String? = null
+    val matchedDescription: String? = null,
+    val matchedStagedId: Long? = null
 )
 
 /**

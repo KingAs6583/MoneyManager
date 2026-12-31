@@ -296,7 +296,8 @@ class StockDetailViewModel(
         destinationBankAccountId: Long,
         grossAmount: Double,
         taxWithheld: Double,
-        notes: String
+        notes: String,
+        actionDate: Long = System.currentTimeMillis()
     ) {
         if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
@@ -307,7 +308,7 @@ class StockDetailViewModel(
                     destinationBankAccountId = destinationBankAccountId,
                     grossAmount = grossAmount,
                     taxWithheld = taxWithheld,
-                    dividendDate = System.currentTimeMillis(),
+                    dividendDate = actionDate,
                     notes = notes,
                     assetType = _activeAssetType.value
                 )
@@ -327,7 +328,8 @@ class StockDetailViewModel(
         brokerAccountId: Long?,
         ratioNumerator: Double,
         ratioDenominator: Double,
-        notes: String
+        notes: String,
+        actionDate: Long = System.currentTimeMillis()
     ) {
         if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
@@ -337,7 +339,7 @@ class StockDetailViewModel(
                     brokerAccountId = brokerAccountId,
                     ratioNumerator = ratioNumerator,
                     ratioDenominator = ratioDenominator,
-                    splitDate = System.currentTimeMillis(),
+                    splitDate = actionDate,
                     notes = notes,
                     assetType = _activeAssetType.value
                 )
@@ -359,7 +361,8 @@ class StockDetailViewModel(
         brokerAccountId: Long?,
         bonusRatioNumerator: Double,
         bonusRatioDenominator: Double,
-        notes: String
+        notes: String,
+        actionDate: Long = System.currentTimeMillis()
     ) {
         if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
@@ -369,7 +372,7 @@ class StockDetailViewModel(
                     brokerAccountId = brokerAccountId,
                     bonusRatioNumerator = bonusRatioNumerator,
                     bonusRatioDenominator = bonusRatioDenominator,
-                    bonusDate = System.currentTimeMillis(),
+                    bonusDate = actionDate,
                     notes = notes,
                     assetType = _activeAssetType.value
                 )

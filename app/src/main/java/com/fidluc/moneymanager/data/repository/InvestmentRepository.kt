@@ -574,19 +574,71 @@ class InvestmentRepository(
                         "Portfolio: $cleanOld",
                         AccountType.ASSET
                     )
-                    // Only rename the shared Portfolio account when no holdings remain under cleanOld.
-                    if (remainingOldPositions.isEmpty() && oldAcc != null &&
-                        accountDao.getAccountByNameAndTypeIncludingArchived(
-                            "Portfolio: $cleanNew",
-                            AccountType.ASSET
-                        ) == null
-                    ) {
+                    val existingNewAcc = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanNew",
+                        AccountType.ASSET
+                    )
+                    // Only rename the shared Portfolio account when no holdings remain under cleanOld and no target exists.
+                    if (remainingOldPositions.isEmpty() && oldAcc != null && existingNewAcc == null) {
                         accountDao.updateAccount(
                             oldAcc.copy(
                                 name = "Portfolio: $cleanNew",
                                 updatedAt = now
                             )
                         )
+                    } else if (oldAcc != null && ledgerDao != null && positions.isNotEmpty()) {
+                        val journalIds = mutableListOf<Long>()
+                        for ((key, groupPositions) in positions.groupBy { it.accountId to it.intentTag }) {
+                            val (accId, intentTag) = key
+                            val positionTrades = investmentTradeDao?.getTradesForPosition(
+                                accountId = accId,
+                                intentTag = intentTag.name,
+                                symbol = cleanNew,
+                                assetType = newAssetType
+                            ).orEmpty()
+                            if (positionTrades.isNotEmpty()) {
+                                val hasHistoricalOrClosedLifecycle = positionTrades.any {
+                                    val isValidLongTermBuy =
+                                        it.intentTag == IntentTag.LONG_TERM &&
+                                                it.tradeType == TradeType.BUY &&
+                                                (it.tradeStatus == TradeStatus.OPEN || it.tradeStatus == TradeStatus.CLOSED)
+                                    !isValidLongTermBuy && (
+                                            it.tradeStatus != TradeStatus.OPEN ||
+                                                    it.tradeType != TradeType.BUY
+                                            ) || it.journalId == null
+                                }
+                                val openQuantitySum = positionTrades.sumOf { it.quantity }
+                                val expectedQuantitySum = groupPositions.sumOf { it.quantity }
+                                if (hasHistoricalOrClosedLifecycle ||
+                                    kotlin.math.abs(openQuantitySum - expectedQuantitySum) > 0.0001
+                                ) {
+                                    throw IllegalStateException(
+                                        "Cannot rename symbol '$cleanOld' because historical or closed trades share this account, intent, and asset type. Ownership of individual purchase journals cannot be verified."
+                                    )
+                                }
+                                journalIds.addAll(positionTrades.mapNotNull { it.journalId })
+                            }
+                        }
+                        val distinctJournalIds = journalIds.distinct()
+                        if (distinctJournalIds.isNotEmpty()) {
+                            val targetAccId = existingNewAcc?.id ?: accountDao.insertAccount(
+                                com.fidluc.moneymanager.data.database.entity.AccountEntity(
+                                    name = "Portfolio: $cleanNew",
+                                    type = AccountType.ASSET,
+                                    subType = com.fidluc.moneymanager.data.database.model.AccountSubType.SECURITY_HOLDING,
+                                    currency = oldAcc.currency,
+                                    includeInNetWorth = oldAcc.includeInNetWorth,
+                                    isActive = true,
+                                    createdAt = now,
+                                    updatedAt = now
+                                )
+                            )
+                            ledgerDao.reassignLedgerEntryAccountForJournals(
+                                oldAccountId = oldAcc.id,
+                                newAccountId = targetAccId,
+                                journalIds = distinctJournalIds
+                            )
+                        }
                     }
                 }
             }

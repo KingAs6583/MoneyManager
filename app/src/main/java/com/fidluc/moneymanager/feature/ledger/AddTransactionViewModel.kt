@@ -33,6 +33,7 @@ import com.fidluc.moneymanager.feature.ledger.components.PersonalDebtContactOpti
 import com.fidluc.moneymanager.feature.ledger.components.SplitMode
 import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -546,6 +547,8 @@ class AddTransactionViewModel(
         initialBalance: Double
     ): Long? = try {
         inlineHelper.createInlineAccount(name, type, subType, initialBalance)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         _errorChannel.trySend(e.message ?: "Failed to create account")
         null
@@ -557,6 +560,8 @@ class AddTransactionViewModel(
         parentId: Long?
     ): Long? = try {
         inlineHelper.createInlineCategory(name, type, parentId)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         _errorChannel.trySend(e.message ?: "Failed to create category")
         null

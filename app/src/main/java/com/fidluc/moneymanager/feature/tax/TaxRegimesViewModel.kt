@@ -577,7 +577,9 @@ class TaxRegimesViewModel(
                 profile.zeroTaxRebateLimit,
                 profile.brackets.firstOrNull { it.rate == 0.0 }?.upTo ?: 0.0
             )
-            val headroom = (profile.standardDeduction + taxableZeroLimit - gross).coerceAtLeast(0.0)
+            val effectiveStdDed =
+                if (taxpayerType == TaxpayerType.BUSINESS) 0.0 else profile.standardDeduction
+            val headroom = (effectiveStdDed + taxableZeroLimit - gross).coerceAtLeast(0.0)
             TaxProfileSummaryUiState(
                 profileName = profile.displayName,
                 countryCode = profile.countryCode,

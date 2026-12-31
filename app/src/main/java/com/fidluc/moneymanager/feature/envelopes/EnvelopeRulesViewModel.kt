@@ -15,6 +15,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.RuleType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -98,6 +99,8 @@ class EnvelopeRulesViewModel(
             try {
                 envelopeRepository.deleteRule(rule)
                 _userMessage.trySend("Rule deleted")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to delete rule")
             } finally {
@@ -115,6 +118,8 @@ class EnvelopeRulesViewModel(
         viewModelScope.launch {
             try {
                 envelopeRepository.updateRule(rule.copy(isActive = !rule.isActive))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update rule")
             } finally {

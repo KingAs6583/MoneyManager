@@ -119,7 +119,8 @@ object CalendarDayDeduplicator {
                     return DuplicateMatchResult(
                         status = StagedDuplicateStatus.EXACT_DUPLICATE,
                         matchedJournalId = matched.journalId,
-                        matchedDescription = matched.description
+                        matchedDescription = matched.description,
+                        matchedStagedId = if (matched.journalId == null) matched.stagedId else null
                     )
                 }
             }
@@ -138,7 +139,8 @@ object CalendarDayDeduplicator {
                 return DuplicateMatchResult(
                     status = StagedDuplicateStatus.EXACT_DUPLICATE,
                     matchedJournalId = fpExact.journalId,
-                    matchedDescription = fpExact.description
+                    matchedDescription = fpExact.description,
+                    matchedStagedId = if (fpExact.journalId == null) fpExact.stagedId else null
                 )
             }
 
@@ -188,7 +190,8 @@ object CalendarDayDeduplicator {
                         return DuplicateMatchResult(
                             status = StagedDuplicateStatus.EXACT_DUPLICATE,
                             matchedJournalId = exactMatch.candidate.journalId,
-                            matchedDescription = exactMatch.candidate.description
+                            matchedDescription = exactMatch.candidate.description,
+                            matchedStagedId = if (exactMatch.candidate.journalId == null) exactMatch.candidate.stagedId else null
                         )
                     }
 
@@ -196,7 +199,8 @@ object CalendarDayDeduplicator {
                         return DuplicateMatchResult(
                             status = StagedDuplicateStatus.POSSIBLE_DUPLICATE,
                             matchedJournalId = fuzzySandboxMatch.candidate.journalId,
-                            matchedDescription = "Same date & amt in Sandbox · ${fuzzySandboxMatch.candidate.description}"
+                            matchedDescription = "Same date & amt in Sandbox · ${fuzzySandboxMatch.candidate.description}",
+                            matchedStagedId = if (fuzzySandboxMatch.candidate.journalId == null) fuzzySandboxMatch.candidate.stagedId else null
                         )
                     }
                 }

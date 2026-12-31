@@ -148,7 +148,8 @@ internal class StatementParsingDelegate(
         titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true,
-        onSkippedMissingAccount: ((Int) -> Unit)? = null
+        onSkippedMissingAccount: ((Int) -> Unit)? = null,
+        onSkippedZeroAmount: ((Int) -> Unit)? = null
     ): Int {
         return if (batchId != null || isAllSandbox) {
             sandboxRepository.bulkMoveStagedToLedger(
@@ -163,7 +164,8 @@ internal class StatementParsingDelegate(
                 titleMode = titleMode,
                 includeRawInNotesForClassified = includeRawInNotesForClassified,
                 includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
-                onSkippedMissingAccount = onSkippedMissingAccount
+                onSkippedMissingAccount = onSkippedMissingAccount,
+                onSkippedZeroAmount = onSkippedZeroAmount
             )
         } else if (preview != null) {
             val (defaultUncatExpenseId, _) = sandboxRepository.ensureUncategorizedCategoryIds()

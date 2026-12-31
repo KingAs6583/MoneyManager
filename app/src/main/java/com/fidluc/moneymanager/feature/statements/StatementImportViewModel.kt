@@ -14,6 +14,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -167,7 +168,9 @@ class StatementImportViewModel(
                 filterMode = filterMode,
                 searchQuery = wizard.searchQuery,
                 fetchLimit = wizard.sandboxPageLimit + 1,
-                groupByCleanDescription = wizard.groupByCleanDescription
+                groupByCleanDescription = wizard.groupByCleanDescription,
+                startTimestamp = wizard.dateRangeStartMillis,
+                endTimestamp = wizard.dateRangeEndMillis
             )
         }.distinctUntilChanged()
 
@@ -180,7 +183,9 @@ class StatementImportViewModel(
                 tabMode = key.tabMode,
                 filterMode = key.filterMode,
                 searchQuery = key.searchQuery,
-                limit = key.fetchLimit
+                limit = key.fetchLimit,
+                startTimestamp = key.startTimestamp,
+                endTimestamp = key.endTimestamp
             )
         } else {
             flowOf(emptyList())
@@ -190,11 +195,17 @@ class StatementImportViewModel(
     private val readyBreakdownFlow = sandboxPageKeyFlow
         .map { ReadyBreakdownKey(it.batchId, it.accountFilterId, it.isAllSandbox) }
         .distinctUntilChanged()
-        .flatMapLatest { key ->
+        .combine(_wizardState.map { it.dateRangeStartMillis to it.dateRangeEndMillis }
+            .distinctUntilChanged()) { key, range ->
+            key to range
+        }
+        .flatMapLatest { (key, range) ->
             if (key.batchId != null || key.isAllSandbox) {
                 sandboxRepository.observeReadyCategoryBreakdown(
                     batchId = key.batchId,
-                    accountIdFilter = key.accountFilterId
+                    accountIdFilter = key.accountFilterId,
+                    startTimestamp = range.first,
+                    endTimestamp = range.second
                 )
             } else {
                 flowOf(emptyList())
@@ -207,7 +218,9 @@ class StatementImportViewModel(
                 batchId = key.batchId,
                 accountIdFilter = key.accountFilterId,
                 filterMode = key.filterMode,
-                searchQuery = key.searchQuery
+                searchQuery = key.searchQuery,
+                startTimestamp = key.startTimestamp,
+                endTimestamp = key.endTimestamp
             ).map { rows -> buildSandboxDescriptionGroups(rows) }
                 .flowOn(Dispatchers.Default)
         } else {
@@ -420,14 +433,20 @@ class StatementImportViewModel(
             state.includeRawInNotesForUncategorized
         }
         viewModelScope.launch {
-            val ok = sandboxRepository.attachMetadataToMatchedLedgerRow(
-                stagedId = stagedId,
-                allowRawNarration = allowRawNarration
-            )
-            _userMessage.trySend(
-                if (ok) "Attached ref & narration to existing transaction."
-                else "Could not attach metadata to matched transaction."
-            )
+            try {
+                val ok = sandboxRepository.attachMetadataToMatchedLedgerRow(
+                    stagedId = stagedId,
+                    allowRawNarration = allowRawNarration
+                )
+                _userMessage.trySend(
+                    if (ok) "Attached ref & narration to existing transaction."
+                    else "Could not attach metadata to matched transaction."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to attach metadata.")
+            }
         }
     }
 
@@ -456,7 +475,13 @@ class StatementImportViewModel(
     fun toggleStagedRowIncluded(stagedId: Long, currentlySelected: Boolean) {
         if (stagedId <= 0L) return
         viewModelScope.launch {
-            sandboxRepository.toggleStagedRowSelection(stagedId, !currentlySelected)
+            try {
+                sandboxRepository.toggleStagedRowSelection(stagedId, !currentlySelected)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to update row selection.")
+            }
         }
     }
 
@@ -538,6 +563,28 @@ class StatementImportViewModel(
             it.copy(
                 activeFilter = filter,
                 showUncategorizedOnly = filter == SandboxRowFilter.UNCATEGORIZED
+            )
+        }
+    }
+
+    fun setDateRangeFilter(startMillis: Long?, endMillis: Long?) {
+        _wizardState.update {
+            it.copy(
+                dateRangeStartMillis = startMillis,
+                dateRangeEndMillis = endMillis,
+                sandboxPageLimit = 60,
+                selectedStagedIds = emptySet()
+            )
+        }
+    }
+
+    fun clearDateRangeFilter() {
+        _wizardState.update {
+            it.copy(
+                dateRangeStartMillis = null,
+                dateRangeEndMillis = null,
+                sandboxPageLimit = 60,
+                selectedStagedIds = emptySet()
             )
         }
     }

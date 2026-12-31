@@ -117,6 +117,27 @@ class AssetRepository(
         includeInNetWorth: Boolean = true,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
+        require(purchaseCost.isFinite() && purchaseCost > 0.0) {
+            "Purchase cost must be finite and positive"
+        }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) {
+            "Frictional cost must be finite and non-negative"
+        }
+        require(salvageValue.isFinite() && salvageValue >= 0.0 && salvageValue <= purchaseCost) {
+            "Salvage value must be between 0 and purchase cost"
+        }
+        require(quantity.isFinite() && quantity > 0.0) {
+            "Quantity must be finite and positive"
+        }
+        require(usefulLifeMonths >= 0) {
+            "Useful life months must be non-negative"
+        }
+        require(expectedReturnRate.isFinite() && expectedReturnRate >= 0.0) {
+            "Expected return rate must be finite and non-negative"
+        }
+        require(opportunityCostRate.isFinite() && opportunityCostRate >= 0.0) {
+            "Opportunity cost rate must be finite and non-negative"
+        }
         runInTransaction {
             val unitRate = if (quantity > 0.0) purchaseCost / quantity else purchaseCost
             val assetId = assetDao.insertAsset(

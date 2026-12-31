@@ -135,6 +135,7 @@ fun CreateDebtLoanScreen(
     var dueTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     var lastAutoDueStartTimestamp by rememberSaveable(debtLoanId) { mutableStateOf<Long?>(null) }
     var lastAutoDueTenure by rememberSaveable(debtLoanId) { mutableStateOf<String?>(null) }
+    var resolvedDebtId by rememberSaveable(debtLoanId) { mutableStateOf(debtLoanId) }
 
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showDueDatePicker by remember { mutableStateOf(false) }
@@ -209,6 +210,7 @@ fun CreateDebtLoanScreen(
             val existing = viewModel.getDebtLoanById(debtLoanId)
                 ?: viewModel.getDebtLoanByAccountId(debtLoanId)
             if (existing != null) {
+                resolvedDebtId = existing.id
                 counterpartyName = existing.counterpartyName
                 debtTypeName = existing.debtType.name
                 amountText = if (existing.principalAmount % 1.0 == 0.0) {
@@ -358,7 +360,7 @@ fun CreateDebtLoanScreen(
 
                                 if (debtLoanId != null && debtLoanId > 0L) {
                                     viewModel.updateLoan(
-                                        debtId = debtLoanId,
+                                        debtId = resolvedDebtId ?: debtLoanId,
                                         counterpartyName = trimmedName,
                                         dueDate = dueTimestamp,
                                         interestRate = parsedInterest,
@@ -369,6 +371,9 @@ fun CreateDebtLoanScreen(
                                         assetId = selectedAssetId,
                                         interestType = interestType,
                                         clearAssetLink = selectedAssetId == null,
+                                        clearTenureMonths = debtType == DebtType.FORMAL_LOAN && parsedTenure == null,
+                                        clearPaymentDueDay = debtType == DebtType.FORMAL_LOAN && parsedDueDay == null,
+                                        clearEmiAmount = debtType == DebtType.FORMAL_LOAN && emiVal == null,
                                         onSuccess = onNavigateBack
                                     )
                                     return@Button
@@ -600,6 +605,9 @@ fun CreateDebtLoanScreen(
                     }
                     dueTimestamp = cal.timeInMillis
                     lastAutoDueStartTimestamp = startTimestamp
+                    lastAutoDueTenure = tenureMonthsText
+                } else if (isEditMode && tenureMonthsText.isBlank()) {
+                    dueTimestamp = null
                     lastAutoDueTenure = tenureMonthsText
                 }
             }
