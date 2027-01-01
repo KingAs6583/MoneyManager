@@ -83,7 +83,51 @@ fun CreateDebtLoanScreen(
 
     val isEditMode = debtLoanId != null && debtLoanId > 0L
     var isPrefillLoaded by rememberSaveable(debtLoanId) { mutableStateOf(!isEditMode) }
-    var initialEditSnapshot by remember(debtLoanId) { mutableStateOf<DebtLoanFormSnapshot?>(null) }
+    var initialEditSnapshot by rememberSaveable(
+        debtLoanId,
+        stateSaver = androidx.compose.runtime.saveable.listSaver<DebtLoanFormSnapshot?, Any?>(
+            save = { snap ->
+                if (snap == null) {
+                    emptyList()
+                } else {
+                    listOf(
+                        snap.counterpartyName,
+                        snap.debtTypeName,
+                        snap.amountText,
+                        snap.startTimestamp,
+                        snap.dueTimestamp ?: -1L,
+                        snap.interestRateText,
+                        snap.interestTypeName,
+                        snap.tenureMonthsText,
+                        snap.paymentDueDayText,
+                        snap.emiText,
+                        snap.selectedAssetId ?: -1L,
+                        snap.notes
+                    )
+                }
+            },
+            restore = { saved ->
+                if (saved.isEmpty()) {
+                    null
+                } else {
+                    DebtLoanFormSnapshot(
+                        counterpartyName = saved[0] as String,
+                        debtTypeName = saved[1] as String,
+                        amountText = saved[2] as String,
+                        startTimestamp = saved[3] as Long,
+                        dueTimestamp = (saved[4] as Long).takeIf { it >= 0L },
+                        interestRateText = saved[5] as String,
+                        interestTypeName = saved[6] as String,
+                        tenureMonthsText = saved[7] as String,
+                        paymentDueDayText = saved[8] as String,
+                        emiText = saved[9] as String,
+                        selectedAssetId = (saved[10] as Long).takeIf { it >= 0L },
+                        notes = saved[11] as String
+                    )
+                }
+            }
+        )
+    ) { mutableStateOf(null) }
     val isPrefillLoading = isEditMode && !isPrefillLoaded
 
     var debtTypeName by rememberSaveable {

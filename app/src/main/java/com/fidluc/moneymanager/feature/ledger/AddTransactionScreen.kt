@@ -436,9 +436,11 @@ fun AddTransactionScreen(
                     selectedTaxAccountId != snap.taxAccountId ||
                     kotlin.math.abs(taxAmount - snap.taxAmount) > 0.005 ||
                     kotlin.math.abs(frictionalCost - snap.frictionalCost) > 0.005 ||
-                    isSplitEnabled != snap.isSplitEnabled ||
-                    splitMode != snap.splitMode ||
-                    splitParticipants != snap.splitParticipants
+                    (snap.tabIndex == 1 && (
+                            isSplitEnabled != snap.isSplitEnabled ||
+                                    splitMode != snap.splitMode ||
+                                    splitParticipants != snap.splitParticipants
+                            ))
         }
     } else {
         amountText.isNotBlank() ||
@@ -514,9 +516,11 @@ fun AddTransactionScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
+                    val isInheritedTaxPending =
+                        pendingInheritedTaxIsIncome != null && activeTaxProfile == null
                     Button(
                         onClick = { submitTransaction() },
-                        enabled = !isSubmitting,
+                        enabled = !isSubmitting && !isInheritedTaxPending,
                         colors = ButtonDefaults.buttonColors(containerColor = themeTabColor),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -524,7 +528,12 @@ fun AddTransactionScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = if (isSubmitting) "Saving..." else if (prefillJournalId != null) "Update ${tabs[selectedTabTypeIndex]}" else "Save ${tabs[selectedTabTypeIndex]}",
+                            text = when {
+                                isSubmitting -> "Saving..."
+                                isInheritedTaxPending -> "Loading tax profile..."
+                                prefillJournalId != null -> "Update ${tabs[selectedTabTypeIndex]}"
+                                else -> "Save ${tabs[selectedTabTypeIndex]}"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = themeTabContentColor
@@ -705,8 +714,14 @@ fun AddTransactionScreen(
                 taxAmount = taxAmount,
                 frictionalCost = frictionalCost,
                 onChargesChanged = { calcTax, calcFrict ->
-                    pendingInheritedTaxIsIncome = null
-                    pendingInheritedTaxMode = null
+                    val isAutoCompositionEmit =
+                        (calcTax == taxAmount && calcFrict == frictionalCost) ||
+                                (pendingInheritedTaxIsIncome != null && activeTaxProfile == null &&
+                                        calcTax == 0.0 && calcFrict == 0.0)
+                    if (!isAutoCompositionEmit) {
+                        pendingInheritedTaxIsIncome = null
+                        pendingInheritedTaxMode = null
+                    }
                     taxAmount = calcTax
                     frictionalCost = calcFrict
                 },

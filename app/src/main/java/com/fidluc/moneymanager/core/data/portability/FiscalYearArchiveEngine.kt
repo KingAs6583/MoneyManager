@@ -208,23 +208,6 @@ object FiscalYearArchiveEngine {
                                         "Fiscal Year $fiscalYearLabel has already been closed and pruned."
                                     )
                                 }
-                                if (pruneAfterExport &&
-                                    snapshotDao.getClosedSnapshotCountForFiscalYear(fiscalYearLabel) > 0
-                                ) {
-                                    val retainedFlows = ledgerDao
-                                        .getAccountPeriodFlowsExcludingCarryForwardBetween(
-                                            fyStartMillis,
-                                            fyEndMillis
-                                        )
-                                    val hasRetainedActivity = retainedFlows.any {
-                                        it.totalDebit != 0.0 || it.totalCredit != 0.0
-                                    }
-                                    if (!hasRetainedActivity) {
-                                        throw IllegalStateException(
-                                            "Fiscal Year $fiscalYearLabel has already been closed and pruned."
-                                        )
-                                    }
-                                }
                                 val allAccounts = accountDao.getAllAccounts()
                                 val periodFlows = ledgerDao
                                     .getAccountPeriodFlowsExcludingCarryForwardBetween(

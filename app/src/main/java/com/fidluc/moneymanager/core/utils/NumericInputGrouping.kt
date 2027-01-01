@@ -172,9 +172,10 @@ object NumericInputGrouping {
         previous: String,
         next: String,
         maxDecimals: Int = 2,
-        allowNegative: Boolean = false
+        allowNegative: Boolean = false,
+        isReplacementPaste: Boolean = false
     ): String {
-        if (maxDecimals <= 0) {
+        if (maxDecimals <= 0 || isReplacementPaste) {
             return sanitizeDecimalInput(
                 next,
                 maxDecimals = maxDecimals,

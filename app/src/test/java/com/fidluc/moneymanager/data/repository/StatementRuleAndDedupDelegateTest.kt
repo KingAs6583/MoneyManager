@@ -152,7 +152,7 @@ class StatementRuleAndDedupDelegateTest {
             delegate.recheckPendingDuplicates(batchId = null) { _, _, _ -> emptyList() }
 
             val rows = db.stagedImportDao().getAllPending().associateBy { it.targetAccountId }
-            assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, rows[1L]?.duplicateStatus)
+            assertEquals(StagedDuplicateStatus.NONE, rows[1L]?.duplicateStatus)
             assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, rows[2L]?.duplicateStatus)
         }
 }

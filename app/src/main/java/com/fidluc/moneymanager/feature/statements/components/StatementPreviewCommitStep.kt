@@ -165,6 +165,7 @@ fun StatementPreviewCommitStep(
     val isDateFiltered = dateRangeStartMillis != null || dateRangeEndMillis != null
     val scopedStats = remember(scopedSummaries) {
         var selectedForMove = 0
+        var selectedUncat = 0
         var ready = 0
         var uncat = 0
         var dup = 0
@@ -174,6 +175,7 @@ fun StatementPreviewCommitStep(
         var uncatOut = 0.0
         for (s in scopedSummaries) {
             selectedForMove += s.selectedForMoveCount
+            selectedUncat += s.selectedUncategorizedCount
             ready += s.readyCount
             uncat += s.uncategorizedCount
             dup += s.duplicateCount
@@ -184,6 +186,7 @@ fun StatementPreviewCommitStep(
         }
         ScopedSandboxStats(
             selectedForMoveCount = selectedForMove,
+            selectedUncatCount = selectedUncat,
             readyCount = ready,
             uncatCount = uncat,
             dupCount = dup,
@@ -193,6 +196,7 @@ fun StatementPreviewCommitStep(
             uncatOutflow = uncatOut
         )
     }
+    val scopedSelectedUncatCount = scopedStats.selectedUncatCount
     val scopedSelectedForMoveCount = scopedStats.selectedForMoveCount
     val scopedReadyCount = scopedStats.readyCount
     val scopedUncatCount = scopedStats.uncatCount
@@ -323,10 +327,10 @@ fun StatementPreviewCommitStep(
             }
         }
 
-        if (scopedTotalCount > 0 && scopedMinTimestamp != null && scopedMaxTimestamp != null) {
+        if (isDateFiltered || (scopedTotalCount > 0 && scopedMinTimestamp != null && scopedMaxTimestamp != null)) {
             item(key = "captured_date_range") {
-                val activeStart = dateRangeStartMillis ?: scopedMinTimestamp
-                val activeEnd = dateRangeEndMillis ?: scopedMaxTimestamp
+                val activeStart = dateRangeStartMillis ?: scopedMinTimestamp ?: 0L
+                val activeEnd = dateRangeEndMillis ?: scopedMaxTimestamp ?: activeStart
                 val rangeText = remember(activeStart, activeEnd, scopedTotalCount, isDateFiltered) {
                     val start = DateUtils.formatDate(activeStart, "dd MMM yyyy")
                     val end = DateUtils.formatDate(activeEnd, "dd MMM yyyy")
@@ -837,10 +841,11 @@ fun StatementPreviewCommitStep(
                     }
                     OutlinedButton(
                         onClick = onCommitRemainingUncatClick,
+                        enabled = scopedSelectedUncatCount > 0,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Move Uncategorized ($scopedUncatCount)",
+                            text = "Move Uncategorized ($scopedSelectedUncatCount)",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -947,6 +952,7 @@ fun StatementPreviewCommitStep(
 
 private data class ScopedSandboxStats(
     val selectedForMoveCount: Int,
+    val selectedUncatCount: Int,
     val readyCount: Int,
     val uncatCount: Int,
     val dupCount: Int,

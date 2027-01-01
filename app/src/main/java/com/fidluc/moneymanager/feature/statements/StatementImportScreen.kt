@@ -315,8 +315,9 @@ fun StatementImportScreen(
                                 baseScopedSummaries
                             }
                         }
-                        val scopedUncatCount =
-                            remember(scopedSummaries) { scopedSummaries.sumOf { it.uncategorizedCount } }
+                        val scopedUncatCount = remember(scopedSummaries) {
+                            scopedSummaries.sumOf { it.selectedUncategorizedCount }
+                        }
 
                         StatementPreviewCommitStep(
                             accountSummaries = previewState.sandboxAccountSummaries,

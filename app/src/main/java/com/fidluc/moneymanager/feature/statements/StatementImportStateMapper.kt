@@ -142,8 +142,9 @@ internal fun buildWizardUiState(
 ): StatementWizardUiState {
     val selectedTargetId = wizard.selectedTargetAccountId
     val selectedTargetAcc = aux.activeAccounts.firstOrNull { it.id == selectedTargetId }
+    val balanceAccountId = wizard.sandboxAccountFilterId ?: selectedTargetId
     val targetBalance =
-        balances.firstOrNull { it.accountId == selectedTargetId }?.currentBalance ?: 0.0
+        balances.firstOrNull { it.accountId == balanceAccountId }?.currentBalance ?: 0.0
 
     val effectiveMapping = if (
         wizard.importStep == 1 &&

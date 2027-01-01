@@ -321,7 +321,7 @@ class SwingTradeLifecycleEngine(
         val journalId = lDao.insertBalancedTransaction(journal, legs)
 
         if (isPartialExit) {
-            val remainingQty = FinancialMathUtils.roundTo(trade.quantity - qtyToClose, 4)
+            val remainingQty = FinancialMathUtils.roundTo(trade.quantity - qtyToClose, 8)
             tDao.updateTrade(
                 trade.copy(
                     quantity = remainingQty,

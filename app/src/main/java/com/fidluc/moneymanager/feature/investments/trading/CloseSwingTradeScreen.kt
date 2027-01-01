@@ -169,7 +169,23 @@ fun CloseSwingTradeScreen(
     val exitChargesTotal = parsedExitCharges[5]
 
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
-    val isFormDirty = exitPriceText.isNotBlank()
+    val initialQtyText = remember(trade?.id) {
+        trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 8) } ?: ""
+    }
+    val initialDestAccountId = remember(trade?.id) { trade?.accountId ?: 0L }
+    val initialExitTimestamp = remember(trade?.id) { exitTimestamp }
+    val isFormDirty = exitPriceText.isNotBlank() ||
+            exitQtyText != initialQtyText ||
+            destinationAccountId != initialDestAccountId ||
+            DateUtils.localMillisToUtcPickerMillis(exitTimestamp) != DateUtils.localMillisToUtcPickerMillis(
+        initialExitTimestamp
+    ) ||
+            !isDeliverySwing ||
+            brokerageText != "0.00" ||
+            sttText != "0.00" ||
+            exchangeText != "0.00" ||
+            gstText != "0.00" ||
+            dpChargesText != "0.00"
     val handleDismiss: () -> Unit = {
         if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
     }

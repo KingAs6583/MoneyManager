@@ -190,26 +190,31 @@ fun RecordTradeScreen(
     var customDpChargesText by remember { mutableStateOf("") }
     var showVoidConfirmSheet by remember { mutableStateOf(false) }
     var hasInitializedFromHoldings by remember(initialSymbol, editingTrade?.id) {
-        mutableStateOf(editingTrade != null || existingHoldings.isNotEmpty())
+        mutableStateOf(editingTrade != null)
     }
     LaunchedEffect(existingHoldings, initialSymbol, editingTrade?.id) {
-        if (editingTrade == null && !hasInitializedFromHoldings && existingHoldings.isNotEmpty()) {
-            val matched = if (initialSymbol.isNotBlank()) {
-                existingHoldings.find { it.symbol.equals(initialSymbol, ignoreCase = true) }
-            } else {
-                existingHoldings.firstOrNull()
-            }
-            if (matched != null &&
-                (initialSymbol.isBlank() || symbol.equals(matched.symbol, ignoreCase = true))
-            ) {
-                selectedHolding = matched
-                isNewScripMode = false
-                symbol = matched.symbol
-                companyName = matched.name
-                assetType = matched.assetType
-                if (priceText.isBlank() && matched.currentPrice > 0.0) {
-                    priceText = formatFixed(matched.currentPrice, 2)
+        if (editingTrade == null && !hasInitializedFromHoldings) {
+            if (existingHoldings.isNotEmpty()) {
+                val matched = if (initialSymbol.isNotBlank()) {
+                    existingHoldings.find { it.symbol.equals(initialSymbol, ignoreCase = true) }
+                } else {
+                    existingHoldings.firstOrNull()
                 }
+                if (matched != null &&
+                    (initialSymbol.isBlank() || symbol.equals(matched.symbol, ignoreCase = true))
+                ) {
+                    selectedHolding = matched
+                    isNewScripMode = false
+                    symbol = matched.symbol
+                    companyName = matched.name
+                    assetType = matched.assetType
+                    if (priceText.isBlank() && matched.currentPrice > 0.0) {
+                        priceText = formatFixed(matched.currentPrice, 2)
+                    }
+                }
+            } else {
+                // Allow a brief window for initial Room holdings emission before locking baseline on empty portfolio.
+                kotlinx.coroutines.delay(50L)
             }
             hasInitializedFromHoldings = true
         }
@@ -318,6 +323,8 @@ fun RecordTradeScreen(
                 mode = mode,
                 symbol = symbol,
                 companyName = companyName,
+                assetType = assetType,
+                selectedSinkingFundAssetId = selectedSinkingFundAssetId,
                 quantityText = quantityText,
                 priceText = priceText,
                 exitPriceText = exitPriceText,
@@ -341,6 +348,8 @@ fun RecordTradeScreen(
             mode != baseline.mode ||
                     symbol != baseline.symbol ||
                     companyName != baseline.companyName ||
+                    assetType != baseline.assetType ||
+                    selectedSinkingFundAssetId != baseline.selectedSinkingFundAssetId ||
                     quantityText != baseline.quantityText ||
                     priceText != baseline.priceText ||
                     exitPriceText != baseline.exitPriceText ||
@@ -914,6 +923,8 @@ private data class TradeFormBaseline(
     val mode: TradeEntryMode,
     val symbol: String,
     val companyName: String,
+    val assetType: String,
+    val selectedSinkingFundAssetId: Long?,
     val quantityText: String,
     val priceText: String,
     val exitPriceText: String,

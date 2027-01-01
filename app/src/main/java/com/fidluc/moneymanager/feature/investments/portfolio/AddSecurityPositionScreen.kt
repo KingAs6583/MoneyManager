@@ -299,7 +299,7 @@ fun AddSecurityPositionScreen(
             selectedAssetType != initialSecuritySnapshot.assetType ||
             quantityText != initialSecuritySnapshot.quantityText ||
             buyPriceText != initialSecuritySnapshot.buyPriceText ||
-            currentPriceText != initialSecuritySnapshot.currentPriceText ||
+            (!isFixedIncome && currentPriceText != initialSecuritySnapshot.currentPriceText) ||
             interestRateText != initialSecuritySnapshot.interestRateText ||
             tenureMonthsText != initialSecuritySnapshot.tenureMonthsText ||
             faceValueText != initialSecuritySnapshot.faceValueText ||

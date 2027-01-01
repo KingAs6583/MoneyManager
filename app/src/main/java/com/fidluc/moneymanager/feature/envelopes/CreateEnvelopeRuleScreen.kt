@@ -78,6 +78,8 @@ fun CreateEnvelopeRuleScreen(
     var selectedTargetEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var selectedSpilloverEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var preservedArchivedSpilloverId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
+    var resolvedPrefillTargetId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
+    var resolvedPrefillCategoryId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
     var didPrefillScalars by remember(existingRule?.id) { mutableStateOf(false) }
     var didPrefillExisting by remember(existingRule?.id) { mutableStateOf(false) }
     var selectedRuleType by remember { mutableStateOf(RuleType.PERCENTAGE) }
@@ -121,6 +123,8 @@ fun CreateEnvelopeRuleScreen(
                         }
                 }
                 if (incomeCategories.isNotEmpty() && envelopes.isNotEmpty()) {
+                    resolvedPrefillCategoryId = selectedCategory?.id
+                    resolvedPrefillTargetId = selectedTargetEnvelope?.id
                     didPrefillExisting = true
                 }
             }
@@ -150,14 +154,18 @@ fun CreateEnvelopeRuleScreen(
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
     val isFormDirty = if (isEditMode) {
         val orig = existingRule
-        didPrefillExisting && orig != null && (
-                selectedRuleType != orig.ruleType ||
-                        valueText != orig.allocationValue.toString() ||
-                        priorityText != orig.priority.toString() ||
-                        selectedCategory?.id != orig.incomeCategoryId ||
-                        selectedTargetEnvelope?.id != orig.envelopeId ||
-                        (selectedSpilloverEnvelope?.id
-                            ?: preservedArchivedSpilloverId) != orig.spilloverEnvelopeId
+        orig != null && (
+                (didPrefillScalars && (
+                        selectedRuleType != orig.ruleType ||
+                                valueText != orig.allocationValue.toString() ||
+                                priorityText != orig.priority.toString()
+                        )) ||
+                        (didPrefillExisting && (
+                                selectedCategory?.id != resolvedPrefillCategoryId ||
+                                        selectedTargetEnvelope?.id != resolvedPrefillTargetId ||
+                                        (selectedSpilloverEnvelope?.id
+                                            ?: preservedArchivedSpilloverId) != orig.spilloverEnvelopeId
+                                ))
                 )
     } else {
         valueText.isNotBlank() ||

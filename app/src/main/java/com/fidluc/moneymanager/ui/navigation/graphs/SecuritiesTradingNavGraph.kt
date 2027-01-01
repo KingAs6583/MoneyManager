@@ -25,6 +25,7 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.feature.investments.brokers.BrokerDetailScreen
 import com.fidluc.moneymanager.feature.investments.brokers.BrokerDetailViewModel
+import com.fidluc.moneymanager.feature.investments.brokers.LiquidationSimulatorScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.AddSecurityPositionScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.FixedIncomeDetailScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.ImportPortfolioScreen
@@ -565,7 +566,27 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
             },
             onNavigateToContractNote = { tradeId ->
                 navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
+            },
+            onNavigateToExitSimulator = { brokerId ->
+                navController.navigate(AppRoutes.BrokerExitSimulatorRoute(brokerId = brokerId))
             }
+        )
+    }
+
+    // Broker Exit (In-Hand Value) Simulator
+    composable<AppRoutes.BrokerExitSimulatorRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.BrokerExitSimulatorRoute>()
+        val brokerViewModel: BrokerDetailViewModel = viewModel(
+            factory = BrokerDetailViewModel.Factory(
+                brokerId = route.brokerId,
+                accountRepository = app.accountRepository,
+                investmentRepository = app.investmentRepository,
+                transactionRepository = app.transactionRepository
+            )
+        )
+        LiquidationSimulatorScreen(
+            viewModel = brokerViewModel,
+            onNavigateBack = { navController.popBackStack() }
         )
     }
 

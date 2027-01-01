@@ -160,7 +160,7 @@ class StatementImportViewModel(
         }
 
     private val sandboxPageKeyFlow =
-        combine(_wizardState, sandboxSummaryFlow) { wizard, summaries ->
+        combine(_wizardState, scopedSandboxSummaryFlow) { wizard, summaries ->
             val effectiveBatchFilter =
                 if (wizard.isAllSandboxMode || wizard.sandboxAccountFilterId != null) null else wizard.activeBatchId
             val scopedSummaries = if (wizard.sandboxAccountFilterId != null) {

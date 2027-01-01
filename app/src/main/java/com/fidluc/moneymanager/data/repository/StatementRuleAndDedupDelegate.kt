@@ -83,6 +83,11 @@ internal class StatementRuleAndDedupDelegate(
         if (pending.isEmpty()) return@withContext 0
 
         val allPendingForTransferCheck = database.stagedImportDao().getAllPending()
+        val transferPeersByKey = allPendingForTransferCheck.groupBy { peer ->
+            val peerIsDebit = peer.debitAmount > 0.0 || peer.creditAmount == 0.0
+            val peerAmount = if (peerIsDebit) peer.debitAmount else peer.creditAmount
+            peerIsDebit to kotlin.math.round(peerAmount * 100.0).toLong()
+        }
         val twoDaysMs = 2L * 86_400_000L
         val now = System.currentTimeMillis()
         var duplicateCount = 0
@@ -125,6 +130,7 @@ internal class StatementRuleAndDedupDelegate(
             )
             database.withTransaction {
                 val processedAsKeptIds = HashSet<Long>()
+                val consumedTransferJournalIds = HashSet<Long>()
                 for (row in accRows.sortedBy { it.id }) {
                     val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     val amount = if (isDebit) row.debitAmount else row.creditAmount
@@ -172,14 +178,22 @@ internal class StatementRuleAndDedupDelegate(
                     // never auto-drop; flag as POSSIBLE_DUPLICATE for user review.
                     if (effectiveStatus == StagedDuplicateStatus.NONE && amount > 0.0) {
                         val ledgerTransferHit = ledgerCandidates.firstOrNull { cand ->
-                            cand.journalId != null &&
+                            val jId = cand.journalId ?: return@firstOrNull false
+                            jId !in consumedTransferJournalIds &&
                                     cand.isTransferLeg &&
                                     cand.isDebit == isDebit &&
                                     kotlin.math.abs(cand.amount - amount) < 0.01 &&
                                     kotlin.math.abs(cand.timestamp - row.timestamp) <= twoDaysMs
                         }
+                        val amountCents = kotlin.math.round(amount * 100.0).toLong()
                         val sandboxTransferHit = if (ledgerTransferHit == null) {
-                            allPendingForTransferCheck.firstOrNull { peer ->
+                            val oppositeIsDebit = !isDebit
+                            val candidatePeers = buildList {
+                                transferPeersByKey[oppositeIsDebit to amountCents]?.let(::addAll)
+                                transferPeersByKey[oppositeIsDebit to (amountCents - 1L)]?.let(::addAll)
+                                transferPeersByKey[oppositeIsDebit to (amountCents + 1L)]?.let(::addAll)
+                            }
+                            candidatePeers.firstOrNull { peer ->
                                 if (peer.targetAccountId == accId) return@firstOrNull false
                                 val linksAccounts = peer.suggestedCategoryId == accId ||
                                         row.suggestedCategoryId == peer.targetAccountId
@@ -196,13 +210,15 @@ internal class StatementRuleAndDedupDelegate(
                         }
                         when {
                             ledgerTransferHit != null -> {
+                                ledgerTransferHit.journalId?.let { consumedTransferJournalIds.add(it) }
                                 effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
                                 effectiveMatchedJournalId = ledgerTransferHit.journalId
                                 effectiveMatchedDescription =
                                     "Possible transfer match in ledger: ${ledgerTransferHit.description}"
                             }
 
-                            sandboxTransferHit != null -> {
+                            sandboxTransferHit != null && row.id > sandboxTransferHit.id -> {
+                                // Flag only the higher-ID leg so one representative stays unflagged for commit.
                                 effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
                                 effectiveMatchedJournalId = null
                                 effectiveMatchedDescription =

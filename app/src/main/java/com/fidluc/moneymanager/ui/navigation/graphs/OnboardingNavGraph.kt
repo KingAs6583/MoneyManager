@@ -22,6 +22,7 @@ import com.fidluc.moneymanager.feature.onboarding.OnboardingScreen
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,6 +67,7 @@ fun NavGraphBuilder.onboardingNavGraph(
                     val prevDisplay = app.appSettingsDataStore.userWorkspaceDisplayPathFlow.first()
                     val newDisplayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
                     var wroteNewFolder = false
+                    var dbRestored = false
                     try {
                         val result = try {
                             withContext(Dispatchers.IO) {
@@ -88,6 +90,7 @@ fun NavGraphBuilder.onboardingNavGraph(
                                     )
                                 }.also { restoreResult ->
                                     if (restoreResult.isSuccess) {
+                                        dbRestored = true
                                         runCatching {
                                             UserWorkspaceFolders.ensureWorkspaceSubfolders(
                                                 app,
@@ -104,10 +107,8 @@ fun NavGraphBuilder.onboardingNavGraph(
                                 }
                             }
                         } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            if (wroteNewFolder) {
-                                withContext(Dispatchers.IO) {
+                            if (wroteNewFolder && !dbRestored) {
+                                withContext(NonCancellable + Dispatchers.IO) {
                                     runCatching {
                                         app.appSettingsDataStore.setUserWorkspaceFolder(
                                             prevUri,
@@ -115,6 +116,20 @@ fun NavGraphBuilder.onboardingNavGraph(
                                         )
                                     }
                                 }
+                                wroteNewFolder = false
+                            }
+                            throw e
+                        } catch (e: Exception) {
+                            if (wroteNewFolder && !dbRestored) {
+                                withContext(NonCancellable + Dispatchers.IO) {
+                                    runCatching {
+                                        app.appSettingsDataStore.setUserWorkspaceFolder(
+                                            prevUri,
+                                            prevDisplay
+                                        )
+                                    }
+                                }
+                                wroteNewFolder = false
                             }
                             AppLogger.e("OnboardingNavGraph", "Local backup restore failed", e)
                             DatabaseRestoreResult(
@@ -132,10 +147,8 @@ fun NavGraphBuilder.onboardingNavGraph(
                             }
                         }
                     } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (wroteNewFolder) {
-                            withContext(Dispatchers.IO) {
+                        if (wroteNewFolder && !dbRestored) {
+                            withContext(NonCancellable + Dispatchers.IO) {
                                 runCatching {
                                     app.appSettingsDataStore.setUserWorkspaceFolder(
                                         prevUri,
@@ -143,6 +156,20 @@ fun NavGraphBuilder.onboardingNavGraph(
                                     )
                                 }
                             }
+                            wroteNewFolder = false
+                        }
+                        throw e
+                    } catch (e: Exception) {
+                        if (wroteNewFolder && !dbRestored) {
+                            withContext(NonCancellable + Dispatchers.IO) {
+                                runCatching {
+                                    app.appSettingsDataStore.setUserWorkspaceFolder(
+                                        prevUri,
+                                        prevDisplay
+                                    )
+                                }
+                            }
+                            wroteNewFolder = false
                         }
                         AppLogger.e("OnboardingNavGraph", "Unexpected restore error", e)
                         isRestoring = false

@@ -659,7 +659,7 @@ interface LedgerAnalyticsDao {
                   SELECT 1 FROM investment_trades t
                   WHERE t.journal_id = j.id
                     AND t.intent_tag = 'TRADING'
-                    AND t.trade_status = 'CLOSED'
+                    AND t.trade_status IN ('OPEN', 'PARTIAL', 'CLOSED')
                     AND COALESCE(t.exit_timestamp, t.trade_timestamp) >= :startTime
                     AND COALESCE(t.exit_timestamp, t.trade_timestamp) <= :endTime
               )
