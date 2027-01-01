@@ -236,7 +236,7 @@ fun CloseSwingTradeScreen(
                     exitGst.isFinite() && exitGst >= 0.0 &&
                     exitDp.isFinite() && exitDp >= 0.0
             val qtyValid =
-                exitQty.isFinite() && exitQty > 0.0 && exitQty <= currentTrade.quantity + 0.0001
+                exitQty.isFinite() && exitQty > 0.0 && exitQty <= currentTrade.quantity + 1e-8
             val ratio = if (currentTrade.quantity > 0.0) (exitQty / currentTrade.quantity).coerceIn(
                 0.0,
                 1.0

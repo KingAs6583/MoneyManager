@@ -269,15 +269,17 @@ class SwingTradeLifecycleEngine(
             AccountType.ASSET,
             AccountSubType.SECURITY_HOLDING
         )
-        legs.add(
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = tradingHoldingAccId,
-                amount = costBasis,
-                entryType = EntryType.CREDIT,
-                notes = "Relieve Swing Cost Basis"
+        if (costBasis > 0.0) {
+            legs.add(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = tradingHoldingAccId,
+                    amount = costBasis,
+                    entryType = EntryType.CREDIT,
+                    notes = "Relieve Swing Cost Basis"
+                )
             )
-        )
+        }
 
         if (grossPnl > 0.0001) {
             val gainAccId = SystemTradingAccounts.getOrCreateAccount(
@@ -313,12 +315,16 @@ class SwingTradeLifecycleEngine(
             )
         }
 
-        val journal = JournalEntryEntity(
-            timestamp = effectiveExitTimestamp,
-            description = "Close Swing $qtyToClose ${trade.symbol} @ $exitPrice",
-            sourceType = SourceType.MANUAL
-        )
-        val journalId = lDao.insertBalancedTransaction(journal, legs)
+        val journalId = if (legs.isNotEmpty()) {
+            val journal = JournalEntryEntity(
+                timestamp = effectiveExitTimestamp,
+                description = "Close Swing $qtyToClose ${trade.symbol} @ $exitPrice",
+                sourceType = SourceType.MANUAL
+            )
+            lDao.insertBalancedTransaction(journal, legs)
+        } else {
+            null
+        }
 
         if (isPartialExit) {
             val remainingQty = FinancialMathUtils.roundTo(trade.quantity - qtyToClose, 8)

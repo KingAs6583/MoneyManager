@@ -64,6 +64,7 @@ import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -117,10 +118,15 @@ fun ImportPortfolioScreen(
         mutableStateOf(PortfolioColumnMapping(symbolCol = 0, quantityCol = 1))
     }
 
+    var activeSheetLoadJob by remember { mutableStateOf<Job?>(null) }
+    var activeSheetLoadRequestId by remember { mutableIntStateOf(0) }
+
     val loadSheet: (Uri, Int) -> Unit = { uri, sheetIndex ->
+        activeSheetLoadJob?.cancel()
+        val requestId = ++activeSheetLoadRequestId
         isParsingFile = true
         parseError = null
-        scope.launch {
+        activeSheetLoadJob = scope.launch {
             try {
                 val table = withContext(Dispatchers.IO) {
                     PortfolioHoldingsCsvParser.parseTableSource(
@@ -131,6 +137,7 @@ fun ImportPortfolioScreen(
                         sheetIndex = sheetIndex
                     )
                 }
+                if (requestId != activeSheetLoadRequestId) return@launch
                 selectedSheetIndex = sheetIndex
                 if (table.isEmpty()) {
                     parseError = "No readable holdings rows found in the selected sheet."
@@ -145,9 +152,13 @@ fun ImportPortfolioScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                parseError = e.message ?: "Unable to read selected sheet"
+                if (requestId == activeSheetLoadRequestId) {
+                    parseError = e.message ?: "Unable to read selected sheet"
+                }
             } finally {
-                isParsingFile = false
+                if (requestId == activeSheetLoadRequestId) {
+                    isParsingFile = false
+                }
             }
         }
     }
@@ -441,8 +452,8 @@ fun ImportPortfolioScreen(
                 }
             }
 
-            // 3. Field Mapping Card (shown once table rows are loaded)
-            if (csvTable.isNotEmpty()) {
+            // 3. Field Mapping Card (kept visible when multiple sheets exist so users can switch back from an empty sheet)
+            if (csvTable.isNotEmpty() || sheetNames.size > 1) {
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -477,7 +488,8 @@ fun ImportPortfolioScreen(
                                 }
                             )
                         }
-                        if (rowLabels.isNotEmpty()) {
+                        if (csvTable.isNotEmpty()) {
+                            if (rowLabels.isNotEmpty()) {
                             ColumnMappingSelector(
                                 label = "Header Row",
                                 headers = rowLabels,
@@ -549,6 +561,7 @@ fun ImportPortfolioScreen(
                             allowNone = true,
                             onSelect = { idx -> mapping = mapping.copy(assetTypeCol = idx) }
                         )
+                        }
                     }
                 }
             }

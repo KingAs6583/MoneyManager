@@ -81,7 +81,8 @@ fun CreateEnvelopeRuleScreen(
     var resolvedPrefillTargetId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
     var resolvedPrefillCategoryId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
     var didPrefillScalars by remember(existingRule?.id) { mutableStateOf(false) }
-    var didPrefillExisting by remember(existingRule?.id) { mutableStateOf(false) }
+    var didPrefillCategory by remember(existingRule?.id) { mutableStateOf(false) }
+    var didPrefillEnvelopes by remember(existingRule?.id) { mutableStateOf(false) }
     var selectedRuleType by remember { mutableStateOf(RuleType.PERCENTAGE) }
     var valueText by remember { mutableStateOf("") }
     var priorityText by remember { mutableStateOf("1") }
@@ -97,40 +98,35 @@ fun CreateEnvelopeRuleScreen(
         viewModel.initialEnvelopeId
     ) {
         if (existingRule != null) {
-            if (!didPrefillExisting) {
-                val rule = existingRule!!
-                if (!didPrefillScalars) {
-                    selectedRuleType = rule.ruleType
-                    valueText = rule.allocationValue.toString()
-                    priorityText = rule.priority.toString()
-                    didPrefillScalars = true
+            val rule = existingRule!!
+            if (!didPrefillScalars) {
+                selectedRuleType = rule.ruleType
+                valueText = rule.allocationValue.toString()
+                priorityText = rule.priority.toString()
+                didPrefillScalars = true
+            }
+            if (!didPrefillCategory && incomeCategories.isNotEmpty()) {
+                selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
+                resolvedPrefillCategoryId = rule.incomeCategoryId.takeIf { id ->
+                    incomeCategories.any { it.id == id }
                 }
-                if (selectedCategory == null) {
-                    selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
-                }
-                if (selectedTargetEnvelope == null) {
-                    selectedTargetEnvelope = envelopes.find { it.id == rule.envelopeId }
-                }
-                if (selectedSpilloverEnvelope == null) {
-                    val activeSpillover =
-                        rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
-                    selectedSpilloverEnvelope = activeSpillover
-                    preservedArchivedSpilloverId =
-                        if (rule.spilloverEnvelopeId != null && activeSpillover == null) {
-                            rule.spilloverEnvelopeId
-                        } else {
-                            null
-                        }
-                }
-                if (incomeCategories.isNotEmpty() && envelopes.isNotEmpty()) {
-                    resolvedPrefillCategoryId = rule.incomeCategoryId.takeIf { id ->
-                        incomeCategories.any { it.id == id }
+                didPrefillCategory = true
+            }
+            if (!didPrefillEnvelopes && envelopes.isNotEmpty()) {
+                selectedTargetEnvelope = envelopes.find { it.id == rule.envelopeId }
+                val activeSpillover =
+                    rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
+                selectedSpilloverEnvelope = activeSpillover
+                preservedArchivedSpilloverId =
+                    if (rule.spilloverEnvelopeId != null && activeSpillover == null) {
+                        rule.spilloverEnvelopeId
+                    } else {
+                        null
                     }
-                    resolvedPrefillTargetId = rule.envelopeId.takeIf { id ->
-                        envelopes.any { it.id == id }
-                    }
-                    didPrefillExisting = true
+                resolvedPrefillTargetId = rule.envelopeId.takeIf { id ->
+                    envelopes.any { it.id == id }
                 }
+                didPrefillEnvelopes = true
             }
         } else {
             if (selectedTargetEnvelope == null && viewModel.initialEnvelopeId != null) {
@@ -162,14 +158,12 @@ fun CreateEnvelopeRuleScreen(
                 (didPrefillScalars && (
                         selectedRuleType != orig.ruleType ||
                                 valueText != orig.allocationValue.toString() ||
-                                priorityText != orig.priority.toString()
+                                priorityText != orig.priority.toString() ||
+                                (selectedSpilloverEnvelope?.id
+                                    ?: preservedArchivedSpilloverId) != orig.spilloverEnvelopeId
                         )) ||
-                        (didPrefillExisting && (
-                                selectedCategory?.id != resolvedPrefillCategoryId ||
-                                        selectedTargetEnvelope?.id != resolvedPrefillTargetId ||
-                                        (selectedSpilloverEnvelope?.id
-                                            ?: preservedArchivedSpilloverId) != orig.spilloverEnvelopeId
-                                ))
+                        (didPrefillCategory && selectedCategory?.id != resolvedPrefillCategoryId) ||
+                        (didPrefillEnvelopes && selectedTargetEnvelope?.id != resolvedPrefillTargetId)
                 )
     } else {
         valueText.isNotBlank() ||

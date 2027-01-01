@@ -94,26 +94,53 @@ object LiquidationSimulator {
 
     /**
      * Auto-classifies a holding as [GainTerm.LTCG] when held for > 365 days
-     * (and tagged `LONG_TERM` if matching BUY trades exist), else [GainTerm.STCG].
+     * (and tagged `LONG_TERM` if open BUY lots exist from FIFO replay), else [GainTerm.STCG].
      */
     fun classifyDefaultGainTerm(
         holding: AggregatedHolding,
         buyTrades: List<InvestmentTradeEntity>,
         nowMs: Long = System.currentTimeMillis()
     ): GainTerm {
-        val matchingBuys = buyTrades.filter {
-            it.tradeType == TradeType.BUY && it.symbol.equals(holding.symbol, ignoreCase = true)
+        val symbolTrades = buyTrades
+            .filter { it.symbol.equals(holding.symbol, ignoreCase = true) }
+            .sortedBy { it.tradeTimestamp }
+        val openLots = ArrayDeque<Triple<Long, Double, IntentTag>>()
+        for (t in symbolTrades) {
+            when (t.tradeType) {
+                TradeType.BUY -> {
+                    if (t.quantity > 0.0) {
+                        openLots.addLast(Triple(t.tradeTimestamp, t.quantity, t.intentTag))
+                    }
+                }
+
+                TradeType.SELL -> {
+                    var toSell = t.quantity
+                    while (toSell > 1e-8 && openLots.isNotEmpty()) {
+                        val (ts, lotQty, tag) = openLots.removeFirst()
+                        if (lotQty > toSell + 1e-8) {
+                            openLots.addFirst(Triple(ts, lotQty - toSell, tag))
+                            toSell = 0.0
+                        } else {
+                            toSell -= lotQty
+                        }
+                    }
+                }
+
+                else -> Unit
+            }
         }
-        val purchaseMs = matchingBuys.minOfOrNull { it.tradeTimestamp }
-            ?: holding.startDate
-            ?: return GainTerm.STCG
+        val hasAnyTrades = symbolTrades.isNotEmpty()
+        val oldestOpenLot = openLots.firstOrNull()
+        val purchaseMs = when {
+            oldestOpenLot != null -> oldestOpenLot.first
+            hasAnyTrades -> return GainTerm.STCG
+            else -> holding.startDate ?: return GainTerm.STCG
+        }
 
         val heldOverOneYear = (nowMs - purchaseMs) > ONE_YEAR_MILLIS
         if (!heldOverOneYear) return GainTerm.STCG
 
-        val isLongTermIntent = matchingBuys.isEmpty() || matchingBuys.any {
-            it.intentTag == IntentTag.LONG_TERM
-        }
+        val isLongTermIntent = !hasAnyTrades || openLots.any { it.third == IntentTag.LONG_TERM }
         return if (isLongTermIntent) GainTerm.LTCG else GainTerm.STCG
     }
 
@@ -239,25 +266,30 @@ object LiquidationSimulator {
         val ltcgTax = FinancialMathUtils.roundTo(ltcgTaxableGain * ltcgRate, 2)
         val totalTax = FinancialMathUtils.roundTo(stcgTax + ltcgTax, 2)
 
-        val positiveStcgSum = includedRows
-            .filter { it.gainTerm == GainTerm.STCG && it.grossGain > 0.0 }
-            .sumOf { it.grossGain }
-        val positiveLtcgSum = includedRows
-            .filter { it.gainTerm == GainTerm.LTCG && it.grossGain > 0.0 }
-            .sumOf { it.grossGain }
+        val stcgAlloc = allocateTaxInPaise(
+            totalTaxRupees = stcgTax,
+            eligibleItems = baseRows.mapIndexedNotNull { idx, row ->
+                if (row.isIncluded && row.gainTerm == GainTerm.STCG && row.grossGain > 0.0) {
+                    idx to row.grossGain
+                } else null
+            }
+        )
+        val ltcgAlloc = allocateTaxInPaise(
+            totalTaxRupees = ltcgTax,
+            eligibleItems = baseRows.mapIndexedNotNull { idx, row ->
+                if (row.isIncluded && row.gainTerm == GainTerm.LTCG && row.grossGain > 0.0) {
+                    idx to row.grossGain
+                } else null
+            }
+        )
 
-        val finalRows = baseRows.map { row ->
+        val finalRows = baseRows.mapIndexed { idx, row ->
             val rowTax = if (!row.isIncluded || row.grossGain <= 0.0) {
                 0.0
             } else {
                 when (row.gainTerm) {
-                    GainTerm.STCG -> if (positiveStcgSum > 0.0) {
-                        FinancialMathUtils.roundTo(stcgTax * (row.grossGain / positiveStcgSum), 2)
-                    } else 0.0
-
-                    GainTerm.LTCG -> if (positiveLtcgSum > 0.0) {
-                        FinancialMathUtils.roundTo(ltcgTax * (row.grossGain / positiveLtcgSum), 2)
-                    } else 0.0
+                    GainTerm.STCG -> stcgAlloc[idx] ?: 0.0
+                    GainTerm.LTCG -> ltcgAlloc[idx] ?: 0.0
                 }
             }
             val netInHand = FinancialMathUtils.roundTo(
@@ -301,5 +333,33 @@ object LiquidationSimulator {
             totalTax = totalTax,
             netInHandValue = netInHandValue
         )
+    }
+
+    private fun allocateTaxInPaise(
+        totalTaxRupees: Double,
+        eligibleItems: List<Pair<Int, Double>>
+    ): Map<Int, Double> {
+        val totalPaise = kotlin.math.round(totalTaxRupees * 100.0).toLong()
+        val gainSum = eligibleItems.sumOf { it.second }
+        if (totalPaise <= 0L || gainSum <= 0.0 || eligibleItems.isEmpty()) return emptyMap()
+        val baseAlloc = eligibleItems.map { (idx, gain) ->
+            val exact = totalPaise * (gain / gainSum)
+            val floored = kotlin.math.floor(exact).toLong()
+            Triple(idx, floored, exact - floored)
+        }
+        var remainder = totalPaise - baseAlloc.sumOf { it.second }
+        val result = HashMap<Int, Long>(baseAlloc.size)
+        for ((idx, floored, _) in baseAlloc) {
+            result[idx] = floored
+        }
+        val byFractionDesc = baseAlloc.sortedByDescending { it.third }
+        var k = 0
+        while (remainder > 0L && byFractionDesc.isNotEmpty()) {
+            val idx = byFractionDesc[k % byFractionDesc.size].first
+            result[idx] = (result[idx] ?: 0L) + 1L
+            remainder--
+            k++
+        }
+        return result.mapValues { it.value / 100.0 }
     }
 }

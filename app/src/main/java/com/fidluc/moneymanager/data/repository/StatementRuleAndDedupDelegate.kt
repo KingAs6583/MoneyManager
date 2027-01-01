@@ -26,6 +26,7 @@ internal class StatementRuleAndDedupDelegate(
 ) {
     private companion object {
         val multiSpaceRegex = Regex("\\s+")
+        const val PAIRED_PEER_MARKER_PREFIX = "[PairedPeer #"
     }
 
     fun normalizeExplicitPattern(raw: String): String {
@@ -91,6 +92,12 @@ internal class StatementRuleAndDedupDelegate(
         val twoDaysMs = 2L * 86_400_000L
         val now = System.currentTimeMillis()
         var duplicateCount = 0
+        val consumedSandboxPeerIds = HashSet<Long>()
+        allPendingForTransferCheck.forEach { row ->
+            if (row.matchedDescription?.startsWith(PAIRED_PEER_MARKER_PREFIX) == true) {
+                consumedSandboxPeerIds.add(row.id)
+            }
+        }
         val byAccount = pending.groupBy { it.targetAccountId }
         for ((accId, accRows) in byAccount) {
             val minTs = accRows.minOf { it.timestamp }
@@ -131,7 +138,6 @@ internal class StatementRuleAndDedupDelegate(
             database.withTransaction {
                 val processedAsKeptIds = HashSet<Long>()
                 val consumedTransferJournalIds = HashSet<Long>()
-                val consumedSandboxPeerIds = HashSet<Long>()
                 for (row in accRows.sortedBy { it.id }) {
                     val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     val amount = if (isDebit) row.debitAmount else row.creditAmount
@@ -226,7 +232,15 @@ internal class StatementRuleAndDedupDelegate(
                                 effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
                                 effectiveMatchedJournalId = null
                                 effectiveMatchedDescription =
-                                    "Possible transfer match in another account's Sandbox: ${sandboxTransferHit.description}"
+                                    "$PAIRED_PEER_MARKER_PREFIX${sandboxTransferHit.id}] Possible transfer match in another account's Sandbox: ${sandboxTransferHit.description}"
+                                database.stagedImportDao().updateRowDuplicateStatus(
+                                    id = sandboxTransferHit.id,
+                                    duplicateStatus = sandboxTransferHit.duplicateStatus,
+                                    matchedJournalId = sandboxTransferHit.matchedJournalId,
+                                    matchedDescription = "$PAIRED_PEER_MARKER_PREFIX${row.id}]",
+                                    isSelectedForMove = sandboxTransferHit.isSelectedForMove,
+                                    updatedAt = now
+                                )
                             }
                         }
                     }
@@ -236,15 +250,22 @@ internal class StatementRuleAndDedupDelegate(
                     if (effectiveStatus != StagedDuplicateStatus.NONE) {
                         duplicateCount++
                     }
+                    val hasSurvivingPeerMarker = effectiveStatus == StagedDuplicateStatus.NONE &&
+                            row.matchedDescription?.startsWith(PAIRED_PEER_MARKER_PREFIX) == true
+                    val finalMatchedDescription = if (hasSurvivingPeerMarker) {
+                        row.matchedDescription
+                    } else {
+                        effectiveMatchedDescription
+                    }
                     if (effectiveStatus != row.duplicateStatus ||
                         effectiveMatchedJournalId != row.matchedJournalId ||
-                        effectiveMatchedDescription != row.matchedDescription
+                        finalMatchedDescription != row.matchedDescription
                     ) {
                         database.stagedImportDao().updateRowDuplicateStatus(
                             id = row.id,
                             duplicateStatus = effectiveStatus,
                             matchedJournalId = effectiveMatchedJournalId,
-                            matchedDescription = effectiveMatchedDescription,
+                            matchedDescription = finalMatchedDescription,
                             isSelectedForMove = shouldSelect,
                             updatedAt = now
                         )

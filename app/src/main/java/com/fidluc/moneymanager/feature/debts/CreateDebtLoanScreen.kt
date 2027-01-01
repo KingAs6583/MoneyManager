@@ -130,18 +130,19 @@ fun CreateDebtLoanScreen(
     ) { mutableStateOf(null) }
     val isPrefillLoading = isEditMode && !isPrefillLoaded
 
-    var debtTypeName by rememberSaveable {
-        mutableStateOf(
-            when {
-                initialType.equals("FORMAL_LOAN", ignoreCase = true) -> DebtType.FORMAL_LOAN.name
-                initialType.equals(
-                    "BORROWED_FROM_OTHER",
-                    ignoreCase = true
-                ) -> DebtType.BORROWED_FROM_OTHER.name
+    val initialDebtTypeName = remember(initialType) {
+        when {
+            initialType.equals("FORMAL_LOAN", ignoreCase = true) -> DebtType.FORMAL_LOAN.name
+            initialType.equals(
+                "BORROWED_FROM_OTHER",
+                ignoreCase = true
+            ) -> DebtType.BORROWED_FROM_OTHER.name
 
-                else -> DebtType.LENT_TO_OTHER.name
-            }
-        )
+            else -> DebtType.LENT_TO_OTHER.name
+        }
+    }
+    var debtTypeName by rememberSaveable {
+        mutableStateOf(initialDebtTypeName)
     }
     val debtType = DebtType.valueOf(debtTypeName)
 
@@ -342,6 +343,8 @@ fun CreateDebtLoanScreen(
                 )
     } else {
         counterpartyName != (prefilledCounterpartyName ?: "") ||
+                debtTypeName != initialDebtTypeName ||
+                interestTypeName != InterestCalculationType.REDUCING.name ||
                 amountText.isNotBlank() ||
                 interestRateText.isNotBlank() ||
                 tenureMonthsText != "36" ||

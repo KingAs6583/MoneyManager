@@ -717,11 +717,9 @@ fun AddTransactionScreen(
                 taxAmount = taxAmount,
                 frictionalCost = frictionalCost,
                 onChargesChanged = { calcTax, calcFrict ->
-                    val isAutoCompositionEmit =
-                        (calcTax == taxAmount && calcFrict == frictionalCost) ||
-                                (pendingInheritedTaxIsIncome != null && activeTaxProfile == null &&
-                                        calcTax == 0.0 && calcFrict == 0.0)
-                    if (!isAutoCompositionEmit) {
+                    val isActualTaxEdit = calcTax != taxAmount &&
+                            !(pendingInheritedTaxIsIncome != null && activeTaxProfile == null && calcTax == 0.0)
+                    if (isActualTaxEdit) {
                         pendingInheritedTaxIsIncome = null
                         pendingInheritedTaxMode = null
                     }

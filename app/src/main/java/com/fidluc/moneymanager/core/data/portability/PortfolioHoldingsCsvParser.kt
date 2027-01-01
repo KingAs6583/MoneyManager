@@ -113,6 +113,8 @@ object PortfolioHoldingsCsvParser {
     private fun scoreHeaderRow(row: List<String>): Int {
         val nonBlank = row.count { it.isNotBlank() }
         if (nonBlank < 2) return 0
+        // Reject numeric data rows so a holding whose name contains header keywords cannot outrank the real header.
+        if (row.any { sanitizeNumber(it) != null }) return 0
         var score = 0
         var matchedKeywords = 0
         row.forEach { rawCell ->
