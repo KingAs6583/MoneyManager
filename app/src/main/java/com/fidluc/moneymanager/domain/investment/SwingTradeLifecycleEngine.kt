@@ -193,10 +193,10 @@ class SwingTradeLifecycleEngine(
         val effectiveExitTimestamp =
             if (exitDay == entryDay) maxOf(exitTimestamp, trade.tradeTimestamp) else exitTimestamp
         val qtyToClose = (exitQuantity ?: trade.quantity).coerceAtLeast(0.0)
-        if (qtyToClose <= 0.0 || qtyToClose > trade.quantity + 0.0001) {
+        if (qtyToClose <= 0.0 || qtyToClose > trade.quantity + 1e-8) {
             throw IllegalArgumentException("Invalid exit quantity: $qtyToClose (open: ${trade.quantity})")
         }
-        val isPartialExit = qtyToClose < trade.quantity - 0.0001
+        val isPartialExit = qtyToClose < trade.quantity - 1e-8
         val ratio = if (isPartialExit && trade.quantity > 0.0) qtyToClose / trade.quantity else 1.0
 
         val destAccountId = destinationAccountId ?: trade.accountId

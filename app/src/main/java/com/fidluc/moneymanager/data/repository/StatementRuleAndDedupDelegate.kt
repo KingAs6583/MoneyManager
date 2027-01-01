@@ -131,6 +131,7 @@ internal class StatementRuleAndDedupDelegate(
             database.withTransaction {
                 val processedAsKeptIds = HashSet<Long>()
                 val consumedTransferJournalIds = HashSet<Long>()
+                val consumedSandboxPeerIds = HashSet<Long>()
                 for (row in accRows.sortedBy { it.id }) {
                     val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     val amount = if (isDebit) row.debitAmount else row.creditAmount
@@ -194,6 +195,7 @@ internal class StatementRuleAndDedupDelegate(
                                 transferPeersByKey[oppositeIsDebit to (amountCents + 1L)]?.let(::addAll)
                             }
                             candidatePeers.firstOrNull { peer ->
+                                if (peer.id in consumedSandboxPeerIds || row.id in consumedSandboxPeerIds) return@firstOrNull false
                                 if (peer.targetAccountId == accId) return@firstOrNull false
                                 val linksAccounts = peer.suggestedCategoryId == accId ||
                                         row.suggestedCategoryId == peer.targetAccountId
@@ -219,6 +221,8 @@ internal class StatementRuleAndDedupDelegate(
 
                             sandboxTransferHit != null && row.id > sandboxTransferHit.id -> {
                                 // Flag only the higher-ID leg so one representative stays unflagged for commit.
+                                consumedSandboxPeerIds.add(sandboxTransferHit.id)
+                                consumedSandboxPeerIds.add(row.id)
                                 effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
                                 effectiveMatchedJournalId = null
                                 effectiveMatchedDescription =

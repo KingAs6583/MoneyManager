@@ -49,6 +49,7 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.domain.investment.GainTerm
 import com.fidluc.moneymanager.domain.investment.HoldingSimulationRow
@@ -76,6 +77,15 @@ fun LiquidationSimulatorScreen(
     var dpInput by remember { mutableStateOf(SimulatorAssumptions.DEFAULT_DP_CHARGE_PER_SCRIP.toString()) }
     var stcgInput by remember { mutableStateOf(SimulatorAssumptions.DEFAULT_STCG_TAX_RATE_PCT.toString()) }
     var ltcgInput by remember { mutableStateOf(SimulatorAssumptions.DEFAULT_LTCG_TAX_RATE_PCT.toString()) }
+    var ltcgExemptionInput by remember {
+        mutableStateOf(
+            SimulatorAssumptions.DEFAULT_LTCG_EXEMPTION_AMOUNT.toLong().toString()
+        )
+    }
+    var dpError by remember { mutableStateOf(false) }
+    var stcgError by remember { mutableStateOf(false) }
+    var ltcgError by remember { mutableStateOf(false) }
+    var ltcgExemptionError by remember { mutableStateOf(false) }
     var excludedSymbols by remember { mutableStateOf<Set<String>>(emptySet()) }
     var termOverrides by remember { mutableStateOf<Map<String, GainTerm>>(emptyMap()) }
     var assumptionsExpanded by remember { mutableStateOf(false) }
@@ -178,22 +188,49 @@ fun LiquidationSimulatorScreen(
                     dpInput = dpInput,
                     stcgInput = stcgInput,
                     ltcgInput = ltcgInput,
+                    ltcgExemptionInput = ltcgExemptionInput,
+                    dpError = dpError,
+                    stcgError = stcgError,
+                    ltcgError = ltcgError,
+                    ltcgExemptionError = ltcgExemptionError,
                     onDpChange = { raw ->
                         dpInput = raw
-                        raw.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let {
-                            assumptions = assumptions.copy(dpChargePerScrip = it)
+                        val parsed = FinancialMathUtils.parseDecimalInput(raw)
+                        if (parsed != null && parsed.isFinite() && parsed >= 0.0) {
+                            dpError = false
+                            assumptions = assumptions.copy(dpChargePerScrip = parsed)
+                        } else {
+                            dpError = true
                         }
                     },
                     onStcgChange = { raw ->
                         stcgInput = raw
-                        raw.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let {
-                            assumptions = assumptions.copy(stcgTaxRatePct = it)
+                        val parsed = FinancialMathUtils.parseDecimalInput(raw)
+                        if (parsed != null && parsed.isFinite() && parsed >= 0.0) {
+                            stcgError = false
+                            assumptions = assumptions.copy(stcgTaxRatePct = parsed)
+                        } else {
+                            stcgError = true
                         }
                     },
                     onLtcgChange = { raw ->
                         ltcgInput = raw
-                        raw.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let {
-                            assumptions = assumptions.copy(ltcgTaxRatePct = it)
+                        val parsed = FinancialMathUtils.parseDecimalInput(raw)
+                        if (parsed != null && parsed.isFinite() && parsed >= 0.0) {
+                            ltcgError = false
+                            assumptions = assumptions.copy(ltcgTaxRatePct = parsed)
+                        } else {
+                            ltcgError = true
+                        }
+                    },
+                    onLtcgExemptionChange = { raw ->
+                        ltcgExemptionInput = raw
+                        val parsed = FinancialMathUtils.parseDecimalInput(raw)
+                        if (parsed != null && parsed.isFinite() && parsed >= 0.0) {
+                            ltcgExemptionError = false
+                            assumptions = assumptions.copy(ltcgExemptionAmount = parsed)
+                        } else {
+                            ltcgExemptionError = true
                         }
                     },
                     onToggleExemption = { enabled ->
@@ -204,6 +241,12 @@ fun LiquidationSimulatorScreen(
                         dpInput = SimulatorAssumptions.DEFAULT_DP_CHARGE_PER_SCRIP.toString()
                         stcgInput = SimulatorAssumptions.DEFAULT_STCG_TAX_RATE_PCT.toString()
                         ltcgInput = SimulatorAssumptions.DEFAULT_LTCG_TAX_RATE_PCT.toString()
+                        ltcgExemptionInput =
+                            SimulatorAssumptions.DEFAULT_LTCG_EXEMPTION_AMOUNT.toLong().toString()
+                        dpError = false
+                        stcgError = false
+                        ltcgError = false
+                        ltcgExemptionError = false
                     }
                 )
             }
@@ -251,9 +294,9 @@ fun LiquidationSimulatorScreen(
             } else {
                 items(
                     items = result.rows,
-                    key = { it.symbol.uppercase() }
+                    key = { LiquidationSimulator.holdingKey(it.symbol, it.assetType) }
                 ) { row ->
-                    val symbolKey = row.symbol.uppercase()
+                    val symbolKey = LiquidationSimulator.holdingKey(row.symbol, row.assetType)
                     HoldingSimulationItem(
                         row = row,
                         onToggleIncluded = { included ->
@@ -387,9 +430,15 @@ private fun AssumptionsCard(
     dpInput: String,
     stcgInput: String,
     ltcgInput: String,
+    ltcgExemptionInput: String,
+    dpError: Boolean,
+    stcgError: Boolean,
+    ltcgError: Boolean,
+    ltcgExemptionError: Boolean,
     onDpChange: (String) -> Unit,
     onStcgChange: (String) -> Unit,
     onLtcgChange: (String) -> Unit,
+    onLtcgExemptionChange: (String) -> Unit,
     onToggleExemption: (Boolean) -> Unit,
     onResetDefaults: () -> Unit
 ) {
@@ -445,6 +494,10 @@ private fun AssumptionsCard(
                             onValueChange = onDpChange,
                             label = { Text("DP / scrip") },
                             singleLine = true,
+                            isError = dpError,
+                            supportingText = if (dpError) {
+                                { Text("Invalid") }
+                            } else null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
@@ -453,6 +506,10 @@ private fun AssumptionsCard(
                             onValueChange = onStcgChange,
                             label = { Text("STCG %") },
                             singleLine = true,
+                            isError = stcgError,
+                            supportingText = if (stcgError) {
+                                { Text("Invalid") }
+                            } else null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
@@ -461,6 +518,10 @@ private fun AssumptionsCard(
                             onValueChange = onLtcgChange,
                             label = { Text("LTCG %") },
                             singleLine = true,
+                            isError = ltcgError,
+                            supportingText = if (ltcgError) {
+                                { Text("Invalid") }
+                            } else null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
@@ -471,13 +532,27 @@ private fun AssumptionsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Apply LTCG Exemption (₹1,25,000)",
+                            text = "Apply LTCG Exemption",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f)
                         )
                         Switch(
                             checked = assumptions.applyLtcgExemption,
                             onCheckedChange = onToggleExemption
+                        )
+                    }
+                    if (assumptions.applyLtcgExemption) {
+                        OutlinedTextField(
+                            value = ltcgExemptionInput,
+                            onValueChange = onLtcgExemptionChange,
+                            label = { Text("LTCG Exemption Amount") },
+                            singleLine = true,
+                            isError = ltcgExemptionError,
+                            supportingText = if (ltcgExemptionError) {
+                                { Text("Invalid") }
+                            } else null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                     Row(

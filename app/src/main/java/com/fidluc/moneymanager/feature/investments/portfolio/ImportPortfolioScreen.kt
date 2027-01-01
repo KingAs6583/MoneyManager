@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,6 +94,9 @@ fun ImportPortfolioScreen(
     val finColors = MaterialTheme.financialColors
 
     var selectedFileName by remember { mutableStateOf("") }
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var sheetNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedSheetIndex by remember { mutableIntStateOf(0) }
     var csvTable by remember { mutableStateOf<List<List<String>>>(emptyList()) }
     var parseError by remember { mutableStateOf<String?>(null) }
     var isParsingFile by remember { mutableStateOf(false) }
@@ -113,6 +117,41 @@ fun ImportPortfolioScreen(
         mutableStateOf(PortfolioColumnMapping(symbolCol = 0, quantityCol = 1))
     }
 
+    val loadSheet: (Uri, Int) -> Unit = { uri, sheetIndex ->
+        isParsingFile = true
+        parseError = null
+        scope.launch {
+            try {
+                val table = withContext(Dispatchers.IO) {
+                    PortfolioHoldingsCsvParser.parseTableSource(
+                        openStream = {
+                            context.contentResolver.openInputStream(uri)
+                                ?: throw IllegalStateException("Unable to open selected file")
+                        },
+                        sheetIndex = sheetIndex
+                    )
+                }
+                selectedSheetIndex = sheetIndex
+                if (table.isEmpty()) {
+                    parseError = "No readable holdings rows found in the selected sheet."
+                    csvTable = emptyList()
+                } else {
+                    val headerIdx = PortfolioHoldingsCsvParser.detectHeaderRowIndex(table)
+                    csvTable = table
+                    mapping = PortfolioHoldingsCsvParser
+                        .autoDetectMapping(table.getOrElse(headerIdx) { emptyList() })
+                        .copy(headerRowIndex = headerIdx)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                parseError = e.message ?: "Unable to read selected sheet"
+            } finally {
+                isParsingFile = false
+            }
+        }
+    }
+
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -121,35 +160,44 @@ fun ImportPortfolioScreen(
             parseError = null
             scope.launch {
                 try {
-                    val (displayName, table) = withContext(Dispatchers.IO) {
+                    val (displayName, inspection) = withContext(Dispatchers.IO) {
                         val cursor = context.contentResolver.query(uri, null, null, null, null)
                         val name = cursor?.use {
                             val idx = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                             if (it.moveToFirst() && idx >= 0) it.getString(idx) else null
                         } ?: uri.lastPathSegment ?: "holdings.csv"
 
-                        val parsedTable = PortfolioHoldingsCsvParser.parseTableSource {
+                        val result = PortfolioHoldingsCsvParser.inspectAndLoad {
                             context.contentResolver.openInputStream(uri)
                                 ?: throw IllegalStateException("Unable to open selected file")
                         }
-                        name to parsedTable
+                        name to result
                     }
 
-                    if (table.size <= 1) {
+                    if (inspection.table.isEmpty()) {
                         parseError =
                             "No readable holdings rows found. For PDFs, please use a digital (text-based) PDF, Excel, or CSV."
                         csvTable = emptyList()
+                        sheetNames = emptyList()
+                        selectedUri = null
+                        selectedSheetIndex = 0
                     } else {
                         parseError = null
+                        selectedUri = uri
                         selectedFileName = displayName
-                        csvTable = table
-                        mapping = PortfolioHoldingsCsvParser.autoDetectMapping(table.first())
+                        sheetNames = inspection.sheetNames
+                        selectedSheetIndex = inspection.selectedSheetIndex
+                        csvTable = inspection.table
+                        mapping = inspection.mapping
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    parseError = e.message ?: "Unable to read CSV file"
+                    parseError = e.message ?: "Unable to read holdings file"
                     csvTable = emptyList()
+                    sheetNames = emptyList()
+                    selectedUri = null
+                    selectedSheetIndex = 0
                 } finally {
                     isParsingFile = false
                 }
@@ -157,7 +205,15 @@ fun ImportPortfolioScreen(
         }
     }
 
-    val headers = remember(csvTable) { csvTable.firstOrNull().orEmpty() }
+    val headers = remember(csvTable, mapping.headerRowIndex) {
+        csvTable.getOrNull(mapping.headerRowIndex).orEmpty()
+    }
+    val rowLabels = remember(csvTable) {
+        csvTable.take(40).mapIndexed { idx, row ->
+            val preview = row.filter { it.isNotBlank() }.take(3).joinToString(" · ")
+            if (preview.isNotEmpty()) "Row #${idx + 1} · $preview" else "Row #${idx + 1}"
+        }
+    }
     val parseResult = remember(csvTable, mapping, defaultAssetType) {
         PortfolioHoldingsCsvParser.parseRows(csvTable, mapping, defaultAssetType)
     }
@@ -166,7 +222,7 @@ fun ImportPortfolioScreen(
     AppScreenContainer(
         topBar = {
             EditorTopBar(
-                title = "Import Holdings (CSV)",
+                title = "Import Holdings",
                 onDismiss = onNavigateBack
             )
         },
@@ -201,7 +257,7 @@ fun ImportPortfolioScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "1. SELECT BROKER CSV FILE",
+                        text = "1. SELECT BROKER FILE",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -211,7 +267,7 @@ fun ImportPortfolioScreen(
                         text = if (selectedFileName.isNotBlank()) {
                             "Loaded: $selectedFileName (${parseResult.rows.size} valid rows, ${parseResult.skippedCount} skipped)"
                         } else {
-                            "Choose a CSV export containing Symbol, Quantity, Buy/Avg Price, and LTP/Current Price."
+                            "Choose a CSV, Excel (.xlsx/.xls), or digital PDF export containing Symbol, Quantity, Buy/Avg Price, and LTP/Current Price."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (parseError != null) finColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
@@ -385,8 +441,8 @@ fun ImportPortfolioScreen(
                 }
             }
 
-            // 3. Field Mapping Card (shown once CSV headers are loaded)
-            if (headers.isNotEmpty()) {
+            // 3. Field Mapping Card (shown once table rows are loaded)
+            if (csvTable.isNotEmpty()) {
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -407,6 +463,45 @@ fun ImportPortfolioScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             letterSpacing = 0.8.sp
                         )
+                        if (sheetNames.size > 1) {
+                            ColumnMappingSelector(
+                                label = "Workbook Sheet",
+                                headers = sheetNames,
+                                selectedIndex = selectedSheetIndex,
+                                allowNone = false,
+                                onSelect = { idx ->
+                                    val uri = selectedUri
+                                    if (idx != null && idx != selectedSheetIndex && uri != null) {
+                                        loadSheet(uri, idx)
+                                    }
+                                }
+                            )
+                        }
+                        if (rowLabels.isNotEmpty()) {
+                            ColumnMappingSelector(
+                                label = "Header Row",
+                                headers = rowLabels,
+                                selectedIndex = mapping.headerRowIndex.coerceIn(
+                                    0,
+                                    rowLabels.lastIndex
+                                ),
+                                allowNone = false,
+                                onSelect = { idx ->
+                                    if (idx != null && idx != mapping.headerRowIndex) {
+                                        mapping = PortfolioHoldingsCsvParser
+                                            .autoDetectMapping(csvTable.getOrNull(idx).orEmpty())
+                                            .copy(headerRowIndex = idx)
+                                    }
+                                }
+                            )
+                        }
+                        if (mapping.headerRowIndex > 0) {
+                            Text(
+                                text = "Skipping ${mapping.headerRowIndex} info row${if (mapping.headerRowIndex == 1) "" else "s"} above header.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         ColumnMappingSelector(
                             label = "Symbol / Share Name *",
                             headers = headers,

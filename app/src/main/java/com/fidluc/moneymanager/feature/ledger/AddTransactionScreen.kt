@@ -626,7 +626,7 @@ fun AddTransactionScreen(
                 }
             }
 
-            LaunchedEffect(activeTaxProfile, pendingInheritedTaxIsIncome) {
+            LaunchedEffect(activeTaxProfile, pendingInheritedTaxIsIncome, amountText) {
                 val profile = activeTaxProfile ?: return@LaunchedEffect
                 val isIncomeTemplate = pendingInheritedTaxIsIncome ?: return@LaunchedEffect
                 val effectiveRate = if (isIncomeTemplate) {
@@ -638,6 +638,9 @@ fun AddTransactionScreen(
                     pendingInheritedTaxMode.orEmpty()
                 }
                 val baseAmt = FinancialMathUtils.parseDecimalInput(amountText)?.takeIf { it > 0.0 }
+                if (effectiveRate > 0.0 && (baseAmt == null || !baseAmt.isFinite())) {
+                    return@LaunchedEffect
+                }
                 if (effectiveRate > 0.0 && baseAmt != null && baseAmt.isFinite()) {
                     taxAmount = if (isIncomeTemplate) {
                         FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))

@@ -123,8 +123,12 @@ fun CreateEnvelopeRuleScreen(
                         }
                 }
                 if (incomeCategories.isNotEmpty() && envelopes.isNotEmpty()) {
-                    resolvedPrefillCategoryId = selectedCategory?.id
-                    resolvedPrefillTargetId = selectedTargetEnvelope?.id
+                    resolvedPrefillCategoryId = rule.incomeCategoryId.takeIf { id ->
+                        incomeCategories.any { it.id == id }
+                    }
+                    resolvedPrefillTargetId = rule.envelopeId.takeIf { id ->
+                        envelopes.any { it.id == id }
+                    }
                     didPrefillExisting = true
                 }
             }

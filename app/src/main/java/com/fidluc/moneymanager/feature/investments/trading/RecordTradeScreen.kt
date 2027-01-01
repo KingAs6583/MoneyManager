@@ -355,8 +355,10 @@ fun RecordTradeScreen(
                     exitPriceText != baseline.exitPriceText ||
                     notes != baseline.notes ||
                     selectedBrokerId != baseline.brokerId ||
-                    entryTimestamp != baseline.entryTs ||
-                    exitTimestamp != baseline.exitTs ||
+                    DateUtils.localMillisToUtcPickerMillis(entryTimestamp) !=
+                    DateUtils.localMillisToUtcPickerMillis(baseline.entryTs) ||
+                    DateUtils.localMillisToUtcPickerMillis(exitTimestamp) !=
+                    DateUtils.localMillisToUtcPickerMillis(baseline.exitTs) ||
                     customBrokerageText != baseline.brokerage ||
                     customSttText != baseline.stt ||
                     customStampDutyText != baseline.stampDuty ||

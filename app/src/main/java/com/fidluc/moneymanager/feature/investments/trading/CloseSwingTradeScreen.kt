@@ -669,7 +669,7 @@ fun CloseSwingTradeScreen(
                 }
                 Button(
                     onClick = {
-                        val isFullExit = abs(exitQty - currentTrade.quantity) < 0.0001
+                        val isFullExit = abs(exitQty - currentTrade.quantity) < 1e-8
                         if (netPnl < 0.0 || isFullExit) {
                             showExitConfirmDialog = true
                         } else {
@@ -690,7 +690,7 @@ fun CloseSwingTradeScreen(
                 }
 
                 if (showExitConfirmDialog) {
-                    val isFullExit = abs(exitQty - currentTrade.quantity) < 0.0001
+                    val isFullExit = abs(exitQty - currentTrade.quantity) < 1e-8
                     ConfirmationDialog(
                         title = if (isFullExit) "Confirm Full Swing Exit" else "Confirm Loss Exit",
                         message = "Exit ${formatQty(exitQty)} shares of ${currentTrade.symbol} with net P&L ${if (netPnl >= 0) "+" else ""}${

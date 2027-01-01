@@ -242,14 +242,14 @@ internal class InvestmentsPortfolioStateHolder(
         debtsQuery,
         netWorthFlow,
         localDayFlow
-    ) { (cards, liabilities, debtSummaries), query, nwData, localDayMillis ->
+    ) { (cards, liabilities, debtSummaries), query, nwData, _ ->
         InvestmentsMappers.buildDebtsTabUiState(
             cards = cards,
             liabilities = liabilities,
             debtSummaries = debtSummaries,
             query = query,
             totalAssets = nwData.totalAssets,
-            nowMillis = localDayMillis
+            nowMillis = System.currentTimeMillis()
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = scope,

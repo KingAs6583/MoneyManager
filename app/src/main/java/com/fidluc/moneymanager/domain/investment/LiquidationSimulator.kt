@@ -87,6 +87,10 @@ data class LiquidationSimulationResult(
 object LiquidationSimulator {
 
     private const val ONE_YEAR_MILLIS = 365L * 86_400_000L
+    private val SUPPORTED_ASSET_TYPES = setOf("STOCK", "EQUITY", "ETF", "MUTUAL_FUND", "MF")
+
+    fun holdingKey(symbol: String, assetType: String): String =
+        "${symbol.uppercase()}|${assetType.uppercase()}"
 
     /**
      * Auto-classifies a holding as [GainTerm.LTCG] when held for > 365 days
@@ -100,8 +104,8 @@ object LiquidationSimulator {
         val matchingBuys = buyTrades.filter {
             it.tradeType == TradeType.BUY && it.symbol.equals(holding.symbol, ignoreCase = true)
         }
-        val purchaseMs = holding.startDate
-            ?: matchingBuys.minOfOrNull { it.tradeTimestamp }
+        val purchaseMs = matchingBuys.minOfOrNull { it.tradeTimestamp }
+            ?: holding.startDate
             ?: return GainTerm.STCG
 
         val heldOverOneYear = (nowMs - purchaseMs) > ONE_YEAR_MILLIS
@@ -128,7 +132,11 @@ object LiquidationSimulator {
         termOverrides: Map<String, GainTerm> = emptyMap(),
         nowMs: Long = System.currentTimeMillis()
     ): LiquidationSimulationResult {
-        val eligibleHoldings = holdings.filter { !it.isFixedIncome && it.totalQuantity > 0.0 }
+        val eligibleHoldings = holdings.filter {
+            !it.isFixedIncome &&
+                    it.totalQuantity > 0.0 &&
+                    it.assetType.uppercase() in SUPPORTED_ASSET_TYPES
+        }
         if (eligibleHoldings.isEmpty()) {
             return LiquidationSimulationResult(
                 rows = emptyList(),
@@ -156,13 +164,15 @@ object LiquidationSimulator {
         val ltcgRate = assumptions.ltcgTaxRatePct.coerceAtLeast(0.0) / 100.0
 
         val baseRows = eligibleHoldings.map { holding ->
-            val key = holding.symbol.uppercase()
+            val key = holdingKey(holding.symbol, holding.assetType)
             val isIncluded = key !in excludedSymbols
             val gainTerm = termOverrides[key] ?: classifyDefaultGainTerm(holding, trades, nowMs)
             val currentPrice = holding.currentPrice.coerceAtLeast(0.0)
             val buyPrice = holding.weightedAveragePrice.coerceAtLeast(0.0)
-            val grossValue = FinancialMathUtils.roundTo(holding.totalQuantity * currentPrice, 2)
-            val costBasis = FinancialMathUtils.roundTo(holding.totalQuantity * buyPrice, 2)
+            val grossValue =
+                FinancialMathUtils.roundTo(holding.currentMarketValue.coerceAtLeast(0.0), 2)
+            val costBasis =
+                FinancialMathUtils.roundTo(holding.totalInvestedAmount.coerceAtLeast(0.0), 2)
             val grossGain = FinancialMathUtils.roundTo(grossValue - costBasis, 2)
 
             val rawCharges = TradingChargesCalculator.calculateLegCharges(
@@ -207,13 +217,11 @@ object LiquidationSimulator {
 
         val includedRows = baseRows.filter { it.isIncluded }
         val totalStcgGain = FinancialMathUtils.roundTo(
-            includedRows.filter { it.gainTerm == GainTerm.STCG && it.grossGain > 0.0 }
-                .sumOf { it.grossGain },
+            includedRows.filter { it.gainTerm == GainTerm.STCG }.sumOf { it.grossGain },
             2
         )
         val totalLtcgGain = FinancialMathUtils.roundTo(
-            includedRows.filter { it.gainTerm == GainTerm.LTCG && it.grossGain > 0.0 }
-                .sumOf { it.grossGain },
+            includedRows.filter { it.gainTerm == GainTerm.LTCG }.sumOf { it.grossGain },
             2
         )
 
@@ -222,28 +230,34 @@ object LiquidationSimulator {
         } else {
             0.0
         }
+        val stcgTaxableGain = totalStcgGain.coerceAtLeast(0.0)
         val ltcgTaxableGain = FinancialMathUtils.roundTo(
             (totalLtcgGain - ltcgExemption).coerceAtLeast(0.0),
             2
         )
-        val stcgTax = FinancialMathUtils.roundTo(totalStcgGain * stcgRate, 2)
+        val stcgTax = FinancialMathUtils.roundTo(stcgTaxableGain * stcgRate, 2)
         val ltcgTax = FinancialMathUtils.roundTo(ltcgTaxableGain * ltcgRate, 2)
         val totalTax = FinancialMathUtils.roundTo(stcgTax + ltcgTax, 2)
+
+        val positiveStcgSum = includedRows
+            .filter { it.gainTerm == GainTerm.STCG && it.grossGain > 0.0 }
+            .sumOf { it.grossGain }
+        val positiveLtcgSum = includedRows
+            .filter { it.gainTerm == GainTerm.LTCG && it.grossGain > 0.0 }
+            .sumOf { it.grossGain }
 
         val finalRows = baseRows.map { row ->
             val rowTax = if (!row.isIncluded || row.grossGain <= 0.0) {
                 0.0
             } else {
                 when (row.gainTerm) {
-                    GainTerm.STCG -> FinancialMathUtils.roundTo(row.grossGain * stcgRate, 2)
-                    GainTerm.LTCG -> {
-                        if (totalLtcgGain > 0.0) {
-                            val share = row.grossGain / totalLtcgGain
-                            FinancialMathUtils.roundTo(ltcgTax * share, 2)
-                        } else {
-                            0.0
-                        }
-                    }
+                    GainTerm.STCG -> if (positiveStcgSum > 0.0) {
+                        FinancialMathUtils.roundTo(stcgTax * (row.grossGain / positiveStcgSum), 2)
+                    } else 0.0
+
+                    GainTerm.LTCG -> if (positiveLtcgSum > 0.0) {
+                        FinancialMathUtils.roundTo(ltcgTax * (row.grossGain / positiveLtcgSum), 2)
+                    } else 0.0
                 }
             }
             val netInHand = FinancialMathUtils.roundTo(

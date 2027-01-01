@@ -152,7 +152,7 @@ class LiquidationSimulatorTest {
         val result = LiquidationSimulator.simulate(
             holdings = listOf(h1, h2),
             trades = emptyList(),
-            excludedSymbols = setOf("WIPRO"),
+            excludedSymbols = setOf(LiquidationSimulator.holdingKey("WIPRO", "EQUITY")),
             nowMs = nowMs
         )
         assertEquals(1, result.includedCount)

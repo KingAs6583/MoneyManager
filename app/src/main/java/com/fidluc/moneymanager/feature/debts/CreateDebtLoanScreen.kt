@@ -182,6 +182,7 @@ fun CreateDebtLoanScreen(
     var dueTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     var lastAutoDueStartTimestamp by rememberSaveable(debtLoanId) { mutableStateOf<Long?>(null) }
     var lastAutoDueTenure by rememberSaveable(debtLoanId) { mutableStateOf<String?>(null) }
+    var initialAutoDueTimestamp by rememberSaveable(debtLoanId) { mutableStateOf<Long?>(null) }
     var resolvedDebtId by rememberSaveable(debtLoanId) { mutableStateOf(debtLoanId) }
 
     var showStartDatePicker by remember { mutableStateOf(false) }
@@ -345,7 +346,7 @@ fun CreateDebtLoanScreen(
                 interestRateText.isNotBlank() ||
                 tenureMonthsText != "36" ||
                 paymentDueDayText != "5" ||
-                dueTimestamp != null ||
+                dueTimestamp != initialAutoDueTimestamp ||
                 emiText.isNotBlank() ||
                 notes.isNotBlank() ||
                 selectedAssetId != null
@@ -722,6 +723,9 @@ fun CreateDebtLoanScreen(
                         add(java.util.Calendar.MONTH, months)
                     }
                     dueTimestamp = cal.timeInMillis
+                    if (!isEditMode && initialAutoDueTimestamp == null) {
+                        initialAutoDueTimestamp = cal.timeInMillis
+                    }
                     lastAutoDueStartTimestamp = startTimestamp
                     lastAutoDueTenure = tenureMonthsText
                 } else if (isEditMode && tenureMonthsText.isBlank()) {
