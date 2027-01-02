@@ -208,6 +208,7 @@ fun StatementGuidedTriageStep(
 
             activeStage == TriageStage.INCOME -> IncomeTriageCard(
                 summary = summary,
+                incomeCategories = incomeCategories,
                 onConfirm = onConfirmIncome,
                 onSkipStage = { onSkipStageToSandbox(TriageStage.INCOME) },
                 onCreateCategoryClick = { parentHint, onCreated ->
@@ -339,7 +340,7 @@ private fun BankChargesTriageCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     SearchableBottomSheetSelector(
-                        label = "Override category (optional)",
+                        label = "Category",
                         items = expenseCategories,
                         selectedItem = customSelectedCategory,
                         onSelect = { customSelectedCategory = it },
@@ -347,7 +348,7 @@ private fun BankChargesTriageCard(
                         itemSecondaryLabel = { "Expense Category" },
                         itemKey = { it.id },
                         searchPlaceholder = "Search expense category...",
-                        placeholder = "Use Auto: $suggestedCategoryName"
+                        placeholder = "Auto: $suggestedCategoryName"
                     )
                 }
             }

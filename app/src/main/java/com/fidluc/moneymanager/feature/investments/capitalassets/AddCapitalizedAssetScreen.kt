@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.capitalassets
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
@@ -356,11 +358,103 @@ fun AddCapitalizedAssetScreen(
         if (currentValidationError == null) validationErrorMessage = null
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val initialCreateCostText = remember(initialCost, initialFinancedAmount) {
+        val prefillCost = when {
+            initialCost != null && initialCost > 0.0 -> initialCost
+            initialFinancedAmount != null && initialFinancedAmount > 0.0 -> initialFinancedAmount
+            else -> null
+        }
+        if (prefillCost != null) FinancialMathUtils.formatEditableAmount(prefillCost) else ""
+    }
+    val initialCreatePurchaseTs = rememberSaveable(assetId) { purchaseTimestamp }
+    val isFormDirty = if (isEditMode) {
+        val orig = existingAsset
+        hasPrefilled && orig != null && run {
+            val origCostText = FinancialMathUtils.formatEditableAmount(orig.purchaseCost)
+            val origFrictionalText = if (orig.frictionalCost > 0.0) {
+                FinancialMathUtils.formatEditableAmount(orig.frictionalCost)
+            } else ""
+            val origSalvageText = if (orig.salvageValue > 0.0) {
+                FinancialMathUtils.formatEditableAmount(orig.salvageValue)
+            } else ""
+            val origYears = (orig.usefulLifeMonths / 12).let { if (it > 0) it.toString() else "" }
+            val origMonths = (orig.usefulLifeMonths % 12).let { if (it > 0) it.toString() else "" }
+            name != orig.assetName ||
+                    selectedCategory != orig.category ||
+                    costText != origCostText ||
+                    frictionalText != origFrictionalText ||
+                    salvageText != origSalvageText ||
+                    yearsText != origYears ||
+                    monthsText != origMonths ||
+                    selectedDepreciationMethod != orig.depreciationMethod ||
+                    notes != orig.notes ||
+                    purchaseTimestamp != orig.purchaseDate ||
+                    includeInNetWorth != orig.includeInNetWorth ||
+                    quantityText != orig.quantity.toString() ||
+                    unitText != orig.unit ||
+                    purityText != orig.purity ||
+                    expectedReturnRateText != FinancialMathUtils.formatEditableAmount(orig.expectedReturnRate) ||
+                    opportunityCostRateText != FinancialMathUtils.formatEditableAmount(orig.opportunityCostRate) ||
+                    enableSinkingFund != (orig.reserveEnvelopeId != null) ||
+                    selectedEnvelopeId != orig.reserveEnvelopeId
+        }
+    } else {
+        val origFinancedText = if (initialFinancedAmount != null && initialFinancedAmount > 0.0) {
+            FinancialMathUtils.formatEditableAmount(initialFinancedAmount)
+        } else ""
+        val origLoanRateText = if (initialInterestRate != null && initialInterestRate > 0.0) {
+            FinancialMathUtils.formatEditableAmount(initialInterestRate)
+        } else ""
+        val origPaymentOption = when (initialPaymentOption?.uppercase()) {
+            "LOAN", "SPLIT" -> initialPaymentOption.uppercase()
+            else -> "CASH"
+        }
+        name != initialName ||
+                selectedCategory != null ||
+                costText != initialCreateCostText ||
+                frictionalText.isNotBlank() ||
+                salvageText.isNotBlank() ||
+                yearsText != "3" ||
+                monthsText.isNotBlank() ||
+                selectedDepreciationMethod != DepreciationMethod.STRAIGHT_LINE ||
+                notes != initialNotes ||
+                purchaseTimestamp != initialCreatePurchaseTs ||
+                includeInNetWorth != initialIncludeInNetWorth ||
+                paymentOption != origPaymentOption ||
+                financedText != origFinancedText ||
+                newLoanName != initialLoanCounterpartyName ||
+                loanInterestRateText != origLoanRateText ||
+                downPaymentText.isNotBlank() ||
+                selectedBankAccountId != null ||
+                selectedLoanAccountId != null ||
+                enableSinkingFund ||
+                selectedEnvelopeId != null
+    }
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Asset",
+            message = "You have unsaved asset details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Physical Asset" else "Capitalize Physical Asset",
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.CAPITALIZED_ASSET_DEPRECIATION,

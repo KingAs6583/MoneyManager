@@ -38,6 +38,8 @@ import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
@@ -56,7 +58,8 @@ internal fun AssetHistoryValuationCard(
     netBookValue: Double,
     purchaseCost: Double,
     accumulatedDeprec: Double,
-    onUpdateRateClick: () -> Unit
+    onUpdateRateClick: () -> Unit,
+    helpTopic: HelpTopic? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -83,13 +86,21 @@ internal fun AssetHistoryValuationCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isRealEstateAsset) "Current Market Value" else "Current Resale Value",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (isRealEstateAsset) "Current Market Value" else "Current Resale Value",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (helpTopic != null) {
+                                InfoIconButton(topic = helpTopic, compact = true)
+                            }
+                        }
                         Text(
                             text = formatter.formatExact(marketValue),
                             style = MaterialTheme.financialTypography.large,
@@ -129,11 +140,19 @@ internal fun AssetHistoryValuationCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = "Current Net Book Value",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Current Net Book Value",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (helpTopic != null) {
+                                InfoIconButton(topic = helpTopic, compact = true)
+                            }
+                        }
                         Text(
                             text = formatter.formatOverview(netBookValue),
                             style = MaterialTheme.financialTypography.large,

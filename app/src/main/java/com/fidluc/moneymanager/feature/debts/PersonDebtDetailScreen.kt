@@ -256,6 +256,7 @@ fun PersonDebtDetailScreen(
                 item(key = "debt_period_header", contentType = "period_header") {
                     PeriodSummaryHeader(
                         dateLabel = uiState.selectedDateLabel,
+                        showSteppers = uiState.viewMode != AccountDetailViewMode.ALL_TIME,
                         onPreviousClick = { viewModel.onPreviousPeriod() },
                         onNextClick = { viewModel.onNextPeriod() },
                         onDateClick = {

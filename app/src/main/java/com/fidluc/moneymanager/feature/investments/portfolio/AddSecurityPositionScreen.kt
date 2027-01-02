@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.portfolio
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
@@ -131,6 +133,11 @@ fun AddSecurityPositionScreen(
             editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
         )
     }
+    var equityCurrentPriceText by remember(editingPosition?.id, resolvedInitialPrice) {
+        mutableStateOf(
+            editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
+        )
+    }
 
     var interestRateText by remember(editingPosition?.id) {
         mutableStateOf(editingPosition?.interestRate?.takeIf { it > 0.0 }?.toString() ?: "")
@@ -194,6 +201,7 @@ fun AddSecurityPositionScreen(
     val compoundingOptions = COMPOUNDING_OPTIONS
 
     val isFormValid = remember(
+        editingPosition,
         isEditMode,
         isFixedDeposit,
         isBond,
@@ -240,6 +248,83 @@ fun AddSecurityPositionScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val initialSecuritySnapshot = remember(
+        editingPosition?.id,
+        resolvedInitialPrice,
+        initialSymbol,
+        initialCompanyName,
+        initialAssetType
+    ) {
+        val computedTenure = editingPosition?.let { pos ->
+            val mat = pos.maturityDate
+            if (mat != null && mat > pos.startDate) {
+                val startCal = Calendar.getInstance().apply { timeInMillis = pos.startDate }
+                val matCal = Calendar.getInstance().apply { timeInMillis = mat }
+                val months = (matCal.get(Calendar.YEAR) - startCal.get(Calendar.YEAR)) * 12 +
+                        (matCal.get(Calendar.MONTH) - startCal.get(Calendar.MONTH))
+                months.takeIf { it > 0 }?.toString()
+            } else null
+        } ?: "12"
+        val initQty = editingPosition?.quantity?.takeIf { it > 0.0 }?.let {
+            if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+        } ?: ""
+        val initCurPrice =
+            editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
+        val initRate = editingPosition?.interestRate?.takeIf { it > 0.0 }?.toString() ?: ""
+        val initFaceValue = if (editingPosition != null) {
+            if (editingPosition.faceValue == 0.0) "0" else editingPosition.faceValue.toString()
+        } else {
+            "1000"
+        }
+        val initAssetType =
+            (editingPosition?.assetType ?: initialAssetType).ifBlank { "EQUITY" }.uppercase()
+        SecurityPositionFormSnapshot(
+            symbol = editingPosition?.symbol ?: initialSymbol,
+            name = editingPosition?.name ?: initialCompanyName,
+            assetType = initAssetType,
+            quantityText = initQty,
+            buyPriceText = resolvedInitialPrice,
+            currentPriceText = initCurPrice,
+            interestRateText = initRate,
+            tenureMonthsText = computedTenure,
+            faceValueText = initFaceValue,
+            payoutBankAccountId = editingPosition?.payoutBankAccountId,
+            brokerageFeeText = "",
+            taxesText = ""
+        )
+    }
+    val isFormDirty = symbol != initialSecuritySnapshot.symbol ||
+            name != initialSecuritySnapshot.name ||
+            selectedAssetType != initialSecuritySnapshot.assetType ||
+            quantityText != initialSecuritySnapshot.quantityText ||
+            buyPriceText != initialSecuritySnapshot.buyPriceText ||
+            (!isFixedIncome && currentPriceText != initialSecuritySnapshot.currentPriceText) ||
+            interestRateText != initialSecuritySnapshot.interestRateText ||
+            tenureMonthsText != initialSecuritySnapshot.tenureMonthsText ||
+            faceValueText != initialSecuritySnapshot.faceValueText ||
+            selectedPayoutBankAccountId != initialSecuritySnapshot.payoutBankAccountId ||
+            brokerageFeeText != initialSecuritySnapshot.brokerageFeeText ||
+            taxesText != initialSecuritySnapshot.taxesText
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Position",
+            message = "You have unsaved position details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
@@ -250,7 +335,7 @@ fun AddSecurityPositionScreen(
                     isBond -> "Add Bond / SGB"
                     else -> "Add Security Position"
                 },
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.SECURITY_POSITION_GUIDE,
@@ -286,10 +371,16 @@ fun AddSecurityPositionScreen(
                 selectedAssetType = selectedAssetType,
                 onSelectAssetType = { newType ->
                     if (!isEditMode || newType in setOf("FIXED_DEPOSIT", "BOND", "SGB")) {
-                        selectedAssetType = newType
-                        if (newType == "BOND" || newType == "FIXED_DEPOSIT") {
+                        val wasFixed =
+                            selectedAssetType == "BOND" || selectedAssetType == "FIXED_DEPOSIT"
+                        val willBeFixed = newType == "BOND" || newType == "FIXED_DEPOSIT"
+                        if (!wasFixed && willBeFixed) {
+                            equityCurrentPriceText = currentPriceText
                             currentPriceText = ""
+                        } else if (wasFixed && !willBeFixed) {
+                            currentPriceText = equityCurrentPriceText
                         }
+                        selectedAssetType = newType
                     }
                 },
                 symbol = symbol,
@@ -571,3 +662,18 @@ fun AddSecurityPositionScreen(
         )
     }
 }
+
+private data class SecurityPositionFormSnapshot(
+    val symbol: String,
+    val name: String,
+    val assetType: String,
+    val quantityText: String,
+    val buyPriceText: String,
+    val currentPriceText: String,
+    val interestRateText: String,
+    val tenureMonthsText: String,
+    val faceValueText: String,
+    val payoutBankAccountId: Long?,
+    val brokerageFeeText: String,
+    val taxesText: String
+)

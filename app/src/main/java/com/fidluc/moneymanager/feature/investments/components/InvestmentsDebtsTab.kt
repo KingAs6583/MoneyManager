@@ -171,7 +171,8 @@ fun InvestmentsDebtsTab(
                         val item = state.urgentObligations.firstOrNull { it.id == id }
                         if (item != null) {
                             when (item.type) {
-                                UrgentObligationType.CREDIT_CARD -> onNavigateToAccountDetail(item.targetId)
+                                UrgentObligationType.CREDIT_CARD,
+                                UrgentObligationType.FORMAL_LOAN -> onNavigateToAccountDetail(item.targetId)
                                 UrgentObligationType.BORROWED_DEBT,
                                 UrgentObligationType.LENT_DEBT -> onNavigateToDebtDetail(item.targetId)
                             }

@@ -111,15 +111,11 @@ fun CurrencyAmountField(
         value = value,
         onValueChange = {
             if (!readOnly) {
-                val nextValue =
-                    if (maxDecimals > 0 && NumericInputGrouping.isPendingDecimalComma(it)) {
-                        it
-                    } else {
-                    NumericInputGrouping.sanitizeDecimalInput(
-                        it,
-                        maxDecimals = maxDecimals
-                    )
-                    }
+                val nextValue = NumericInputGrouping.sanitizeLiveDecimalInput(
+                    previous = value,
+                    next = it,
+                    maxDecimals = maxDecimals
+                )
                 onValueChange(nextValue)
             }
         },
@@ -137,7 +133,7 @@ fun CurrencyAmountField(
 
     if (showCalculatorSheet && showCalculator && onOpenCalculator == null) {
         CalculatorBottomSheet(
-            initialExpression = value,
+            initialExpression = NumericInputGrouping.normalizeDecimalCommaForCalculator(value),
             currencySymbol = resolvedCurrencySymbol,
             onDismiss = { showCalculatorSheet = false },
             onApply = { evaluated, _ ->

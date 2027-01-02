@@ -231,19 +231,29 @@ object DatabaseBackupEngine {
         val timeString = DateUtils.formatFileTimestamp(timestamp, includeSeconds = true)
         val isEncrypted = !password.isNullOrBlank()
         val extension = if (isEncrypted) "db.enc" else "db"
-        val backupFile = File(backupsDir, "QuickBackup_$timeString.$extension")
-
-        onProgress?.invoke(
-            if (isEncrypted) "Encrypting database with AES-256-GCM..." else "Copying database snapshot...",
-            0.40f
-        )
-
-        val tempSnapshotFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+        val backupFile = run {
+            var candidate = File(backupsDir, "QuickBackup_$timeString.$extension")
+            var suffix = 1
+            while (!candidate.createNewFile()) {
+                candidate = File(backupsDir, "QuickBackup_${timeString}_$suffix.$extension")
+                suffix++
+            }
+            candidate
+        }
+        val createdBackupFile = true
         var writeCompleted = false
+        var tempSnapshotFile: File? = null
         try {
+            onProgress?.invoke(
+                if (isEncrypted) "Encrypting database with AES-256-GCM..." else "Copying database snapshot...",
+                0.40f
+            )
+
+            val snapFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+            tempSnapshotFile = snapFile
             withConsistentSnapshotLock(database, liveDbFile) {
                 FileInputStream(liveDbFile).use { input ->
-                    FileOutputStream(tempSnapshotFile).use { output ->
+                    FileOutputStream(snapFile).use { output ->
                         BackupCryptoHelper.copyStream(
                             sourceStream = input,
                             destStream = output,
@@ -253,8 +263,8 @@ object DatabaseBackupEngine {
                 }
             }
 
-            val snapshotLength = tempSnapshotFile.length()
-            FileInputStream(tempSnapshotFile).use { input ->
+            val snapshotLength = snapFile.length()
+            FileInputStream(snapFile).use { input ->
                 FileOutputStream(backupFile).use { output ->
                     if (isEncrypted) {
                         BackupCryptoHelper.encryptStream(
@@ -286,10 +296,12 @@ object DatabaseBackupEngine {
             }
             writeCompleted = true
         } finally {
-            if (tempSnapshotFile.exists()) {
-                secureWipeAndDelete(tempSnapshotFile)
+            tempSnapshotFile?.let { snap ->
+                if (snap.exists()) {
+                    secureWipeAndDelete(snap)
+                }
             }
-            if (!writeCompleted && backupFile.exists()) {
+            if (!writeCompleted && createdBackupFile && backupFile.exists()) {
                 secureWipeAndDelete(backupFile)
             }
         }

@@ -50,7 +50,6 @@ import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -70,8 +69,13 @@ fun ArchivedItemsScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0: Accounts, 1: Categories, 2: Envelopes
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var pendingDeleteEnvelope by remember {
-        mutableStateOf<EnvelopeEntity?>(null)
+    var pendingDeleteEnvelopeId by rememberSaveable {
+        mutableStateOf<Long?>(null)
+    }
+    val pendingDeleteEnvelope = remember(pendingDeleteEnvelopeId, archivedState.archivedEnvelopes) {
+        pendingDeleteEnvelopeId?.let { id ->
+            archivedState.archivedEnvelopes.firstOrNull { it.id == id }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -277,7 +281,7 @@ fun ArchivedItemsScreen(
                                 subtitle = envelope.envelopeType.name.replace("_", " "),
                                 onClick = { onNavigateToEnvelopeDetail(envelope.id) },
                                 onRestore = { viewModel.restoreEnvelope(envelope) },
-                                onDelete = { pendingDeleteEnvelope = envelope }
+                                onDelete = { pendingDeleteEnvelopeId = envelope.id }
                             )
                         }
                     }
@@ -294,9 +298,9 @@ fun ArchivedItemsScreen(
             isDestructive = true,
             onConfirm = {
                 viewModel.deleteArchivedEnvelope(envelope)
-                pendingDeleteEnvelope = null
+                pendingDeleteEnvelopeId = null
             },
-            onDismiss = { pendingDeleteEnvelope = null }
+            onDismiss = { pendingDeleteEnvelopeId = null }
         )
     }
 }

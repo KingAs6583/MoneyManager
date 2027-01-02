@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.trading
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
@@ -188,26 +190,31 @@ fun RecordTradeScreen(
     var customDpChargesText by remember { mutableStateOf("") }
     var showVoidConfirmSheet by remember { mutableStateOf(false) }
     var hasInitializedFromHoldings by remember(initialSymbol, editingTrade?.id) {
-        mutableStateOf(editingTrade != null || existingHoldings.isNotEmpty())
+        mutableStateOf(editingTrade != null)
     }
     LaunchedEffect(existingHoldings, initialSymbol, editingTrade?.id) {
-        if (editingTrade == null && !hasInitializedFromHoldings && existingHoldings.isNotEmpty()) {
-            val matched = if (initialSymbol.isNotBlank()) {
-                existingHoldings.find { it.symbol.equals(initialSymbol, ignoreCase = true) }
-            } else {
-                existingHoldings.firstOrNull()
-            }
-            if (matched != null &&
-                (initialSymbol.isBlank() || symbol.equals(matched.symbol, ignoreCase = true))
-            ) {
-                selectedHolding = matched
-                isNewScripMode = false
-                symbol = matched.symbol
-                companyName = matched.name
-                assetType = matched.assetType
-                if (priceText.isBlank() && matched.currentPrice > 0.0) {
-                    priceText = formatFixed(matched.currentPrice, 2)
+        if (editingTrade == null && !hasInitializedFromHoldings) {
+            if (existingHoldings.isNotEmpty()) {
+                val matched = if (initialSymbol.isNotBlank()) {
+                    existingHoldings.find { it.symbol.equals(initialSymbol, ignoreCase = true) }
+                } else {
+                    existingHoldings.firstOrNull()
                 }
+                if (matched != null &&
+                    (initialSymbol.isBlank() || symbol.equals(matched.symbol, ignoreCase = true))
+                ) {
+                    selectedHolding = matched
+                    isNewScripMode = false
+                    symbol = matched.symbol
+                    companyName = matched.name
+                    assetType = matched.assetType
+                    if (priceText.isBlank() && matched.currentPrice > 0.0) {
+                        priceText = formatFixed(matched.currentPrice, 2)
+                    }
+                }
+            } else {
+                // Allow a brief window for initial Room holdings emission before locking baseline on empty portfolio.
+                kotlinx.coroutines.delay(50L)
             }
             hasInitializedFromHoldings = true
         }
@@ -297,6 +304,87 @@ fun RecordTradeScreen(
     val finalDpCharges = parsedCharges.dpCharges
     val finalTotalCharges = parsedCharges.total
 
+    var initialTradeBaseline by remember(editingTrade?.id, initialSymbol, initialPrice) {
+        mutableStateOf<TradeFormBaseline?>(null)
+    }
+    LaunchedEffect(
+        editingTrade?.id,
+        hasInitializedFromHoldings,
+        prefilledEditChargeSignature
+    ) {
+        if (initialTradeBaseline != null) return@LaunchedEffect
+        val ready = if (editingTrade != null) {
+            prefilledEditChargeSignature != null
+        } else {
+            hasInitializedFromHoldings
+        }
+        if (ready) {
+            initialTradeBaseline = TradeFormBaseline(
+                mode = mode,
+                symbol = symbol,
+                companyName = companyName,
+                assetType = assetType,
+                selectedSinkingFundAssetId = selectedSinkingFundAssetId,
+                quantityText = quantityText,
+                priceText = priceText,
+                exitPriceText = exitPriceText,
+                notes = notes,
+                brokerId = selectedBrokerId,
+                entryTs = entryTimestamp,
+                exitTs = exitTimestamp,
+                brokerage = customBrokerageText,
+                stt = customSttText,
+                stampDuty = customStampDutyText,
+                exchange = customExchangeText,
+                gst = customGstText,
+                dpCharges = customDpChargesText
+            )
+        }
+    }
+
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val baseline = initialTradeBaseline
+    val isFormDirty = baseline != null && (
+            mode != baseline.mode ||
+                    symbol != baseline.symbol ||
+                    companyName != baseline.companyName ||
+                    assetType != baseline.assetType ||
+                    selectedSinkingFundAssetId != baseline.selectedSinkingFundAssetId ||
+                    quantityText != baseline.quantityText ||
+                    priceText != baseline.priceText ||
+                    exitPriceText != baseline.exitPriceText ||
+                    notes != baseline.notes ||
+                    selectedBrokerId != baseline.brokerId ||
+                    DateUtils.localMillisToUtcPickerMillis(entryTimestamp) !=
+                    DateUtils.localMillisToUtcPickerMillis(baseline.entryTs) ||
+                    DateUtils.localMillisToUtcPickerMillis(exitTimestamp) !=
+                    DateUtils.localMillisToUtcPickerMillis(baseline.exitTs) ||
+                    customBrokerageText != baseline.brokerage ||
+                    customSttText != baseline.stt ||
+                    customStampDutyText != baseline.stampDuty ||
+                    customExchangeText != baseline.exchange ||
+                    customGstText != baseline.gst ||
+                    customDpChargesText != baseline.dpCharges
+            )
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Trade",
+            message = "You have unsaved trade details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
@@ -310,7 +398,7 @@ fun RecordTradeScreen(
                         TradeEntryMode.COMPLETED_SWING -> "Journal Closed Swing"
                     }
                 },
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.TRADING_AND_FRICTIONAL_COSTS,
@@ -805,26 +893,51 @@ fun RecordTradeScreen(
     }
 
     if (showEntryDatePicker && onEntryDateChange != null) {
-        val entryPickerState = rememberDatePickerState(initialSelectedDateMillis = entryTimestamp)
+        val entryPickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(entryTimestamp)
+        )
         MoneyManagerDatePickerDialog(
             state = entryPickerState,
             onDismissRequest = { showEntryDatePicker = false },
             onConfirm = { millis ->
-                millis?.let { onEntryDateChange(it) }
+                millis?.let { onEntryDateChange(DateUtils.utcPickerMillisToLocalStartOfDay(it)) }
                 showEntryDatePicker = false
             }
         )
     }
 
     if (showExitDatePicker && onExitDateChange != null) {
-        val exitPickerState = rememberDatePickerState(initialSelectedDateMillis = exitTimestamp)
+        val exitPickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(exitTimestamp)
+        )
         MoneyManagerDatePickerDialog(
             state = exitPickerState,
             onDismissRequest = { showExitDatePicker = false },
             onConfirm = { millis ->
-                millis?.let { onExitDateChange(it) }
+                millis?.let { onExitDateChange(DateUtils.utcPickerMillisToLocalStartOfDay(it)) }
                 showExitDatePicker = false
             }
         )
     }
 }
+
+private data class TradeFormBaseline(
+    val mode: TradeEntryMode,
+    val symbol: String,
+    val companyName: String,
+    val assetType: String,
+    val selectedSinkingFundAssetId: Long?,
+    val quantityText: String,
+    val priceText: String,
+    val exitPriceText: String,
+    val notes: String,
+    val brokerId: Long?,
+    val entryTs: Long,
+    val exitTs: Long,
+    val brokerage: String,
+    val stt: String,
+    val stampDuty: String,
+    val exchange: String,
+    val gst: String,
+    val dpCharges: String
+)

@@ -134,6 +134,83 @@ object NumericInputGrouping {
     }
 
     /**
+     * Normalizes an active European decimal comma for calculator evaluation (e.g. `"12,5"` -> `"12.5"`,
+     * `"12,"` -> `"12."`, `"1.234,50"` -> `"1234.50"`) without stripping valid US/Indian grouping
+     * commas such as `"1,234"` or `"12,345"`.
+     */
+    fun normalizeDecimalCommaForCalculator(input: String): String {
+        if (input.isEmpty() || !input.contains(',')) return input
+        if (isPendingDecimalComma(input)) {
+            return input.replace(',', '.')
+        }
+        val commaIdx = detectDecimalCommaIndex(
+            input = input,
+            maxDecimals = 8,
+            allowIncomplete = true
+        )
+        if (commaIdx < 0) return input
+        val sb = StringBuilder(input.length)
+        val hasDotBeforeComma = input.indexOf('.') in 0 until commaIdx
+        for (i in input.indices) {
+            val ch = input[i]
+            when {
+                i == commaIdx -> sb.append('.')
+                ch == '.' && hasDotBeforeComma && i < commaIdx -> Unit
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Sanitizes live text-field edits while preserving an active European decimal comma when
+     * appending digits (preventing `"12,50"` + `"0"` from turning into `"12500"`).
+     * Pasted or fresh grouped values such as `"1,234"` and `"12,345"` still follow
+     * [sanitizeDecimalInput].
+     */
+    fun sanitizeLiveDecimalInput(
+        previous: String,
+        next: String,
+        maxDecimals: Int = 2,
+        allowNegative: Boolean = false,
+        isReplacementPaste: Boolean = false
+    ): String {
+        if (maxDecimals <= 0 || isReplacementPaste) {
+            return sanitizeDecimalInput(
+                next,
+                maxDecimals = maxDecimals,
+                allowNegative = allowNegative
+            )
+        }
+        if (isPendingDecimalComma(next)) {
+            val commaIdx = next.indexOf(',')
+            val fracDigits = next.length - commaIdx - 1
+            return if (fracDigits <= maxDecimals) {
+                next
+            } else {
+                next.substring(0, commaIdx + 1 + maxDecimals)
+            }
+        }
+        // If user appended digits to an already-accepted pending decimal comma (e.g. "12,50" -> "12,500"),
+        // keep the comma and clamp to maxDecimals instead of stripping the comma and scaling by 1000x.
+        if (isPendingDecimalComma(previous) && next.startsWith(previous)) {
+            val commaIdx = previous.indexOf(',')
+            var allDigitsAfter = true
+            for (i in previous.length until next.length) {
+                if (next[i] !in '0'..'9') {
+                    allDigitsAfter = false
+                    break
+                }
+            }
+            if (allDigitsAfter) {
+                val endIdx = minOf(next.length, commaIdx + 1 + maxDecimals)
+                return next.substring(0, endIdx)
+            }
+        }
+        return sanitizeDecimalInput(next, maxDecimals = maxDecimals, allowNegative = allowNegative)
+    }
+
+    /**
      * Returns the index of the active European decimal comma in [input], or `-1` when
      * input should be treated as US/Indian format (dot decimal, comma grouping).
      *

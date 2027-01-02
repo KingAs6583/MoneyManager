@@ -25,6 +25,7 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.feature.investments.brokers.BrokerDetailScreen
 import com.fidluc.moneymanager.feature.investments.brokers.BrokerDetailViewModel
+import com.fidluc.moneymanager.feature.investments.brokers.LiquidationSimulatorScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.AddSecurityPositionScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.FixedIncomeDetailScreen
 import com.fidluc.moneymanager.feature.investments.portfolio.ImportPortfolioScreen
@@ -228,6 +229,7 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
         )
         val auxState by investmentsViewModel.auxiliaryUiState.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
+        val tradeScope = androidx.compose.runtime.rememberCoroutineScope()
         LaunchedEffect(investmentsViewModel) {
             investmentsViewModel.userMessage.collect { msg ->
                 snackbarHostState.showSnackbar(msg)
@@ -265,11 +267,18 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
         var selectedEntryTs by rememberSaveable(route.editTradeId) {
             mutableStateOf(editingTrade?.tradeTimestamp ?: System.currentTimeMillis())
         }
+        var hasInitializedEntryDate by rememberSaveable(route.editTradeId) {
+            mutableStateOf(editingTrade != null)
+        }
         var selectedExitTs by rememberSaveable(route.editTradeId) {
             mutableStateOf(System.currentTimeMillis())
         }
         LaunchedEffect(editingTrade?.id) {
-            editingTrade?.tradeTimestamp?.let { selectedEntryTs = it }
+            val loadedTrade = editingTrade
+            if (!hasInitializedEntryDate && loadedTrade != null) {
+                selectedEntryTs = loadedTrade.tradeTimestamp
+                hasInitializedEntryDate = true
+            }
         }
         RecordTradeScreen(
             brokerAccounts = auxState.brokerageAccounts,
@@ -290,7 +299,10 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
             snackbarHostState = snackbarHostState,
             entryTimestamp = selectedEntryTs,
             exitTimestamp = selectedExitTs,
-            onEntryDateChange = { selectedEntryTs = it },
+            onEntryDateChange = {
+                selectedEntryTs = it
+                hasInitializedEntryDate = true
+            },
             onExitDateChange = { selectedExitTs = it },
             onVoidTrade = { tradeId ->
                 investmentsViewModel.voidTrade(tradeId) {
@@ -322,6 +334,27 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
                         onSuccess = { navController.popBackStack() }
                     )
                 } else {
+                    val isCompletedSwing =
+                        mode == com.fidluc.moneymanager.feature.investments.trading.components.TradeEntryMode.COMPLETED_SWING
+                    val entryDay =
+                        com.fidluc.moneymanager.core.utils.DateUtils.localMillisToUtcPickerMillis(
+                            selectedEntryTs
+                        )
+                    val exitDay =
+                        com.fidluc.moneymanager.core.utils.DateUtils.localMillisToUtcPickerMillis(
+                            selectedExitTs
+                        )
+                    if (isCompletedSwing && exitDay < entryDay) {
+                        tradeScope.launch {
+                            snackbarHostState.showSnackbar("Exit date cannot be earlier than entry date.")
+                        }
+                        return@RecordTradeScreen
+                    }
+                    val effectiveExitTs = if (isCompletedSwing && exitDay == entryDay) {
+                        maxOf(selectedExitTs, selectedEntryTs)
+                    } else {
+                        selectedExitTs
+                    }
                     investmentsViewModel.recordTradeFromMode(
                         brokerId = brokerId,
                         symbol = symbol,
@@ -340,7 +373,7 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
                         notes = notes,
                         sinkingFundAssetId = sinkingFundAssetId,
                         entryTimestamp = selectedEntryTs,
-                        exitTimestamp = selectedExitTs,
+                        exitTimestamp = effectiveExitTs,
                         onSuccess = { navController.popBackStack() }
                     )
                 }
@@ -533,7 +566,27 @@ internal fun NavGraphBuilder.securitiesTradingNavGraph(
             },
             onNavigateToContractNote = { tradeId ->
                 navController.navigate(AppRoutes.TradeContractNoteRoute(tradeId = tradeId))
+            },
+            onNavigateToExitSimulator = { brokerId ->
+                navController.navigate(AppRoutes.BrokerExitSimulatorRoute(brokerId = brokerId))
             }
+        )
+    }
+
+    // Broker Exit (In-Hand Value) Simulator
+    composable<AppRoutes.BrokerExitSimulatorRoute> { backStackEntry ->
+        val route = backStackEntry.toRoute<AppRoutes.BrokerExitSimulatorRoute>()
+        val brokerViewModel: BrokerDetailViewModel = viewModel(
+            factory = BrokerDetailViewModel.Factory(
+                brokerId = route.brokerId,
+                accountRepository = app.accountRepository,
+                investmentRepository = app.investmentRepository,
+                transactionRepository = app.transactionRepository
+            )
+        )
+        LiquidationSimulatorScreen(
+            viewModel = brokerViewModel,
+            onNavigateBack = { navController.popBackStack() }
         )
     }
 

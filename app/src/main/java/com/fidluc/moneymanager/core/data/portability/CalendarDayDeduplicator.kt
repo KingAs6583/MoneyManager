@@ -15,7 +15,8 @@ data class CalendarCandidate(
     val isDebit: Boolean,
     val description: String,
     val fingerprint: String,
-    val referenceNo: String = ""
+    val referenceNo: String = "",
+    val isTransferLeg: Boolean = false
 )
 
 /**

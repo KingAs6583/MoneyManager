@@ -63,6 +63,11 @@ fun NavGraphBuilder.onboardingNavGraph(
                 isRestoring = true
                 restoreErrorMessage = null
                 scope.launch {
+                    val prevUri = app.appSettingsDataStore.userWorkspaceTreeUriFlow.first()
+                    val prevDisplay = app.appSettingsDataStore.userWorkspaceDisplayPathFlow.first()
+                    val newDisplayPath = UserWorkspaceFolders.extractDisplayPath(treeUri)
+                    var wroteNewFolder = false
+                    var dbRestored = false
                     try {
                         val result = try {
                             withContext(Dispatchers.IO) {
@@ -71,52 +76,61 @@ fun NavGraphBuilder.onboardingNavGraph(
                                         isSuccess = false,
                                         message = "Unable to open the selected backup file."
                                     )
-                                val previousTreeUri =
-                                    app.appSettingsDataStore.userWorkspaceTreeUriFlow.first()
-                                val previousDisplayPath =
-                                    app.appSettingsDataStore.userWorkspaceDisplayPathFlow.first()
-                                val displayPath =
-                                    UserWorkspaceFolders.extractDisplayPath(treeUri)
+                                // Persist workspace folder before restore can trigger process restart.
                                 app.appSettingsDataStore.setUserWorkspaceFolder(
                                     treeUri.toString(),
-                                    displayPath
+                                    newDisplayPath
                                 )
-                                var restoreSucceeded = false
-                                val restoreResult = try {
-                                    stream.use { input ->
-                                        app.dataPortabilityRepository.restoreDatabaseFromStream(
-                                            app,
-                                            input,
-                                            password
+                                wroteNewFolder = true
+                                stream.use { input ->
+                                    app.dataPortabilityRepository.restoreDatabaseFromStream(
+                                        app,
+                                        input,
+                                        password
+                                    )
+                                }.also { restoreResult ->
+                                    if (restoreResult.isSuccess) {
+                                        dbRestored = true
+                                        runCatching {
+                                            UserWorkspaceFolders.ensureWorkspaceSubfolders(
+                                                app,
+                                                treeUri
+                                            )
+                                        }
+                                    } else {
+                                        app.appSettingsDataStore.setUserWorkspaceFolder(
+                                            prevUri,
+                                            prevDisplay
                                         )
-                                    }.also { result ->
-                                        if (result.isSuccess) {
-                                            restoreSucceeded = true
-                                            runCatching {
-                                                UserWorkspaceFolders.ensureWorkspaceSubfolders(
-                                                    app,
-                                                    treeUri
-                                                )
-                                            }
-                                        }
-                                    }
-                                } finally {
-                                    if (!restoreSucceeded) {
-                                        withContext(NonCancellable) {
-                                            runCatching {
-                                                app.appSettingsDataStore.setUserWorkspaceFolder(
-                                                    previousTreeUri,
-                                                    previousDisplayPath
-                                                )
-                                            }
-                                        }
+                                        wroteNewFolder = false
                                     }
                                 }
-                                restoreResult
                             }
                         } catch (e: CancellationException) {
+                            if (wroteNewFolder && !dbRestored) {
+                                withContext(NonCancellable + Dispatchers.IO) {
+                                    runCatching {
+                                        app.appSettingsDataStore.setUserWorkspaceFolder(
+                                            prevUri,
+                                            prevDisplay
+                                        )
+                                    }
+                                }
+                                wroteNewFolder = false
+                            }
                             throw e
                         } catch (e: Exception) {
+                            if (wroteNewFolder && !dbRestored) {
+                                withContext(NonCancellable + Dispatchers.IO) {
+                                    runCatching {
+                                        app.appSettingsDataStore.setUserWorkspaceFolder(
+                                            prevUri,
+                                            prevDisplay
+                                        )
+                                    }
+                                }
+                                wroteNewFolder = false
+                            }
                             AppLogger.e("OnboardingNavGraph", "Local backup restore failed", e)
                             DatabaseRestoreResult(
                                 isSuccess = false,
@@ -133,8 +147,30 @@ fun NavGraphBuilder.onboardingNavGraph(
                             }
                         }
                     } catch (e: CancellationException) {
+                        if (wroteNewFolder && !dbRestored) {
+                            withContext(NonCancellable + Dispatchers.IO) {
+                                runCatching {
+                                    app.appSettingsDataStore.setUserWorkspaceFolder(
+                                        prevUri,
+                                        prevDisplay
+                                    )
+                                }
+                            }
+                            wroteNewFolder = false
+                        }
                         throw e
                     } catch (e: Exception) {
+                        if (wroteNewFolder && !dbRestored) {
+                            withContext(NonCancellable + Dispatchers.IO) {
+                                runCatching {
+                                    app.appSettingsDataStore.setUserWorkspaceFolder(
+                                        prevUri,
+                                        prevDisplay
+                                    )
+                                }
+                            }
+                            wroteNewFolder = false
+                        }
                         AppLogger.e("OnboardingNavGraph", "Unexpected restore error", e)
                         isRestoring = false
                         restoreErrorMessage = e.message

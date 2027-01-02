@@ -89,7 +89,8 @@ fun BrokerDetailScreen(
     onNavigateToStockDetail: (symbol: String, assetType: String?) -> Unit,
     onNavigateToTransactionDetail: (journalId: Long) -> Unit,
     onNavigateToEditBroker: (brokerId: Long) -> Unit,
-    onNavigateToContractNote: (tradeId: Long) -> Unit = {}
+    onNavigateToContractNote: (tradeId: Long) -> Unit = {},
+    onNavigateToExitSimulator: (brokerId: Long) -> Unit = {}
 ) {
     val summaryState by viewModel.summaryUiState.collectAsStateWithLifecycle()
     val holdings by viewModel.holdingsUiState.collectAsStateWithLifecycle()
@@ -165,6 +166,14 @@ fun BrokerDetailScreen(
                                 onClick = {
                                     showOverflowMenu = false
                                     showTransferSheet = true
+                                }
+                            )
+                            TopBarOverflowMenuItem(
+                                text = "Simulate Exit (In-Hand)",
+                                icon = Icons.Filled.SwapHoriz,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onNavigateToExitSimulator(viewModel.brokerId)
                                 }
                             )
                         }

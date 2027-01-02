@@ -578,7 +578,9 @@ private fun MergeComparePreviewDialog(
         BackupVersionRelation.NEWER_BACKUP -> null
     }
     val hasBlockedAssets = preview.blockingLinkedAssetCount > 0
-    val hasChanges = !hasBlockedAssets && (
+    val hasRenameCollisions = preview.accountRenameCollisions.isNotEmpty()
+    val hasBlockedConflicts = hasBlockedAssets || hasRenameCollisions
+    val hasChanges = !hasBlockedConflicts && (
             preview.newAccountsCount > 0 ||
                     preview.updatedAccountsCount > 0 ||
                     preview.newTransactionsCount > 0 ||
@@ -625,6 +627,24 @@ private fun MergeComparePreviewDialog(
                         )
                     }
                 }
+                if (preview.accountRenameCollisions.isNotEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Account rename collision(s): ${
+                                preview.accountRenameCollisions.joinToString(
+                                    ", "
+                                )
+                            }. Resolve duplicate names before merging.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 HorizontalDivider()
                 PreviewCountRow("New accounts", preview.newAccountsCount)
                 PreviewCountRow("Updated / renamed accounts", preview.updatedAccountsCount)
@@ -638,6 +658,7 @@ private fun MergeComparePreviewDialog(
                 Text(
                     when {
                         hasBlockedAssets -> "Blocked (Use Restore)"
+                        hasRenameCollisions -> "Blocked (Resolve Conflicts)"
                         hasChanges -> "Merge Changes"
                         else -> "Nothing to Merge"
                     }

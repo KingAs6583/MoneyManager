@@ -649,7 +649,11 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                         null
                     ).use { c ->
                         assertTrue(c.moveToFirst())
-                        assertEquals("Legacy closed snapshot must be marked pruned", 1, c.getInt(0))
+                        assertEquals(
+                            "Legacy closed snapshot must stay is_pruned = 0 for runtime check",
+                            0,
+                            c.getInt(0)
+                        )
                     }
                     sqlite.rawQuery(
                         "SELECT is_pruned FROM account_fiscal_snapshots WHERE account_id = 100",
@@ -751,5 +755,43 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
             DatabaseMergeHelpers.secureDeleteSessionFile(liveFile)
             DatabaseMergeHelpers.secureDeleteSessionFile(backupFile)
         }
+    }
+
+    @Test
+    fun createQuickBackup_whenOnProgressThrows_deletesReservedEmptyFile() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val backupDir = File(context.filesDir, "backups").apply { mkdirs() }
+        val beforeFiles = backupDir.listFiles()?.map { it.name }?.toSet().orEmpty()
+
+        val liveDbFile =
+            context.getDatabasePath(com.fidluc.moneymanager.data.database.MoneyManagerDatabase.DATABASE_NAME)
+        liveDbFile.parentFile?.mkdirs()
+        liveDbFile.writeBytes(ByteArray(120).apply {
+            "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(this)
+        })
+
+        var caught = false
+        try {
+            DatabaseBackupEngine.createQuickBackup(
+                context = context,
+                database = db,
+                password = null,
+                onProgress = { _, progress ->
+                    if (progress >= 0.40f) {
+                        throw IllegalStateException("Simulated progress callback failure")
+                    }
+                }
+            )
+        } catch (_: IllegalStateException) {
+            caught = true
+        }
+
+        assertTrue("Expected callback exception to propagate", caught)
+        val afterFiles = backupDir.listFiles()?.map { it.name }?.toSet().orEmpty()
+        assertEquals(
+            "Reserved empty backup file must be cleaned up on failure",
+            emptySet<String>(),
+            afterFiles - beforeFiles
+        )
     }
 }

@@ -560,6 +560,63 @@ class InvestmentRepository(
                     )
                 }
 
+                // Capture and validate source trades before mutating symbol metadata so
+                // destination holdings/trades are never mixed into reassignment checks.
+                val preUpdateJournalIdsToReassign = mutableListOf<Long>()
+                val shouldCheckSplitReassign =
+                    cleanNew != cleanOld && accountDao != null && ledgerDao != null && positions.isNotEmpty()
+                if (shouldCheckSplitReassign) {
+                    val remainingOldPositionsBeforeUpdate =
+                        investmentDao.getPositionsBySymbol(cleanOld)
+                            .filterNot { pos -> positions.any { it.id == pos.id } }
+                    val oldAccPre = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanOld",
+                        AccountType.ASSET
+                    )
+                    val existingNewAccPre = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanNew",
+                        AccountType.ASSET
+                    )
+                    val willSplitReassign = oldAccPre != null &&
+                            !(remainingOldPositionsBeforeUpdate.isEmpty() && existingNewAccPre == null)
+                    if (willSplitReassign) {
+                        for ((key, groupPositions) in positions.groupBy { it.accountId to it.intentTag }) {
+                            val (accId, intentTag) = key
+                            val sourceAssetType = groupPositions.firstOrNull()?.assetType
+                                ?: originalAssetType
+                                ?: newAssetType
+                            val positionTrades = investmentTradeDao?.getTradesForPosition(
+                                accountId = accId,
+                                intentTag = intentTag.name,
+                                symbol = cleanOld,
+                                assetType = sourceAssetType
+                            ).orEmpty()
+                            if (positionTrades.isNotEmpty()) {
+                                val hasHistoricalOrClosedLifecycle = positionTrades.any {
+                                    val isValidLongTermBuy =
+                                        it.intentTag == IntentTag.LONG_TERM &&
+                                                it.tradeType == TradeType.BUY &&
+                                                (it.tradeStatus == TradeStatus.OPEN || it.tradeStatus == TradeStatus.CLOSED)
+                                    !isValidLongTermBuy && (
+                                            it.tradeStatus != TradeStatus.OPEN ||
+                                                    it.tradeType != TradeType.BUY
+                                            ) || it.journalId == null
+                                }
+                                val openQuantitySum = positionTrades.sumOf { it.quantity }
+                                val expectedQuantitySum = groupPositions.sumOf { it.quantity }
+                                if (hasHistoricalOrClosedLifecycle ||
+                                    kotlin.math.abs(openQuantitySum - expectedQuantitySum) > 0.0001
+                                ) {
+                                    throw IllegalStateException(
+                                        "Cannot rename symbol '$cleanOld' because historical or closed trades share this account, intent, and asset type. Ownership of individual purchase journals cannot be verified."
+                                    )
+                                }
+                                preUpdateJournalIdsToReassign.addAll(positionTrades.mapNotNull { it.journalId })
+                            }
+                        }
+                    }
+                }
+
                 investmentTradeDao?.updateTradeMetadataForSymbol(
                     oldSymbol = cleanOld,
                     newSymbol = cleanNew,
@@ -587,39 +644,7 @@ class InvestmentRepository(
                             )
                         )
                     } else if (oldAcc != null && ledgerDao != null && positions.isNotEmpty()) {
-                        val journalIds = mutableListOf<Long>()
-                        for ((key, groupPositions) in positions.groupBy { it.accountId to it.intentTag }) {
-                            val (accId, intentTag) = key
-                            val positionTrades = investmentTradeDao?.getTradesForPosition(
-                                accountId = accId,
-                                intentTag = intentTag.name,
-                                symbol = cleanNew,
-                                assetType = newAssetType
-                            ).orEmpty()
-                            if (positionTrades.isNotEmpty()) {
-                                val hasHistoricalOrClosedLifecycle = positionTrades.any {
-                                    val isValidLongTermBuy =
-                                        it.intentTag == IntentTag.LONG_TERM &&
-                                                it.tradeType == TradeType.BUY &&
-                                                (it.tradeStatus == TradeStatus.OPEN || it.tradeStatus == TradeStatus.CLOSED)
-                                    !isValidLongTermBuy && (
-                                            it.tradeStatus != TradeStatus.OPEN ||
-                                                    it.tradeType != TradeType.BUY
-                                            ) || it.journalId == null
-                                }
-                                val openQuantitySum = positionTrades.sumOf { it.quantity }
-                                val expectedQuantitySum = groupPositions.sumOf { it.quantity }
-                                if (hasHistoricalOrClosedLifecycle ||
-                                    kotlin.math.abs(openQuantitySum - expectedQuantitySum) > 0.0001
-                                ) {
-                                    throw IllegalStateException(
-                                        "Cannot rename symbol '$cleanOld' because historical or closed trades share this account, intent, and asset type. Ownership of individual purchase journals cannot be verified."
-                                    )
-                                }
-                                journalIds.addAll(positionTrades.mapNotNull { it.journalId })
-                            }
-                        }
-                        val distinctJournalIds = journalIds.distinct()
+                        val distinctJournalIds = preUpdateJournalIdsToReassign.distinct()
                         if (distinctJournalIds.isNotEmpty()) {
                             val targetAccId = existingNewAcc?.id ?: accountDao.insertAccount(
                                 com.fidluc.moneymanager.data.database.entity.AccountEntity(

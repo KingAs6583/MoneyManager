@@ -491,7 +491,7 @@ class AccountDetailViewModel(
         val isPayable = state.account?.subType == AccountSubType.PAYABLE
         val receivableSigned = if (isPayable) -state.balance else state.balance
         val positionText = when {
-            abs(receivableSigned) <= 0.005 -> "Settled in Full ($currencySymbol 0.00)"
+            abs(receivableSigned) <= 0.005 -> "Settled in Full (${currencySymbol}0.00)"
             receivableSigned > 0.0 -> "Owes You: $currencySymbol${
                 FinancialMathUtils.formatCurrency(
                     receivableSigned

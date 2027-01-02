@@ -75,7 +75,9 @@ fun App(
     canDisableLockToRecover: Boolean = false,
     onDisableLockAndRecover: () -> Unit = {},
     canUseDevicePinToRecover: Boolean = false,
-    onUseDevicePinRequested: () -> Unit = {}
+    onUseDevicePinRequested: () -> Unit = {},
+    canOpenSecuritySettings: Boolean = false,
+    onOpenSecuritySettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as MoneyManagerApplication
@@ -319,7 +321,9 @@ fun App(
                     canDisableLockToRecover = canDisableLockToRecover,
                     onDisableLockAndRecover = onDisableLockAndRecover,
                     canUseDevicePinToRecover = canUseDevicePinToRecover,
-                    onUseDevicePinRequested = onUseDevicePinRequested
+                    onUseDevicePinRequested = onUseDevicePinRequested,
+                    canOpenSecuritySettings = canOpenSecuritySettings,
+                    onOpenSecuritySettings = onOpenSecuritySettings
                 )
             }
 

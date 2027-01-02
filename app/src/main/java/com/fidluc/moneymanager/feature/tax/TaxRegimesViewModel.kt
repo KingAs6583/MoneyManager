@@ -548,7 +548,7 @@ class TaxRegimesViewModel(
             val compDeductions = resolveItemizedDeductions(
                 profile = compAssessmentProfile,
                 spendingCats = compPersonalSpendingCats,
-                incomeCats = inputs.incomeCats,
+                incomeCats = FiscalYearTaxRunner.excludeCapitalGainIncome(inputs.incomeCats),
                 userDeductions = _userDeductions.value
             )
             calculateUniversalTax(

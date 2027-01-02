@@ -331,6 +331,21 @@ class Section03EnvelopesAndPrivacyUiTest {
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.waitForText("TOTAL LIQUID CASH")
 
+        // Case A2: Protected envelope detail overflow menu must not show "Transfer"
+        composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Emergency Fund"))
+        composeRule.onNodeWithText("Emergency Fund").performClick()
+        composeRule.waitForContentDescription("More Options")
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Edit Envelope")
+        assertTrue(
+            "Protected envelope overflow menu should not show Transfer",
+            composeRule.onAllNodesWithText("Transfer").fetchSemanticsNodes().isEmpty()
+        )
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForIdle()
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForText("TOTAL LIQUID CASH")
+
         // Case B: Normal transfer Groceries -> Wants ₹1,000 using quick chip
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Groceries"))
         val moveBtnsAfter = composeRule.onAllNodes(hasText("Move") and hasClickAction())

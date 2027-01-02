@@ -424,7 +424,11 @@ fun LoanTransactionScreen(
                     autoPrefilledEmi = false
                     principalText = it
                 },
-                onCalculatorClick = { onNavigateToCalculator(principalText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(principalText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = accentColor
             )
@@ -527,6 +531,7 @@ fun LoanTransactionScreen(
                     items = expenseCategories,
                     selectedItem = expenseCategories.find { it.id == selectedInterestExpenseAccountId },
                     onSelect = { selectedInterestExpenseAccountId = it.id },
+                    onClearSelection = { selectedInterestExpenseAccountId = null },
                     itemLabel = { it.name },
                     itemKey = { it.id },
                     itemSecondaryLabel = { "Expense Category" },
@@ -547,7 +552,9 @@ fun LoanTransactionScreen(
                     } else {
                         String.format(java.util.Locale.US, "%.2f", targetForeclosure)
                     }
-                    val isFullForeclosureSelected = principalText == formattedRemaining
+                    val parsedPrincipal = FinancialMathUtils.parseDecimalInput(principalText) ?: 0.0
+                    val isFullForeclosureSelected =
+                        kotlin.math.abs(parsedPrincipal - targetForeclosure) < 0.005
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

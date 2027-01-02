@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.feature.investments.capitalassets
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +41,6 @@ import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
-import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.data.database.model.AssetStatus
@@ -233,6 +230,16 @@ fun AssetHistoryScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            val showDepreciationTab = !isMarketValuedAsset || schedules.isNotEmpty()
+            val activeHelpTopic = if (showDepreciationTab) {
+                if (selectedTabIndex == 0) {
+                    HelpTopic.ASSET_REPLACEMENT_SINKING_FUND
+                } else {
+                    HelpTopic.ASSET_DEPRECIATION_VS_REPAIR
+                }
+            } else {
+                null
+            }
             AssetHistoryValuationCard(
                 assetEntity = assetEntity,
                 isMarketValuedAsset = isMarketValuedAsset,
@@ -241,7 +248,8 @@ fun AssetHistoryScreen(
                 netBookValue = netBookValue,
                 purchaseCost = purchaseCost,
                 accumulatedDeprec = accumulatedDeprec,
-                onUpdateRateClick = { showUpdateRateSheet = true }
+                onUpdateRateClick = { showUpdateRateSheet = true },
+                helpTopic = activeHelpTopic
             )
 
             val isSinkingFund =
@@ -259,53 +267,39 @@ fun AssetHistoryScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val showDepreciationTab = !isMarketValuedAsset || schedules.isNotEmpty()
             if (showDepreciationTab) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                SecondaryTabRow(
+                    selectedTabIndex = selectedTabIndex,
+                    containerColor = Color.Transparent,
+                    contentColor = finColors.gold,
+                    divider = {},
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    SecondaryTabRow(
-                        selectedTabIndex = selectedTabIndex,
-                        containerColor = Color.Transparent,
-                        contentColor = finColors.gold,
-                        divider = {},
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Tab(
-                            selected = selectedTabIndex == 0,
-                            onClick = { selectedTabIndex = 0 },
-                            text = {
-                                Text(
-                                    text = "Depreciation (${schedules.size})",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        )
-                        Tab(
-                            selected = selectedTabIndex == 1,
-                            onClick = { selectedTabIndex = 1 },
-                            text = {
-                                Text(
-                                    text = "Repairs (${maintenanceHistory.size})",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        )
-                    }
-                    InfoIconButton(
-                        topic = if (selectedTabIndex == 0) {
-                            HelpTopic.ASSET_REPLACEMENT_SINKING_FUND
-                        } else {
-                            HelpTopic.ASSET_DEPRECIATION_VS_REPAIR
-                        },
-                        compact = true
+                    Tab(
+                        selected = selectedTabIndex == 0,
+                        onClick = { selectedTabIndex = 0 },
+                        text = {
+                            Text(
+                                text = "Depreciation (${schedules.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                    Tab(
+                        selected = selectedTabIndex == 1,
+                        onClick = { selectedTabIndex = 1 },
+                        text = {
+                            Text(
+                                text = "Repairs (${maintenanceHistory.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
 

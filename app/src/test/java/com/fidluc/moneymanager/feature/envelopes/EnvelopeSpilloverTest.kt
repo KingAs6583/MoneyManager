@@ -9,7 +9,7 @@ import org.junit.Test
 class EnvelopeSpilloverTest {
 
     @Test
-    fun isSpilloverMovement_matchesIncomeRulePrefixAndRejectsSuffixOrManualNullJournal() {
+    fun isSpilloverMovement_matchesIncomeRulePrefixAndSuffixAndRejectsManualWithoutPrefix() {
         assertTrue(
             isSpilloverMovement(
                 movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE,
@@ -17,11 +17,11 @@ class EnvelopeSpilloverTest {
                 notes = "Auto-allocation (Spillover): Bonus"
             )
         )
-        assertFalse(
+        assertTrue(
             isSpilloverMovement(
                 movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE,
                 journalEntryId = null,
-                notes = "Auto-allocation: Bonus (Spillover)"
+                notes = "Auto-allocated from edited income (Spillover)"
             )
         )
         assertFalse(
@@ -29,6 +29,13 @@ class EnvelopeSpilloverTest {
                 movementSource = EnvelopeTransactionEntity.SOURCE_MANUAL,
                 journalEntryId = null,
                 notes = "Auto-allocation (Spillover): Note"
+            )
+        )
+        assertFalse(
+            isSpilloverMovement(
+                movementSource = EnvelopeTransactionEntity.SOURCE_MANUAL,
+                journalEntryId = 42L,
+                notes = "Manual note (Spillover)"
             )
         )
         assertTrue(

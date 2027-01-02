@@ -472,7 +472,7 @@ class PersonDebtDetailViewModel(
         val isLent =
             state.summary?.debtType == DebtType.LENT_TO_OTHER || state.account?.subType == AccountSubType.RECEIVABLE
         val statusText = when {
-            abs(balance) <= 0.005 -> "Settled in Full ($currencySymbol 0.00)"
+            abs(balance) <= 0.005 -> "Settled in Full (${currencySymbol}0.00)"
             isLent -> "Owes You: $currencySymbol${formatFixed(balance, 2)}"
             else -> "You Owe: $currencySymbol${formatFixed(balance, 2)}"
         }

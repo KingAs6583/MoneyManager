@@ -255,6 +255,13 @@ class TransactionRepository(
         analyticsDao.observeOperatingExpenseTotalExcludingDepreciationBetween(startTime, endTime)
             .distinctUntilChanged()
 
+    fun observeCategorySpendingExcludingDepreciationBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<CategorySpendingTuple>> =
+        analyticsDao.observeCategorySpendingExcludingDepreciationBetween(startTime, endTime)
+            .distinctUntilChanged()
+
     fun observeTransactionsForDateRange(
         startTime: Long,
         endTime: Long
