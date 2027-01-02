@@ -44,9 +44,11 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -71,7 +73,9 @@ fun RecordCorporateActionScreen(
     onRecordBonus: (brokerAccountId: Long?, bonusNumerator: Double, bonusDenominator: Double, notes: String) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     submissionResetKey: Int = 0,
-    brokerQuantities: Map<Long, Double> = emptyMap()
+    brokerQuantities: Map<Long, Double> = emptyMap(),
+    actionDate: Long = System.currentTimeMillis(),
+    onActionDateChange: ((Long) -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -95,6 +99,7 @@ fun RecordCorporateActionScreen(
     var ratioDenominatorInput by remember { mutableStateOf("1") }
 
     var notesInput by remember { mutableStateOf("") }
+    var showActionDatePicker by remember { mutableStateOf(false) }
 
     val grossAmount = FinancialMathUtils.parseDecimalInput(grossDividendInput) ?: 0.0
     val tdsAmount = if (tdsInput.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(tdsInput)
@@ -504,6 +509,19 @@ fun RecordCorporateActionScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            if (onActionDateChange != null) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showActionDatePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Action Date: ${DateUtils.formatDate(actionDate)}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             OutlinedTextField(
                 value = notesInput,
                 onValueChange = { notesInput = it },
@@ -512,6 +530,22 @@ fun RecordCorporateActionScreen(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+
+    if (showActionDatePicker && onActionDateChange != null) {
+        val datePickerState = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(actionDate)
+        )
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showActionDatePicker = false },
+            onConfirm = { millis ->
+                millis?.let {
+                    onActionDateChange(DateUtils.utcPickerMillisToLocalStartOfDay(it))
+                }
+                showActionDatePicker = false
+            }
+        )
     }
 
     if (showCorporateActionConfirm) {

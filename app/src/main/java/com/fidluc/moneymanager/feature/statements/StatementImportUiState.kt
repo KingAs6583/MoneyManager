@@ -119,6 +119,7 @@ data class StatementWizardUiState(
     val searchQuery: String = "",
     val activeFilter: SandboxRowFilter = SandboxRowFilter.ALL,
     val advancedOptionsEnabled: Boolean = false,
+    val showImportOptions: Boolean = false,
     val isMultiSelectMode: Boolean = false,
     val selectedStagedIds: ImmutableSet<Long> = persistentSetOf(),
     val statementClosingBalanceInput: String = "",
@@ -136,7 +137,9 @@ data class StatementWizardUiState(
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,
     val readyCategoryFilterId: Long? = null,
-    val groupByCleanDescription: Boolean = true
+    val groupByCleanDescription: Boolean = true,
+    val dateRangeStartMillis: Long? = null,
+    val dateRangeEndMillis: Long? = null
 ) {
     val detectedStatementKind: StatementKind get() = columnMapping.statementKind
 }
@@ -152,6 +155,7 @@ data class StatementSandboxPreviewUiState(
     val activeSandboxTab: SandboxTab = SandboxTab.UNCATEGORIZED,
     val sandboxAccountFilterId: Long? = null,
     val sandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
+    val scopedSandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
     val pagedSandboxRows: ImmutableList<StagedSandboxRowTuple> = persistentListOf(),
     val hasMoreSandboxRows: Boolean = false,
     val readyCategoryBreakdown: ImmutableList<SandboxCategoryBreakdownTuple> = persistentListOf(),

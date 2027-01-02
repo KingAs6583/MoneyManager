@@ -306,4 +306,47 @@ class MultiLegJournalEntryViewModelTest : BaseDatabaseTest() {
         assertTrue(blocked.editBlockedReason?.contains("Voided", ignoreCase = true) == true)
         assertEquals(blocked.editBlockedReason, blocked.validationHint)
     }
+
+    @Test
+    fun tradeLinkedJournal_setsEditBlockedImmediatelyOnLoad() = runTest {
+        val journalId = ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_700_000_000_000L,
+                description = "Buy INFY"
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = foodId,
+                    amount = 1000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = hdfcBankId,
+                    amount = 1000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        investmentTradeDao.insertTrade(
+            com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity(
+                accountId = hdfcBankId,
+                journalId = journalId,
+                symbol = "INFY",
+                companyName = "Infosys",
+                assetType = "EQUITY",
+                intentTag = com.fidluc.moneymanager.data.database.model.IntentTag.LONG_TERM,
+                tradeType = com.fidluc.moneymanager.data.database.model.TradeType.BUY,
+                quantity = 10.0,
+                entryPrice = 100.0
+            )
+        )
+
+        val editVm = createViewModel(editJournalId = journalId)
+        val blocked = editVm.uiState.first { !it.isLoading }
+        assertTrue(blocked.isEditBlocked)
+        assertFalse(blocked.canSave)
+        assertTrue(blocked.editBlockedReason?.contains("trade", ignoreCase = true) == true)
+    }
 }

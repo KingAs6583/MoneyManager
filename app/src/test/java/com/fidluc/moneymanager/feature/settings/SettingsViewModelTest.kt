@@ -128,11 +128,10 @@ class SettingsViewModelTest : BaseDatabaseTest() {
         viewModel.toggleNotifications(false)
         viewModel.toggleMilestoneCelebrations(false)
 
-        // Drain the remaining 10 confirmations (setCurrencySymbol and setDateFormat are silent)
-        // so every DataStore edit finishes before tearDown.
+        // Drain the remaining 12 confirmations so every DataStore edit finishes before tearDown.
         withContext(Dispatchers.IO) {
             withTimeout(15_000L) {
-                repeat(10) { viewModel.userMessage.first() }
+                repeat(12) { viewModel.userMessage.first() }
                 assertEquals(
                     ThemeMode.DARK,
                     appSettingsDataStore.themeModeFlow.first { it == ThemeMode.DARK })

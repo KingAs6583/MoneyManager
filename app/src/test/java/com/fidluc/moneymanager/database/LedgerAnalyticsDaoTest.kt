@@ -968,4 +968,208 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
         assertEquals(0.0, totals.advanceTaxPaid, 0.001)
         assertEquals(750.0, totals.tdsWithheld, 0.001)
     }
+
+    @Test
+    fun observeOperatingExpenseTotalExcludingDepreciationBetween_excludesDepreciationOnly() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val diningId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Dining",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val depExpenseId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Depreciation Expense",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val accumDepId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Accumulated Depreciation",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.PHYSICAL_ASSET
+                )
+            )
+            val ts = localTime(2026, Calendar.NOVEMBER, 15, 10, 0)
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = ts,
+                    description = "Dinner",
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.MANUAL
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = diningId,
+                        amount = 400.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 400.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = ts,
+                    description = "Laptop Depreciation",
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.DEPRECIATION
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = depExpenseId,
+                        amount = 1200.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = accumDepId,
+                        amount = 1200.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val start = localTime(2026, Calendar.NOVEMBER, 1, 0, 0)
+            val end = localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+            val totalInclDep = ledgerAnalyticsDao.observeTotalExpenseBetween(start, end).first()
+            val operatingExclDep =
+                ledgerAnalyticsDao.observeOperatingExpenseTotalExcludingDepreciationBetween(
+                    start,
+                    end
+                ).first()
+            assertEquals(1600.0, totalInclDep, 0.001)
+            assertEquals(400.0, operatingExclDep, 0.001)
+        }
+
+    @Test
+    fun observeCategorySpendingExcludingTradingIntentBetween_excludesTradingOnlyKeepsNonTradingBrokerage() =
+        kotlinx.coroutines.runBlocking {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Broker Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val lossCatId = accountDao.insertAccount(
+                AccountEntity(
+                    name = com.fidluc.moneymanager.domain.investment.SystemTradingAccounts.REALIZED_CAPITAL_LOSS,
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val brokerageCatId = accountDao.insertAccount(
+                AccountEntity(
+                    name = com.fidluc.moneymanager.domain.investment.SystemTradingAccounts.BROKERAGE_COMMISSIONS,
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val taxesCatId = accountDao.insertAccount(
+                AccountEntity(
+                    name = com.fidluc.moneymanager.domain.investment.SystemTradingAccounts.SECURITIES_TAXES,
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val ts = localTime(2026, Calendar.OCTOBER, 15, 10, 0)
+
+            // 1. Journal linked to IntentTag.TRADING trade -> all 3 categories MUST be excluded
+            val tradingJournalId = ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = ts, description = "Swing Close"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = lossCatId,
+                        amount = 500.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = brokerageCatId,
+                        amount = 50.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = taxesCatId,
+                        amount = 20.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 570.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            db.investmentTradeDao().insertTrade(
+                com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity(
+                    accountId = bankId,
+                    journalId = tradingJournalId,
+                    symbol = "INFY",
+                    companyName = "Infosys",
+                    assetType = "EQUITY",
+                    intentTag = com.fidluc.moneymanager.data.database.model.IntentTag.TRADING,
+                    tradeType = com.fidluc.moneymanager.data.database.model.TradeType.SELL,
+                    tradeTimestamp = ts,
+                    exitTimestamp = ts,
+                    quantity = 10.0,
+                    entryPrice = 1500.0,
+                    exitPrice = 1450.0,
+                    netPnl = -570.0,
+                    tradeStatus = com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED
+                )
+            )
+
+            // 2. Standalone non-trading brokerage expense journal -> MUST be retained
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = ts + 1_000L, description = "Advisory Fee"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = brokerageCatId,
+                        amount = 300.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 300.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val start = localTime(2026, Calendar.OCTOBER, 1, 0, 0)
+            val end = localTime(2026, Calendar.OCTOBER, 31, 23, 59)
+            val spending = ledgerAnalyticsDao.observeCategorySpendingExcludingTradingIntentBetween(
+                startTime = start,
+                endTime = end,
+                excludedCategoryNames = com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+            ).first()
+
+            assertEquals(1, spending.size)
+            assertEquals(
+                com.fidluc.moneymanager.domain.investment.SystemTradingAccounts.BROKERAGE_COMMISSIONS,
+                spending[0].categoryName
+            )
+            assertEquals(300.0, spending[0].totalAmount, 0.001)
+        }
 }

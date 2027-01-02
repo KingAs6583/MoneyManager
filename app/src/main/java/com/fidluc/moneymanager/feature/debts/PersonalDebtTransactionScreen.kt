@@ -52,6 +52,7 @@ import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtType
@@ -86,33 +87,26 @@ fun PersonalDebtTransactionScreen(
     initialDebtId: Long? = null,
     editingJournal: JournalWithLegs? = null,
     isEditDataReady: Boolean = true,
+    isSaving: Boolean = false,
     personalSummaries: List<DebtLoanSummaryTuple>,
     bankAccounts: List<AccountEntity>,
     bankAccountBalances: Map<Long, Double> = emptyMap(),
-    onRecordPersonalIou: suspend (
+    onSavePersonalIou: (
         counterpartyName: String,
         action: PersonalIouAction,
         amount: Double,
         bankAccountId: Long,
         notes: String,
         timestamp: Long,
-        dueDate: Long?
+        dueDate: Long?,
+        onSuccess: () -> Unit
     ) -> Unit,
-    onUpdatePersonalIou: (suspend (
-        journalId: Long,
-        counterpartyName: String,
-        action: PersonalIouAction,
-        amount: Double,
-        bankAccountId: Long,
-        notes: String,
-        timestamp: Long,
-        dueDate: Long?
-    ) -> Unit)? = null,
     onCreateNewContactDebt: (debtType: String) -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
     calculatorResult: Double? = null,
     onClearCalculatorResult: () -> Unit = {},
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    userMessageFlow: kotlinx.coroutines.flow.Flow<String>? = null
 ) {
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -217,6 +211,12 @@ fun PersonalDebtTransactionScreen(
         }
     }
 
+    LaunchedEffect(userMessageFlow) {
+        userMessageFlow?.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
     val isMoneyIn =
         currentAction == PersonalIouAction.RECEIVE || currentAction == PersonalIouAction.BORROW
     val accentColor = if (isMoneyIn) finColors.income else finColors.rose
@@ -253,7 +253,7 @@ fun PersonalDebtTransactionScreen(
                 ) {
                     Button(
                         onClick = {
-                            if (!isEditDataReady || isSubmitting) return@Button
+                            if (!isEditDataReady || isSaving || isSubmitting) return@Button
                             if (selectedPerson == null) {
                                 scope.launch { snackbarHostState.showSnackbar("Please select a person first") }
                                 return@Button
@@ -268,49 +268,22 @@ fun PersonalDebtTransactionScreen(
                                 scope.launch { snackbarHostState.showSnackbar("Please enter an amount greater than 0") }
                                 return@Button
                             }
-                            isSubmitting = true
-                            scope.launch {
-                                try {
-                                    if (editingJournal != null && onUpdatePersonalIou != null) {
-                                        onUpdatePersonalIou(
-                                            editingJournal.journal.id,
-                                            selectedPerson.name,
-                                            currentAction,
-                                            amount,
-                                            bankId,
-                                            notesText,
-                                            selectedTimestamp,
-                                            if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
-                                                dueTimestamp
-                                            } else {
-                                                null
-                                            }
-                                        )
-                                    } else {
-                                        onRecordPersonalIou(
-                                            selectedPerson.name,
-                                            currentAction,
-                                            amount,
-                                            bankId,
-                                            notesText,
-                                            selectedTimestamp,
-                                            if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
-                                                dueTimestamp
-                                            } else {
-                                                null
-                                            }
-                                        )
-                                    }
-                                    onNavigateBack()
-                                } catch (e: Exception) {
-                                    isSubmitting = false
-                                    snackbarHostState.showSnackbar(
-                                        e.message ?: "Failed to save transaction"
-                                    )
-                                }
-                            }
+                            onSavePersonalIou(
+                                selectedPerson.name,
+                                currentAction,
+                                amount,
+                                bankId,
+                                notesText,
+                                selectedTimestamp,
+                                if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
+                                    dueTimestamp
+                                } else {
+                                    null
+                                },
+                                onNavigateBack
+                            )
                         },
-                        enabled = !isSubmitting,
+                        enabled = isEditDataReady && !isSaving && !isSubmitting,
                         colors = ButtonDefaults.buttonColors(containerColor = accentColor),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -318,7 +291,7 @@ fun PersonalDebtTransactionScreen(
                             .heightIn(min = 52.dp)
                     ) {
                         Text(
-                            text = if (isSubmitting) "Saving..." else "Save ${tabs[selectedTab]}",
+                            text = if (isSaving || isSubmitting) "Saving..." else "Save ${tabs[selectedTab]}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = accentContentColor
@@ -346,7 +319,11 @@ fun PersonalDebtTransactionScreen(
                 onDatePickerClick = { showDatePicker = true },
                 amountText = amountText,
                 onAmountChange = { amountText = it },
-                onCalculatorClick = { onNavigateToCalculator(amountText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(amountText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = accentColor
             )

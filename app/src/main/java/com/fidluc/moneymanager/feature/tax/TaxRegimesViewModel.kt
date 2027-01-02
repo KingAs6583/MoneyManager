@@ -175,7 +175,7 @@ class TaxRegimesViewModel(
             exportTaxpayerType = exportTaxpayerType,
             loadBoundary = { fyBoundaryFlow.first() },
             loadIncomeCategories = { activeFyIncomeCategoriesFlow.first() },
-            loadSpendingCategories = { activeFySpendingCategoriesFlow.first() },
+            loadSpendingCategories = { activeFyTaxSpendingCategoriesFlow.first() },
             loadCapitalGainsSummary = { sharedCapitalGainsSummaryFlow.first() },
             loadPrepaidTaxes = { sharedPrepaidTaxesFlow.first() },
             userDeductions = _userDeductions.value
@@ -242,6 +242,13 @@ class TaxRegimesViewModel(
 
     private val activeFySpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
         transactionRepository.observeCategorySpendingBetween(boundary.startTime, boundary.endTime)
+    }
+
+    private val activeFyTaxSpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeCategorySpendingExcludingTradingIntentBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
     }
 
     private val sharedPrepaidTaxesFlow: StateFlow<PrepaidTaxTotalsTuple> = fyBoundaryFlow
@@ -363,27 +370,52 @@ class TaxRegimesViewModel(
         val activeProfile: TaxProfileModel,
         val deductions: TaxDeductions,
         val policyConfig: TaxPolicyConfig,
-        val taxpayerType: TaxpayerType
+        val taxpayerType: TaxpayerType,
+        val expenseMultiplier: Double = 1.0
     )
+
+    private fun scaleBusinessSpendingIfNeeded(
+        spendingCats: List<CategorySpendingTuple>,
+        taxpayerType: TaxpayerType,
+        expenseMultiplier: Double
+    ): List<CategorySpendingTuple> =
+        if (taxpayerType == TaxpayerType.BUSINESS && expenseMultiplier != 1.0) {
+            spendingCats.map {
+                it.copy(totalAmount = FinancialMathUtils.roundFiat(it.totalAmount * expenseMultiplier))
+            }
+        } else {
+            spendingCats
+        }
 
     private val baseTaxInputsFlow = combine(
         combine(
             projectedGrossIncomeFlow,
             activeFyIncomeCategoriesFlow,
-            activeFySpendingCategoriesFlow,
+            activeFyTaxSpendingCategoriesFlow,
             ::BaseTaxFlowTuple
         ),
         combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::BaseTaxCgPrepaidTuple),
         activeTaxProfile,
         _userDeductions,
-        combine(taxPolicyConfig, _taxpayerType, ::Pair)
-    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions, (policyConfig, taxpayerType) ->
+        combine(
+            taxPolicyConfig,
+            _taxpayerType,
+            combine(fyBoundaryFlow, _annualizeYtd, ::Pair)
+        ) { policyConfig, taxpayerType, (boundary, annualize) ->
+            val expenseMultiplier = if (annualize && boundary.isOngoing) {
+                boundary.annualizationMultiplier
+            } else {
+                1.0
+            }
+            Triple(policyConfig, taxpayerType, expenseMultiplier)
+        }
+    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions, (policyConfig, taxpayerType, expenseMultiplier) ->
         val normalIncomeCats = FiscalYearTaxRunner.excludeCapitalGainIncome(flowInputs.incomeCats)
         // Realized tradingBusinessGains are intentionally kept unannualized (matching capital gains)
         // even when annualize && boundary.isOngoing is enabled for flowInputs.grossIncome.
         val slabGrossIncome = FinancialMathUtils.roundFiat(
             flowInputs.grossIncome + cgAndPrepaid.cgSummary.tradingBusinessGains
-        ).coerceAtLeast(0.0)
+        )
         val (_, personalSpendingCats, _) = FiscalYearTaxRunner.prepareTaxpayerInputs(
             grossIncome = slabGrossIncome,
             spendingCats = flowInputs.spendingCats,
@@ -405,7 +437,8 @@ class TaxRegimesViewModel(
             activeProfile = activeProfile,
             deductions = resolvedDeductions,
             policyConfig = policyConfig,
-            taxpayerType = taxpayerType
+            taxpayerType = taxpayerType,
+            expenseMultiplier = expenseMultiplier
         )
     }
 
@@ -441,7 +474,11 @@ class TaxRegimesViewModel(
         val (taxableBaseIncome, _, assessmentProfile) =
             FiscalYearTaxRunner.prepareTaxpayerInputs(
                 grossIncome = inputs.grossIncome,
-                spendingCats = inputs.spendingCats,
+                spendingCats = scaleBusinessSpendingIfNeeded(
+                    inputs.spendingCats,
+                    inputs.taxpayerType,
+                    inputs.expenseMultiplier
+                ),
                 profile = profile,
                 taxpayerType = inputs.taxpayerType
             )
@@ -500,14 +537,18 @@ class TaxRegimesViewModel(
             val (compTaxableBaseIncome, compPersonalSpendingCats, compAssessmentProfile) =
                 FiscalYearTaxRunner.prepareTaxpayerInputs(
                     grossIncome = inputs.grossIncome,
-                    spendingCats = inputs.spendingCats,
+                    spendingCats = scaleBusinessSpendingIfNeeded(
+                        inputs.spendingCats,
+                        inputs.taxpayerType,
+                        inputs.expenseMultiplier
+                    ),
                     profile = compProfile,
                     taxpayerType = inputs.taxpayerType
                 )
             val compDeductions = resolveItemizedDeductions(
                 profile = compAssessmentProfile,
                 spendingCats = compPersonalSpendingCats,
-                incomeCats = inputs.incomeCats,
+                incomeCats = FiscalYearTaxRunner.excludeCapitalGainIncome(inputs.incomeCats),
                 userDeductions = _userDeductions.value
             )
             calculateUniversalTax(
@@ -577,7 +618,9 @@ class TaxRegimesViewModel(
                 profile.zeroTaxRebateLimit,
                 profile.brackets.firstOrNull { it.rate == 0.0 }?.upTo ?: 0.0
             )
-            val headroom = (profile.standardDeduction + taxableZeroLimit - gross).coerceAtLeast(0.0)
+            val effectiveStdDed =
+                if (taxpayerType == TaxpayerType.BUSINESS) 0.0 else profile.standardDeduction
+            val headroom = (effectiveStdDed + taxableZeroLimit - gross).coerceAtLeast(0.0)
             TaxProfileSummaryUiState(
                 profileName = profile.displayName,
                 countryCode = profile.countryCode,

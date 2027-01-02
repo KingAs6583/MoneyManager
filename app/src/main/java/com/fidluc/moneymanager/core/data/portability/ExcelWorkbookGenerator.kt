@@ -12,6 +12,7 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
+import com.fidluc.moneymanager.domain.investment.SystemTradingAccounts
 import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
 import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
 import com.fidluc.moneymanager.domain.tax.TaxDeductions
@@ -82,7 +83,8 @@ object ExcelWorkbookGenerator {
         val taxProfile: TaxProfileModel? = null,
         val taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig(),
         val cessOrSurtaxPct: Double? = null,
-        val applyCessToCapitalGains: Boolean = true
+        val applyCessToCapitalGains: Boolean = true,
+        val deductibleOperatingExpenses: Double? = null
     )
 
     /**
@@ -110,6 +112,14 @@ object ExcelWorkbookGenerator {
             useItemizedDeductions = useItemizedDeductions,
             taxpayerType = taxpayerType
         )
+        val tradingExpenseNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+            .map { it.lowercase(Locale.ROOT) }
+            .toSet()
+        val filteredDeductibleExpenses = round2(
+            spendingCats
+                .filterNot { it.categoryName.lowercase(Locale.ROOT) in tradingExpenseNames }
+                .sumOf { it.totalAmount }
+        )
         return TaxWorkbookExportContext(
             taxpayerType = taxpayerType,
             profileName = taxProfile.displayName,
@@ -121,7 +131,8 @@ object ExcelWorkbookGenerator {
             taxProfile = taxProfile,
             taxPolicyConfig = runResult.effectivePolicy,
             cessOrSurtaxPct = taxProfile.cessOrSurtaxPct,
-            applyCessToCapitalGains = taxProfile.applyCessToCapitalGains
+            applyCessToCapitalGains = taxProfile.applyCessToCapitalGains,
+            deductibleOperatingExpenses = filteredDeductibleExpenses
         )
     }
 
@@ -300,6 +311,25 @@ object ExcelWorkbookGenerator {
         )
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
+        val journalAwareExpenseRows = database.ledgerAnalyticsDao()
+            .observeCategorySpendingExcludingTradingIntentBetween(
+                startTime = startTime,
+                endTime = endTime,
+                excludedCategoryNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+            ).first()
+        val businessOperatingExpenses = round2(
+            journalAwareExpenseRows.sumOf { it.totalAmount }
+        )
+        val taxableOperatingIncome = round2(
+            incomeRows
+                .filterNot {
+                    it.first.equals(
+                        SystemTradingAccounts.REALIZED_CAPITAL_GAIN,
+                        ignoreCase = true
+                    )
+                }
+                .sumOf { it.second } + cgSummary.tradingBusinessGains
+        )
 
         val dateFormatter = DateUtils.getFormatter("yyyy-MM-dd", Locale.US)
         val reusableDate = Date()
@@ -539,7 +569,7 @@ object ExcelWorkbookGenerator {
                         row {
                             cell("Total Gross Income")
                             cell("INCOME")
-                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                            cell(taxableOperatingIncome, PredefinedStyle.INCOME)
                         }
                         row {
                             cell(
@@ -565,12 +595,18 @@ object ExcelWorkbookGenerator {
                         row {
                             cell("Total Operating Income")
                             cell("OPERATING_PNL")
-                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                            cell(taxableOperatingIncome, PredefinedStyle.INCOME)
                         }
                         row {
                             cell("Deductible Operating Expenses")
                             cell("OPERATING_PNL")
-                            cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
+                            cell(
+                                round2(
+                                    taxContext?.deductibleOperatingExpenses
+                                        ?: businessOperatingExpenses
+                                ),
+                                PredefinedStyle.EXPENSE
+                            )
                         }
                         row {
                             cell("Net Operating Profit (PBT)", PredefinedStyle.BOLD)
@@ -638,15 +674,30 @@ object ExcelWorkbookGenerator {
                             cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
                         }
                         row {
+                            cell("Total Ledger Income (incl. Capital Gains)")
+                            cell("SUMMARY")
+                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                        }
+                        row {
                             cell("Personal Net Cash Surplus After Tax", PredefinedStyle.BOLD)
                             cell("SUMMARY", PredefinedStyle.BOLD)
-                            formula("C2-C13-C5-C8", PredefinedStyle.BOLD)
+                            formula("C14-C13-C5-C8", PredefinedStyle.BOLD)
                         }
                     } else {
                         row {
+                            cell("Total Ledger Income (incl. Capital Gains)")
+                            cell("SUMMARY")
+                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                        }
+                        row {
+                            cell("Total Ledger Expenses (incl. Trading Charges & Losses)")
+                            cell("SUMMARY")
+                            cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
+                        }
+                        row {
                             cell("Net Profit After Tax (PAT)", PredefinedStyle.BOLD)
                             cell("SUMMARY", PredefinedStyle.BOLD)
-                            formula("C4-C5-C8", PredefinedStyle.BOLD)
+                            formula("C13-C14-C5-C8", PredefinedStyle.BOLD)
                         }
                     }
                 }

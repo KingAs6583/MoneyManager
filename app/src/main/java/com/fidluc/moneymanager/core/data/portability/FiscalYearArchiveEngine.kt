@@ -7,6 +7,7 @@ import androidx.core.database.sqlite.transaction
 import androidx.room.withTransaction
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AccountFiscalSnapshotEntity
@@ -202,11 +203,9 @@ object FiscalYearArchiveEngine {
                                 if (walFile.exists() && walFile.length() > 0L) {
                                     throw RetryWalSnapshotException()
                                 }
-                                if (pruneAfterExport &&
-                                    snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0
-                                ) {
+                                if (snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
                                     throw IllegalStateException(
-                                        "Fiscal Year $fiscalYearLabel has already been closed and archived."
+                                        "Fiscal Year $fiscalYearLabel has already been closed and pruned."
                                     )
                                 }
                                 val allAccounts = accountDao.getAllAccounts()
@@ -409,6 +408,11 @@ object FiscalYearArchiveEngine {
                     onPruneCommitted?.invoke()
                 } else {
                     database.withTransaction {
+                        if (snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
+                            throw IllegalStateException(
+                                "Fiscal Year $fiscalYearLabel has already been closed and pruned. No snapshots were overwritten."
+                            )
+                        }
                         val currentStamp = readFyStateStamp(database, fyEndMillis)
                         if (currentStamp != captured.stateStamp) {
                             throw IllegalStateException(
@@ -663,7 +667,12 @@ object FiscalYearArchiveEngine {
                                 row.timestamp
                             )
                         )
-                    },$safeDesc,${row.kind},$safeRouting,${row.amount},${row.isVoided}"
+                    },$safeDesc,${row.kind},$safeRouting,${
+                        formatFixed(
+                            row.amount,
+                            2
+                        )
+                    },${row.isVoided}"
                 )
             }
         }

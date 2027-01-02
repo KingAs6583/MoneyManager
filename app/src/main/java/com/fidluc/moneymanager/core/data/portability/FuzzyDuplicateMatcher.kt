@@ -11,13 +11,15 @@ data class ExistingLedgerCandidate(
     val description: String,
     val fingerprint: String,
     val isDebit: Boolean = true,
-    val referenceNo: String = ""
+    val referenceNo: String = "",
+    val isTransferLeg: Boolean = false
 )
 
 data class DuplicateMatchResult(
     val status: StagedDuplicateStatus,
     val matchedJournalId: Long? = null,
-    val matchedDescription: String? = null
+    val matchedDescription: String? = null,
+    val matchedStagedId: Long? = null
 )
 
 /**

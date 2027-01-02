@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -296,7 +298,8 @@ class StockDetailViewModel(
         destinationBankAccountId: Long,
         grossAmount: Double,
         taxWithheld: Double,
-        notes: String
+        notes: String,
+        actionDate: Long = System.currentTimeMillis()
     ) {
         if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
@@ -307,7 +310,7 @@ class StockDetailViewModel(
                     destinationBankAccountId = destinationBankAccountId,
                     grossAmount = grossAmount,
                     taxWithheld = taxWithheld,
-                    dividendDate = System.currentTimeMillis(),
+                    dividendDate = actionDate,
                     notes = notes,
                     assetType = _activeAssetType.value
                 )
@@ -323,21 +326,44 @@ class StockDetailViewModel(
         }
     }
 
+    private suspend fun latestTradeDayFor(brokerAccountId: Long?): Long? =
+        tradesFlow.first()
+            .filter { trade ->
+                val typeMatch = _activeAssetType.value.isNullOrBlank() ||
+                        trade.assetType.equals(_activeAssetType.value, ignoreCase = true)
+                val brokerMatch =
+                    brokerAccountId == null || trade.accountId == brokerAccountId
+                typeMatch && brokerMatch
+            }
+            .maxOfOrNull { trade ->
+                maxOf(trade.tradeTimestamp, trade.exitTimestamp ?: trade.tradeTimestamp)
+            }
+            ?.let(DateUtils::localMillisToUtcPickerMillis)
+
     fun recordStockSplit(
         brokerAccountId: Long?,
         ratioNumerator: Double,
         ratioDenominator: Double,
-        notes: String
+        notes: String,
+        actionDate: Long = System.currentTimeMillis()
     ) {
         if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
+                val actionDay = DateUtils.localMillisToUtcPickerMillis(actionDate)
+                val latestTradeDay = latestTradeDayFor(brokerAccountId)
+                if (latestTradeDay != null && actionDay < latestTradeDay) {
+                    _userMessage.trySend(
+                        "Cannot apply a stock split dated before the latest trade for this position."
+                    )
+                    return@launch
+                }
                 investmentRepository.recordStockSplit(
                     symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
                     ratioNumerator = ratioNumerator,
                     ratioDenominator = ratioDenominator,
-                    splitDate = System.currentTimeMillis(),
+                    splitDate = actionDate,
                     notes = notes,
                     assetType = _activeAssetType.value
                 )
@@ -359,17 +385,26 @@ class StockDetailViewModel(
         brokerAccountId: Long?,
         bonusRatioNumerator: Double,
         bonusRatioDenominator: Double,
-        notes: String
+        notes: String,
+        actionDate: Long = System.currentTimeMillis()
     ) {
         if (!mutationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
+                val actionDay = DateUtils.localMillisToUtcPickerMillis(actionDate)
+                val latestTradeDay = latestTradeDayFor(brokerAccountId)
+                if (latestTradeDay != null && actionDay < latestTradeDay) {
+                    _userMessage.trySend(
+                        "Cannot apply a bonus issue dated before the latest trade for this position."
+                    )
+                    return@launch
+                }
                 investmentRepository.recordBonusShares(
                     symbol = _activeSymbol.value,
                     brokerAccountId = brokerAccountId,
                     bonusRatioNumerator = bonusRatioNumerator,
                     bonusRatioDenominator = bonusRatioDenominator,
-                    bonusDate = System.currentTimeMillis(),
+                    bonusDate = actionDate,
                     notes = notes,
                     assetType = _activeAssetType.value
                 )

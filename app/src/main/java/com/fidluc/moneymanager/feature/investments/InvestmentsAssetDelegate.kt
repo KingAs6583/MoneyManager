@@ -395,12 +395,14 @@ internal class InvestmentsAssetDelegate(
 
         val description = "Monthly Depreciation: ${asset.assetName} (Month ${schedule.periodIndex})"
         var posted = false
+        var executedAmount = schedule.depreciationAmount
 
         assetRepository.executeAtomically {
             val freshSchedule = assetRepository.getScheduleById(schedule.id)
             if (freshSchedule == null || freshSchedule.isExecuted) {
                 return@executeAtomically
             }
+            executedAmount = freshSchedule.depreciationAmount
             val journalId = transactionRepository.recordExpense(
                 amount = freshSchedule.depreciationAmount,
                 fromAccountId = asset.accountId,
@@ -421,7 +423,7 @@ internal class InvestmentsAssetDelegate(
             try {
                 envelopeRepository.allocateFunds(
                     envelopeId = asset.reserveEnvelopeId,
-                    amount = schedule.depreciationAmount,
+                    amount = executedAmount,
                     notes = "Depreciation Sinking Fund: ${asset.assetName}",
                     enforcePoolLimit = false
                 )

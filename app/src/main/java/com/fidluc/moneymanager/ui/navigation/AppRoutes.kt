@@ -85,6 +85,9 @@ sealed interface AppRoutes {
     data class BrokerDetailRoute(val brokerId: Long) : AppRoutes
 
     @Serializable
+    data class BrokerExitSimulatorRoute(val brokerId: Long) : AppRoutes
+
+    @Serializable
     data class CategoryDetailRoute(
         val categoryId: Long,
         val initialPeriod: String = "MONTH",

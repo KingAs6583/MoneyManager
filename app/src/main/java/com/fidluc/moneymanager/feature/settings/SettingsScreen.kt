@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.BuildConfig
+import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
@@ -147,6 +148,7 @@ fun SettingsScreen(
     val closeFyArchiveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
         if (uri != null) {
             viewModel.closeFiscalYearAndArchive(
                 context = context,
@@ -493,6 +495,7 @@ fun SettingsScreen(
                         },
                         icon = Icons.Default.Delete,
                         showArrow = !isDbMaintenanceBusy,
+                        isDestructive = true,
                         onClick = {
                             if (!isDbMaintenanceBusy) {
                                 showResetKeepAccountsSheet = true
@@ -509,6 +512,7 @@ fun SettingsScreen(
                         },
                         icon = Icons.Default.Delete,
                         showArrow = !isDbMaintenanceBusy,
+                        isDestructive = true,
                         onClick = {
                             if (!isDbMaintenanceBusy) {
                                 showResetConfirmDialog = true

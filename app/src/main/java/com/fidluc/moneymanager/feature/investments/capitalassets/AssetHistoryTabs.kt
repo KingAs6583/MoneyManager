@@ -287,17 +287,17 @@ internal fun AssetDepreciationScheduleTab(
                                 onClick = { onApproveSingle(schedule) },
                                 enabled = !isPosting,
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Approve",
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Approve", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Approve", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             Text(

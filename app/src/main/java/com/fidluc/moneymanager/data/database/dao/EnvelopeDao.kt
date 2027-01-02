@@ -239,17 +239,28 @@ interface EnvelopeDao {
 
     @Query(
         """
-        SELECT COALESCE(SUM(
-            CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-        ), 0.0)
+        SELECT 
+            COALESCE(
+                SUM(
+                    CASE 
+                        WHEN j.id IS NOT NULL THEN
+                            CASE 
+                                WHEN a.type = 'ASSET' THEN 
+                                    CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                                WHEN a.type = 'LIABILITY' THEN 
+                                    CASE WHEN l.entry_type = 'CREDIT' THEN -l.amount ELSE l.amount END
+                                ELSE 0.0
+                            END
+                        ELSE 0.0
+                    END
+                ), 0.0
+            )
         FROM accounts a
         LEFT JOIN ledger_entries l ON a.id = l.account_id
-        LEFT JOIN journal_entries j ON l.journal_id = j.id
-        WHERE a.type = 'ASSET'
-          AND a.sub_type IN ('BANK', 'CASH')
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+        WHERE a.is_active = 1 
+          AND a.sub_type IN ('CASH', 'BANK') 
           AND a.include_in_net_worth = 1
-          AND a.is_active = 1
-          AND (j.id IS NULL OR (j.is_voided = 0 AND j.reversal_of_id IS NULL))
     """
     )
     suspend fun getLiquidCashTotalSync(): Double
@@ -298,7 +309,11 @@ interface EnvelopeDao {
         val availableMinor = (FinancialMathUtils.roundFiat(availablePool) * 100.0).roundToLong()
         if (requestedMinor > availableMinor) {
             throw IllegalStateException(
-                "Insufficient unallocated cash in pool (available: $availablePool, requested: $roundedAmount)"
+                "Insufficient unallocated cash in pool (available: ${
+                    FinancialMathUtils.formatCurrency(
+                        availablePool
+                    )
+                }, requested: ${FinancialMathUtils.formatCurrency(roundedAmount)})"
             )
         }
         insertEnvelopeTransaction(

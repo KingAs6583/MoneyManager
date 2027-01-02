@@ -58,6 +58,7 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.core.ui.util.openExportedFile
 import com.fidluc.moneymanager.core.ui.util.shareExportedFile
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.reports.components.DateScopingCard
 import com.fidluc.moneymanager.feature.reports.components.ReportLivePreviewCard
 import com.fidluc.moneymanager.feature.reports.components.ReportTypeSelectorCard
@@ -218,7 +219,7 @@ fun FinancialReportsScreen(
                                 uiState.selectedReportType == ReportType.FISCAL_YEAR_WORKBOOK
                             val ext = if (isXlsx) "xlsx" else "csv"
                             val defaultFileName =
-                                "${uiState.selectedReportType.filenamePrefix}_${System.currentTimeMillis()}.$ext"
+                                "${uiState.selectedReportType.filenamePrefix}_${DateUtils.formatFileTimestamp()}.$ext"
                             val request = CreateDocumentInFolderRequest(
                                 fileName = defaultFileName,
                                 initialUri = reportsInitialUri

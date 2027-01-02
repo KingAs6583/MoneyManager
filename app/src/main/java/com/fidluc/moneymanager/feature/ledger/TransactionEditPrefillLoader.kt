@@ -188,8 +188,23 @@ internal class TransactionEditPrefillLoader(
                         splitByName.values.sum()
                     )
 
+                    val p2pSet = p2pDebitLegs.toSet()
+                    val expenseTaxDebitLeg = if (debitLegs.size > 1) {
+                        debitLegs.firstOrNull { leg ->
+                            leg != expenseDebitLeg && leg !in p2pSet &&
+                                    accountsById[leg.accountId]?.let { acc ->
+                                        acc.type == AccountType.EXPENSE ||
+                                                acc.type == AccountType.LIABILITY ||
+                                                acc.type == AccountType.ASSET
+                                    } == true
+                        }
+                    } else {
+                        null
+                    }
+
                     val grossAmount = expenseDebitLeg?.amount ?: paymentCreditLeg?.amount ?: 0.0
-                    val isLumpedSingleDebit = debitLegs.size <= 1
+                    val isLumpedSingleDebit =
+                        expenseTaxDebitLeg == null && (debitLegs.size - p2pDebitLegs.size) <= 1
                     val myBaseAmount = if (isLumpedSingleDebit) {
                         (grossAmount - journal.taxAmount - journal.frictionalCost).coerceAtLeast(0.0)
                     } else {
@@ -209,20 +224,6 @@ internal class TransactionEditPrefillLoader(
                             .coerceAtLeast(0.0)
                     } else {
                         myBaseAmount
-                    }
-
-                    val p2pSet = p2pDebitLegs.toSet()
-                    val expenseTaxDebitLeg = if (debitLegs.size > 1) {
-                        debitLegs.firstOrNull { leg ->
-                            leg != expenseDebitLeg && leg !in p2pSet &&
-                                    accountsById[leg.accountId]?.let { acc ->
-                                        acc.type == AccountType.EXPENSE ||
-                                                acc.type == AccountType.LIABILITY ||
-                                                acc.type == AccountType.ASSET
-                                    } == true
-                        }
-                    } else {
-                        null
                     }
 
                     TransactionEditPrefill(

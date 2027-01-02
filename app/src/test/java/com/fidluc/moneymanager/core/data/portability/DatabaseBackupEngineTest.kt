@@ -613,8 +613,16 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                                 "VALUES (99, 'Legacy Cash', 'ASSET', 'CASH', 'INR', 1, $now, $now)"
                     )
                     sqlite.execSQL(
+                        "INSERT INTO accounts (id, name, type, sub_type, currency, is_active, created_at, updated_at) " +
+                                "VALUES (100, 'Legacy Bank', 'ASSET', 'BANK', 'INR', 1, $now, $now)"
+                    )
+                    sqlite.execSQL(
                         "INSERT INTO account_fiscal_snapshots (account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) " +
                                 "VALUES (99, 'FY 2024-25', 1000, 2000, 100.0, 50.0, 20.0, 130.0, 1, $now)"
+                    )
+                    sqlite.execSQL(
+                        "INSERT INTO account_fiscal_snapshots (account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) " +
+                                "VALUES (100, 'FY 2025-26', 2001, 3000, 130.0, 10.0, 0.0, 140.0, 0, $now)"
                     )
                 }
 
@@ -641,11 +649,149 @@ class DatabaseBackupEngineTest : BaseDatabaseTest() {
                         null
                     ).use { c ->
                         assertTrue(c.moveToFirst())
-                        assertEquals(0, c.getInt(0))
+                        assertEquals(
+                            "Legacy closed snapshot must stay is_pruned = 0 for runtime check",
+                            0,
+                            c.getInt(0)
+                        )
+                    }
+                    sqlite.rawQuery(
+                        "SELECT is_pruned FROM account_fiscal_snapshots WHERE account_id = 100",
+                        null
+                    ).use { c ->
+                        assertTrue(c.moveToFirst())
+                        assertEquals("Legacy open snapshot must stay unpruned", 0, c.getInt(0))
                     }
                 }
             } finally {
                 WorkerTestFixtures.deleteDatabaseFiles(tempDbFile)
             }
         }
+
+    @Test
+    fun secureDeleteSessionFile_removesWalAndShmCompanions() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tempDb = java.io.File.createTempFile("session_test_", ".db", context.cacheDir)
+        val wal = java.io.File("${tempDb.absolutePath}-wal")
+        val shm = java.io.File("${tempDb.absolutePath}-shm")
+        tempDb.writeText("db-bytes")
+        wal.writeText("wal-bytes")
+        shm.writeText("shm-bytes")
+
+        DatabaseMergeHelpers.secureDeleteSessionFile(tempDb)
+
+        assertTrue("Main session file must be deleted", !tempDb.exists())
+        assertTrue("-wal companion file must be deleted", !wal.exists())
+        assertTrue("-shm companion file must be deleted", !shm.exists())
+    }
+
+    @Test
+    fun computeMergePreview_ignoresTypeMismatchAndReportsRenameCollision() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val now = 1_700_000_000_000L
+        val liveFile = java.io.File.createTempFile("live_preview_", ".db", context.cacheDir)
+        val backupFile = java.io.File.createTempFile("backup_preview_", ".db", context.cacheDir)
+        try {
+            fun initSchema(file: java.io.File, deviceId: String, version: Long) {
+                SQLiteDatabase.openOrCreateDatabase(file, null).use { sqlite ->
+                    sqlite.execSQL(
+                        "CREATE TABLE export_metadata (id INTEGER PRIMARY KEY, device_id TEXT, export_version INTEGER, exported_at INTEGER)"
+                    )
+                    sqlite.execSQL(
+                        "INSERT INTO export_metadata VALUES (1, '$deviceId', $version, $now)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT, type TEXT, updated_at INTEGER)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE TABLE journal_entries (id INTEGER PRIMARY KEY, created_at INTEGER, updated_at INTEGER, timestamp INTEGER, description TEXT, source_type TEXT, reference_no TEXT, tax_amount REAL, frictional_cost REAL, linked_asset_id INTEGER, reversal_of_id INTEGER, is_voided INTEGER DEFAULT 0)"
+                    )
+                    sqlite.execSQL(
+                        "CREATE TABLE ledger_entries (id INTEGER PRIMARY KEY, journal_id INTEGER, account_id INTEGER, amount REAL, entry_type TEXT, envelope_id INTEGER)"
+                    )
+                }
+            }
+            initSchema(liveFile, "dev-1", 10L)
+            initSchema(backupFile, "dev-1", 11L)
+
+            SQLiteDatabase.openDatabase(liveFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+                .use { live ->
+                    live.execSQL("INSERT INTO accounts VALUES (1, 'Checking', 'ASSET', ${now - 1000})")
+                    live.execSQL("INSERT INTO accounts VALUES (2, 'Savings', 'ASSET', ${now - 1000})")
+                    live.execSQL("INSERT INTO accounts VALUES (3, 'Food', 'EXPENSE', ${now - 1000})")
+                }
+            SQLiteDatabase.openDatabase(
+                backupFile.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READWRITE
+            )
+                .use { backup ->
+                    // ID 1 renamed to 'Savings' -> collides with live ID 2 (ASSET)
+                    backup.execSQL("INSERT INTO accounts VALUES (1, 'Savings', 'ASSET', $now)")
+                    // ID 3 has same ID but mismatched type ('INCOME' vs 'EXPENSE') -> treated as new
+                    backup.execSQL("INSERT INTO accounts VALUES (3, 'Food', 'INCOME', $now)")
+                }
+
+            SQLiteDatabase.openDatabase(liveFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+                .use { live ->
+                    SQLiteDatabase.openDatabase(
+                        backupFile.absolutePath,
+                        null,
+                        SQLiteDatabase.OPEN_READONLY
+                    )
+                        .use { backup ->
+                            val preview = DatabaseMergeHelpers.computeMergePreview(
+                                liveReader = SqliteMergeDbReader(live),
+                                backupReader = SqliteMergeDbReader(backup),
+                                fallbackTimestamp = now,
+                                sessionFilePath = backupFile.absolutePath
+                            )
+                            assertEquals(1, preview.newAccountsCount)
+                            assertEquals(0, preview.updatedAccountsCount)
+                            assertEquals(1, preview.accountRenameCollisions.size)
+                        }
+                }
+        } finally {
+            DatabaseMergeHelpers.secureDeleteSessionFile(liveFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(backupFile)
+        }
+    }
+
+    @Test
+    fun createQuickBackup_whenOnProgressThrows_deletesReservedEmptyFile() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val backupDir = File(context.filesDir, "backups").apply { mkdirs() }
+        val beforeFiles = backupDir.listFiles()?.map { it.name }?.toSet().orEmpty()
+
+        val liveDbFile =
+            context.getDatabasePath(com.fidluc.moneymanager.data.database.MoneyManagerDatabase.DATABASE_NAME)
+        liveDbFile.parentFile?.mkdirs()
+        liveDbFile.writeBytes(ByteArray(120).apply {
+            "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(this)
+        })
+
+        var caught = false
+        try {
+            DatabaseBackupEngine.createQuickBackup(
+                context = context,
+                database = db,
+                password = null,
+                onProgress = { _, progress ->
+                    if (progress >= 0.40f) {
+                        throw IllegalStateException("Simulated progress callback failure")
+                    }
+                }
+            )
+        } catch (_: IllegalStateException) {
+            caught = true
+        }
+
+        assertTrue("Expected callback exception to propagate", caught)
+        val afterFiles = backupDir.listFiles()?.map { it.name }?.toSet().orEmpty()
+        assertEquals(
+            "Reserved empty backup file must be cleaned up on failure",
+            emptySet<String>(),
+            afterFiles - beforeFiles
+        )
+    }
 }

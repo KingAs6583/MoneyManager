@@ -26,6 +26,7 @@ internal class StatementRuleAndDedupDelegate(
 ) {
     private companion object {
         val multiSpaceRegex = Regex("\\s+")
+        const val PAIRED_PEER_MARKER_PREFIX = "[PairedPeer #"
     }
 
     fun normalizeExplicitPattern(raw: String): String {
@@ -82,8 +83,21 @@ internal class StatementRuleAndDedupDelegate(
         }
         if (pending.isEmpty()) return@withContext 0
 
+        val allPendingForTransferCheck = database.stagedImportDao().getAllPending()
+        val transferPeersByKey = allPendingForTransferCheck.groupBy { peer ->
+            val peerIsDebit = peer.debitAmount > 0.0 || peer.creditAmount == 0.0
+            val peerAmount = if (peerIsDebit) peer.debitAmount else peer.creditAmount
+            peerIsDebit to kotlin.math.round(peerAmount * 100.0).toLong()
+        }
+        val twoDaysMs = 2L * 86_400_000L
         val now = System.currentTimeMillis()
         var duplicateCount = 0
+        val consumedSandboxPeerIds = HashSet<Long>()
+        allPendingForTransferCheck.forEach { row ->
+            if (row.matchedDescription?.startsWith(PAIRED_PEER_MARKER_PREFIX) == true) {
+                consumedSandboxPeerIds.add(row.id)
+            }
+        }
         val byAccount = pending.groupBy { it.targetAccountId }
         for ((accId, accRows) in byAccount) {
             val minTs = accRows.minOf { it.timestamp }
@@ -97,10 +111,13 @@ internal class StatementRuleAndDedupDelegate(
                     isDebit = c.isDebit,
                     description = c.description,
                     fingerprint = c.fingerprint,
-                    referenceNo = c.referenceNo
+                    referenceNo = c.referenceNo,
+                    isTransferLeg = c.isTransferLeg
                 )
             }
-            val peerSandbox = database.stagedImportDao().getPendingByAccount(accId).map { s ->
+            val peerSandbox = database.stagedImportDao().getPendingByAccount(accId)
+                .sortedBy { it.id }
+                .map { s ->
                 val isDebit = s.debitAmount > 0.0 || s.creditAmount == 0.0
                 CalendarCandidate(
                     journalId = null,
@@ -119,22 +136,8 @@ internal class StatementRuleAndDedupDelegate(
                 pendingSandboxCandidates = peerSandbox
             )
             database.withTransaction {
-                val accRowIds = accRows.mapTo(HashSet()) { it.id }
-                val minOutOfBatchIdByKey = HashMap<String, Long>()
-                for (peer in peerSandbox) {
-                    val peerId = peer.stagedId ?: continue
-                    if (peerId !in accRowIds) {
-                        val peerDay = CalendarDayDeduplicator.toEpochDay(peer.timestamp)
-                        val peerCents =
-                            CalendarDayDeduplicator.toSignedCents(peer.amount, peer.isDebit)
-                        val key = "$peerDay|$peerCents|${peer.fingerprint}|${peer.description}"
-                        val prevMin = minOutOfBatchIdByKey[key]
-                        if (prevMin == null || peerId < prevMin) {
-                            minOutOfBatchIdByKey[key] = peerId
-                        }
-                    }
-                }
-                val seenSandboxDupKeys = HashSet<String>()
+                val processedAsKeptIds = HashSet<Long>()
+                val consumedTransferJournalIds = HashSet<Long>()
                 for (row in accRows.sortedBy { it.id }) {
                     val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
                     val amount = if (isDebit) row.debitAmount else row.creditAmount
@@ -148,45 +151,132 @@ internal class StatementRuleAndDedupDelegate(
                             ?.let { "REF-$it" },
                         excludeStagedId = row.id
                     )
-                    // Keep the lowest-ID row of an identical sandbox group active so all copies aren't dropped
-                    val sandboxDupKey = if (match.status == StagedDuplicateStatus.EXACT_DUPLICATE &&
-                        match.matchedJournalId == null
-                    ) {
-                        val day = CalendarDayDeduplicator.toEpochDay(row.timestamp)
-                        val cents = CalendarDayDeduplicator.toSignedCents(amount, isDebit)
-                        "$day|$cents|${row.fingerprint}|${match.matchedDescription.orEmpty()}"
-                    } else {
-                        null
-                    }
-                    val hasEarlierOutOfBatchPeer = sandboxDupKey != null &&
-                            (minOutOfBatchIdByKey[sandboxDupKey] ?: Long.MAX_VALUE) < row.id
-                    val effectiveStatus =
-                        if (sandboxDupKey != null && !hasEarlierOutOfBatchPeer && seenSandboxDupKeys.add(
-                                sandboxDupKey
-                            )
+                    // Keep the lowest-ID row of an identical or fuzzy-matched sandbox group active
+                    // so all copies aren't dropped, using the matched peer's staged row ID directly.
+                    var effectiveStatus =
+                        if (match.status == StagedDuplicateStatus.EXACT_DUPLICATE &&
+                            match.matchedJournalId == null
                         ) {
-                            StagedDuplicateStatus.NONE
+                            val matchedPeerId = match.matchedStagedId
+                            when {
+                                matchedPeerId != null && matchedPeerId > row.id && matchedPeerId !in processedAsKeptIds -> {
+                                    processedAsKeptIds.add(row.id)
+                                    StagedDuplicateStatus.NONE
+                                }
+
+                                matchedPeerId != null && matchedPeerId < row.id -> {
+                                    StagedDuplicateStatus.EXACT_DUPLICATE
+                                }
+
+                                else -> {
+                                    processedAsKeptIds.add(row.id)
+                                    StagedDuplicateStatus.NONE
+                                }
+                            }
                         } else {
                             match.status
                         }
+                    var effectiveMatchedJournalId =
+                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedJournalId
+                    var effectiveMatchedDescription =
+                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedDescription
+
+                    // Cross-account transfer check (±2 days for NEFT/IMPS settlement lag):
+                    // never auto-drop; flag as POSSIBLE_DUPLICATE for user review.
+                    if (effectiveStatus == StagedDuplicateStatus.NONE && amount > 0.0) {
+                        val ledgerTransferHit = ledgerCandidates.firstOrNull { cand ->
+                            val jId = cand.journalId ?: return@firstOrNull false
+                            jId !in consumedTransferJournalIds &&
+                                    cand.isTransferLeg &&
+                                    cand.isDebit == isDebit &&
+                                    kotlin.math.abs(cand.amount - amount) < 0.01 &&
+                                    kotlin.math.abs(cand.timestamp - row.timestamp) <= twoDaysMs
+                        }
+                        val amountCents = kotlin.math.round(amount * 100.0).toLong()
+                        val sandboxTransferHit = if (ledgerTransferHit == null) {
+                            val oppositeIsDebit = !isDebit
+                            val candidatePeers = buildList {
+                                transferPeersByKey[oppositeIsDebit to amountCents]?.let(::addAll)
+                                transferPeersByKey[oppositeIsDebit to (amountCents - 1L)]?.let(::addAll)
+                                transferPeersByKey[oppositeIsDebit to (amountCents + 1L)]?.let(::addAll)
+                            }
+                            candidatePeers.firstOrNull { peer ->
+                                if (peer.id in consumedSandboxPeerIds || row.id in consumedSandboxPeerIds) return@firstOrNull false
+                                if (peer.targetAccountId == accId) return@firstOrNull false
+                                val linksAccounts = peer.suggestedCategoryId == accId ||
+                                        row.suggestedCategoryId == peer.targetAccountId
+                                if (!linksAccounts) return@firstOrNull false
+                                val peerIsDebit = peer.debitAmount > 0.0 || peer.creditAmount == 0.0
+                                val peerAmount =
+                                    if (peerIsDebit) peer.debitAmount else peer.creditAmount
+                                peerIsDebit != isDebit &&
+                                        kotlin.math.abs(peerAmount - amount) < 0.01 &&
+                                        kotlin.math.abs(peer.timestamp - row.timestamp) <= twoDaysMs
+                            }
+                        } else {
+                            null
+                        }
+                        when {
+                            ledgerTransferHit != null -> {
+                                ledgerTransferHit.journalId?.let { consumedTransferJournalIds.add(it) }
+                                effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
+                                effectiveMatchedJournalId = ledgerTransferHit.journalId
+                                effectiveMatchedDescription =
+                                    "Possible transfer match in ledger: ${ledgerTransferHit.description}"
+                            }
+
+                            sandboxTransferHit != null && row.id > sandboxTransferHit.id -> {
+                                // Flag only the higher-ID leg so one representative stays unflagged for commit.
+                                consumedSandboxPeerIds.add(sandboxTransferHit.id)
+                                consumedSandboxPeerIds.add(row.id)
+                                effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
+                                effectiveMatchedJournalId = null
+                                effectiveMatchedDescription =
+                                    "$PAIRED_PEER_MARKER_PREFIX${sandboxTransferHit.id}] Possible transfer match in another account's Sandbox: ${sandboxTransferHit.description}"
+                                val freshPeer = database.stagedImportDao()
+                                    .getStagedById(sandboxTransferHit.id) ?: sandboxTransferHit
+                                database.stagedImportDao().updateRowDuplicateStatus(
+                                    id = freshPeer.id,
+                                    duplicateStatus = freshPeer.duplicateStatus,
+                                    matchedJournalId = freshPeer.matchedJournalId,
+                                    matchedDescription = "$PAIRED_PEER_MARKER_PREFIX${row.id}]",
+                                    isSelectedForMove = freshPeer.isSelectedForMove,
+                                    updatedAt = now
+                                )
+                            }
+                        }
+                    }
+
+                    val isExistingPairedDupLeg = effectiveStatus == StagedDuplicateStatus.NONE &&
+                            row.duplicateStatus == StagedDuplicateStatus.POSSIBLE_DUPLICATE &&
+                            row.matchedDescription?.startsWith(PAIRED_PEER_MARKER_PREFIX) == true &&
+                            row.matchedDescription.contains("] Possible transfer match")
+                    if (isExistingPairedDupLeg) {
+                        effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
+                        effectiveMatchedJournalId = row.matchedJournalId
+                        effectiveMatchedDescription = row.matchedDescription
+                    }
                     val shouldSelect =
                         effectiveStatus != StagedDuplicateStatus.EXACT_DUPLICATE && row.isSelectedForMove
                     if (effectiveStatus != StagedDuplicateStatus.NONE) {
                         duplicateCount++
                     }
-                    val effectiveMatchedJournalId =
-                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedJournalId
-                    val effectiveMatchedDescription =
-                        if (effectiveStatus == StagedDuplicateStatus.NONE) null else match.matchedDescription
+                    val hasSurvivingPeerMarker = effectiveStatus == StagedDuplicateStatus.NONE &&
+                            row.matchedDescription?.startsWith(PAIRED_PEER_MARKER_PREFIX) == true
+                    val finalMatchedDescription = if (hasSurvivingPeerMarker) {
+                        row.matchedDescription
+                    } else {
+                        effectiveMatchedDescription
+                    }
                     if (effectiveStatus != row.duplicateStatus ||
                         effectiveMatchedJournalId != row.matchedJournalId ||
-                        effectiveMatchedDescription != row.matchedDescription
+                        finalMatchedDescription != row.matchedDescription
                     ) {
                         database.stagedImportDao().updateRowDuplicateStatus(
                             id = row.id,
                             duplicateStatus = effectiveStatus,
                             matchedJournalId = effectiveMatchedJournalId,
-                            matchedDescription = effectiveMatchedDescription,
+                            matchedDescription = finalMatchedDescription,
                             isSelectedForMove = shouldSelect,
                             updatedAt = now
                         )

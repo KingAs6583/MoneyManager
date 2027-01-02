@@ -53,6 +53,7 @@ data class CapitalAssetsTabUiState(
 
 enum class UrgentObligationType {
     CREDIT_CARD,
+    FORMAL_LOAN,
     BORROWED_DEBT,
     LENT_DEBT
 }

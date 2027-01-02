@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.trading
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -107,7 +108,7 @@ fun CloseSwingTradeScreen(
     var exitPriceText by remember { mutableStateOf("") }
     var exitQtyText by remember(trade?.id) {
         mutableStateOf(
-            trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 4) } ?: ""
+            trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 8) } ?: ""
         )
     }
     var destinationAccountId by remember(trade?.id) {
@@ -167,11 +168,48 @@ fun CloseSwingTradeScreen(
     val exitDp = parsedExitCharges[4]
     val exitChargesTotal = parsedExitCharges[5]
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val initialQtyText = remember(trade?.id) {
+        trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 8) } ?: ""
+    }
+    val initialDestAccountId = remember(trade?.id) { trade?.accountId ?: 0L }
+    val initialExitTimestamp = remember(trade?.id) { exitTimestamp }
+    val isFormDirty = exitPriceText.isNotBlank() ||
+            exitQtyText != initialQtyText ||
+            destinationAccountId != initialDestAccountId ||
+            DateUtils.localMillisToUtcPickerMillis(exitTimestamp) != DateUtils.localMillisToUtcPickerMillis(
+        initialExitTimestamp
+    ) ||
+            !isDeliverySwing ||
+            brokerageText != "0.00" ||
+            sttText != "0.00" ||
+            exchangeText != "0.00" ||
+            gstText != "0.00" ||
+            dpChargesText != "0.00"
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Exit Details",
+            message = "You have unsaved exit details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = "Close Swing Trade",
-                onDismiss = onNavigateBack
+                onDismiss = handleDismiss
             )
         },
         snackbarHostState = snackbarHostState,
@@ -198,7 +236,7 @@ fun CloseSwingTradeScreen(
                     exitGst.isFinite() && exitGst >= 0.0 &&
                     exitDp.isFinite() && exitDp >= 0.0
             val qtyValid =
-                exitQty.isFinite() && exitQty > 0.0 && exitQty <= currentTrade.quantity + 0.0001
+                exitQty.isFinite() && exitQty > 0.0 && exitQty <= currentTrade.quantity + 1e-8
             val ratio = if (currentTrade.quantity > 0.0) (exitQty / currentTrade.quantity).coerceIn(
                 0.0,
                 1.0
@@ -292,7 +330,7 @@ fun CloseSwingTradeScreen(
                         value = exitQtyText,
                         onValueChange = {
                             exitQtyText =
-                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 8)
                         },
                         label = "Quantity to Exit (Max ${formatQty(currentTrade.quantity)})",
                         placeholder = formatQty(currentTrade.quantity),
@@ -313,9 +351,9 @@ fun CloseSwingTradeScreen(
                             1.0 to "100% (Full)"
                         ).forEach { (frac, label) ->
                             val targetQty =
-                                FinancialMathUtils.roundTo(currentTrade.quantity * frac, 4)
+                                FinancialMathUtils.roundTo(currentTrade.quantity * frac, 8)
                             FilterChip(
-                                selected = abs(exitQty - targetQty) < 0.0001,
+                                selected = abs(exitQty - targetQty) < 1e-8,
                                 onClick = { exitQtyText = formatQty(targetQty) },
                                 label = { Text(label, fontSize = 11.sp, maxLines = 1) }
                             )
@@ -631,7 +669,7 @@ fun CloseSwingTradeScreen(
                 }
                 Button(
                     onClick = {
-                        val isFullExit = abs(exitQty - currentTrade.quantity) < 0.0001
+                        val isFullExit = abs(exitQty - currentTrade.quantity) < 1e-8
                         if (netPnl < 0.0 || isFullExit) {
                             showExitConfirmDialog = true
                         } else {
@@ -652,7 +690,7 @@ fun CloseSwingTradeScreen(
                 }
 
                 if (showExitConfirmDialog) {
-                    val isFullExit = abs(exitQty - currentTrade.quantity) < 0.0001
+                    val isFullExit = abs(exitQty - currentTrade.quantity) < 1e-8
                     ConfirmationDialog(
                         title = if (isFullExit) "Confirm Full Swing Exit" else "Confirm Loss Exit",
                         message = "Exit ${formatQty(exitQty)} shares of ${currentTrade.symbol} with net P&L ${if (netPnl >= 0) "+" else ""}${
@@ -674,12 +712,16 @@ fun CloseSwingTradeScreen(
     }
 
     if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = exitTimestamp)
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(exitTimestamp)
+        )
         MoneyManagerDatePickerDialog(
             state = datePickerState,
             onDismissRequest = { showDatePicker = false },
             onConfirm = {
-                datePickerState.selectedDateMillis?.let { exitTimestamp = it }
+                datePickerState.selectedDateMillis?.let {
+                    exitTimestamp = DateUtils.utcPickerMillisToLocalStartOfDay(it)
+                }
                 showDatePicker = false
             }
         )
@@ -718,4 +760,4 @@ private fun SummaryMetricRow(
 }
 
 private fun formatQty(qty: Double): String =
-    FinancialMathUtils.formatEditableRate(qty, 4)
+    FinancialMathUtils.formatEditableRate(qty, 8)

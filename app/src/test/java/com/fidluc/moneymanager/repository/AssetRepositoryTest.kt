@@ -1016,4 +1016,44 @@ class AssetRepositoryTest : BaseDatabaseTest() {
         )
         assertEquals("Laptop X Pro", assetRepository.getAssetById(assetId)!!.assetName)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun registerAssetWithSchedules_nanPurchaseCost_throwsIllegalArgumentException() = runTest {
+        val accId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Test Asset",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        assetRepository.registerAssetWithSchedules(
+            accountId = accId,
+            assetName = "Bad Asset",
+            category = AssetCategory.ELECTRONICS,
+            purchaseDate = 1_700_000_000_000L,
+            purchaseCost = Double.NaN,
+            usefulLifeMonths = 12
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun registerAssetWithSchedules_salvageExceedsPurchaseCost_throwsIllegalArgumentException() =
+        runTest {
+            val accId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Test Asset 2",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.PHYSICAL_ASSET
+                )
+            )
+            assetRepository.registerAssetWithSchedules(
+                accountId = accId,
+                assetName = "Bad Salvage Asset",
+                category = AssetCategory.ELECTRONICS,
+                purchaseDate = 1_700_000_000_000L,
+                purchaseCost = 1000.0,
+                salvageValue = 1500.0,
+                usefulLifeMonths = 12
+            )
+        }
 }

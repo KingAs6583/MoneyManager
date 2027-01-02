@@ -231,18 +231,29 @@ object DatabaseBackupEngine {
         val timeString = DateUtils.formatFileTimestamp(timestamp, includeSeconds = true)
         val isEncrypted = !password.isNullOrBlank()
         val extension = if (isEncrypted) "db.enc" else "db"
-        val backupFile = File(backupsDir, "QuickBackup_$timeString.$extension")
-
-        onProgress?.invoke(
-            if (isEncrypted) "Encrypting database with AES-256-GCM..." else "Copying database snapshot...",
-            0.40f
-        )
-
-        val tempSnapshotFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+        val backupFile = run {
+            var candidate = File(backupsDir, "QuickBackup_$timeString.$extension")
+            var suffix = 1
+            while (!candidate.createNewFile()) {
+                candidate = File(backupsDir, "QuickBackup_${timeString}_$suffix.$extension")
+                suffix++
+            }
+            candidate
+        }
+        val createdBackupFile = true
+        var writeCompleted = false
+        var tempSnapshotFile: File? = null
         try {
+            onProgress?.invoke(
+                if (isEncrypted) "Encrypting database with AES-256-GCM..." else "Copying database snapshot...",
+                0.40f
+            )
+
+            val snapFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+            tempSnapshotFile = snapFile
             withConsistentSnapshotLock(database, liveDbFile) {
                 FileInputStream(liveDbFile).use { input ->
-                    FileOutputStream(tempSnapshotFile).use { output ->
+                    FileOutputStream(snapFile).use { output ->
                         BackupCryptoHelper.copyStream(
                             sourceStream = input,
                             destStream = output,
@@ -252,8 +263,8 @@ object DatabaseBackupEngine {
                 }
             }
 
-            val snapshotLength = tempSnapshotFile.length()
-            FileInputStream(tempSnapshotFile).use { input ->
+            val snapshotLength = snapFile.length()
+            FileInputStream(snapFile).use { input ->
                 FileOutputStream(backupFile).use { output ->
                     if (isEncrypted) {
                         BackupCryptoHelper.encryptStream(
@@ -283,9 +294,15 @@ object DatabaseBackupEngine {
                     }
                 }
             }
+            writeCompleted = true
         } finally {
-            if (tempSnapshotFile.exists()) {
-                secureWipeAndDelete(tempSnapshotFile)
+            tempSnapshotFile?.let { snap ->
+                if (snap.exists()) {
+                    secureWipeAndDelete(snap)
+                }
+            }
+            if (!writeCompleted && createdBackupFile && backupFile.exists()) {
+                secureWipeAndDelete(backupFile)
             }
         }
 
@@ -445,7 +462,7 @@ object DatabaseBackupEngine {
 
         onProgress?.invoke("Validating SQLite integrity & schema...", 0.65f)
         if (!BackupSqliteValidator.isSQLiteHeaderValid(workingSqliteFile)) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException("The selected file is not a valid SQLite database.")
         }
 
@@ -455,7 +472,7 @@ object DatabaseBackupEngine {
             allowLegacyMissingIsPruned = true
         )
         if (!isIntegrityValid) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed: $integrityReason")
         }
         val expectedIdentityHash = try {
@@ -475,7 +492,7 @@ object DatabaseBackupEngine {
                 referenceDb = database.openHelper.readableDatabase
             )
         } catch (e: Exception) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException(
                 "Database schema upgrade failed: ${e.message}",
                 e
@@ -487,12 +504,12 @@ object DatabaseBackupEngine {
             allowLegacyMissingIsPruned = false
         )
         if (!isPostUpgradeValid) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed after schema upgrade: $postUpgradeReason")
         }
         val candidateIdentityHash = BackupSqliteValidator.readRoomIdentityHash(workingSqliteFile)
         if (candidateIdentityHash != expectedIdentityHash) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException(
                 "Database schema identity mismatch after upgrade ($candidateIdentityHash != $expectedIdentityHash)."
             )
@@ -500,7 +517,7 @@ object DatabaseBackupEngine {
 
         val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
         if (archiveFy != null) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException(
                 "This file is a Fiscal Year Audit Archive (FY $archiveFy), not a full database backup. Open it in the Read-Only Audit Archive Viewer instead."
             )
@@ -511,7 +528,7 @@ object DatabaseBackupEngine {
         val safetySnapshotFile = try {
             File.createTempFile("ss_", ".db", context.cacheDir)
         } catch (e: Exception) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw e
         }
 
@@ -630,7 +647,7 @@ object DatabaseBackupEngine {
             if (!preserveSafetySnapshot && safetySnapshotFile.exists()) {
                 secureWipeAndDelete(safetySnapshotFile)
             }
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
         }
     }
 

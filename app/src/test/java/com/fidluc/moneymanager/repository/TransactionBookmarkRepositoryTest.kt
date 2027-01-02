@@ -195,4 +195,70 @@ class TransactionBookmarkRepositoryTest : BaseDatabaseTest() {
 
         repoWithLoan.bookTemplate(bookmarkId)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun bookTemplate_nanCustomAmount_throwsIllegalArgumentException() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "NaN Test Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val expId = accountDao.insertAccount(
+            AccountEntity(
+                name = "NaN Test Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val bookmarkId = bookmarkRepository.createBookmark(
+            TransactionBookmarkEntity(
+                title = "Regular Expense",
+                amount = 500.0,
+                transactionType = "EXPENSE",
+                fromAccountId = bankId,
+                toAccountId = expId
+            )
+        )
+        bookmarkRepository.bookTemplate(bookmarkId, customAmount = Double.NaN)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun bookTemplate_nonFiniteTaxRate_throwsIllegalArgumentException() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "NonFinite Tax Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val expId = accountDao.insertAccount(
+            AccountEntity(
+                name = "NonFinite Tax Expense",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val taxId = accountDao.insertAccount(
+            AccountEntity(
+                name = "GST Input",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val bookmarkId = bookmarkRepository.createBookmark(
+            TransactionBookmarkEntity(
+                title = "Tax Expense",
+                amount = 500.0,
+                transactionType = "EXPENSE",
+                fromAccountId = bankId,
+                toAccountId = expId,
+                hasTax = true,
+                taxRate = Double.POSITIVE_INFINITY,
+                taxAccountId = taxId
+            )
+        )
+        bookmarkRepository.bookTemplate(bookmarkId)
+    }
 }

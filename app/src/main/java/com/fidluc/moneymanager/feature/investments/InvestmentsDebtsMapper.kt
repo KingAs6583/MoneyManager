@@ -96,7 +96,8 @@ internal object InvestmentsMappers {
         liabilities: List<AccountTreeNode>,
         debtSummaries: List<DebtLoanSummaryTuple>,
         query: String,
-        totalAssets: Double
+        totalAssets: Double,
+        nowMillis: Long = System.currentTimeMillis()
     ): DebtsTabUiState {
         val borrowed = ArrayList<DebtLoanSummaryTuple>()
         val lent = ArrayList<DebtLoanSummaryTuple>()
@@ -156,12 +157,13 @@ internal object InvestmentsMappers {
             it.name.contains(query, ignoreCase = true)
         }
 
-        val now = System.currentTimeMillis()
+        val now = nowMillis
         val urgentList = mutableListOf<UrgentObligationItem>()
+        val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = now }
 
         for (card in cards) {
             if (card.currentBalance > 0.001 && card.paymentDueDay > 0) {
-                val daysUntilDue = DateUtils.daysUntilDayOfMonth(card.paymentDueDay)
+                val daysUntilDue = DateUtils.daysUntilDayOfMonth(card.paymentDueDay, nowCal)
                 if (daysUntilDue in 0..7) {
                     val badge = if (daysUntilDue == 0) "Due Today" else "Due in ${daysUntilDue}d"
                     urgentList.add(
@@ -176,6 +178,58 @@ internal object InvestmentsMappers {
                             badgeText = badge
                         )
                     )
+                }
+            }
+        }
+
+        val paymentCal = java.util.Calendar.getInstance()
+        val candidateCal = java.util.Calendar.getInstance()
+        for (loan in debtSummaries) {
+            if (loan.status == DebtStatus.ACTIVE &&
+                loan.debtType == DebtType.FORMAL_LOAN &&
+                loan.currentBalance > 0.001
+            ) {
+                val dueDay = loan.paymentDueDay ?: continue
+                if (dueDay in 1..31) {
+                    val daysUntilDue = DateUtils.daysUntilDayOfMonth(dueDay, nowCal)
+                    if (daysUntilDue in 0..7) {
+                        candidateCal.timeInMillis = now
+                        val startOfNow = DateUtils.dayRangeBoundsMillis(candidateCal).first
+                        candidateCal.timeInMillis = startOfNow
+                        candidateCal.add(java.util.Calendar.DAY_OF_YEAR, daysUntilDue)
+                        val candidateDueMillis = candidateCal.timeInMillis
+                        candidateCal.timeInMillis = loan.startDate
+                        val loanStartMillis = DateUtils.dayRangeBoundsMillis(candidateCal).first
+                        if (candidateDueMillis < loanStartMillis) continue
+
+                        candidateCal.timeInMillis = candidateDueMillis
+                        val candidateYear = candidateCal.get(java.util.Calendar.YEAR)
+                        val candidateMonth = candidateCal.get(java.util.Calendar.MONTH)
+                        val paidForInstallment = loan.lastPaymentTimestamp?.let { ts ->
+                            paymentCal.timeInMillis = ts
+                            paymentCal.get(java.util.Calendar.YEAR) == candidateYear &&
+                                    paymentCal.get(java.util.Calendar.MONTH) == candidateMonth
+                        } ?: false
+                        if (paidForInstallment) continue
+
+                        val badge =
+                            if (daysUntilDue == 0) "Due Today" else "Due in ${daysUntilDue}d"
+                        val knownEmi = loan.emiAmount?.takeIf { it > 0.0 }
+                        val subtitle =
+                            if (knownEmi != null) "Loan EMI" else "Loan EMI • Amount not set"
+                        urgentList.add(
+                            UrgentObligationItem(
+                                id = "loan_${loan.id}",
+                                targetId = loan.accountId,
+                                type = UrgentObligationType.FORMAL_LOAN,
+                                title = loan.counterpartyName,
+                                subtitle = subtitle,
+                                amount = knownEmi ?: 0.0,
+                                isOverdue = false,
+                                badgeText = badge
+                            )
+                        )
+                    }
                 }
             }
         }

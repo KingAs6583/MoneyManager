@@ -133,11 +133,12 @@ class QaBusyRunnerTest {
         }
         assertTrue(isBusy.value)
 
-        // Cancel job1 before dispatcher runs it; keep job2 suspended on a gate to observe isBusy.
+        // Cancel queued job1; StandardTestDispatcher completes the cancelled job on runCurrent(), firing invokeOnCompletion.
         val job2Gate = CompletableDeferred<Unit>()
         scope1.cancel()
+        assertTrue("job1 remains active until dispatcher drains its cancellation", isBusy.value)
         testScheduler.runCurrent()
-        assertFalse("job1 cancellation must release isBusy", isBusy.value)
+        assertFalse("job1 cancellation must release isBusy once drained", isBusy.value)
 
         runQaBusyAction(
             scope = this,
@@ -157,6 +158,57 @@ class QaBusyRunnerTest {
         advanceUntilIdle()
         assertTrue("job2 must have executed", job2Executed)
         assertFalse("isBusy must be false once job2 finishes", isBusy.value)
+        assertTrue(statuses.isEmpty())
+    }
+
+    @Test
+    fun runQaBusyAction_cancelSuspendedJob1ThenStartJob2_job1FinallyDoesNotClearJob2IsBusy() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val isBusy = MutableStateFlow(false)
+            val statuses = mutableListOf<String>()
+            val scope1 = CoroutineScope(Job())
+            val job1Gate = CompletableDeferred<Unit>()
+            val job2Gate = CompletableDeferred<Unit>()
+            var job1Started = false
+            var job2Executed = false
+
+            runQaBusyAction(
+                scope = scope1,
+                isBusy = isBusy,
+                emitStatus = statuses::add,
+                errorPrefix = "Job1",
+                dispatcher = dispatcher
+            ) {
+                job1Started = true
+                job1Gate.await()
+            }
+            testScheduler.runCurrent()
+            assertTrue("job1 must have started and suspended", job1Started)
+            assertTrue("job1 must hold isBusy while suspended", isBusy.value)
+
+            scope1.cancel()
+            testScheduler.runCurrent()
+            assertFalse("job1 finally block must release isBusy after cancellation", isBusy.value)
+
+            runQaBusyAction(
+                scope = this,
+                isBusy = isBusy,
+                emitStatus = statuses::add,
+                errorPrefix = "Job2",
+                dispatcher = dispatcher
+            ) {
+                job2Gate.await()
+                job2Executed = true
+            }
+            assertTrue("job2 must hold isBusy while pending", isBusy.value)
+            testScheduler.runCurrent()
+            assertTrue("job2 must still hold isBusy while suspended", isBusy.value)
+
+            job2Gate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue("job2 must have executed", job2Executed)
+            assertFalse("isBusy must be false once job2 finishes", isBusy.value)
         assertTrue(statuses.isEmpty())
     }
 }

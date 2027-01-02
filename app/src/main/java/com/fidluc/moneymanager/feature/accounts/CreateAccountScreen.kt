@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.accounts
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,6 +105,7 @@ fun CreateAccountScreen(
     var nameError by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var initialBalanceText by remember { mutableStateOf("") }
+    var initialOpeningBalanceText by remember { mutableStateOf("") }
     var creditLimitText by remember { mutableStateOf("") }
     var billingCycleDayText by remember { mutableStateOf("15") }
     var paymentDueDayText by remember { mutableStateOf("5") }
@@ -116,11 +118,20 @@ fun CreateAccountScreen(
 
     var typeMenuExpanded by remember { mutableStateOf(false) }
     var prefilledAccountId by remember { mutableStateOf<Long?>(null) }
+    var initialEditAccount by remember {
+        mutableStateOf<com.fidluc.moneymanager.data.database.entity.AccountEntity?>(null)
+    }
 
     // Pre-fill existing account if editing (once per accountId so background updates don't overwrite edits)
     LaunchedEffect(accountId, accountsState.allFinancialNodes) {
         if (isEditMode && prefilledAccountId != accountId) {
-            val entity = viewModel.getAccountById(accountId) ?: return@LaunchedEffect
+            val entity = viewModel.getAccountById(accountId)
+            if (entity == null) {
+                snackbarHostState.showSnackbar("Account not found.")
+                onNavigateBack()
+                return@LaunchedEffect
+            }
+            initialEditAccount = entity
             loadedDefaultEnvelopeId = entity.defaultEnvelopeId
             creditLimitText = if (entity.creditLimit > 0.0) {
                 if (entity.creditLimit % 1.0 == 0.0) entity.creditLimit.toLong().toString()
@@ -150,9 +161,13 @@ fun CreateAccountScreen(
                     .toString() else "100"
 
             val existingOpeningBal = viewModel.getOpeningBalanceAmount(accountId)
-            if (existingOpeningBal != null && existingOpeningBal > 0.0) {
-                initialBalanceText = FinancialMathUtils.formatEditableAmount(existingOpeningBal)
+            val resolvedOpeningText = if (existingOpeningBal != null && existingOpeningBal > 0.0) {
+                FinancialMathUtils.formatEditableAmount(existingOpeningBal)
+            } else {
+                ""
             }
+            initialBalanceText = resolvedOpeningText
+            initialOpeningBalanceText = resolvedOpeningText
             prefilledAccountId = accountId
         }
     }
@@ -167,13 +182,66 @@ fun CreateAccountScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = if (isEditMode) {
+        val orig = initialEditAccount
+        if (prefilledAccountId == accountId && orig != null) {
+            val origCreditLimitText = if (orig.creditLimit > 0.0) {
+                if (orig.creditLimit % 1.0 == 0.0) orig.creditLimit.toLong().toString()
+                else orig.creditLimit.toString()
+            } else ""
+            val origStealthText =
+                if (orig.displayPercentage < 100.0) orig.displayPercentage.toInt()
+                    .toString() else "100"
+            name != orig.name ||
+                    notes != orig.notes ||
+                    initialBalanceText != initialOpeningBalanceText ||
+                    includeInNetWorth != orig.includeInNetWorth ||
+                    creditLimitText != origCreditLimitText ||
+                    billingCycleDayText != orig.billingCycleDay.toString() ||
+                    paymentDueDayText != orig.paymentDueDay.toString() ||
+                    stealthPercentageText != origStealthText ||
+                    selectedTypeOption.subType != orig.subType
+        } else {
+            false
+        }
+    } else {
+        val exposesCardDays = selectedTypeOption.subType == AccountSubType.CREDIT_CARD
+        name.isNotBlank() ||
+                initialBalanceText.isNotBlank() ||
+                creditLimitText.isNotBlank() ||
+                notes.isNotBlank() ||
+                selectedTypeOption.subType != STANDARD_ACCOUNT_TYPE_OPTIONS.first().subType ||
+                !includeInNetWorth ||
+                stealthPercentageText != "100" ||
+                (exposesCardDays && (billingCycleDayText != "15" || paymentDueDayText != "5"))
+    }
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Account",
+            message = "You have unsaved account details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             var showOverflowMenu by remember { mutableStateOf(false) }
             var showArchiveConfirmDialog by remember { mutableStateOf(false) }
             EditorTopBar(
                 title = if (accountId != null) "Edit Account" else "Create New Account",
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.ACCOUNT_TYPES_GUIDE,
@@ -319,8 +387,11 @@ fun CreateAccountScreen(
                 MoneyManagerTextField(
                     value = creditLimitText,
                     onValueChange = {
-                        creditLimitText =
+                        creditLimitText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                            it
+                        } else {
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        }
                     },
                     label = "Credit Card Limit (${formatter.currencySymbol})",
                     placeholder = "100,000.00",

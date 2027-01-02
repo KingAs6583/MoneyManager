@@ -53,7 +53,9 @@ fun BiometricLockOverlay(
     canDisableLockToRecover: Boolean = false,
     onDisableLockAndRecover: () -> Unit = {},
     canUseDevicePinToRecover: Boolean = false,
-    onUseDevicePinRequested: () -> Unit = {}
+    onUseDevicePinRequested: () -> Unit = {},
+    canOpenSecuritySettings: Boolean = false,
+    onOpenSecuritySettings: () -> Unit = {}
 ) {
     // Consume system Back while locked so underlying navigation stack cannot be popped
     BackHandler(enabled = true) {}
@@ -180,6 +182,26 @@ fun BiometricLockOverlay(
                 ) {
                     Text(
                         text = "Use Device PIN",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            if (canOpenSecuritySettings) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onOpenSecuritySettings,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth(0.9f)
+                        .heightIn(min = 52.dp)
+                ) {
+                    Text(
+                        text = "Open Security Settings",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,

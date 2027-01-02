@@ -25,6 +25,16 @@ data class FiscalYearTaxRunResult(
 object FiscalYearTaxRunner {
 
     /**
+     * Trading expense categories already netted inside `UniversalCapitalGainsEngine.tradingBusinessGains`.
+     * Excluded from tax-deductible category spending ONLY on journals linked to `IntentTag.TRADING`.
+     */
+    val TRADING_EXPENSE_CATEGORY_NAMES: List<String> = listOf(
+        SystemTradingAccounts.REALIZED_CAPITAL_LOSS,
+        SystemTradingAccounts.BROKERAGE_COMMISSIONS,
+        SystemTradingAccounts.SECURITIES_TAXES
+    )
+
+    /**
      * Excludes separately taxed realized capital gains from normal slab income categories.
      */
     fun excludeCapitalGainIncome(
@@ -69,7 +79,7 @@ object FiscalYearTaxRunner {
         // excludes IntentTag.TRADING from capitalGainsSummary.totalCapitalGainsTax.
         val grossIncome = FinancialMathUtils.roundFiat(
             normalIncomeCats.sumOf { it.totalAmount } + capitalGainsSummary.tradingBusinessGains
-        ).coerceAtLeast(0.0)
+        )
         val (taxableBaseIncome, personalDeductionSpendingCats, assessmentProfile) =
             prepareTaxpayerInputs(
                 grossIncome = grossIncome,

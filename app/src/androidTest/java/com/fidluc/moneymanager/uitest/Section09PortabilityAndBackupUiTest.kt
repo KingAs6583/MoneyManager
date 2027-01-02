@@ -372,8 +372,21 @@ class Section09PortabilityAndBackupUiTest {
         composeRule.waitForText("Ready Preview", substring = true)
         composeRule.waitForText("Uncategorized", substring = true)
 
-        // Check Ready Preview has Import Ready (1) button
+        // Check Ready Preview has Import Ready (1) button & collapsed Import options toggle
         scrollToTextInMainList("Import Ready (1)")
+        assertTrue(
+            "LEDGER TITLE STYLE should be collapsed by default",
+            composeRule.onAllNodesWithText("LEDGER TITLE STYLE").fetchSemanticsNodes().isEmpty()
+        )
+        composeRule.onNodeWithText("Import options").performScrollTo().performClick()
+        composeRule.waitForText("LEDGER TITLE STYLE")
+        composeRule.onNodeWithText("Save raw bank narration", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Import options").performClick()
+        composeRule.waitForIdle()
+        assertTrue(
+            "LEDGER TITLE STYLE should collapse again",
+            composeRule.onAllNodesWithText("LEDGER TITLE STYLE").fetchSemanticsNodes().isEmpty()
+        )
 
         // Switch to Uncategorized tab and verify filter chips & rows
         composeRule.onAllNodesWithText("Uncategorized", substring = true).onFirst().performClick()

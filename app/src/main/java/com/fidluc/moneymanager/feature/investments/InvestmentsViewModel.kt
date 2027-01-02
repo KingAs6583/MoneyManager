@@ -366,11 +366,13 @@ class InvestmentsViewModel(
         dpCharges: Double = 0.0,
         notes: String = "",
         sinkingFundAssetId: Long? = null,
+        entryTimestamp: Long? = null,
+        exitTimestamp: Long? = null,
         onSuccess: () -> Unit = {}
     ) = tradeDelegate.recordTradeFromMode(
         brokerId, symbol, companyName, assetType, mode, quantity, price, exitPrice,
         brokerage, stt, stampDuty, exchangeCharges, gst, dpCharges, notes, sinkingFundAssetId,
-        onSuccess
+        onSuccess, entryTimestamp, exitTimestamp
     )
 
     suspend fun getTradeById(tradeId: Long): InvestmentTradeEntity? =
@@ -393,11 +395,13 @@ class InvestmentsViewModel(
         dpCharges: Double = 0.0,
         notes: String = "",
         sinkingFundAssetId: Long? = null,
+        entryTimestamp: Long? = null,
+        exitTimestamp: Long? = null,
         onSuccess: () -> Unit = {}
     ) = tradeDelegate.editTradeFromMode(
         editTradeId, brokerId, symbol, companyName, assetType, mode, quantity, price,
         brokerage, stt, stampDuty, exchangeCharges, gst, dpCharges, notes, sinkingFundAssetId,
-        onSuccess
+        onSuccess, entryTimestamp, exitTimestamp
     )
 
     fun voidTrade(tradeId: Long, onSuccess: () -> Unit = {}) =

@@ -447,6 +447,8 @@ class AccountCategoryHubViewModel(
                     _userMessage.trySend("Account \"$updatedName\" updated")
                     onSuccess?.invoke()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to update account")
             } finally {
@@ -541,6 +543,8 @@ class AccountCategoryHubViewModel(
                     }
                 )
                 onSuccess?.invoke()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to create category")
             } finally {

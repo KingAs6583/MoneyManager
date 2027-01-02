@@ -15,7 +15,16 @@ data class PortfolioColumnMapping(
     val buyPriceCol: Int? = null,
     val currentPriceCol: Int? = null,
     val companyNameCol: Int? = null,
-    val assetTypeCol: Int? = null
+    val assetTypeCol: Int? = null,
+    val headerRowIndex: Int = 0
+)
+
+data class PortfolioFileInspection(
+    val sheetNames: List<String>,
+    val selectedSheetIndex: Int,
+    val table: List<List<String>>,
+    val suggestedHeaderRowIndex: Int,
+    val mapping: PortfolioColumnMapping
 )
 
 data class ParsedHoldingRow(
@@ -40,8 +49,115 @@ object PortfolioHoldingsCsvParser {
 
     private val multiSpaceRegex = Regex("\\s+")
 
-    fun parseTableSource(openStream: () -> InputStream): List<List<String>> {
-        return StatementFileSource.readAllRows(openStream)
+    fun parseTableSource(
+        openStream: () -> InputStream,
+        sheetIndex: Int = 0
+    ): List<List<String>> {
+        return StatementFileSource.readAllRows(openStream, sheetIndex = sheetIndex)
+    }
+
+    fun inspectAndLoad(openStream: () -> InputStream): PortfolioFileInspection {
+        val inspection = StatementFileSource.inspectFile(openStream)
+        val bestSheetIndex = detectBestSheetIndex(inspection.sheetSamples)
+        val table = parseTableSource(openStream, sheetIndex = bestSheetIndex)
+        val headerRowIndex = detectHeaderRowIndex(table)
+        val mapping = autoDetectMapping(table.getOrElse(headerRowIndex) { emptyList() })
+            .copy(headerRowIndex = headerRowIndex)
+        return PortfolioFileInspection(
+            sheetNames = inspection.sheetNames,
+            selectedSheetIndex = bestSheetIndex,
+            table = table,
+            suggestedHeaderRowIndex = headerRowIndex,
+            mapping = mapping
+        )
+    }
+
+    fun detectBestSheetIndex(samples: List<SheetSample>): Int {
+        if (samples.size <= 1) return samples.firstOrNull()?.sheetIndex ?: 0
+        var bestIdx = samples.first().sheetIndex
+        var bestScore = Int.MIN_VALUE
+        samples.forEach { sample ->
+            val bestRowScore = sample.sampleRows.maxOfOrNull { scoreHeaderRow(it) } ?: 0
+            val nameLower = sample.sheetName.lowercase(Locale.US)
+            val nameBonus = if (
+                nameLower.contains("holding") ||
+                nameLower.contains("portfolio") ||
+                nameLower.contains("equity") ||
+                nameLower.contains("position")
+            ) 2 else 0
+            val totalScore = bestRowScore + nameBonus
+            if (totalScore > bestScore) {
+                bestScore = totalScore
+                bestIdx = sample.sheetIndex
+            }
+        }
+        return bestIdx
+    }
+
+    fun detectHeaderRowIndex(rows: List<List<String>>, maxScanRows: Int = 40): Int {
+        if (rows.isEmpty()) return 0
+        val limit = minOf(rows.size, maxScanRows)
+        var bestIdx = 0
+        var bestScore = 0
+        for (i in 0 until limit) {
+            val score = scoreHeaderRow(rows[i])
+            if (score > bestScore) {
+                bestScore = score
+                bestIdx = i
+            }
+        }
+        // Require at least two meaningful holdings-keyword matches before skipping row 0.
+        return if (bestScore >= 5) bestIdx else 0
+    }
+
+    private fun scoreHeaderRow(row: List<String>): Int {
+        val nonBlank = row.count { it.isNotBlank() }
+        if (nonBlank < 2) return 0
+        // Reject numeric data rows so a holding whose name contains header keywords cannot outrank the real header.
+        if (row.any { sanitizeNumber(it) != null }) return 0
+        var score = 0
+        var matchedKeywords = 0
+        row.forEach { rawCell ->
+            val h = rawCell.trim().lowercase(Locale.US)
+            if (h.isBlank()) return@forEach
+            when {
+                h in listOf(
+                    "symbol",
+                    "instrument",
+                    "ticker",
+                    "scrip",
+                    "isin",
+                    "qty",
+                    "qty.",
+                    "quantity",
+                    "units",
+                    "shares",
+                    "net qty"
+                ) || h.contains("symbol") || h.contains("instrument") ||
+                        h.contains("ticker") || h.contains("qty") || h.contains("quantity") -> {
+                    score += 3
+                    matchedKeywords++
+                }
+
+                h.contains("avg") || h.contains("buy") || h.contains("cost") ||
+                        h.contains("purchase") || h in listOf("ltp", "cmp", "close") ||
+                        h.contains("current price") || h.contains("market price") -> {
+                    score += 2
+                    matchedKeywords++
+                }
+
+                h.contains("company") || h == "name" || h.contains("stock") ||
+                        h.contains("share") || h.contains("security") ||
+                        h.contains("asset") || h.contains("category") || h.contains("type") -> {
+                    score += 1
+                    matchedKeywords++
+                }
+            }
+        }
+        if (matchedKeywords >= 2 && nonBlank >= 3) {
+            score += 1
+        }
+        return if (matchedKeywords >= 2) score else 0
     }
 
     fun autoDetectMapping(headers: List<String>): PortfolioColumnMapping {
@@ -114,11 +230,12 @@ object PortfolioHoldingsCsvParser {
         mapping: PortfolioColumnMapping,
         defaultAssetType: String = "EQUITY"
     ): PortfolioCsvParseResult {
-        if (table.size <= 1) return PortfolioCsvParseResult(emptyList(), 0)
+        val startRow = (mapping.headerRowIndex + 1).coerceAtLeast(1)
+        if (table.size <= startRow) return PortfolioCsvParseResult(emptyList(), 0)
         val parsed = mutableListOf<ParsedHoldingRow>()
         var skipped = 0
 
-        for (i in 1 until table.size) {
+        for (i in startRow until table.size) {
             val cols = table[i]
             val rawSymbol = cols.getOrNull(mapping.symbolCol).orEmpty()
             val symbol = sanitizeSymbol(rawSymbol)

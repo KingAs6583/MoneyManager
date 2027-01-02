@@ -170,36 +170,14 @@ object StatementFileSource {
                             config = ParserConfig(password = password),
                             ocrFallback = null
                         ) { table ->
-                            val hasNonBlankHeader = table.headers.any { it.isNotBlank() }
-                            if (hasNonBlankHeader && !BankStatementParser.isStatementTableHeader(
-                                    table.headers
-                                )
-                            ) {
-                                return@read
-                            }
-                            if (!emittedHeader && hasNonBlankHeader) {
-                                onRow(table.headers)
-                                emittedHeader = true
-                            }
-                            var headerConfirmed = hasNonBlankHeader || emittedHeader
-                            val bufferedRows =
-                                if (!headerConfirmed) ArrayList<List<String>>(3) else null
-                            table.forEachRow { row ->
-                                if (row.rawCells.none { it.isNotBlank() }) return@forEachRow
-                                if (!headerConfirmed && bufferedRows != null) {
-                                    bufferedRows.add(row.rawCells)
-                                    if (BankStatementParser.isStatementTableHeader(row.rawCells)) {
-                                        headerConfirmed = true
-                                        emittedHeader = true
-                                        bufferedRows.forEach(onRow)
-                                        bufferedRows.clear()
-                                    } else if (bufferedRows.size >= 3) {
-                                        bufferedRows.clear()
-                                    }
-                                } else {
-                                    onRow(row.rawCells)
-                                }
-                            }
+                            emittedHeader = processPdfTable(
+                                headers = table.headers,
+                                forEachTableRow = { emit ->
+                                    table.forEachRow { row -> emit(row.rawCells) }
+                                },
+                                emittedHeader = emittedHeader,
+                                onRow = onRow
+                            )
                         }
                     } catch (e: EncryptedPdfException) {
                         throw EncryptedStatementFileException()
@@ -352,34 +330,15 @@ object StatementFileSource {
                 config = ParserConfig(password = password),
                 ocrFallback = null
             ) { table ->
-                val hasNonBlankHeader = table.headers.any { it.isNotBlank() }
-                if (hasNonBlankHeader && !BankStatementParser.isStatementTableHeader(table.headers)) {
-                    return@read
-                }
-                if (!emittedHeader && hasNonBlankHeader) {
-                    if (rows.size < MAX_SAMPLE_ROWS) {
-                        rows.add(table.headers)
-                    }
-                    emittedHeader = true
-                }
-                var headerConfirmed = hasNonBlankHeader || emittedHeader
-                val bufferedRows = if (!headerConfirmed) ArrayList<List<String>>(3) else null
-                table.forEachRow { row ->
-                    if (rows.size >= MAX_SAMPLE_ROWS || row.rawCells.none { it.isNotBlank() }) return@forEachRow
-                    if (!headerConfirmed && bufferedRows != null) {
-                        bufferedRows.add(row.rawCells)
-                        if (BankStatementParser.isStatementTableHeader(row.rawCells)) {
-                            headerConfirmed = true
-                            emittedHeader = true
-                            bufferedRows.forEach { if (rows.size < MAX_SAMPLE_ROWS) rows.add(it) }
-                            bufferedRows.clear()
-                        } else if (bufferedRows.size >= 3) {
-                            bufferedRows.clear()
-                        }
-                    } else {
-                        rows.add(row.rawCells)
-                    }
-                }
+                emittedHeader = processPdfTable(
+                    headers = table.headers,
+                    forEachTableRow = { emit ->
+                        table.forEachRow { row -> emit(row.rawCells) }
+                    },
+                    emittedHeader = emittedHeader,
+                    onRow = { if (rows.size < MAX_SAMPLE_ROWS) rows.add(it) },
+                    shouldStop = { rows.size >= MAX_SAMPLE_ROWS }
+                )
             }
         } catch (_: EncryptedPdfException) {
             throw EncryptedStatementFileException()
@@ -628,5 +587,43 @@ object StatementFileSource {
         }
         result.add(current.toString().trim())
         return result
+    }
+
+    internal fun processPdfTable(
+        headers: List<String>,
+        forEachTableRow: ((List<String>) -> Unit) -> Unit,
+        emittedHeader: Boolean,
+        onRow: (List<String>) -> Unit,
+        shouldStop: () -> Boolean = { false }
+    ): Boolean {
+        var hasEmittedHeader = emittedHeader
+        val hasNonBlankHeader = headers.any { it.isNotBlank() }
+        val headerMatches = hasNonBlankHeader && BankStatementParser.isStatementTableHeader(headers)
+
+        if (headerMatches && !hasEmittedHeader) {
+            onRow(headers)
+            hasEmittedHeader = true
+        }
+
+        // Blank-header continuation tables keep emitting once a header has been seen.
+        // Non-blank headers that fail isStatementTableHeader() do NOT abort the table:
+        // scan rows in O(1) memory until an embedded header row is found.
+        var headerConfirmed = headerMatches || (!hasNonBlankHeader && hasEmittedHeader)
+
+        forEachTableRow { cells ->
+            if (shouldStop() || cells.none { it.isNotBlank() }) return@forEachTableRow
+            if (!headerConfirmed) {
+                if (BankStatementParser.isStatementTableHeader(cells)) {
+                    headerConfirmed = true
+                    if (!hasEmittedHeader) {
+                        onRow(cells)
+                        hasEmittedHeader = true
+                    }
+                }
+                return@forEachTableRow
+            }
+            onRow(cells)
+        }
+        return hasEmittedHeader
     }
 }

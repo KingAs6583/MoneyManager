@@ -575,23 +575,24 @@ internal object DatabaseMergeHelpers {
 
         var newAccountsCount = 0
         var updatedAccountsCount = 0
+        val accountRenameCollisions = mutableListOf<String>()
         for (b in backupAccounts) {
             val key = b.normalizedName to b.type
-            val matches = if (isSameDevice) {
-                buildList {
-                    liveAccById[b.id]?.let { add(it) }
-                    liveAccByNameType[key]?.forEach { candidate ->
-                        if (candidate.id != b.id) add(candidate)
-                    }
-                }
-            } else {
-                liveAccByNameType[key].orEmpty()
-            }
-            if (matches.isEmpty()) {
+            val matchedById =
+                if (isSameDevice) liveAccById[b.id]?.takeIf { it.type == b.type } else null
+            val collisionCandidates = liveAccByNameType[key].orEmpty()
+            val existingLive = matchedById ?: collisionCandidates.firstOrNull()
+            if (existingLive == null) {
                 newAccountsCount++
-            } else {
-                // Match legacy SQL INNER JOIN semantics: count every matched pair where backup is newer.
-                updatedAccountsCount += matches.count { b.updatedAt > it.updatedAt }
+            } else if (b.updatedAt > existingLive.updatedAt) {
+                val collision = collisionCandidates.firstOrNull { it.id != existingLive.id }
+                if (matchedById != null && collision != null) {
+                    accountRenameCollisions.add(
+                        "Backup account '${b.normalizedName}' (ID ${b.id}) collides with live account ID ${collision.id} of type ${b.type}"
+                    )
+                } else {
+                    updatedAccountsCount++
+                }
             }
         }
 
@@ -675,7 +676,8 @@ internal object DatabaseMergeHelpers {
             newTransactionsCount = newTxCount,
             updatedTransactionsCount = updatedTxCount,
             duplicateTransactionsCount = duplicateTxCount,
-            blockingLinkedAssetCount = blockingLinkedAssetCount
+            blockingLinkedAssetCount = blockingLinkedAssetCount,
+            accountRenameCollisions = accountRenameCollisions
         )
     }
 

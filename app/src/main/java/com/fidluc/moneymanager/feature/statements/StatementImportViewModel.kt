@@ -14,6 +14,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -136,8 +137,30 @@ class StatementImportViewModel(
             if (active) sandboxRepository.observeSandboxAccountSummaries(null) else flowOf(emptyList())
         }
 
+    // Date-range-scoped summaries for action counts and reconciliation totals
+    private val scopedSandboxSummaryFlow = _wizardState
+        .map {
+            Triple(
+                it.importStep == 4 || it.isAllSandboxMode || it.activeBatchId != null,
+                it.dateRangeStartMillis,
+                it.dateRangeEndMillis
+            )
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { (active, startTs, endTs) ->
+            if (active) {
+                sandboxRepository.observeSandboxAccountSummaries(
+                    batchId = null,
+                    startTimestamp = startTs,
+                    endTimestamp = endTs
+                )
+            } else {
+                flowOf(emptyList())
+            }
+        }
+
     private val sandboxPageKeyFlow =
-        combine(_wizardState, sandboxSummaryFlow) { wizard, summaries ->
+        combine(_wizardState, scopedSandboxSummaryFlow) { wizard, summaries ->
             val effectiveBatchFilter =
                 if (wizard.isAllSandboxMode || wizard.sandboxAccountFilterId != null) null else wizard.activeBatchId
             val scopedSummaries = if (wizard.sandboxAccountFilterId != null) {
@@ -167,7 +190,9 @@ class StatementImportViewModel(
                 filterMode = filterMode,
                 searchQuery = wizard.searchQuery,
                 fetchLimit = wizard.sandboxPageLimit + 1,
-                groupByCleanDescription = wizard.groupByCleanDescription
+                groupByCleanDescription = wizard.groupByCleanDescription,
+                startTimestamp = wizard.dateRangeStartMillis,
+                endTimestamp = wizard.dateRangeEndMillis
             )
         }.distinctUntilChanged()
 
@@ -180,7 +205,9 @@ class StatementImportViewModel(
                 tabMode = key.tabMode,
                 filterMode = key.filterMode,
                 searchQuery = key.searchQuery,
-                limit = key.fetchLimit
+                limit = key.fetchLimit,
+                startTimestamp = key.startTimestamp,
+                endTimestamp = key.endTimestamp
             )
         } else {
             flowOf(emptyList())
@@ -190,11 +217,17 @@ class StatementImportViewModel(
     private val readyBreakdownFlow = sandboxPageKeyFlow
         .map { ReadyBreakdownKey(it.batchId, it.accountFilterId, it.isAllSandbox) }
         .distinctUntilChanged()
-        .flatMapLatest { key ->
+        .combine(_wizardState.map { it.dateRangeStartMillis to it.dateRangeEndMillis }
+            .distinctUntilChanged()) { key, range ->
+            key to range
+        }
+        .flatMapLatest { (key, range) ->
             if (key.batchId != null || key.isAllSandbox) {
                 sandboxRepository.observeReadyCategoryBreakdown(
                     batchId = key.batchId,
-                    accountIdFilter = key.accountFilterId
+                    accountIdFilter = key.accountFilterId,
+                    startTimestamp = range.first,
+                    endTimestamp = range.second
                 )
             } else {
                 flowOf(emptyList())
@@ -207,7 +240,9 @@ class StatementImportViewModel(
                 batchId = key.batchId,
                 accountIdFilter = key.accountFilterId,
                 filterMode = key.filterMode,
-                searchQuery = key.searchQuery
+                searchQuery = key.searchQuery,
+                startTimestamp = key.startTimestamp,
+                endTimestamp = key.endTimestamp
             ).map { rows -> buildSandboxDescriptionGroups(rows) }
                 .flowOn(Dispatchers.Default)
         } else {
@@ -216,15 +251,15 @@ class StatementImportViewModel(
     }
 
     private val stagedPreviewFlow = combine(
-        triageRowsFlow,
-        sandboxSummaryFlow,
+        combine(triageRowsFlow, sandboxSummaryFlow, scopedSandboxSummaryFlow, ::Triple),
         sandboxPageFlow,
         readyBreakdownFlow,
         uncategorizedGroupsFlow
-    ) { triageRows, summaries, pagedRows, breakdown, groups ->
+    ) { (triageRows, summaries, scopedSummaries), pagedRows, breakdown, groups ->
         SandboxDataStreams(
             triageRows = triageRows,
             accountSummaries = summaries,
+            scopedAccountSummaries = scopedSummaries,
             rawPagedRows = pagedRows,
             readyBreakdown = breakdown,
             uncategorizedGroups = groups
@@ -420,14 +455,20 @@ class StatementImportViewModel(
             state.includeRawInNotesForUncategorized
         }
         viewModelScope.launch {
-            val ok = sandboxRepository.attachMetadataToMatchedLedgerRow(
-                stagedId = stagedId,
-                allowRawNarration = allowRawNarration
-            )
-            _userMessage.trySend(
-                if (ok) "Attached ref & narration to existing transaction."
-                else "Could not attach metadata to matched transaction."
-            )
+            try {
+                val ok = sandboxRepository.attachMetadataToMatchedLedgerRow(
+                    stagedId = stagedId,
+                    allowRawNarration = allowRawNarration
+                )
+                _userMessage.trySend(
+                    if (ok) "Attached ref & narration to existing transaction."
+                    else "Could not attach metadata to matched transaction."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to attach metadata.")
+            }
         }
     }
 
@@ -456,7 +497,13 @@ class StatementImportViewModel(
     fun toggleStagedRowIncluded(stagedId: Long, currentlySelected: Boolean) {
         if (stagedId <= 0L) return
         viewModelScope.launch {
-            sandboxRepository.toggleStagedRowSelection(stagedId, !currentlySelected)
+            try {
+                sandboxRepository.toggleStagedRowSelection(stagedId, !currentlySelected)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to update row selection.")
+            }
         }
     }
 
@@ -542,8 +589,34 @@ class StatementImportViewModel(
         }
     }
 
+    fun setDateRangeFilter(startMillis: Long?, endMillis: Long?) {
+        _wizardState.update {
+            it.copy(
+                dateRangeStartMillis = startMillis,
+                dateRangeEndMillis = endMillis,
+                sandboxPageLimit = 60,
+                selectedStagedIds = emptySet()
+            )
+        }
+    }
+
+    fun clearDateRangeFilter() {
+        _wizardState.update {
+            it.copy(
+                dateRangeStartMillis = null,
+                dateRangeEndMillis = null,
+                sandboxPageLimit = 60,
+                selectedStagedIds = emptySet()
+            )
+        }
+    }
+
     fun toggleAdvancedOptions() {
         _wizardState.update { it.copy(advancedOptionsEnabled = !it.advancedOptionsEnabled) }
+    }
+
+    fun toggleShowImportOptions() {
+        _wizardState.update { it.copy(showImportOptions = !it.showImportOptions) }
     }
 
     fun toggleMultiSelectMode() {
@@ -773,13 +846,21 @@ class StatementImportViewModel(
 
     fun commitCategorizedOnly() = commitImportedTransactions(onlyCategorized = true)
 
+    fun commitUncategorizedOnly() = actionsDelegate.commitImportedTransactions(
+        onlyCategorized = false,
+        onlyUncategorized = true
+    )
+
     fun commitAllSelected() = commitImportedTransactions(onlyCategorized = false)
 
     fun commitImportedTransactions(onlyCategorized: Boolean = false) =
         actionsDelegate.commitImportedTransactions(onlyCategorized)
 
-    fun resetSandbox() {
-        actionsDelegate.resetSandbox()
+    fun resetSandbox(uncategorizedOnly: Boolean = false, clearAllAccounts: Boolean = false) {
+        actionsDelegate.resetSandbox(
+            uncategorizedOnly = uncategorizedOnly,
+            clearAllAccounts = clearAllAccounts
+        )
     }
 
     override fun onCleared() {
@@ -799,6 +880,14 @@ class StatementImportViewModel(
         type: AccountType,
         subType: AccountSubType,
         initialBalance: Double = 0.0,
+        annualInterestRate: Double = 0.0,
         onCreated: (Long, String) -> Unit
-    ) = actionsDelegate.createAccountInline(name, type, subType, initialBalance, onCreated)
+    ) = actionsDelegate.createAccountInline(
+        name = name,
+        type = type,
+        subType = subType,
+        initialBalance = initialBalance,
+        annualInterestRate = annualInterestRate,
+        onCreated = onCreated
+    )
 }
