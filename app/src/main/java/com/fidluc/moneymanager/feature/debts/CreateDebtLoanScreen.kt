@@ -352,7 +352,10 @@ fun CreateDebtLoanScreen(
                 dueTimestamp != initialAutoDueTimestamp ||
                 emiText.isNotBlank() ||
                 notes.isNotBlank() ||
-                selectedAssetId != null
+                selectedAssetId != null ||
+                isOpeningBalance ||
+                selectedBankId != null ||
+                isDirectToSeller
     }
     val handleDismiss: () -> Unit = {
         if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()

@@ -126,6 +126,7 @@ fun ImportPortfolioScreen(
         val requestId = ++activeSheetLoadRequestId
         isParsingFile = true
         parseError = null
+        csvTable = emptyList()
         activeSheetLoadJob = scope.launch {
             try {
                 val table = withContext(Dispatchers.IO) {
@@ -167,6 +168,8 @@ fun ImportPortfolioScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
+            activeSheetLoadJob?.cancel()
+            activeSheetLoadRequestId++
             isParsingFile = true
             parseError = null
             scope.launch {
@@ -189,9 +192,10 @@ fun ImportPortfolioScreen(
                         parseError =
                             "No readable holdings rows found. For PDFs, please use a digital (text-based) PDF, Excel, or CSV."
                         csvTable = emptyList()
-                        sheetNames = emptyList()
-                        selectedUri = null
-                        selectedSheetIndex = 0
+                        selectedUri = uri
+                        selectedFileName = displayName
+                        sheetNames = inspection.sheetNames
+                        selectedSheetIndex = inspection.selectedSheetIndex
                     } else {
                         parseError = null
                         selectedUri = uri

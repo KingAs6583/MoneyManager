@@ -102,7 +102,11 @@ object LiquidationSimulator {
         nowMs: Long = System.currentTimeMillis()
     ): GainTerm {
         val symbolTrades = buyTrades
-            .filter { it.symbol.equals(holding.symbol, ignoreCase = true) }
+            .filter {
+                it.symbol.equals(holding.symbol, ignoreCase = true) &&
+                        it.assetType.equals(holding.assetType, ignoreCase = true) &&
+                        it.intentTag == IntentTag.LONG_TERM
+            }
             .sortedBy { it.tradeTimestamp }
         val openLots = ArrayDeque<Triple<Long, Double, IntentTag>>()
         for (t in symbolTrades) {

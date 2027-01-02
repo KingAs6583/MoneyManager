@@ -103,6 +103,12 @@ fun CreateEnvelopeRuleScreen(
                 selectedRuleType = rule.ruleType
                 valueText = rule.allocationValue.toString()
                 priorityText = rule.priority.toString()
+                preservedArchivedSpilloverId =
+                    if (rule.spilloverEnvelopeId != null && envelopes.none { it.id == rule.spilloverEnvelopeId }) {
+                        rule.spilloverEnvelopeId
+                    } else {
+                        null
+                    }
                 didPrefillScalars = true
             }
             if (!didPrefillCategory && incomeCategories.isNotEmpty()) {
@@ -117,12 +123,9 @@ fun CreateEnvelopeRuleScreen(
                 val activeSpillover =
                     rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
                 selectedSpilloverEnvelope = activeSpillover
-                preservedArchivedSpilloverId =
-                    if (rule.spilloverEnvelopeId != null && activeSpillover == null) {
-                        rule.spilloverEnvelopeId
-                    } else {
-                        null
-                    }
+                if (activeSpillover != null) {
+                    preservedArchivedSpilloverId = null
+                }
                 resolvedPrefillTargetId = rule.envelopeId.takeIf { id ->
                     envelopes.any { it.id == id }
                 }

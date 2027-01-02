@@ -233,18 +233,29 @@ internal class StatementRuleAndDedupDelegate(
                                 effectiveMatchedJournalId = null
                                 effectiveMatchedDescription =
                                     "$PAIRED_PEER_MARKER_PREFIX${sandboxTransferHit.id}] Possible transfer match in another account's Sandbox: ${sandboxTransferHit.description}"
+                                val freshPeer = database.stagedImportDao()
+                                    .getStagedById(sandboxTransferHit.id) ?: sandboxTransferHit
                                 database.stagedImportDao().updateRowDuplicateStatus(
-                                    id = sandboxTransferHit.id,
-                                    duplicateStatus = sandboxTransferHit.duplicateStatus,
-                                    matchedJournalId = sandboxTransferHit.matchedJournalId,
+                                    id = freshPeer.id,
+                                    duplicateStatus = freshPeer.duplicateStatus,
+                                    matchedJournalId = freshPeer.matchedJournalId,
                                     matchedDescription = "$PAIRED_PEER_MARKER_PREFIX${row.id}]",
-                                    isSelectedForMove = sandboxTransferHit.isSelectedForMove,
+                                    isSelectedForMove = freshPeer.isSelectedForMove,
                                     updatedAt = now
                                 )
                             }
                         }
                     }
 
+                    val isExistingPairedDupLeg = effectiveStatus == StagedDuplicateStatus.NONE &&
+                            row.duplicateStatus == StagedDuplicateStatus.POSSIBLE_DUPLICATE &&
+                            row.matchedDescription?.startsWith(PAIRED_PEER_MARKER_PREFIX) == true &&
+                            row.matchedDescription.contains("] Possible transfer match")
+                    if (isExistingPairedDupLeg) {
+                        effectiveStatus = StagedDuplicateStatus.POSSIBLE_DUPLICATE
+                        effectiveMatchedJournalId = row.matchedJournalId
+                        effectiveMatchedDescription = row.matchedDescription
+                    }
                     val shouldSelect =
                         effectiveStatus != StagedDuplicateStatus.EXACT_DUPLICATE && row.isSelectedForMove
                     if (effectiveStatus != StagedDuplicateStatus.NONE) {
