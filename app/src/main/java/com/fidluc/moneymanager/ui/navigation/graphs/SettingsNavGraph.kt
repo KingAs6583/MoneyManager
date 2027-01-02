@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.ui.navigation.graphs
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,7 +69,9 @@ fun NavGraphBuilder.settingsNavGraph(
                 navController.navigate(AppRoutes.EnvelopeRulesRoute())
             },
             onNavigateToTaxAndPnl = {
-                navController.navigate(AppRoutes.TaxAndPnlRoute())
+                if (BuildConfig.DEBUG) {
+                    navController.navigate(AppRoutes.TaxAndPnlRoute())
+                }
             },
             onNavigateToCalculator = {
                 navController.navigate(AppRoutes.CalculatorRoute(isStandaloneUtility = true))
@@ -125,7 +128,9 @@ fun NavGraphBuilder.settingsNavGraph(
                 navController.navigate(AppRoutes.TransactionDetailRoute(journalId))
             },
             onNavigateToTaxAndPnl = {
-                navController.navigate(AppRoutes.TaxAndPnlRoute())
+                if (BuildConfig.DEBUG) {
+                    navController.navigate(AppRoutes.TaxAndPnlRoute())
+                }
             },
             onNavigateToTradingPnL = {
                 navController.navigate(AppRoutes.TradingPnLRoute)
@@ -139,6 +144,10 @@ fun NavGraphBuilder.settingsNavGraph(
 
     // 3. Taxation & Annual Profit/Loss
     composable<AppRoutes.TaxAndPnlRoute> {
+        if (!BuildConfig.DEBUG) {
+            LaunchedEffect(Unit) { navController.popBackStack() }
+            return@composable
+        }
         val regimesViewModel: TaxRegimesViewModel = viewModel(
             factory = TaxRegimesViewModel.Factory(
                 transactionRepository = app.transactionRepository,
@@ -173,6 +182,10 @@ fun NavGraphBuilder.settingsNavGraph(
 
     // 3b. Universal Tax Profile & Slab Template Builder
     composable<AppRoutes.TaxTemplateEditorRoute> { backStackEntry ->
+        if (!BuildConfig.DEBUG) {
+            LaunchedEffect(Unit) { navController.popBackStack() }
+            return@composable
+        }
         val route = backStackEntry.toRoute<AppRoutes.TaxTemplateEditorRoute>()
         val editorViewModel: TaxTemplateEditorViewModel = viewModel(
             factory = TaxTemplateEditorViewModel.Factory(

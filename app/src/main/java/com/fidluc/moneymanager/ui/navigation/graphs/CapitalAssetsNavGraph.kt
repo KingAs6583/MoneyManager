@@ -55,6 +55,8 @@ internal fun NavGraphBuilder.capitalAssetsNavGraph(
         var existingAsset by remember(route.assetId) { mutableStateOf<AssetHoldingEntity?>(null) }
         var isLoadingExistingAsset by remember(route.assetId) { mutableStateOf(isEditAssetRoute) }
         var canEditCost by remember(route.assetId) { mutableStateOf(false) }
+        var canEditFrictionalCost by remember(route.assetId) { mutableStateOf(false) }
+        var hasCapitalizationJournal by remember(route.assetId) { mutableStateOf(true) }
         var canEditPurchaseDate by remember(route.assetId) { mutableStateOf(false) }
         var linkedLoanId by remember(route.assetId) { mutableStateOf<Long?>(null) }
         LaunchedEffect(route.assetId) {
@@ -64,6 +66,10 @@ internal fun NavGraphBuilder.capitalAssetsNavGraph(
                 existingAsset = resolved
                 canEditCost =
                     resolved != null && investmentsViewModel.canEditPurchaseCost(resolved.id)
+                canEditFrictionalCost =
+                    resolved != null && investmentsViewModel.canEditFrictionalCost(resolved.id)
+                hasCapitalizationJournal =
+                    resolved != null && investmentsViewModel.hasCapitalizationJournal(resolved.id)
                 canEditPurchaseDate =
                     resolved != null && investmentsViewModel.canEditPurchaseDate(resolved.id)
                 linkedLoanId = resolved?.let { investmentsViewModel.getLinkedLoanIdForAsset(it.id) }
@@ -108,6 +114,8 @@ internal fun NavGraphBuilder.capitalAssetsNavGraph(
             assetId = route.assetId,
             existingAsset = existingAsset,
             canEditCost = canEditCost,
+            canEditFrictionalCost = canEditFrictionalCost,
+            hasCapitalizationJournal = hasCapitalizationJournal,
             canEditPurchaseDate = canEditPurchaseDate,
             linkedLoanId = linkedLoanId,
             isSubmitting = isSubmittingAsset,
@@ -120,7 +128,7 @@ internal fun NavGraphBuilder.capitalAssetsNavGraph(
             bankAccounts = auxState.bankAccounts,
             loanAccounts = auxState.loanAccounts,
             envelopes = auxState.envelopes,
-            onUpdate = { name, category, purchaseCost, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes, purchaseDate, expectedReturnRate, opportunityCostRate ->
+            onUpdate = { name, category, purchaseCost, salvage, months, method, qty, unit, purity, incInNetWorth, reserveEnvId, notes, purchaseDate, expectedReturnRate, opportunityCostRate, frictionalCost ->
                 val targetId = existingAsset?.id ?: route.assetId
                 if (targetId != null) {
                     investmentsViewModel.updateCapitalizedAsset(
@@ -140,6 +148,7 @@ internal fun NavGraphBuilder.capitalAssetsNavGraph(
                         purchaseDate = purchaseDate,
                         expectedReturnRate = expectedReturnRate,
                         opportunityCostRate = opportunityCostRate,
+                        frictionalCost = frictionalCost,
                         onSuccess = { navController.popBackStack() }
                     )
                 }

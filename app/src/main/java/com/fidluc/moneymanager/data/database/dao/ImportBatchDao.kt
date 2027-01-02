@@ -33,6 +33,29 @@ interface ImportBatchDao {
 
     @Query(
         """
+        SELECT b.* FROM import_batches b
+        WHERE b.file_name = :fileName
+          AND b.source_name = :sourceName
+          AND EXISTS (
+              SELECT 1 FROM staged_transactions s
+              WHERE s.batch_id = b.id
+                AND s.target_account_id = :targetAccountId
+          )
+        ORDER BY b.imported_at DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findLatestBatchByFileSourceAndAccount(
+        fileName: String,
+        sourceName: String,
+        targetAccountId: Long
+    ): ImportBatchEntity?
+
+    @Query("SELECT COUNT(*) FROM journal_entries WHERE import_batch_id = :batchId")
+    suspend fun countLinkedJournals(batchId: Long): Int
+
+    @Query(
+        """
         DELETE FROM transactions_fts 
         WHERE rowid IN (SELECT id FROM journal_entries WHERE import_batch_id = :batchId)
     """

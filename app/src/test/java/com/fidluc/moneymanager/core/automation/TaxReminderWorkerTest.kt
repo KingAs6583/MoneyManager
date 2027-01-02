@@ -38,6 +38,31 @@ class TaxReminderWorkerTest {
     }
 
     @Test
+    fun shouldSkipForFeatureGate_skipsNonDebugBuildsEvenWhenTogglesEnabled() {
+        assertTrue(
+            TaxReminderWorker.shouldSkipForFeatureGate(
+                isDebugBuild = false,
+                notificationsEnabled = true,
+                taxRemindersEnabled = true
+            )
+        )
+        assertFalse(
+            TaxReminderWorker.shouldSkipForFeatureGate(
+                isDebugBuild = true,
+                notificationsEnabled = true,
+                taxRemindersEnabled = true
+            )
+        )
+        assertTrue(
+            TaxReminderWorker.shouldSkipForFeatureGate(
+                isDebugBuild = true,
+                notificationsEnabled = false,
+                taxRemindersEnabled = true
+            )
+        )
+    }
+
+    @Test
     fun dispatchMilestoneIfAllowed_permissionDenied_skipsNotifyAndKeyUpdate() = runTest {
         var notified = false
         var deniedCalled = false

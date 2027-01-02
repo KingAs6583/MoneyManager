@@ -37,6 +37,7 @@ fun InlineCategoryCreationSheet(
     initialName: String = "",
     categoryType: AccountType = AccountType.EXPENSE,
     availableParentCategories: List<AccountEntity> = emptyList(),
+    initialParentId: Long? = null,
     onDismiss: () -> Unit,
     onCategoryCreated: (name: String, type: AccountType, parentId: Long?) -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -44,7 +45,7 @@ fun InlineCategoryCreationSheet(
     val finColors = MaterialTheme.financialColors
     var name by remember(initialName) { mutableStateOf(initialName) }
     var nameError by remember { mutableStateOf<String?>(null) }
-    var selectedParentId by remember { mutableStateOf<Long?>(null) }
+    var selectedParentId by remember(initialParentId) { mutableStateOf(initialParentId) }
 
     val eligibleParents = remember(availableParentCategories, categoryType) {
         availableParentCategories.filter { it.type == categoryType && it.parentId == null }

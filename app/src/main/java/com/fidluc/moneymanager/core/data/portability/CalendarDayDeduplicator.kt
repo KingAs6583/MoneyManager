@@ -86,7 +86,9 @@ object CalendarDayDeduplicator {
                             amount = cand.amount,
                             description = cand.description,
                             fingerprint = cand.fingerprint,
-                            isDebit = cand.isDebit
+                            isDebit = cand.isDebit,
+                            referenceNo = cand.referenceNo,
+                            isTransferLeg = cand.isTransferLeg
                         ) to entry
                     )
                 }
@@ -121,7 +123,8 @@ object CalendarDayDeduplicator {
                         status = StagedDuplicateStatus.EXACT_DUPLICATE,
                         matchedJournalId = matched.journalId,
                         matchedDescription = matched.description,
-                        matchedStagedId = if (matched.journalId == null) matched.stagedId else null
+                        matchedStagedId = if (matched.journalId == null) matched.stagedId else null,
+                        isProvenIdentityMatch = true
                     )
                 }
             }
@@ -130,7 +133,8 @@ object CalendarDayDeduplicator {
                 val isSameExcludedRow =
                     excludeStagedId != null && entry.candidate.stagedId == excludeStagedId
                 val available = entry.candidate.journalId == null || !entry.consumed
-                available && !isSameExcludedRow
+                available && !isSameExcludedRow &&
+                        !hasConflictingRef(referenceNo, entry.candidate.referenceNo)
             }
             if (fpExactEntry != null) {
                 if (fpExactEntry.candidate.journalId != null) {
@@ -141,7 +145,8 @@ object CalendarDayDeduplicator {
                     status = StagedDuplicateStatus.EXACT_DUPLICATE,
                     matchedJournalId = fpExact.journalId,
                     matchedDescription = fpExact.description,
-                    matchedStagedId = if (fpExact.journalId == null) fpExact.stagedId else null
+                    matchedStagedId = if (fpExact.journalId == null) fpExact.stagedId else null,
+                    isProvenIdentityMatch = true
                 )
             }
 
@@ -156,12 +161,24 @@ object CalendarDayDeduplicator {
                     // (account + date + amount -> EXACT_DUPLICATE even if manual app description differs).
                     // For Sandbox-vs-Sandbox rows, require description similarity (>= 0.65 EXACT, >= 0.45 POSSIBLE).
                     var ledgerSameDayMatch: MutableCandidateEntry? = null
+                    var transferRefConflictMatch: MutableCandidateEntry? = null
                     var strongMatch: MutableCandidateEntry? = null
                     var fuzzySandboxMatch: MutableCandidateEntry? = null
                     for (entry in queue) {
                         val isSameExcludedRow =
                             excludeStagedId != null && entry.candidate.stagedId == excludeStagedId
                         if (isSameExcludedRow) continue
+                        if (hasConflictingRef(referenceNo, entry.candidate.referenceNo)) {
+                            // Preserve existing inter-account transfer leg for review when bank refs differ.
+                            if (entry.candidate.isTransferLeg &&
+                                entry.candidate.journalId != null &&
+                                !entry.consumed &&
+                                transferRefConflictMatch == null
+                            ) {
+                                transferRefConflictMatch = entry
+                            }
+                            continue
+                        }
                         if (entry.candidate.journalId != null) {
                             if (entry.consumed) continue
                             ledgerSameDayMatch = entry
@@ -192,7 +209,19 @@ object CalendarDayDeduplicator {
                             status = StagedDuplicateStatus.EXACT_DUPLICATE,
                             matchedJournalId = exactMatch.candidate.journalId,
                             matchedDescription = exactMatch.candidate.description,
-                            matchedStagedId = if (exactMatch.candidate.journalId == null) exactMatch.candidate.stagedId else null
+                            matchedStagedId = if (exactMatch.candidate.journalId == null) exactMatch.candidate.stagedId else null,
+                            isProvenIdentityMatch = false
+                        )
+                    }
+
+                    if (transferRefConflictMatch != null) {
+                        transferRefConflictMatch.consumed = true
+                        return DuplicateMatchResult(
+                            status = StagedDuplicateStatus.POSSIBLE_DUPLICATE,
+                            matchedJournalId = transferRefConflictMatch.candidate.journalId,
+                            matchedDescription = "Transfer ref differs · ${transferRefConflictMatch.candidate.description}",
+                            matchedStagedId = null,
+                            isProvenIdentityMatch = false
                         )
                     }
 
@@ -201,7 +230,8 @@ object CalendarDayDeduplicator {
                             status = StagedDuplicateStatus.POSSIBLE_DUPLICATE,
                             matchedJournalId = fuzzySandboxMatch.candidate.journalId,
                             matchedDescription = "Same date & amt in Sandbox · ${fuzzySandboxMatch.candidate.description}",
-                            matchedStagedId = if (fuzzySandboxMatch.candidate.journalId == null) fuzzySandboxMatch.candidate.stagedId else null
+                            matchedStagedId = if (fuzzySandboxMatch.candidate.journalId == null) fuzzySandboxMatch.candidate.stagedId else null,
+                            isProvenIdentityMatch = false
                         )
                     }
                 }
@@ -223,14 +253,15 @@ object CalendarDayDeduplicator {
                         fingerprint = "",
                         existingByFingerprint = emptyMap(),
                         existingWindow = availableWindow,
-                        isDebit = isDebit
+                        isDebit = isDebit,
+                        referenceNo = referenceNo
                     )
                     if (fuzzy.status != StagedDuplicateStatus.NONE) {
                         ledgerFuzzyWindow.firstOrNull { (existing, entry) ->
                             !entry.consumed &&
                                     existing.journalId == fuzzy.matchedJournalId &&
                                     existing.isDebit == isDebit &&
-                                    kotlin.math.abs(existing.amount - amount) <= 0.01
+                                    abs(existing.amount - amount) <= 0.01
                         }?.second?.consumed = true
                         return fuzzy
                     }
@@ -258,9 +289,15 @@ object CalendarDayDeduplicator {
         }
     }
 
+    internal fun hasConflictingRef(rawA: String?, rawB: String?): Boolean {
+        val a = normalizeRefKey(rawA) ?: return false
+        val b = normalizeRefKey(rawB) ?: return false
+        return a != b
+    }
+
     private fun normalizeRefKey(raw: String?): String? {
-        if (raw.isNullOrBlank() || !raw.startsWith("REF-")) return null
-        return raw.removePrefix("REF-").trim().uppercase(java.util.Locale.ROOT)
+        if (raw.isNullOrBlank() || !raw.startsWith("REF-", ignoreCase = true)) return null
+        return raw.substring(4).trim().uppercase(java.util.Locale.ROOT)
             .takeIf { it.isNotEmpty() }
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.MainActivity
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.utils.AppLogger
@@ -32,6 +33,19 @@ class TaxReminderWorker(
         const val TAG = "TaxReminderWorker"
         const val WORK_NAME = "tax_deadline_reminder_daily"
         private const val NOTIFICATION_ID = 4081
+
+        /**
+         * Returns true when tax reminders should be skipped because the build is not debug
+         * or either notification toggle is disabled.
+         */
+        internal fun shouldSkipForFeatureGate(
+            isDebugBuild: Boolean,
+            notificationsEnabled: Boolean,
+            taxRemindersEnabled: Boolean
+        ): Boolean = !isDebugBuild || shouldSkipForToggleGates(
+            notificationsEnabled = notificationsEnabled,
+            taxRemindersEnabled = taxRemindersEnabled
+        )
 
         /**
          * Returns true when tax reminders should be skipped because either the master
@@ -67,11 +81,15 @@ class TaxReminderWorker(
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!BuildConfig.DEBUG) {
+            return@withContext Result.success()
+        }
         val app = applicationContext as? MoneyManagerApplication
             ?: return@withContext Result.failure()
 
         val settings = app.appSettingsDataStore
-        if (shouldSkipForToggleGates(
+        if (shouldSkipForFeatureGate(
+                isDebugBuild = BuildConfig.DEBUG,
                 notificationsEnabled = settings.notificationsFlow.first(),
                 taxRemindersEnabled = settings.taxRemindersEnabledFlow.first()
             )

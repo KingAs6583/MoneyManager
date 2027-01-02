@@ -152,7 +152,47 @@ internal fun LedgerDueRemindersBanner(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LedgerUncategorizedBanner(
+    uncategorizedBankCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "$uncategorizedBankCount bank item(s) in Uncategorized",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "Clear",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.tertiary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -166,10 +206,12 @@ internal fun LedgerTransactionsLazyList(
     selectedJournalIds: Set<Long>,
     dueRemindersCount: Int,
     pendingSandboxCount: Int,
+    uncategorizedBankCount: Int,
     hasMore: Boolean,
     formatter: FinancialPrivacyFormatter,
     onNavigateToScheduledRules: () -> Unit,
     onOpenSandbox: () -> Unit,
+    onOpenUncategorizedQueue: () -> Unit,
     onToggleSelection: (Long) -> Unit,
     onEnterSelectionMode: (Long) -> Unit,
     onNavigateToTransactionDetail: (Long) -> Unit,
@@ -195,6 +237,14 @@ internal fun LedgerTransactionsLazyList(
                 LedgerDueRemindersBanner(
                     dueRemindersCount = dueRemindersCount,
                     onClick = onNavigateToScheduledRules
+                )
+            }
+        }
+        if (uncategorizedBankCount > 0) {
+            item(key = "uncategorized_bank_banner", contentType = "banner") {
+                LedgerUncategorizedBanner(
+                    uncategorizedBankCount = uncategorizedBankCount,
+                    onClick = onOpenUncategorizedQueue
                 )
             }
         }
@@ -228,7 +278,8 @@ internal fun LedgerTransactionsLazyList(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -261,7 +312,8 @@ internal fun LedgerTransactionsLazyList(
                                 fontWeight = FontWeight.Bold,
                                 color = finColors.income,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (group.dayExpense > 0.0) {
@@ -271,7 +323,8 @@ internal fun LedgerTransactionsLazyList(
                                 fontWeight = FontWeight.Bold,
                                 color = finColors.expense,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

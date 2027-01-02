@@ -21,6 +21,12 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,16 +51,20 @@ data class LinkedSplitItem(
 )
 
 @Immutable
+data class TransactionEnvelopeUiState(
+    val envelopeTransactions: ImmutableList<EnvelopeTransactionEntity> = persistentListOf(),
+    val envelopeMap: ImmutableMap<Long, EnvelopeEntity> = persistentMapOf()
+)
+
+@Immutable
 data class TransactionDetailUiState(
     val transaction: JournalWithLegs? = null,
-    val accountMap: Map<Long, AccountEntity> = emptyMap(),
-    val envelopeTransactions: List<EnvelopeTransactionEntity> = emptyList(),
-    val envelopeMap: Map<Long, EnvelopeEntity> = emptyMap(),
-    val linkedSplits: List<LinkedSplitItem> = emptyList(),
+    val accountMap: ImmutableMap<Long, AccountEntity> = persistentMapOf(),
+    val linkedSplits: ImmutableList<LinkedSplitItem> = persistentListOf(),
     val importBatch: ImportBatchEntity? = null,
-    val expenseCategories: List<AccountEntity> = emptyList(),
-    val incomeCategories: List<AccountEntity> = emptyList(),
-    val transferAccounts: List<AccountEntity> = emptyList(),
+    val expenseCategories: ImmutableList<AccountEntity> = persistentListOf(),
+    val incomeCategories: ImmutableList<AccountEntity> = persistentListOf(),
+    val transferAccounts: ImmutableList<AccountEntity> = persistentListOf(),
     val isLoading: Boolean = true
 )
 
@@ -81,26 +91,34 @@ class TransactionDetailViewModel(
         }
     }
 
-    private val envelopesFlow = combine(
+    val envelopeState: StateFlow<TransactionEnvelopeUiState> = combine(
         envelopeRepository.observeActiveEnvelopes(),
-        envelopeRepository.observeArchivedEnvelopes()
-    ) { active, archived -> active + archived }
+        envelopeRepository.observeArchivedEnvelopes(),
+        envelopeRepository.observeEnvelopeTransactionsForJournal(journalId)
+    ) { active, archived, envTxs ->
+        if (envTxs.isEmpty()) {
+            TransactionEnvelopeUiState()
+        } else {
+            val map = LinkedHashMap<Long, EnvelopeEntity>(active.size + archived.size)
+            for (env in active) map[env.id] = env
+            for (env in archived) map[env.id] = env
+            TransactionEnvelopeUiState(
+                envelopeTransactions = envTxs.toImmutableList(),
+                envelopeMap = map.toImmutableMap()
+            )
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = TransactionEnvelopeUiState()
+    )
 
-    @Suppress("UNCHECKED_CAST")
     val uiState: StateFlow<TransactionDetailUiState> = combine(
         transactionFlow,
         importBatchFlow,
         accountRepository.observeAllAccountsIncludingArchived(),
-        envelopeRepository.observeEnvelopeTransactionsForJournal(journalId),
-        envelopesFlow,
         transactionRepository.observeLinkedChildTransactions(journalId)
-    ) { args: Array<Any?> ->
-        val tx = args[0] as JournalWithLegs?
-        val batch = args[1] as ImportBatchEntity?
-        val accounts = args[2] as List<AccountEntity>
-        val envTxs = args[3] as List<EnvelopeTransactionEntity>
-        val envelopes = args[4] as List<EnvelopeEntity>
-        val childTxs = args[5] as List<JournalWithLegs>
+    ) { tx, batch, accounts, childTxs ->
         val accountMap = accounts.associateBy { it.id }
         val activeAccounts = accounts.filter { it.isActive && !it.isInternalSecurityAccount() }
         val expenseCategories = activeAccounts.filter { it.type == AccountType.EXPENSE }
@@ -147,14 +165,12 @@ class TransactionDetailViewModel(
         }
         TransactionDetailUiState(
             transaction = tx,
-            accountMap = accountMap,
-            envelopeTransactions = envTxs,
-            envelopeMap = envelopes.associateBy { it.id },
-            linkedSplits = linkedSplits,
+            accountMap = accountMap.toImmutableMap(),
+            linkedSplits = linkedSplits.toImmutableList(),
             importBatch = batch,
-            expenseCategories = expenseCategories,
-            incomeCategories = incomeCategories,
-            transferAccounts = transferAccounts,
+            expenseCategories = expenseCategories.toImmutableList(),
+            incomeCategories = incomeCategories.toImmutableList(),
+            transferAccounts = transferAccounts.toImmutableList(),
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -197,7 +213,8 @@ class TransactionDetailViewModel(
         newCategoryId: Long,
         isExpense: Boolean,
         saveRule: Boolean,
-        rulePattern: String
+        rulePattern: String,
+        replacedAccountId: Long? = null
     ): Boolean {
         val repo = sandboxRepository ?: return false
         if (!mutationGuard.tryAcquire()) {
@@ -213,7 +230,8 @@ class TransactionDetailViewModel(
                         newCategoryId = newCategoryId,
                         isExpense = isExpense,
                         saveRule = saveRule,
-                        rulePattern = rulePattern
+                        rulePattern = rulePattern,
+                        replacedAccountId = replacedAccountId
                     )
                     _userMessage.trySend(
                         if (saveRule && rulePattern.isNotBlank()) "Updated & saved rule \"$rulePattern\""

@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -94,6 +95,7 @@ class StatementImportSessionTest : BaseDatabaseTest() {
             scope = viewModel.viewModelScope,
             parsingDelegate = fakeGateway,
             wizardState = wizardState,
+            subScreenState = MutableStateFlow(SandboxSubScreenState()),
             isLoading = isLoading,
             rawDescriptionMap = ConcurrentHashMap(),
             wizardStateProvider = { StatementWizardUiState() },
@@ -144,6 +146,7 @@ class StatementImportSessionTest : BaseDatabaseTest() {
             scope = viewModel.viewModelScope,
             parsingDelegate = throwingGateway,
             wizardState = wizardState,
+            subScreenState = MutableStateFlow(SandboxSubScreenState()),
             isLoading = isLoading,
             rawDescriptionMap = ConcurrentHashMap(),
             wizardStateProvider = { StatementWizardUiState() },
@@ -206,6 +209,99 @@ class StatementImportSessionTest : BaseDatabaseTest() {
             rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
         ): StatementStageResult {
             error("Not used in PDF password test")
+        }
+    }
+
+    @Test
+    fun buildTriageUiState_ignoresFallbackPreviewWhenNoTriageRows() {
+        val fallback = com.fidluc.moneymanager.core.data.portability.StatementImportPreview(
+            totalRows = 1,
+            validRows = listOf(
+                com.fidluc.moneymanager.core.data.portability.ParsedStatementRow(
+                    timestamp = 1_700_000_000_000L,
+                    formattedDate = "14 Nov 2023",
+                    description = "SMS Charge",
+                    debitAmount = 25.0,
+                    creditAmount = 0.0,
+                    balance = 1000.0,
+                    isDuplicate = false,
+                    fingerprint = "fp_fallback"
+                )
+            ),
+            newRowsCount = 1,
+            duplicateCount = 0,
+            totalInflow = 0.0,
+            totalOutflow = 25.0
+        )
+        val state = buildTriageUiState(
+            livePreview = ResolvedLivePreview(hasTriageRows = false, preview = fallback),
+            aux = StatementTriageAuxUiState(),
+            slice = TriageWizardSlice(
+                activeTriageStage = TriageStage.CHARGES,
+                selectedTargetAccountId = null,
+                statementKind = StatementKind.BANK
+            ),
+            triageDelegate = StatementTriageDelegate(sandboxRepository)
+        )
+        assertEquals(0, state.triageSummary.totalPendingCount)
+    }
+
+    @Test
+    fun livePreview_notRebuiltOnSearchOrFilterChanges() = runTest {
+        val bankId = accountRepository.createAccount(
+            name = "HDFC",
+            type = com.fidluc.moneymanager.data.database.model.AccountType.ASSET,
+            subType = com.fidluc.moneymanager.data.database.model.AccountSubType.BANK
+        )
+        val batchId = importBatchDao.insertBatch(
+            com.fidluc.moneymanager.data.database.entity.ImportBatchEntity(
+                fileName = "test.csv",
+                sourceName = "HDFC",
+                rowCount = 1
+            )
+        )
+        db.stagedImportDao().insertStagedBatch(
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity(
+                    batchId = batchId,
+                    targetAccountId = bankId,
+                    timestamp = 1_700_000_000_000L,
+                    description = "SMS Alert Charges",
+                    debitAmount = 17.7,
+                    creditAmount = 0.0,
+                    balance = 5000.0,
+                    fingerprint = "fp_triage_1",
+                    triageBucket = com.fidluc.moneymanager.data.database.entity.StagedTriageBucket.BANK_CHARGES
+                )
+            )
+        )
+
+        val collectorJob = backgroundScope.launch {
+            viewModel.sandboxPreviewState.collect { }
+        }
+        try {
+            viewModel.openPersistentSandbox()
+            val firstPreview = withContext(Dispatchers.IO) {
+                withTimeout(5_000L) {
+                    viewModel.sandboxPreviewState.first { it.livePreview != null }.livePreview!!
+                }
+            }
+            assertEquals(1, firstPreview.validRows.size)
+            assertEquals("SMS Alert Charges", firstPreview.validRows[0].description)
+
+            viewModel.setSearchQuery("nonexistent")
+            viewModel.setSandboxFilter(SandboxRowFilter.OUTFLOW)
+            val afterFilter = withContext(Dispatchers.IO) {
+                withTimeout(5_000L) {
+                    viewModel.sandboxPreviewState.first { it.livePreview != null }.livePreview!!
+                }
+            }
+            assertTrue(
+                "Expected search/filter edits to reuse the exact same livePreview instance",
+                firstPreview === afterFilter
+            )
+        } finally {
+            collectorJob.cancel()
         }
     }
 }

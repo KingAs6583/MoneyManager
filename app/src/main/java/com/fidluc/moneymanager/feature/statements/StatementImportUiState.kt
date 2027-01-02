@@ -7,7 +7,6 @@ import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.core.data.portability.StatementKind
 import com.fidluc.moneymanager.data.database.dao.SandboxAccountSummaryTuple
-import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -40,8 +39,17 @@ data class UtilityStageConfirmInput(
 enum class SandboxSubScreen {
     WIZARD,
     RULES_MANAGER,
+    RULE_EDITOR,
     CLASSIFY_ITEM
 }
+
+@Immutable
+data class SandboxSubScreenState(
+    val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
+    val classificationTarget: SandboxClassificationTarget? = null,
+    val editingRule: MerchantRuleEntity? = null,
+    val ruleEditorSessionId: Long = 0L
+)
 
 enum class SandboxTab(val label: String) {
     READY_PREVIEW("Ready Preview"),
@@ -68,7 +76,8 @@ data class SandboxClassificationTarget(
     val extractedReference: String? = null,
     val paymentRail: String? = null,
     val narrationQuality: NarrationQuality = NarrationQuality.CLEAR,
-    val matchSource: StatementMatchSource = StatementMatchSource.NONE
+    val matchSource: StatementMatchSource = StatementMatchSource.NONE,
+    val initialRememberRule: Boolean = true
 )
 
 @Immutable
@@ -130,12 +139,10 @@ data class StatementWizardUiState(
     val isPasswordPromptVisible: Boolean = false,
     val passwordError: String? = null,
     val errorMessage: String? = null,
-    val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
     val sandboxPageLimit: Int = 60,
     val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
-    val classificationTarget: SandboxClassificationTarget? = null,
     val readyCategoryFilterId: Long? = null,
     val groupByCleanDescription: Boolean = true,
     val dateRangeStartMillis: Long? = null,
@@ -145,26 +152,30 @@ data class StatementWizardUiState(
 }
 
 /**
- * Sliced UI State 2/3: Live DB-backed sandbox preview, triage summary, pagination, and breakdowns.
+ * Sliced UI State 2/4: Live DB-backed sandbox preview, account summaries, and pagination.
  */
 @Immutable
 data class StatementSandboxPreviewUiState(
     val pendingSandboxCount: Int = 0,
-    val activeTriageStage: TriageStage = TriageStage.CHARGES,
-    val triageSummary: TriageStageSummary = TriageStageSummary(),
     val activeSandboxTab: SandboxTab = SandboxTab.UNCATEGORIZED,
     val sandboxAccountFilterId: Long? = null,
-    val sandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
     val scopedSandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
     val pagedSandboxRows: ImmutableList<StagedSandboxRowTuple> = persistentListOf(),
     val hasMoreSandboxRows: Boolean = false,
-    val readyCategoryBreakdown: ImmutableList<SandboxCategoryBreakdownTuple> = persistentListOf(),
-    val uncategorizedGroups: ImmutableList<SandboxDescriptionGroup> = persistentListOf(),
     val livePreview: StatementImportPreview? = null
 )
 
 /**
- * Sliced UI State 3/3: Shared reference collections (accounts, categories, capital assets, loans, rules).
+ * Sliced UI State 3/4: Guided triage stage and summary, decoupled from sandbox pagination.
+ */
+@Immutable
+data class StatementTriageUiState(
+    val activeTriageStage: TriageStage = TriageStage.CHARGES,
+    val triageSummary: TriageStageSummary = TriageStageSummary()
+)
+
+/**
+ * Sliced UI State 4/4: Shared reference collections (accounts, categories, capital assets, loans, rules).
  */
 @Immutable
 data class StatementTriageAuxUiState(

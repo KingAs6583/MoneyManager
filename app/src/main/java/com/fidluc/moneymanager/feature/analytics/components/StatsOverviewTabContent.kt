@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
@@ -40,6 +41,7 @@ import java.util.Locale
 fun StatsOverviewTabContent(
     modifier: Modifier = Modifier,
     state: StatsOverviewUiState,
+    showTaxEntry: Boolean = BuildConfig.DEBUG,
     onSelectTrajectoryTimeframe: (com.fidluc.moneymanager.feature.analytics.TrendsTimeframe) -> Unit = {},
     onNavigateToTradingPnL: () -> Unit,
     onNavigateToTaxAndPnl: () -> Unit
@@ -175,38 +177,40 @@ fun StatsOverviewTabContent(
             }
         }
 
-        item(key = "overview_action_taxation") {
-            FinanceCard(
-                onClick = onNavigateToTaxAndPnl,
-                containerColor = finColors.gold.copy(alpha = 0.06f),
-                borderColor = finColors.gold.copy(alpha = 0.25f),
-                contentPadding = 14.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        if (showTaxEntry) {
+            item(key = "overview_action_taxation") {
+                FinanceCard(
+                    onClick = onNavigateToTaxAndPnl,
+                    containerColor = finColors.gold.copy(alpha = 0.06f),
+                    borderColor = finColors.gold.copy(alpha = 0.25f),
+                    contentPadding = 14.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        SectionHeader(
-                            title = "Taxation & Annual P&L",
-                            badgeText = "Fiscal Regimes",
-                            badgeColor = finColors.gold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "New vs Old Regime comparison, Capital Gains (STCG/LTCG), and Advance Tax quarterly tracking.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            SectionHeader(
+                                title = "Taxation & Annual P&L",
+                                badgeText = "Fiscal Regimes",
+                                badgeColor = finColors.gold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "New vs Old Regime comparison, Capital Gains (STCG/LTCG), and Advance Tax quarterly tracking.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.ReceiptLong,
+                            contentDescription = "Tax & P&L",
+                            tint = finColors.gold
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Icon(
-                        imageVector = Icons.Outlined.ReceiptLong,
-                        contentDescription = "Tax & P&L",
-                        tint = finColors.gold
-                    )
                 }
             }
         }

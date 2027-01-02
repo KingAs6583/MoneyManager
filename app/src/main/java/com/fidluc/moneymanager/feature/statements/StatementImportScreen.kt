@@ -3,7 +3,6 @@ package com.fidluc.moneymanager.feature.statements
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,20 +17,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,27 +55,36 @@ import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.components.PasswordPromptDialog
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
+import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.InlineAccountCreationSheet
+import com.fidluc.moneymanager.feature.accounts.components.InlineCategoryCreationSheet
 import com.fidluc.moneymanager.feature.statements.components.SandboxClassificationScreen
 import com.fidluc.moneymanager.feature.statements.components.SandboxMerchantRulesScreen
+import com.fidluc.moneymanager.feature.statements.components.SandboxRuleEditorScreen
 import com.fidluc.moneymanager.feature.statements.components.StatementColumnMappingStep
 import com.fidluc.moneymanager.feature.statements.components.StatementGuidedTriageStep
 import com.fidluc.moneymanager.feature.statements.components.StatementPreviewCommitStep
 import com.fidluc.moneymanager.feature.statements.components.StatementTargetFileStep
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.collections.immutable.toImmutableList
 
+@Immutable
 private data class InlineCategoryPromptState(
     val isExpense: Boolean,
     val initialParentName: String? = null,
     val onCreated: (Long, String) -> Unit
 )
 
+@Immutable
 private data class InlineAccountPromptState(
     val prefillName: String,
     val initialSubType: AccountSubType,
@@ -92,7 +104,10 @@ fun StatementImportScreen(
     onNavigateBack: () -> Unit
 ) {
     val wizardState by viewModel.wizardUiState.collectAsStateWithLifecycle()
-    val previewState by viewModel.sandboxPreviewState.collectAsStateWithLifecycle()
+    val subScreenState by viewModel.subScreenState.collectAsStateWithLifecycle()
+    val sandboxAccountSummaries by viewModel.sandboxAccountSummariesState.collectAsStateWithLifecycle()
+    val readyCategoryBreakdown by viewModel.readyCategoryBreakdownState.collectAsStateWithLifecycle()
+    val uncategorizedGroups by viewModel.uncategorizedGroupsState.collectAsStateWithLifecycle()
     val auxState by viewModel.triageAuxState.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val statementsInitialUri by viewModel.statementsFolderInitialUri.collectAsStateWithLifecycle()
@@ -104,6 +119,9 @@ fun StatementImportScreen(
     var inlineCategoryPrompt by remember {
         mutableStateOf<InlineCategoryPromptState?>(null)
     }
+    var showStep4OverflowMenu by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var showHelpSheet by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = OpenDocumentWithInitialUriContract(
@@ -130,19 +148,55 @@ fun StatementImportScreen(
         }
     }
 
-    when (wizardState.activeSubScreen) {
+    when (subScreenState.activeSubScreen) {
         SandboxSubScreen.RULES_MANAGER -> {
+            val transferAccounts = remember(auxState.assetAccounts, auxState.liabilityAccounts) {
+                (auxState.assetAccounts + auxState.liabilityAccounts).toImmutableList()
+            }
             SandboxMerchantRulesScreen(
                 rules = auxState.merchantRules,
                 expenseCategories = auxState.expenseCategories,
                 incomeCategories = auxState.incomeCategories,
-                transferAccounts = auxState.assetAccounts + auxState.liabilityAccounts,
+                transferAccounts = transferAccounts,
                 onClose = { viewModel.closeSubScreen() },
-                onSaveAndApplyRule = { pattern, targetId, isExpense, applyToBoth ->
-                    viewModel.saveAndApplyCustomRule(pattern, targetId, isExpense, applyToBoth)
-                },
+                onAddRuleClick = { viewModel.openRuleEditor(null) },
+                onEditRuleClick = { rule -> viewModel.openRuleEditor(rule) },
                 onReapplyAllRules = { viewModel.rerunAutoMatch(overrideWithLearnedRules = true) },
                 onDeleteRule = { ruleId -> viewModel.deleteMerchantRule(ruleId) },
+                snackbarHostState = snackbarHostState
+            )
+        }
+
+        SandboxSubScreen.RULE_EDITOR -> {
+            val transferAccounts = remember(auxState.assetAccounts, auxState.liabilityAccounts) {
+                (auxState.assetAccounts + auxState.liabilityAccounts).toImmutableList()
+            }
+            SandboxRuleEditorScreen(
+                editingRule = subScreenState.editingRule,
+                expenseCategories = auxState.expenseCategories,
+                incomeCategories = auxState.incomeCategories,
+                transferAccounts = transferAccounts,
+                onClose = { viewModel.closeRuleEditor() },
+                onCreateRule = { pattern, targetId, isExpense, applyToBoth, reapply ->
+                    viewModel.saveAndApplyCustomRule(
+                        pattern = pattern,
+                        categoryId = targetId,
+                        isExpense = isExpense,
+                        applyToBothDirections = applyToBoth,
+                        reapplyToSandbox = reapply,
+                        returnToRulesManager = true
+                    )
+                },
+                onUpdateRule = { ruleId, pattern, targetId, isExpense, reapply ->
+                    viewModel.updateAndApplyCustomRule(
+                        ruleId = ruleId,
+                        pattern = pattern,
+                        categoryId = targetId,
+                        isExpense = isExpense,
+                        reapplyToSandbox = reapply,
+                        returnToRulesManager = true
+                    )
+                },
                 onCreateCategoryClick = { isExp, onCreated ->
                     inlineCategoryPrompt = InlineCategoryPromptState(isExp, null, onCreated)
                 },
@@ -155,7 +209,7 @@ fun StatementImportScreen(
         }
 
         SandboxSubScreen.CLASSIFY_ITEM -> {
-            val target = wizardState.classificationTarget
+            val target = subScreenState.classificationTarget
             if (target != null) {
                 SandboxClassificationScreen(
                     target = target,
@@ -207,10 +261,20 @@ fun StatementImportScreen(
         }
 
         SandboxSubScreen.WIZARD -> {
+            val previewState = if (wizardState.importStep == 1 || wizardState.importStep == 4) {
+                viewModel.sandboxPreviewState.collectAsStateWithLifecycle().value
+            } else {
+                remember { StatementSandboxPreviewUiState() }
+            }
+            val triageState = if (wizardState.importStep == 3 || wizardState.importStep == 4) {
+                viewModel.triageState.collectAsStateWithLifecycle().value
+            } else {
+                remember { StatementTriageUiState() }
+            }
             BackHandler(enabled = wizardState.importStep > 1) {
                 when (wizardState.importStep) {
                     4 -> when {
-                        previewState.triageSummary.availableStages.isNotEmpty() -> viewModel.setImportStep(
+                        triageState.triageSummary.availableStages.isNotEmpty() -> viewModel.setImportStep(
                             3
                         )
 
@@ -232,10 +296,83 @@ fun StatementImportScreen(
                         title = "Import Statement",
                         onNavigateBack = onNavigateBack,
                         actions = {
-                            InfoIconButton(
-                                topic = HelpTopic.STATEMENT_IMPORT_GUIDE,
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+                            if (wizardState.importStep == 4) {
+                                TextButton(onClick = onNavigateBack) {
+                                    Text("Save", fontWeight = FontWeight.SemiBold)
+                                }
+                                Box {
+                                    IconButton(onClick = { showStep4OverflowMenu = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "More options",
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    TopBarOverflowMenu(
+                                        expanded = showStep4OverflowMenu,
+                                        onDismissRequest = { showStep4OverflowMenu = false }
+                                    ) {
+                                        TopBarOverflowMenuItem(
+                                            text = "Saved Rules (${auxState.merchantRules.size})",
+                                            onClick = {
+                                                showStep4OverflowMenu = false
+                                                viewModel.openRulesScreen()
+                                            }
+                                        )
+                                        TopBarOverflowMenuItem(
+                                            text = "Import Config",
+                                            icon = Icons.Default.Settings,
+                                            onClick = {
+                                                showStep4OverflowMenu = false
+                                                viewModel.toggleShowImportOptions()
+                                            }
+                                        )
+                                        TopBarOverflowMenuItem(
+                                            text = "Check Duplicates",
+                                            icon = Icons.Default.Refresh,
+                                            onClick = {
+                                                showStep4OverflowMenu = false
+                                                viewModel.recheckSandboxDuplicates()
+                                            }
+                                        )
+                                        if (triageState.triageSummary.totalPendingCount > 0) {
+                                            TopBarOverflowMenuItem(
+                                                text = "Guided Triage (${triageState.triageSummary.totalPendingCount})",
+                                                onClick = {
+                                                    showStep4OverflowMenu = false
+                                                    viewModel.reopenGuidedTriage()
+                                                }
+                                            )
+                                        }
+                                        TopBarOverflowMenuItem(
+                                            text = "Help Guide",
+                                            icon = Icons.Default.Info,
+                                            onClick = {
+                                                showStep4OverflowMenu = false
+                                                showHelpSheet = true
+                                            }
+                                        )
+                                        TopBarOverflowMenuItem(
+                                            text = if (previewState.sandboxAccountFilterId != null) {
+                                                "Reset Account"
+                                            } else {
+                                                "Reset All"
+                                            },
+                                            icon = Icons.Default.Delete,
+                                            isDestructive = true,
+                                            onClick = {
+                                                showStep4OverflowMenu = false
+                                                showResetDialog = true
+                                            }
+                                        )
+                                    }
+                                }
+                            } else {
+                                InfoIconButton(
+                                    topic = HelpTopic.STATEMENT_IMPORT_GUIDE,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     )
                 },
@@ -298,12 +435,11 @@ fun StatementImportScreen(
                         }
                     } else if (wizardState.importStep == 4) {
                         var showCommitUncatDialog by remember { mutableStateOf(false) }
-                        var showResetDialog by remember { mutableStateOf(false) }
                         val baseScopedSummaries =
                             if (wizardState.dateRangeStartMillis != null || wizardState.dateRangeEndMillis != null) {
                                 previewState.scopedSandboxAccountSummaries
                             } else {
-                                previewState.sandboxAccountSummaries
+                                sandboxAccountSummaries
                             }
                         val scopedSummaries = remember(
                             baseScopedSummaries,
@@ -320,7 +456,7 @@ fun StatementImportScreen(
                         }
 
                         StatementPreviewCommitStep(
-                            accountSummaries = previewState.sandboxAccountSummaries,
+                            accountSummaries = sandboxAccountSummaries,
                             scopedAccountSummaries = baseScopedSummaries,
                             selectedAccountFilterId = previewState.sandboxAccountFilterId,
                             activeTab = previewState.activeSandboxTab,
@@ -331,12 +467,10 @@ fun StatementImportScreen(
                             includeRawInNotesForUncategorized = wizardState.includeRawInNotesForUncategorized,
                             searchQuery = wizardState.searchQuery,
                             activeFilter = wizardState.activeFilter,
-                            isMultiSelectMode = wizardState.isMultiSelectMode,
                             selectedStagedIds = wizardState.selectedStagedIds,
                             statementClosingBalanceInput = wizardState.statementClosingBalanceInput,
                             targetAccountBalance = wizardState.targetAccountBalance,
-                            triagePendingCount = previewState.triageSummary.totalPendingCount,
-                            merchantRulesCount = auxState.merchantRules.size,
+                            triagePendingCount = triageState.triageSummary.totalPendingCount,
                             onSelectAccountFilter = { viewModel.selectSandboxAccountFilter(it) },
                             onSelectTab = { viewModel.selectSandboxTab(it) },
                             onLoadMoreClick = { viewModel.loadMoreSandboxRows() },
@@ -348,42 +482,21 @@ fun StatementImportScreen(
                             },
                             onSearchQueryChange = { viewModel.setSearchQuery(it) },
                             onFilterSelected = { viewModel.setSandboxFilter(it) },
-                            onToggleMultiSelectMode = { viewModel.toggleMultiSelectMode() },
                             onToggleBulkRowSelect = { viewModel.toggleBulkRowSelection(it) },
                             onSelectAllVisible = { viewModel.selectAllVisibleRows(it) },
                             onClearBulkSelection = { viewModel.clearBulkSelection() },
                             onClosingBalanceInputChange = { viewModel.updateClosingBalanceInput(it) },
                             onRerunAutoMatch = { viewModel.rerunAutoMatch() },
-                            onRecheckDuplicates = { viewModel.recheckSandboxDuplicates() },
-                            onOpenRulesScreen = { viewModel.openRulesScreen() },
                             onOpenTriageClick = { viewModel.reopenGuidedTriage() },
                             onDiscardSelectedRows = { viewModel.discardStagedRows(it) },
                             onOpenClassifier = { viewModel.openClassifierScreen(it) },
-                            onToggleRowIncluded = { id, cur ->
-                                viewModel.toggleStagedRowIncluded(
-                                    id,
-                                    cur
-                                )
-                            },
                             onRemoveDuplicates = { viewModel.removeAllDuplicatesFromSandbox() },
-                            onResetSandboxClick = { showResetDialog = true },
-                            onSaveAndExitClick = onNavigateBack,
-                            onBackClick = {
-                                when {
-                                    previewState.triageSummary.availableStages.isNotEmpty() -> viewModel.setImportStep(
-                                        3
-                                    )
-
-                                    wizardState.isAllSandboxMode -> viewModel.setImportStep(1)
-                                    else -> viewModel.setImportStep(2)
-                                }
-                            },
                             onCommitReadyClick = { viewModel.commitCategorizedOnly() },
                             onCommitRemainingUncatClick = { showCommitUncatDialog = true },
-                            readyCategoryBreakdown = previewState.readyCategoryBreakdown,
+                            readyCategoryBreakdown = readyCategoryBreakdown,
                             readyCategoryFilterId = wizardState.readyCategoryFilterId,
                             groupByCleanDescription = wizardState.groupByCleanDescription,
-                            uncategorizedGroups = previewState.uncategorizedGroups,
+                            uncategorizedGroups = uncategorizedGroups,
                             onSelectReadyCategoryFilter = { viewModel.selectReadyCategoryFilter(it) },
                             onToggleGroupByCleanDescription = { viewModel.toggleGroupByCleanDescription() },
                             onUnclassifySelectedRows = { viewModel.unclassifyStagedRows(it) },
@@ -403,10 +516,17 @@ fun StatementImportScreen(
                             modifier = Modifier.weight(1f)
                         )
                         if (showCommitUncatDialog) {
+                            val selectedUncatCount = wizardState.selectedStagedIds.size
+                            val commitLabelCount =
+                                if (selectedUncatCount > 0) selectedUncatCount else scopedUncatCount
                             ConfirmationDialog(
-                                title = "Move Uncategorized to Ledger",
-                                message = "Move $scopedUncatCount uncategorized row(s) directly into the ledger as Uncategorized / Uncategorized Income? Ready categorized rows remain untouched in Sandbox.",
-                                confirmButtonText = "Move Uncategorized ($scopedUncatCount)",
+                                title = "Commit Uncategorized to Ledger",
+                                message = if (selectedUncatCount > 0) {
+                                    "Posts $selectedUncatCount selected row(s) into the Ledger under Uncategorized / Uncategorized Income so you can classify them later."
+                                } else {
+                                    "Posts $scopedUncatCount uncategorized row(s) into the Ledger under Uncategorized / Uncategorized Income so you can classify them later. Ready categorized rows stay untouched in Sandbox."
+                                },
+                                confirmButtonText = "Commit Uncategorized ($commitLabelCount)",
                                 onConfirm = {
                                     showCommitUncatDialog = false
                                     viewModel.commitUncategorizedOnly()
@@ -415,7 +535,7 @@ fun StatementImportScreen(
                             )
                         }
                         if (showResetDialog) {
-                            androidx.compose.material3.AlertDialog(
+                            MoneyManagerAlertDialog(
                                 onDismissRequest = { showResetDialog = false },
                                 title = { Text("Reset Sandbox") },
                                 text = {
@@ -529,8 +649,8 @@ fun StatementImportScreen(
                                         auxState.liabilityAccounts.filter { it.subType == AccountSubType.LOAN }
                                     }
                                     StatementGuidedTriageStep(
-                                        summary = previewState.triageSummary,
-                                        activeStage = previewState.activeTriageStage,
+                                        summary = triageState.triageSummary,
+                                        activeStage = triageState.activeTriageStage,
                                         targetAccountName = targetName,
                                         expenseCategories = auxState.expenseCategories,
                                         incomeCategories = auxState.incomeCategories,
@@ -640,81 +760,38 @@ fun StatementImportScreen(
         )
     }
 
+    if (showHelpSheet) {
+        FeatureInfoBottomSheet(
+            topic = HelpTopic.STATEMENT_IMPORT_GUIDE,
+            onDismissRequest = { showHelpSheet = false }
+        )
+    }
+
     inlineCategoryPrompt?.let { prompt ->
-        var catName by remember { mutableStateOf("") }
         val pool = if (prompt.isExpense) auxState.expenseCategories else auxState.incomeCategories
-        val topParents = remember(pool) { pool.filter { it.parentId == null } }
-        var selectedParentId by remember(prompt.initialParentName, topParents) {
-            mutableStateOf(
-                prompt.initialParentName?.let { hint ->
-                    topParents.firstOrNull { it.name.equals(hint, ignoreCase = true) }?.id
-                }
-            )
-        }
-        MoneyManagerAlertDialog(
-            onDismissRequest = { inlineCategoryPrompt = null },
-            title = { Text(if (prompt.isExpense) "New Expense Category" else "New Income Category") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = catName,
-                        onValueChange = { catName = it },
-                        label = { Text("Category Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+        val initialParentId = remember(prompt.initialParentName, pool) {
+            prompt.initialParentName?.let { hint ->
+                pool.firstOrNull {
+                    it.parentId == null && it.name.equals(
+                        hint,
+                        ignoreCase = true
                     )
-                    if (topParents.isNotEmpty()) {
-                        Text(
-                            text = "Parent Category (Optional)",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedParentId == null,
-                                onClick = { selectedParentId = null },
-                                label = { Text("Top-level", fontSize = 11.sp) }
-                            )
-                            topParents.forEach { parent ->
-                                FilterChip(
-                                    selected = selectedParentId == parent.id,
-                                    onClick = { selectedParentId = parent.id },
-                                    label = { Text(parent.name, fontSize = 11.sp) }
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val trimmed = catName.trim()
-                        if (trimmed.isNotEmpty()) {
-                            inlineCategoryPrompt = null
-                            viewModel.createCategoryInline(
-                                trimmed,
-                                prompt.isExpense,
-                                selectedParentId,
-                                prompt.onCreated
-                            )
-                        }
-                    },
-                    enabled = catName.isNotBlank()
-                ) {
-                    Text("Create")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { inlineCategoryPrompt = null }) {
-                    Text("Cancel")
-                }
+                }?.id
+            }
+        }
+        InlineCategoryCreationSheet(
+            categoryType = if (prompt.isExpense) AccountType.EXPENSE else AccountType.INCOME,
+            availableParentCategories = pool,
+            initialParentId = initialParentId,
+            onDismiss = { inlineCategoryPrompt = null },
+            onCategoryCreated = { name, type, parentId ->
+                inlineCategoryPrompt = null
+                viewModel.createCategoryInline(
+                    name = name,
+                    isExpense = type == AccountType.EXPENSE,
+                    parentId = parentId,
+                    onCreated = prompt.onCreated
+                )
             }
         )
     }

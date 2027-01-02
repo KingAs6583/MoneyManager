@@ -243,4 +243,237 @@ class CalendarDayDeduplicatorTest {
         )
         assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, duplicate.status)
     }
+
+    @Test
+    fun matchRow_sameDaySameAmountLedgerDifferentRef_returnsNone() {
+        val t1 = ts(2026, 4, 2, 10, 0)
+        val t2 = ts(2026, 4, 2, 18, 0)
+        val existingLedger = CalendarCandidate(
+            journalId = 202L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 1000.0,
+            isDebit = true,
+            description = "UPI/MERCHANT/S4466210",
+            fingerprint = "fp-202",
+            referenceNo = "REF-S4466210"
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(existingLedger),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val result = index.matchRow(
+            timestamp = t2,
+            amount = 1000.0,
+            isDebit = true,
+            description = "UPI/MERCHANT/A2C377A659",
+            fingerprint = "fp-550",
+            referenceNo = "REF-A2C377A659"
+        )
+        assertEquals(StagedDuplicateStatus.NONE, result.status)
+    }
+
+    @Test
+    fun matchRow_sameDaySameAmountSandboxDifferentRef_returnsNone() {
+        val t1 = ts(2026, 6, 18, 11, 0)
+        val t2 = ts(2026, 6, 18, 15, 0)
+        val pendingSandbox = CalendarCandidate(
+            journalId = null,
+            stagedId = 551L,
+            timestamp = t1,
+            amount = 1000.0,
+            isDebit = true,
+            description = "UPI/FRIEND PAYMENT",
+            fingerprint = "fp-551",
+            referenceNo = "REF-110042159423"
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = emptyList(),
+            pendingSandboxCandidates = listOf(pendingSandbox),
+            timeZone = timeZone
+        )
+
+        val result = index.matchRow(
+            timestamp = t2,
+            amount = 1000.0,
+            isDebit = true,
+            description = "UPI/FRIEND PAYMENT",
+            fingerprint = "fp-552",
+            referenceNo = "REF-A49096C12C",
+            excludeStagedId = 552L
+        )
+        assertEquals(StagedDuplicateStatus.NONE, result.status)
+    }
+
+    @Test
+    fun matchRow_fuzzyWindowDifferentRef_returnsNone() {
+        val day1 = ts(2026, 5, 10, 12, 0)
+        val day2 = ts(2026, 5, 11, 12, 0)
+        val existingLedger = CalendarCandidate(
+            journalId = 301L,
+            stagedId = null,
+            timestamp = day1,
+            amount = 750.0,
+            isDebit = true,
+            description = "UPI/SWIGGY ORDER BANGALORE",
+            fingerprint = "fp-301",
+            referenceNo = "REF-SWIGGY001"
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(existingLedger),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val result = index.matchRow(
+            timestamp = day2,
+            amount = 750.0,
+            isDebit = true,
+            description = "UPI/SWIGGY ORDER BANGALORE",
+            fingerprint = "fp-302",
+            referenceNo = "REF-SWIGGY002"
+        )
+        assertEquals(StagedDuplicateStatus.NONE, result.status)
+    }
+
+    @Test
+    fun matchRow_oneSideMissingRef_stillMatchesSameDayAndAmount() {
+        val t1 = ts(2026, 7, 15, 9, 0)
+        val t2 = ts(2026, 7, 15, 20, 0)
+        val manualLedgerEntry = CalendarCandidate(
+            journalId = 401L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 450.0,
+            isDebit = true,
+            description = "Lunch",
+            fingerprint = "fp-manual-401",
+            referenceNo = ""
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(manualLedgerEntry),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val result = index.matchRow(
+            timestamp = t2,
+            amount = 450.0,
+            isDebit = true,
+            description = "UPI/HOTEL/887766",
+            fingerprint = "fp-pdf-402",
+            referenceNo = "REF-887766"
+        )
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, result.status)
+        assertEquals(401L, result.matchedJournalId)
+    }
+
+    @Test
+    fun matchRow_caseInsensitiveRefPrefix_conflictsAndMatchesProperly() {
+        val t1 = ts(2026, 8, 1, 10, 0)
+        val ledgerEntry = CalendarCandidate(
+            journalId = 501L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 1200.0,
+            isDebit = true,
+            description = "Rent",
+            fingerprint = "fp-501",
+            referenceNo = "ref-abc123"
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(ledgerEntry),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val conflict = index.matchRow(
+            timestamp = t1,
+            amount = 1200.0,
+            isDebit = true,
+            description = "Rent",
+            fingerprint = "fp-502",
+            referenceNo = "REF-XYZ999"
+        )
+        assertEquals(StagedDuplicateStatus.NONE, conflict.status)
+
+        val match = index.matchRow(
+            timestamp = t1,
+            amount = 1200.0,
+            isDebit = true,
+            description = "Rent Different",
+            fingerprint = "fp-503",
+            referenceNo = "REF-ABC123"
+        )
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, match.status)
+        assertEquals(501L, match.matchedJournalId)
+        assertEquals(true, match.isProvenIdentityMatch)
+    }
+
+    @Test
+    fun matchRow_transferLegWithConflictingRef_preservesPossibleDuplicateForReview() {
+        val t1 = ts(2026, 9, 5, 10, 0)
+        val transferLeg = CalendarCandidate(
+            journalId = 601L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 5000.0,
+            isDebit = false,
+            description = "Transfer: Union to ICICI",
+            fingerprint = "fp-transfer-601",
+            referenceNo = "REF-A123456",
+            isTransferLeg = true
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(transferLeg),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val result = index.matchRow(
+            timestamp = t1,
+            amount = 5000.0,
+            isDebit = false,
+            description = "NEFT CR FROM UNION",
+            fingerprint = "fp-transfer-602",
+            referenceNo = "REF-B654321"
+        )
+        assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, result.status)
+        assertEquals(601L, result.matchedJournalId)
+        assertEquals(false, result.isProvenIdentityMatch)
+    }
+
+    @Test
+    fun matchRow_dayAndAmountOnlyMatch_setsProvenIdentityFalse() {
+        val t1 = ts(2026, 9, 12, 10, 0)
+        val ledgerEntry = CalendarCandidate(
+            journalId = 701L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 900.0,
+            isDebit = true,
+            description = "ATM Withdrawal",
+            fingerprint = "fp-701",
+            referenceNo = ""
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(ledgerEntry),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val result = index.matchRow(
+            timestamp = t1,
+            amount = 900.0,
+            isDebit = true,
+            description = "Pharmacy Purchase",
+            fingerprint = "fp-702",
+            referenceNo = ""
+        )
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, result.status)
+        assertEquals(701L, result.matchedJournalId)
+        assertEquals(false, result.isProvenIdentityMatch)
+    }
 }

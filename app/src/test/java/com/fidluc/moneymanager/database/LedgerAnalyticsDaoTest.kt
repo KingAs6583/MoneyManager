@@ -854,6 +854,168 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
     }
 
     @Test
+    fun observeAccountCategorySlicesInRange_includesTransfersPeopleCardAndEquityWithSubTypes() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Main Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val otherBankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Savings Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val friendId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Rahul",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.RECEIVABLE
+                )
+            )
+            val cardId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "HDFC Card",
+                    type = AccountType.LIABILITY,
+                    subType = AccountSubType.CREDIT_CARD
+                )
+            )
+            val equityId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Opening Balance",
+                    type = AccountType.EQUITY,
+                    subType = AccountSubType.CAPITAL
+                )
+            )
+            val foodId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+
+            val ts = localTime(2026, Calendar.DECEMBER, 5, 12, 0)
+            // Transfer out 5000 to Savings Bank (DEBIT Savings, CREDIT Main)
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = ts, description = "Transfer to Savings"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = otherBankId,
+                        amount = 5000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 5000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Friend pays back 1200 into Main Bank (DEBIT Main, CREDIT Rahul)
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = ts, description = "Rahul Repayment"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 1200.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = friendId,
+                        amount = 1200.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Pay Credit Card bill 3000 (DEBIT Card, CREDIT Main)
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = ts, description = "Card Bill"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = cardId,
+                        amount = 3000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 3000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Opening balance 10000 (DEBIT Main, CREDIT Opening Equity)
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = ts, description = "Opening"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 10000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = equityId,
+                        amount = 10000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Expense 400
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = ts, description = "Lunch"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = foodId,
+                        amount = 400.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 400.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val slices = ledgerAnalyticsDao.observeAccountCategorySlicesInRange(
+                accountId = bankId,
+                startTime = localTime(2026, Calendar.DECEMBER, 1, 0, 0),
+                endTime = localTime(2026, Calendar.DECEMBER, 31, 23, 59)
+            ).first()
+
+            assertEquals(5, slices.size)
+            val byId = slices.associateBy { it.categoryId }
+            assertEquals(5000.0, byId[otherBankId]!!.totalAmount, 0.001)
+            assertEquals("OUT", byId[otherBankId]!!.directionKey)
+            assertEquals(AccountSubType.BANK.name, byId[otherBankId]!!.accountSubType)
+            assertEquals(1200.0, byId[friendId]!!.totalAmount, 0.001)
+            assertEquals("IN", byId[friendId]!!.directionKey)
+            assertEquals(AccountSubType.RECEIVABLE.name, byId[friendId]!!.accountSubType)
+            assertEquals(3000.0, byId[cardId]!!.totalAmount, 0.001)
+            assertEquals("OUT", byId[cardId]!!.directionKey)
+            assertEquals(AccountSubType.CREDIT_CARD.name, byId[cardId]!!.accountSubType)
+            assertEquals(10000.0, byId[equityId]!!.totalAmount, 0.001)
+            assertEquals("IN", byId[equityId]!!.directionKey)
+            assertEquals(AccountSubType.CAPITAL.name, byId[equityId]!!.accountSubType)
+            assertEquals(400.0, byId[foodId]!!.totalAmount, 0.001)
+            assertEquals("NET", byId[foodId]!!.directionKey)
+        }
+
+    @Test
     fun observePrepaidTaxTotalsBetween_advanceTaxAndTdsMutuallyExclusive() = runTest {
         val bankId = accountDao.insertAccount(
             AccountEntity(
@@ -1171,5 +1333,405 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
                 spending[0].categoryName
             )
             assertEquals(300.0, spending[0].totalAmount, 0.001)
+        }
+
+    @Test
+    fun observeAccountCategorySlicesInRange_twoWayTransfer_emitsSeparateInAndOutRows() = runTest {
+        val unionId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Union Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val iciciId = accountDao.insertAccount(
+            AccountEntity(
+                name = "ICICI Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val ts = localTime(2026, Calendar.NOVEMBER, 10, 12, 0)
+
+        // ICICI -> Union 100,000 (DEBIT Union, CREDIT ICICI => counterparty ICICI direction_key = 'IN')
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "ICICI to Union"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = unionId,
+                    amount = 100_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = iciciId,
+                    amount = 100_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        // Union -> ICICI 25,000 (DEBIT ICICI, CREDIT Union => counterparty ICICI direction_key = 'OUT')
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts + 1000, description = "Union to ICICI"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = iciciId,
+                    amount = 25_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = unionId,
+                    amount = 25_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val slices = ledgerAnalyticsDao.observeAccountCategorySlicesInRange(
+            accountId = unionId,
+            startTime = localTime(2026, Calendar.NOVEMBER, 1, 0, 0),
+            endTime = localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+        ).first()
+
+        assertEquals(2, slices.size)
+        val inRow = slices.single { it.directionKey == "IN" }
+        val outRow = slices.single { it.directionKey == "OUT" }
+        assertEquals(iciciId, inRow.categoryId)
+        assertEquals(100_000.0, inRow.totalAmount, 0.001)
+        assertEquals(iciciId, outRow.categoryId)
+        assertEquals(25_000.0, outRow.totalAmount, 0.001)
+    }
+
+    @Test
+    fun observeAccountCategorySlicesInRange_expenseRefund_staysNetted() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Main Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val shoppingId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Shopping",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val ts = localTime(2026, Calendar.NOVEMBER, 5, 10, 0)
+
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Purchase"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = shoppingId,
+                    amount = 1000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 1000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts + 1000, description = "Partial Refund"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 300.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = shoppingId,
+                    amount = 300.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val slices = ledgerAnalyticsDao.observeAccountCategorySlicesInRange(
+            accountId = bankId,
+            startTime = localTime(2026, Calendar.NOVEMBER, 1, 0, 0),
+            endTime = localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+        ).first()
+
+        assertEquals(1, slices.size)
+        assertEquals("NET", slices[0].directionKey)
+        assertEquals(700.0, slices[0].totalAmount, 0.001)
+    }
+
+    @Test
+    fun observeAccountMonthlyFlowInRange_multiLegSplitMatchesAccountLegsExactly() = runTest {
+        val unionId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Union Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val iciciId = accountDao.insertAccount(
+            AccountEntity(
+                name = "ICICI Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val friendId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Friend",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val assetId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Laptop",
+                type = AccountType.ASSET,
+                subType = AccountSubType.PHYSICAL_ASSET
+            )
+        )
+        val ts = localTime(2026, Calendar.OCTOBER, 15, 14, 0)
+
+        // Multi-source split: DEBIT Laptop 10000 = CREDIT Union 4000 + CREDIT ICICI 3500 + CREDIT Friend 2500
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = ts, description = "Split Laptop"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = assetId,
+                    amount = 10_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = unionId,
+                    amount = 4_000.0,
+                    entryType = EntryType.CREDIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = iciciId,
+                    amount = 3_500.0,
+                    entryType = EntryType.CREDIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = friendId,
+                    amount = 2_500.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val rows = ledgerAnalyticsDao.observeAccountMonthlyFlowInRange(
+            accountId = unionId,
+            startTime = localTime(2026, Calendar.OCTOBER, 1, 0, 0),
+            endTime = localTime(2026, Calendar.OCTOBER, 31, 23, 59)
+        ).first()
+
+        assertEquals(1, rows.size)
+        assertEquals("2026-10", rows[0].monthKey)
+        assertEquals(0.0, rows[0].selfDebit, 0.001)
+        assertEquals(4_000.0, rows[0].selfCredit, 0.001)
+    }
+
+    @Test
+    fun observeAccountMonthlyFlowInRange_activeMonthsOnlyAndAscendingOrder() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Main Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val incomeId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+
+        // Insert out of order: Nov 2026 and Sep 2026 (Oct 2026 intentionally empty)
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                timestamp = localTime(2026, Calendar.NOVEMBER, 3, 9, 0),
+                description = "Nov Salary"
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 50_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = incomeId,
+                    amount = 50_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                timestamp = localTime(2026, Calendar.SEPTEMBER, 2, 9, 0),
+                description = "Sep Salary"
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 40_000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = incomeId,
+                    amount = 40_000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val rows = ledgerAnalyticsDao.observeAccountMonthlyFlowInRange(
+            accountId = bankId,
+            startTime = localTime(2026, Calendar.SEPTEMBER, 1, 0, 0),
+            endTime = localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+        ).first()
+
+        assertEquals(listOf("2026-09", "2026-11"), rows.map { it.monthKey })
+        assertEquals(40_000.0, rows[0].selfDebit, 0.001)
+        assertEquals(50_000.0, rows[1].selfDebit, 0.001)
+    }
+
+    @Test
+    fun observeAccountCategorySlicesInRange_twoLegsOnSameAccount_doesNotDoubleCountCounterparty() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Checking Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val feeExpenseId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bank Fees",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val ts = localTime(2026, Calendar.NOVEMBER, 12, 10, 0)
+
+            // Single journal with two legs on bankId (e.g. gross reversal/repost + fee):
+            // DEBIT bank 1000, CREDIT bank 1050, DEBIT Bank Fees 50 -> balanced (1050 == 1050)
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = ts,
+                    description = "Same-account adjustment with fee"
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 1000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = feeExpenseId,
+                        amount = 50.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 1050.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val slices = ledgerAnalyticsDao.observeAccountCategorySlicesInRange(
+                accountId = bankId,
+                startTime = localTime(2026, Calendar.NOVEMBER, 1, 0, 0),
+                endTime = localTime(2026, Calendar.NOVEMBER, 30, 23, 59)
+            ).first()
+
+            assertEquals(1, slices.size)
+            assertEquals(feeExpenseId, slices[0].categoryId)
+            assertEquals("NET", slices[0].directionKey)
+            assertEquals(50.0, slices[0].totalAmount, 0.001)
+        }
+
+    @Test
+    fun observeAccountCategorySlicesInRange_coFundedExpense_excludesSameSidePeerBank() =
+        runTest {
+            val bankA = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bank A",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val bankB = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bank B",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val dinnerExpense = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Dinner",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val txTs = localTime(2026, Calendar.DECEMBER, 10, 19, 0)
+            ledgerDao.insertBalancedTransaction(
+                journal = JournalEntryEntity(timestamp = txTs, description = "Co-funded dinner"),
+                legs = listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = dinnerExpense,
+                        amount = 100.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankA,
+                        amount = 60.0,
+                        entryType = EntryType.CREDIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankB,
+                        amount = 40.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val slices = ledgerAnalyticsDao.observeAccountCategorySlicesInRange(
+                accountId = bankA,
+                startTime = localTime(2026, Calendar.DECEMBER, 1, 0, 0),
+                endTime = localTime(2026, Calendar.DECEMBER, 31, 23, 59)
+            ).first()
+
+            assertEquals(1, slices.size)
+            assertEquals(dinnerExpense, slices[0].categoryId)
+            assertEquals("NET", slices[0].directionKey)
+            assertEquals(100.0, slices[0].totalAmount, 0.001)
         }
 }

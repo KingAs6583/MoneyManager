@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -89,7 +89,11 @@ internal fun AccountDetailHeaderCard(
                         style = MaterialTheme.financialTypography.caption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 8.dp)
                     )
                     Text(
                         text = "Closing: $stealthPrefix${formatter.formatExact(headerState.closingBalance * stealthFactor)}",
@@ -97,7 +101,8 @@ internal fun AccountDetailHeaderCard(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -176,13 +181,20 @@ internal fun AccountDetailHeaderCard(
                                             )
                                         })",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .padding(end = 8.dp)
                                     )
                                     Text(
                                         text = "Available: ${formatter.format(headerState.availableCredit)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -197,7 +209,12 @@ internal fun AccountDetailHeaderCard(
                                         Text(
                                             text = "Cycle Day: ${headerState.billingCycleDay}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f, fill = false)
+                                                .padding(end = 8.dp)
                                         )
                                     }
                                     if (headerState.paymentDueDay > 0) {
@@ -205,7 +222,9 @@ internal fun AccountDetailHeaderCard(
                                             text = "Payment Due: Day ${headerState.paymentDueDay}",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = finColors.expense
+                                            color = finColors.expense,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -318,9 +337,13 @@ private fun CompactHeaderTitleRow(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = amountColor,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            IconButton(onClick = onToggleExpand, modifier = Modifier.size(32.dp)) {
+            IconButton(
+                onClick = onToggleExpand,
+                modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            ) {
                 Icon(
                     imageVector = if (isExpanded) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
                     contentDescription = if (isExpanded) "Collapse Header" else "Expand Header",
@@ -344,7 +367,7 @@ private fun HeaderSingleActionRow(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onClick, modifier = Modifier.height(32.dp)) {
+            TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 40.dp)) {
                 Text(
                     text = actionText,
                     fontSize = 12.sp,

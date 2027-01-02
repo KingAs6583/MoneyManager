@@ -18,6 +18,7 @@ internal class StatementImportSessionDelegate(
     private val scope: CoroutineScope,
     private val parsingDelegate: StatementParserGateway,
     private val wizardState: MutableStateFlow<WizardState>,
+    private val subScreenState: MutableStateFlow<SandboxSubScreenState>,
     private val isLoading: MutableStateFlow<Boolean>,
     private val rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>,
     private val wizardStateProvider: () -> StatementWizardUiState,
@@ -161,10 +162,17 @@ internal class StatementImportSessionDelegate(
                                 sandboxAccountFilterId = wizardStateProvider().selectedTargetAccountId,
                                 preferredSandboxTab = null,
                                 sandboxPageLimit = 60,
-                                activeSubScreen = SandboxSubScreen.WIZARD,
                                 activeTriageStage = TriageStage.CHARGES,
                                 importStep = if (result.hasTriageItems) 3 else 4,
                                 pdfPassword = null
+                            )
+                        }
+                        subScreenState.update {
+                            it.copy(
+                                activeSubScreen = SandboxSubScreen.WIZARD,
+                                classificationTarget = null,
+                                editingRule = null,
+                                ruleEditorSessionId = it.ruleEditorSessionId + 1L
                             )
                         }
                     }

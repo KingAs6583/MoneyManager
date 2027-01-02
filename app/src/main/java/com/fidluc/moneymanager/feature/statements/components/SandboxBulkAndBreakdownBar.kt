@@ -1,15 +1,13 @@
 package com.fidluc.moneymanager.feature.statements.components
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -20,75 +18,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
-import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
-import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
 import com.fidluc.moneymanager.feature.statements.SandboxClassificationTarget
 import kotlinx.collections.immutable.toImmutableList
 
-@Composable
-internal fun ReadyCategoryBreakdownCard(
-    readyCategoryBreakdown: List<SandboxCategoryBreakdownTuple>,
-    readyCategoryFilterId: Long?,
-    scopedReadyCount: Int,
-    onSelectReadyCategoryFilter: (Long?) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val privacyFormatter = LocalFinancialPrivacyFormatter.current
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Text(
-            text = "AUTO-CLASSIFIED BREAKDOWN (TAP TO FILTER)",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilterChip(
-                selected = readyCategoryFilterId == null,
-                onClick = { onSelectReadyCategoryFilter(null) },
-                label = {
-                    Text(
-                        "All ($scopedReadyCount)",
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            )
-            readyCategoryBreakdown.forEach { cat ->
-                val totalAmt = cat.totalDebit + cat.totalCredit
-                FilterChip(
-                    selected = readyCategoryFilterId == cat.categoryId,
-                    onClick = { onSelectReadyCategoryFilter(cat.categoryId) },
-                    label = {
-                        Text(
-                            text = "${cat.categoryName} (${cat.rowCount}) · ${
-                                privacyFormatter.formatOverview(
-                                    totalAmt
-                                )
-                            }",
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                )
-            }
-        }
-    }
-}
-
+/**
+ * Slim contextual bar shown automatically whenever 1+ row checkboxes are checked.
+ * Replaces the separate "Select" toggle chip.
+ */
 @Composable
 internal fun SandboxMultiSelectActionCard(
     pagedRows: List<StagedSandboxRowTuple>,
@@ -101,13 +42,30 @@ internal fun SandboxMultiSelectActionCard(
     onSecondaryAction: (List<Long>) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (selectedStagedIds.isEmpty()) return
+
+    val (majorityExpense, suggestedKw) = remember(pagedRows, selectedStagedIds) {
+        var debitCount = 0
+        var selectedCount = 0
+        var firstDesc = ""
+        for (row in pagedRows) {
+            if (row.id in selectedStagedIds) {
+                if (selectedCount == 0) firstDesc = row.description
+                selectedCount++
+                if (row.debitAmount > 0.0 || row.creditAmount == 0.0) debitCount++
+            }
+        }
+        val isMajExp = debitCount >= selectedCount / 2.0
+        isMajExp to StatementCategoryMatcher.extractMerchantPattern(firstDesc)
+    }
+
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -121,59 +79,72 @@ internal fun SandboxMultiSelectActionCard(
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { onSelectAllVisible(visibleStagedIds) }) {
+                    TextButton(
+                        onClick = { onSelectAllVisible(visibleStagedIds) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
                         Text("Select Visible (${visibleStagedIds.size})", fontSize = 11.sp)
                     }
-                    TextButton(onClick = onClearBulkSelection) {
-                        Text("Cancel", fontSize = 11.sp)
+                    TextButton(
+                        onClick = onClearBulkSelection,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Clear", fontSize = 11.sp)
                     }
                 }
             }
-            if (selectedStagedIds.isNotEmpty()) {
-                val (majorityExpense, suggestedKw) = remember(pagedRows, selectedStagedIds) {
-                    val selectedRows = pagedRows.filter { it.id in selectedStagedIds }
-                    val isMajExp = selectedRows.count {
-                        it.debitAmount > 0.0 || it.creditAmount == 0.0
-                    } >= selectedRows.size / 2.0
-                    val firstDesc = selectedRows.firstOrNull()?.description.orEmpty()
-                    isMajExp to StatementCategoryMatcher.extractMerchantPattern(firstDesc)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            onOpenClassifier(
-                                SandboxClassificationTarget(
-                                    title = "${selectedStagedIds.size} Selected Rows",
-                                    subtitle = if (isReadyMode) {
-                                        "Change category or transfer for selected rows"
-                                    } else {
-                                        "Batch classify all selected transactions"
-                                    },
-                                    stagedIds = selectedStagedIds.toImmutableList(),
-                                    isExpense = majorityExpense,
-                                    suggestedKeyword = suggestedKw
-                                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        onOpenClassifier(
+                            SandboxClassificationTarget(
+                                title = "${selectedStagedIds.size} Selected Rows",
+                                subtitle = if (isReadyMode) {
+                                    "Change category or transfer for selected rows"
+                                } else {
+                                    "Batch classify all selected transactions"
+                                },
+                                stagedIds = selectedStagedIds.toImmutableList(),
+                                isExpense = majorityExpense,
+                                suggestedKeyword = suggestedKw,
+                                initialRememberRule = !isReadyMode
                             )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (isReadyMode) "Re-classify (${selectedStagedIds.size})" else "Classify (${selectedStagedIds.size})",
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false
+                    )
+                }
+                OutlinedButton(
+                    onClick = { onSecondaryAction(selectedStagedIds.toList()) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    if (isReadyMode) {
                         Text(
-                            text = if (isReadyMode) "Re-classify (${selectedStagedIds.size})" else "Classify (${selectedStagedIds.size})",
+                            "Uncategorize",
+                            fontSize = 12.sp,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             softWrap = false
                         )
-                    }
-                    OutlinedButton(
-                        onClick = { onSecondaryAction(selectedStagedIds.toList()) }
-                    ) {
-                        if (isReadyMode) {
-                            Text("Uncategorize", maxLines = 1, softWrap = false)
-                        } else {
-                            Text("Ignore", color = MaterialTheme.colorScheme.error, maxLines = 1)
-                        }
+                    } else {
+                        Text(
+                            "Ignore",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

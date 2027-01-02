@@ -40,12 +40,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.CurrencyAmountField
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -82,6 +84,8 @@ fun AddCapitalizedAssetScreen(
     assetId: Long? = null,
     existingAsset: AssetHoldingEntity? = null,
     canEditCost: Boolean = false,
+    canEditFrictionalCost: Boolean = canEditCost,
+    hasCapitalizationJournal: Boolean = true,
     canEditPurchaseDate: Boolean = false,
     linkedLoanId: Long? = null,
     isSubmitting: Boolean = false,
@@ -102,7 +106,8 @@ fun AddCapitalizedAssetScreen(
         notes: String,
         purchaseDate: Long?,
         expectedReturnRate: Double?,
-        opportunityCostRate: Double?
+        opportunityCostRate: Double?,
+        frictionalCost: Double?
     ) -> Unit)? = null,
     onConfirm: (
         name: String,
@@ -717,6 +722,87 @@ fun AddCapitalizedAssetScreen(
                         onLoanEmiAmountChange = { loanEmiAmountText = it }
                     )
                 }
+            } else {
+                val formatter = LocalFinancialPrivacyFormatter.current
+                val baseCostValue = remember(costText, existingAsset) {
+                    FinancialMathUtils.parseDecimalInput(costText)
+                        ?: existingAsset?.purchaseCost
+                        ?: 0.0
+                }
+                val sunkCostValue = remember(frictionalText, existingAsset, canEditFrictionalCost) {
+                    if (canEditFrictionalCost) {
+                        FinancialMathUtils.parseDecimalInput(frictionalText) ?: 0.0
+                    } else {
+                        existingAsset?.frictionalCost ?: 0.0
+                    }
+                }
+                val totalOutlay = baseCostValue + sunkCostValue
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Acquisition & Sunk Cost",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        CurrencyAmountField(
+                            value = frictionalText,
+                            onValueChange = { if (canEditFrictionalCost) frictionalText = it },
+                            readOnly = !canEditFrictionalCost,
+                            showCalculator = canEditFrictionalCost,
+                            label = "Sunk / Frictional Cost (${formatter.currencySymbol})",
+                            currencySymbol = formatter.currencySymbol,
+                            supportingText = {
+                                Text(
+                                    text = when {
+                                        !hasCapitalizationJournal ->
+                                            "Opening balance asset — no cash/expense journal posted."
+
+                                        !canEditFrictionalCost ->
+                                            "Sunk cost is locked because depreciation, disposal, split financing, or loan repayments exist."
+
+                                        else ->
+                                            "Taxes, registration, delivery, or installation expensed at acquisition."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Base ${formatter.formatExact(baseCostValue)} + Sunk ${
+                                    formatter.formatExact(sunkCostValue)
+                                }",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Total ${formatter.formatExact(totalOutlay)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
 
             Surface(
@@ -862,7 +948,14 @@ fun AddCapitalizedAssetScreen(
                         val parsedEditedCost = if (canEditCost) {
                             FinancialMathUtils.parseDecimalInput(costText)
                         } else null
-                        if (name.isNotBlank() && (!canEditCost || (parsedEditedCost != null && parsedEditedCost > 0.0))) {
+                        val parsedEditedFrictional = if (canEditFrictionalCost) {
+                            if (frictionalText.isBlank()) 0.0
+                            else FinancialMathUtils.parseDecimalInput(frictionalText)
+                        } else null
+                        if (name.isNotBlank() &&
+                            (!canEditCost || (parsedEditedCost != null && parsedEditedCost > 0.0)) &&
+                            (!canEditFrictionalCost || (parsedEditedFrictional != null && parsedEditedFrictional >= 0.0))
+                        ) {
                             val isMarketValued =
                                 category == AssetCategory.GOLD || category == AssetCategory.REAL_ESTATE
                             onUpdate?.invoke(
@@ -880,7 +973,8 @@ fun AddCapitalizedAssetScreen(
                                 notes,
                                 if (canEditPurchaseDate) purchaseTimestamp else null,
                                 if (isMarketValued) null else expectedRate,
-                                if (isMarketValued) null else opportunityRate
+                                if (isMarketValued) null else opportunityRate,
+                                parsedEditedFrictional
                             )
                         }
                         return@LoadingActionButton

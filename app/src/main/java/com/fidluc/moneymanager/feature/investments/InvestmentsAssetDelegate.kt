@@ -151,6 +151,12 @@ internal class InvestmentsAssetDelegate(
     suspend fun canEditPurchaseCost(assetId: Long): Boolean =
         assetRepository.canEditPurchaseCost(assetId)
 
+    suspend fun canEditFrictionalCost(assetId: Long): Boolean =
+        assetRepository.canEditFrictionalCost(assetId)
+
+    suspend fun hasCapitalizationJournal(assetId: Long): Boolean =
+        assetRepository.hasCapitalizationJournal(assetId)
+
     suspend fun canEditPurchaseDate(assetId: Long): Boolean =
         assetRepository.canEditPurchaseDate(assetId)
 
@@ -174,6 +180,7 @@ internal class InvestmentsAssetDelegate(
         purchaseDate: Long? = null,
         expectedReturnRate: Double? = null,
         opportunityCostRate: Double? = null,
+        frictionalCost: Double? = null,
         onSuccess: (() -> Unit)? = null
     ) {
         if (!updateAssetGuard.tryAcquire()) return
@@ -182,6 +189,10 @@ internal class InvestmentsAssetDelegate(
             try {
                 if (purchaseCost != null && (!purchaseCost.isFinite() || purchaseCost <= 0.0)) {
                     onMessage("Purchase cost must be a finite positive number.")
+                    return@launch
+                }
+                if (frictionalCost != null && (!frictionalCost.isFinite() || frictionalCost < 0.0)) {
+                    onMessage("Sunk / frictional cost must be a finite non-negative number.")
                     return@launch
                 }
                 if (!salvageValue.isFinite() || salvageValue < 0.0) {
@@ -206,6 +217,7 @@ internal class InvestmentsAssetDelegate(
                 }
                 val existing = assetRepository.getAssetById(assetId) ?: return@launch
                 val resolvedCost = purchaseCost ?: existing.purchaseCost
+                val resolvedFrictional = frictionalCost ?: existing.frictionalCost
                 if (salvageValue > resolvedCost) {
                     onMessage("Salvage value cannot exceed purchase cost.")
                     return@launch
@@ -214,6 +226,7 @@ internal class InvestmentsAssetDelegate(
                     assetName = name.trim(),
                     category = category,
                     purchaseCost = resolvedCost,
+                    frictionalCost = resolvedFrictional,
                     salvageValue = salvageValue,
                     usefulLifeMonths = usefulLifeMonths,
                     depreciationMethod = depreciationMethod,

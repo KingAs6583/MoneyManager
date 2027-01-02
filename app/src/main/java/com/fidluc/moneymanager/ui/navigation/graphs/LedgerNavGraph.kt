@@ -36,6 +36,8 @@ import com.fidluc.moneymanager.feature.ledger.ScheduledRulesScreen
 import com.fidluc.moneymanager.feature.ledger.ScheduledRulesViewModel
 import com.fidluc.moneymanager.feature.ledger.TransactionDetailScreen
 import com.fidluc.moneymanager.feature.ledger.TransactionDetailViewModel
+import com.fidluc.moneymanager.feature.ledger.UncategorizedClearingScreen
+import com.fidluc.moneymanager.feature.ledger.UncategorizedClearingViewModel
 import com.fidluc.moneymanager.feature.ledger.isLoanOriginationDescription
 import com.fidluc.moneymanager.feature.templates.CreateTemplateScreen
 import com.fidluc.moneymanager.feature.templates.CreateTemplateViewModel
@@ -70,6 +72,8 @@ fun NavGraphBuilder.ledgerNavGraph(
             .collectAsStateWithLifecycle(initialValue = false)
         val pendingSandboxCount by app.statementSandboxRepository.observePendingSandboxCount()
             .collectAsStateWithLifecycle(initialValue = 0)
+        val uncategorizedBankCount by app.transactionRepository.observeBankUncategorizedCount()
+            .collectAsStateWithLifecycle(initialValue = 0)
         val lifecycleOwner = LocalLifecycleOwner.current
         var remindersAnchorMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
         DisposableEffect(lifecycleOwner) {
@@ -96,8 +100,14 @@ fun NavGraphBuilder.ledgerNavGraph(
             isTodayLogged = isTodayLogged,
             pendingSandboxCount = pendingSandboxCount,
             dueRemindersCount = dueRemindersCount,
+            uncategorizedBankCount = uncategorizedBankCount,
             onOpenSandbox = {
                 navController.navigate(AppRoutes.StatementImportRoute(openSandbox = true))
+            },
+            onOpenUncategorizedQueue = {
+                navController.navigate(AppRoutes.UncategorizedClearingRoute) {
+                    launchSingleTop = true
+                }
             },
             onNavigateToAchievements = {
                 navController.navigate(AppRoutes.AchievementsRoute)
@@ -183,12 +193,36 @@ fun NavGraphBuilder.ledgerNavGraph(
             factory = MultiLegJournalEntryViewModel.Factory(
                 transactionRepository = app.transactionRepository,
                 accountRepository = app.accountRepository,
-                editJournalId = route.editJournalId
+                editJournalId = route.editJournalId,
+                lockedBankAccountId = route.lockedBankAccountId,
+                appSettingsDataStore = app.appSettingsDataStore
             )
         )
         MultiLegJournalEntryScreen(
             viewModel = multiLegViewModel,
             onNavigateBack = { navController.popBackStack() }
+        )
+    }
+
+    // 2c. Bank-only Uncategorized Clearing Queue
+    composable<AppRoutes.UncategorizedClearingRoute> {
+        val clearingViewModel: UncategorizedClearingViewModel = viewModel(
+            factory = UncategorizedClearingViewModel.ViewModelFactory(
+                transactionRepository = app.transactionRepository,
+                accountRepository = app.accountRepository
+            )
+        )
+        UncategorizedClearingScreen(
+            viewModel = clearingViewModel,
+            onNavigateBack = { navController.popBackStack() },
+            onOpenInJournal = { journalId, lockedBankAccountId ->
+                navController.navigate(
+                    AppRoutes.MultiLegJournalEntryRoute(
+                        editJournalId = journalId,
+                        lockedBankAccountId = lockedBankAccountId
+                    )
+                )
+            }
         )
     }
 

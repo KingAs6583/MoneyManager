@@ -372,19 +372,21 @@ class Section09PortabilityAndBackupUiTest {
         composeRule.waitForText("Ready Preview", substring = true)
         composeRule.waitForText("Uncategorized", substring = true)
 
-        // Check Ready Preview has Import Ready (1) button & collapsed Import options toggle
-        scrollToTextInMainList("Import Ready (1)")
+        // Check Ready Preview has Import All Ready (1) CTA & Config sheet entry point
+        composeRule.waitForText("Import All Ready (1)")
         assertTrue(
-            "LEDGER TITLE STYLE should be collapsed by default",
+            "LEDGER TITLE STYLE should be hidden until Config sheet opens",
             composeRule.onAllNodesWithText("LEDGER TITLE STYLE").fetchSemanticsNodes().isEmpty()
         )
-        composeRule.onNodeWithText("Import options").performScrollTo().performClick()
+        composeRule.onNodeWithText("Config").performClick()
+        composeRule.waitForText("Import Config")
         composeRule.waitForText("LEDGER TITLE STYLE")
-        composeRule.onNodeWithText("Save raw bank narration", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Import options").performClick()
+        composeRule.onNodeWithText("Save raw bank narration (Ready)").assertIsDisplayed()
+        composeRule.onNodeWithText("Save raw bank narration (Uncategorized)").assertIsDisplayed()
+        androidx.test.espresso.Espresso.pressBack()
         composeRule.waitForIdle()
         assertTrue(
-            "LEDGER TITLE STYLE should collapse again",
+            "LEDGER TITLE STYLE should dismiss with Config sheet",
             composeRule.onAllNodesWithText("LEDGER TITLE STYLE").fetchSemanticsNodes().isEmpty()
         )
 
@@ -409,8 +411,8 @@ class Section09PortabilityAndBackupUiTest {
 
         // Switch back to Ready Preview and commit ready row
         composeRule.onAllNodesWithText("Ready Preview", substring = true).onFirst().performClick()
-        scrollToTextInMainList("Import Ready (1)")
-        composeRule.onNodeWithText("Import Ready (1)").performClick()
+        composeRule.waitForText("Import All Ready (1)")
+        composeRule.onNodeWithText("Import All Ready (1)").performClick()
         composeRule.waitForIdle()
 
         // Handle confirmation dialog if shown

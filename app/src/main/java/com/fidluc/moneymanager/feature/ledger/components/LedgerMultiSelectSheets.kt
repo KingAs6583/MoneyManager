@@ -34,6 +34,7 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.data.database.model.isSuspenseUncategorizedAccount
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -203,7 +204,11 @@ fun LedgerBulkCategorySheet(
 ) {
     val categoryOptions = remember(accountMap, uniformSelectionType) {
         accountMap.values
-            .filter { it.type == uniformSelectionType && it.isActive }
+            .filter {
+                it.type == uniformSelectionType &&
+                        it.isActive &&
+                        !it.isSuspenseUncategorizedAccount()
+            }
             .sortedBy { it.name }
             .map { cat ->
                 SelectionOption<Long?>(

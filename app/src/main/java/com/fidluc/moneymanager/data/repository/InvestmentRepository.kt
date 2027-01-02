@@ -123,8 +123,39 @@ class InvestmentRepository(
         (investmentTradeDao?.observeTradesBySymbol(symbol) ?: flowOf(emptyList()))
             .distinctUntilChanged()
 
-    fun observeTradesBetween(startTime: Long, endTime: Long): Flow<List<InvestmentTradeEntity>> =
-        (investmentTradeDao?.observeTradesBetween(startTime, endTime) ?: flowOf(emptyList()))
+    fun observeTradesBetween(
+        startTime: Long,
+        endTime: Long,
+        accountId: Long? = null
+    ): Flow<List<InvestmentTradeEntity>> =
+        (if (accountId == null) {
+            investmentTradeDao?.observeTradesBetween(startTime, endTime) ?: flowOf(emptyList())
+        } else {
+            investmentTradeDao?.observeTradesByAccountBetween(accountId, startTime, endTime)
+                ?: flowOf(emptyList())
+        }).distinctUntilChanged()
+
+    fun observeHoldingCount(
+        brokerAccountId: Long,
+        assetTypes: List<String> = listOf("EQUITY", "FIXED_DEPOSIT", "BOND", "ETF")
+    ): Flow<Int> =
+        investmentDao.observeAggregatedHoldingCountByAccount(
+            accountId = brokerAccountId,
+            assetTypes = assetTypes,
+            intentTag = IntentTag.LONG_TERM
+        ).distinctUntilChanged()
+
+    fun observeTradeCount(accountId: Long): Flow<Int> =
+        (investmentTradeDao?.observeTradeCountByAccount(accountId) ?: flowOf(0))
+            .distinctUntilChanged()
+
+    fun observeTradeCountBetween(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<Int> =
+        (investmentTradeDao?.observeTradeCountByAccountBetween(accountId, startTime, endTime)
+            ?: flowOf(0))
             .distinctUntilChanged()
 
     fun observeSwingTrades(

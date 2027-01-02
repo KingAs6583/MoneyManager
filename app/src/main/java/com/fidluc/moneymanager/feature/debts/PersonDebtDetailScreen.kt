@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.debts
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -229,128 +230,134 @@ fun PersonDebtDetailScreen(
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
-            LazyColumn(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = screenListContentPadding(hasFab = false),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(innerPadding)
             ) {
-                item(key = "debt_hero_card", contentType = "hero") {
-                    PersonDebtHeroCard(
-                        summary = summary,
-                        fallbackPrincipal = account?.creditLimit ?: 0.0,
-                        currentBalance = currentBalance,
-                        repaidAmount = uiState.repaidAmount,
-                        settlementProgress = uiState.settlementProgress,
-                        isLent = isLent,
-                        isSettled = isSettled,
-                        nowMillis = nowMillis,
-                        onPrimaryAction = { showRepaymentSheet = true },
-                        onAdditionalPrincipal = { showAdditionalPrincipalSheet = true },
-                        onExtendDueDate = { showExtendDueDateSheet = true },
-                        onWriteOff = { showWriteOffSheet = true }
-                    )
-                }
-
-                item(key = "debt_period_header", contentType = "period_header") {
-                    PeriodSummaryHeader(
-                        dateLabel = uiState.selectedDateLabel,
-                        showSteppers = uiState.viewMode != AccountDetailViewMode.ALL_TIME,
-                        onPreviousClick = { viewModel.onPreviousPeriod() },
-                        onNextClick = { viewModel.onNextPeriod() },
-                        onDateClick = {
-                            if (uiState.viewMode != AccountDetailViewMode.ALL_TIME) {
-                                showDatePickerDialog = true
-                            }
-                        },
-                        actionsSlot = {
-                            FilterChip(
-                                selected = uiState.viewMode == AccountDetailViewMode.MONTH,
-                                onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
-                                label = {
-                                    Text(
-                                        text = "Month",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 32.dp)
-                            )
-                            FilterChip(
-                                selected = uiState.viewMode == AccountDetailViewMode.ALL_TIME,
-                                onClick = { viewModel.setViewMode(AccountDetailViewMode.ALL_TIME) },
-                                label = {
-                                    Text(
-                                        text = "All Time",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 32.dp)
-                            )
-                        },
-                        summarySlot = {
-                            CashFlowSummaryStrip(
-                                inflow = uiState.periodInflow,
-                                outflow = uiState.periodOutflow,
-                                showNet = false,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                            )
+                PeriodSummaryHeader(
+                    dateLabel = uiState.selectedDateLabel,
+                    showSteppers = uiState.viewMode != AccountDetailViewMode.ALL_TIME,
+                    onPreviousClick = { viewModel.onPreviousPeriod() },
+                    onNextClick = { viewModel.onNextPeriod() },
+                    onDateClick = {
+                        if (uiState.viewMode != AccountDetailViewMode.ALL_TIME) {
+                            showDatePickerDialog = true
                         }
-                    )
-                }
-
-                if (uiState.transactions.isEmpty()) {
-                    item(key = "debt_empty_state", contentType = "empty") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No recorded transactions with $displayName for this period.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    items(
-                        items = uiState.transactions,
-                        key = { "debt_tx_${it.journal.id}" },
-                        contentType = { "transaction" }
-                    ) { item ->
-                        StandardTransactionCard(
-                            transaction = item,
-                            accountMap = accountLookupState.accountMap,
-                            viewingAccountId = summary?.accountId ?: account?.id ?: 0L,
-                            allowExpand = true,
-                            onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
-                            onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
+                    },
+                    actionsSlot = {
+                        FilterChip(
+                            selected = uiState.viewMode == AccountDetailViewMode.MONTH,
+                            onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
+                            label = {
+                                Text(
+                                    text = "Month",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 32.dp)
+                        )
+                        FilterChip(
+                            selected = uiState.viewMode == AccountDetailViewMode.ALL_TIME,
+                            onClick = { viewModel.setViewMode(AccountDetailViewMode.ALL_TIME) },
+                            label = {
+                                Text(
+                                    text = "All Time",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 32.dp)
+                        )
+                    },
+                    summarySlot = {
+                        CashFlowSummaryStrip(
+                            inflow = uiState.periodInflow,
+                            outflow = uiState.periodOutflow,
+                            showNet = false,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                         )
                     }
-                    if (uiState.hasMore) {
-                        item(key = "load_more_debt_tx", contentType = "action") {
-                            OutlinedButton(
-                                onClick = { viewModel.loadMoreTransactions() },
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = screenListContentPadding(hasFab = false),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item(key = "debt_hero_card", contentType = "hero") {
+                        PersonDebtHeroCard(
+                            summary = summary,
+                            fallbackPrincipal = account?.creditLimit ?: 0.0,
+                            currentBalance = currentBalance,
+                            repaidAmount = uiState.repaidAmount,
+                            settlementProgress = uiState.settlementProgress,
+                            isLent = isLent,
+                            isSettled = isSettled,
+                            nowMillis = nowMillis,
+                            onPrimaryAction = { showRepaymentSheet = true },
+                            onAdditionalPrincipal = { showAdditionalPrincipalSheet = true },
+                            onExtendDueDate = { showExtendDueDateSheet = true },
+                            onWriteOff = { showWriteOffSheet = true },
+                            horizontalPadding = 0.dp
+                        )
+                    }
+                    if (uiState.transactions.isEmpty()) {
+                        item(key = "debt_empty_state", contentType = "empty") {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Load More Transactions")
+                                Text(
+                                    text = "No recorded transactions with $displayName for this period.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        items(
+                            items = uiState.transactions,
+                            key = { "debt_tx_${it.journal.id}" },
+                            contentType = { "transaction" }
+                        ) { item ->
+                            StandardTransactionCard(
+                                transaction = item,
+                                accountMap = accountLookupState.accountMap,
+                                viewingAccountId = summary?.accountId ?: account?.id ?: 0L,
+                                allowExpand = true,
+                                onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
+                                onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
+                            )
+                        }
+                        if (uiState.hasMore) {
+                            item(key = "load_more_debt_tx", contentType = "action") {
+                                OutlinedButton(
+                                    onClick = { viewModel.loadMoreTransactions() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Text("Load More Transactions")
+                                }
                             }
                         }
                     }
-                }
 
-                item(key = "debt_bottom_spacer") {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    item(key = "debt_bottom_spacer") {
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
             }
         }

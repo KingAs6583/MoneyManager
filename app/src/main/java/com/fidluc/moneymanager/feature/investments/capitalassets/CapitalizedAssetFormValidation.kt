@@ -100,11 +100,6 @@ internal object CapitalizedAssetFormValidation {
             return "Please select a target replacement envelope."
         }
 
-        if (input.isEditMode || input.isOpeningBalance) {
-            return null
-        }
-
-        val cost = effectiveCost ?: return "Please enter a valid purchase cost greater than 0."
         val frictionalTrimmed = input.frictionalText.trim()
         val frictionalAmt = if (frictionalTrimmed.isEmpty()) {
             0.0
@@ -116,6 +111,12 @@ internal object CapitalizedAssetFormValidation {
             }
             parsed
         }
+
+        if (input.isEditMode || input.isOpeningBalance) {
+            return null
+        }
+
+        val cost = effectiveCost ?: return "Please enter a valid purchase cost greater than 0."
 
         if (input.paymentOption == "CASH") {
             return if (input.selectedBankAccountId == null) {

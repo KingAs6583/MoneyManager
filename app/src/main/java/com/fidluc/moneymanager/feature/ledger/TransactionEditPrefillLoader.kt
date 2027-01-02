@@ -11,6 +11,7 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import com.fidluc.moneymanager.feature.ledger.components.SplitMode
 import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -241,7 +242,7 @@ internal class TransactionEditPrefillLoader(
                         timestamp = journal.timestamp,
                         isSplitEnabled = hasSplitLegs,
                         splitMode = SplitMode.EXACT,
-                        splitParticipants = splitParticipants
+                        splitParticipants = splitParticipants.toImmutableList()
                     )
                 }
 

@@ -585,4 +585,44 @@ class AddTransactionViewModelTest : BaseDatabaseTest() {
             assertTrue(!prefill!!.isSplitEnabled)
             assertTrue(prefill.splitParticipants.isEmpty())
         }
+
+    @Test
+    fun addTransactionViewModel_hidesSuspenseUncategorizedCategories() = runTest {
+        accountDao.insertAccount(
+            AccountEntity(
+                name = "Uncategorized",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        accountDao.insertAccount(
+            AccountEntity(
+                name = "Food",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        accountDao.insertAccount(
+            AccountEntity(
+                name = "Uncategorized Income",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+
+        val expenses = viewModel.expenseCategoriesState.first { it.isNotEmpty() }
+        val incomes = viewModel.incomeCategoriesState.first { it.isNotEmpty() }
+
+        assertTrue(expenses.any { it.name == "Food" })
+        assertTrue(expenses.none { it.name.equals("Uncategorized", ignoreCase = true) })
+        assertTrue(incomes.any { it.name == "Salary" })
+        assertTrue(incomes.none { it.name.equals("Uncategorized Income", ignoreCase = true) })
+    }
 }

@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,8 +31,6 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -287,55 +288,22 @@ fun TrendsTabContent(
                         itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
+                            TrendsCompactPill(
+                                label = "Bar",
                                 selected = chartMode == TrendsChartMode.BAR,
-                                onClick = { chartMode = TrendsChartMode.BAR },
-                                label = {
-                                    Text(
-                                        "Bar",
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.heightIn(min = 36.dp)
+                                onClick = { chartMode = TrendsChartMode.BAR }
                             )
-                            FilterChip(
+                            TrendsCompactPill(
+                                label = "Line",
                                 selected = chartMode == TrendsChartMode.LINE,
-                                onClick = { chartMode = TrendsChartMode.LINE },
                                 enabled = canShowLineChart,
-                                label = {
-                                    Text(
-                                        "Line",
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.heightIn(min = 36.dp)
+                                onClick = { chartMode = TrendsChartMode.LINE }
                             )
-                            FilterChip(
+                            TrendsCompactPill(
+                                label = "Combo",
                                 selected = chartMode == TrendsChartMode.COMBO,
-                                onClick = { chartMode = TrendsChartMode.COMBO },
                                 enabled = canShowLineChart,
-                                label = {
-                                    Text(
-                                        "Combo",
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.heightIn(min = 36.dp)
+                                onClick = { chartMode = TrendsChartMode.COMBO }
                             )
                         }
 
@@ -374,7 +342,7 @@ fun TrendsTabContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(180.dp),
+                                .height(235.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -393,7 +361,7 @@ fun TrendsTabContent(
                             bottomAxisItemPlacer = bottomItemPlacer,
                             decorations = chartDecorations,
                             containerColor = Color.Transparent,
-                            chartHeight = 195.dp,
+                            chartHeight = 235.dp,
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else if (chartMode == TrendsChartMode.LINE && canShowLineChart) {
@@ -404,7 +372,7 @@ fun TrendsTabContent(
                             verticalAxisValueFormatter = verticalAxisFormatter,
                             bottomAxisItemPlacer = bottomItemPlacer,
                             decorations = chartDecorations,
-                            chartHeight = 195.dp,
+                            chartHeight = 235.dp,
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
@@ -416,7 +384,7 @@ fun TrendsTabContent(
                             verticalAxisValueFormatter = verticalAxisFormatter,
                             bottomAxisItemPlacer = bottomItemPlacer,
                             decorations = chartDecorations,
-                            chartHeight = 195.dp,
+                            chartHeight = 235.dp,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -661,14 +629,9 @@ private fun TrendsTimeframeRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         TRENDS_TIMEFRAME_OPTIONS.forEach { (tf, label) ->
-            FilterChip(
+            TrendsCompactPill(
+                label = label,
                 selected = selected == tf,
-                onClick = {
-                    if (tf == TrendsTimeframe.CUSTOM) onRequestCustomRange() else onSelectTimeframe(
-                        tf
-                    )
-                },
-                label = { Text(label, fontSize = 11.sp) },
                 trailingIcon = if (tf == TrendsTimeframe.CUSTOM) {
                     {
                         Icon(
@@ -678,11 +641,75 @@ private fun TrendsTimeframeRow(
                         )
                     }
                 } else null,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                modifier = Modifier.heightIn(min = 36.dp)
+                onClick = {
+                    if (tf == TrendsTimeframe.CUSTOM) onRequestCustomRange() else onSelectTimeframe(
+                        tf
+                    )
+                }
             )
+        }
+    }
+}
+
+@Composable
+private fun TrendsCompactPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    trailingIcon: (@Composable () -> Unit)? = null
+) {
+    val containerColor = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.25f)
+        selected -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
+    }
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    // 30dp visual pill centered inside a >=44dp touch target for budget/720p screens.
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = containerColor,
+            contentColor = contentColor,
+            border = if (selected) {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            } else {
+                null
+            },
+            modifier = Modifier.height(30.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (trailingIcon != null) {
+                    trailingIcon()
+                }
+            }
         }
     }
 }

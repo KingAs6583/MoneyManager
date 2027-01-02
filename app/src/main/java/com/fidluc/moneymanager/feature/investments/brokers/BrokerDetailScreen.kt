@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.brokers
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -39,17 +38,27 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
+import com.fidluc.moneymanager.core.ui.components.PeriodSummaryHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
@@ -67,17 +78,12 @@ import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
+import com.fidluc.moneymanager.feature.accounts.AccountDetailViewMode
 import com.fidluc.moneymanager.feature.investments.portfolio.AggregatedHoldingCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 import java.util.Locale
-
-private enum class BrokerTradeWindow(val label: String) {
-    TODAY("Today"),
-    DAYS_7("7D"),
-    DAYS_30("30D"),
-    ALL("All")
-}
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,25 +99,31 @@ fun BrokerDetailScreen(
     onNavigateToExitSimulator: (brokerId: Long) -> Unit = {}
 ) {
     val summaryState by viewModel.summaryUiState.collectAsStateWithLifecycle()
-    val holdings by viewModel.holdingsUiState.collectAsStateWithLifecycle()
-    val trades by viewModel.tradesUiState.collectAsStateWithLifecycle()
-    val ledger by viewModel.ledgerUiState.collectAsStateWithLifecycle()
-    val hasMoreLedger by viewModel.hasMoreLedger.collectAsStateWithLifecycle()
+    val periodState by viewModel.periodUiState.collectAsStateWithLifecycle()
+    val tabCounts by viewModel.tabCountsState.collectAsStateWithLifecycle()
     val bankAccounts by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
+    val dateFormatPattern = LocalDateFormat.current
     val finColors = MaterialTheme.financialColors
     val coroutineScope = rememberCoroutineScope()
 
     var showTransferSheet by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showDatePickerDialog by remember { mutableStateOf(false) }
 
-    val tabs = listOf(
-        "Holdings (${holdings.size})",
-        "Trades (${trades.size})",
-        "Cash Ledger (${ledger.size})"
-    )
+    LaunchedEffect(dateFormatPattern) {
+        viewModel.setDateFormatPattern(dateFormatPattern)
+    }
+
+    val tabs = remember(tabCounts) {
+        listOf(
+            "Holdings (${tabCounts.holdingCount})",
+            "Trades (${tabCounts.tradeCount})",
+            "Cash Ledger (${tabCounts.ledgerCount})"
+        )
+    }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
 
     LaunchedEffect(Unit) {
@@ -195,23 +207,86 @@ fun BrokerDetailScreen(
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
+            var heroHeightPx by remember { mutableIntStateOf(0) }
+            var heroOffsetPx by remember { mutableFloatStateOf(0f) }
+            LaunchedEffect(pagerState.currentPage) {
+                heroOffsetPx = 0f
+            }
+            val heroNestedScrollConnection = remember {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(
+                        available: Offset,
+                        source: NestedScrollSource
+                    ): Offset {
+                        val delta = available.y
+                        if (delta < 0f && heroHeightPx > 0 && heroOffsetPx > -heroHeightPx) {
+                            val newOffset =
+                                (heroOffsetPx + delta).coerceIn(-heroHeightPx.toFloat(), 0f)
+                            val consumed = newOffset - heroOffsetPx
+                            heroOffsetPx = newOffset
+                            return Offset(0f, consumed)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource
+                    ): Offset {
+                        val delta = available.y
+                        if (delta > 0f && heroHeightPx > 0 && heroOffsetPx < 0f) {
+                            val newOffset =
+                                (heroOffsetPx + delta).coerceIn(-heroHeightPx.toFloat(), 0f)
+                            val consumedY = newOffset - heroOffsetPx
+                            heroOffsetPx = newOffset
+                            return Offset(0f, consumedY)
+                        }
+                        return Offset.Zero
+                    }
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .nestedScroll(heroNestedScrollConnection)
             ) {
-                // Broker Wealth Summary Hero Card
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                    ),
+                // Collapsing Broker Wealth Summary Hero Card
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clipToBounds()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val currentOffset =
+                                heroOffsetPx.coerceIn(-placeable.height.toFloat(), 0f)
+                            val visibleHeight = (placeable.height + currentOffset.roundToInt())
+                                .coerceIn(0, placeable.height)
+                            layout(placeable.width, visibleHeight) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }
                 ) {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { size ->
+                                if (heroHeightPx != size.height) {
+                                    heroHeightPx = size.height
+                                    heroOffsetPx = heroOffsetPx.coerceIn(-size.height.toFloat(), 0f)
+                                }
+                            }
+                            .graphicsLayer { translationY = heroOffsetPx }
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -290,14 +365,16 @@ fun BrokerDetailScreen(
                                         text = "Invested",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = formatter.formatOverview(summaryState.investedAmount),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -312,14 +389,16 @@ fun BrokerDetailScreen(
                                         text = "Securities",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = formatter.formatOverview(summaryState.portfolioValue),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -334,7 +413,8 @@ fun BrokerDetailScreen(
                                         text = "Trading Cash",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
@@ -342,7 +422,8 @@ fun BrokerDetailScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = finColors.walletBlue,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -399,12 +480,74 @@ fun BrokerDetailScreen(
                             }
                         }
                     }
+                    }
                 }
 
-                // Sliced Secondary Tab Row
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Shared Period Pagination driving both Trades & Cash Ledger tabs
+                PeriodSummaryHeader(
+                    dateLabel = periodState.selectedDateLabel,
+                    showSteppers = periodState.viewMode != AccountDetailViewMode.ALL_TIME,
+                    onPreviousClick = { viewModel.onPreviousPeriod() },
+                    onNextClick = { viewModel.onNextPeriod() },
+                    onDateClick = {
+                        if (periodState.viewMode != AccountDetailViewMode.ALL_TIME) {
+                            showDatePickerDialog = true
+                        }
+                    },
+                    actionsSlot = {
+                        FilterChip(
+                            selected = periodState.viewMode == AccountDetailViewMode.DAY,
+                            onClick = { viewModel.setViewMode(AccountDetailViewMode.DAY) },
+                            label = {
+                                Text(
+                                    text = "Day",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 32.dp)
+                        )
+                        FilterChip(
+                            selected = periodState.viewMode == AccountDetailViewMode.MONTH,
+                            onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
+                            label = {
+                                Text(
+                                    text = "Month",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 32.dp)
+                        )
+                        FilterChip(
+                            selected = periodState.viewMode == AccountDetailViewMode.ALL_TIME,
+                            onClick = { viewModel.setViewMode(AccountDetailViewMode.ALL_TIME) },
+                            label = {
+                                Text(
+                                    text = "All Time",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 32.dp)
+                        )
+                    }
+                )
+
+                // Transparent Secondary Tab Row matching LoanDetailScreen
                 SecondaryTabRow(
                     selectedTabIndex = pagerState.currentPage,
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    divider = {},
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     tabs.forEachIndexed { index, title ->
@@ -416,10 +559,11 @@ fun BrokerDetailScreen(
                             text = {
                                 Text(
                                     text = title,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         )
@@ -436,6 +580,7 @@ fun BrokerDetailScreen(
                     when (page) {
                         0 -> {
                             // Tab 0: Demat Holdings
+                            val holdings by viewModel.holdingsUiState.collectAsStateWithLifecycle()
                             if (holdings.isEmpty()) {
                                 EmptyTabPlaceholder(
                                     title = "No holdings found for this broker",
@@ -470,89 +615,39 @@ fun BrokerDetailScreen(
                         }
 
                         1 -> {
-                            // Tab 1: Orders & Trades
+                            // Tab 1: Orders & Trades (scoped to shared PeriodSummaryHeader)
+                            val trades by viewModel.tradesUiState.collectAsStateWithLifecycle()
                             if (trades.isEmpty()) {
+                                val isAllTime =
+                                    periodState.viewMode == AccountDetailViewMode.ALL_TIME
                                 EmptyTabPlaceholder(
-                                    title = "No trades executed via this broker",
-                                    description = "Trades executed with this broker account will appear here along with brokerage and STT charges.",
-                                    actionLabel = "Record Trade",
-                                    onActionClick = { onNavigateToRecordTrade(viewModel.brokerId) }
-                                )
-                            } else {
-                                var tradeWindow by rememberSaveable {
-                                    mutableStateOf(
-                                        BrokerTradeWindow.DAYS_30
-                                    )
-                                }
-                                val filteredTrades = remember(trades, tradeWindow) {
-                                    if (tradeWindow == BrokerTradeWindow.ALL) {
-                                        trades
+                                    title = if (isAllTime) {
+                                        "No trades executed via this broker"
                                     } else {
-                                        val cutoff = when (tradeWindow) {
-                                            BrokerTradeWindow.TODAY -> DateUtils.startOfTodayMillis()
-
-                                            BrokerTradeWindow.DAYS_7 -> System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
-                                            BrokerTradeWindow.DAYS_30 -> System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
-                                            BrokerTradeWindow.ALL -> 0L
-                                        }
-                                        trades.filter {
-                                            (it.exitTimestamp ?: it.tradeTimestamp) >= cutoff
+                                        "No trades in ${periodState.selectedDateLabel}"
+                                    },
+                                    description = if (isAllTime) {
+                                        "Trades executed with this broker account will appear here along with brokerage and STT charges."
+                                    } else {
+                                        "Switch period or view all time to inspect earlier trades."
+                                    },
+                                    actionLabel = if (isAllTime) "Record Trade" else "Show All Time",
+                                    onActionClick = {
+                                        if (isAllTime) {
+                                            onNavigateToRecordTrade(viewModel.brokerId)
+                                        } else {
+                                            viewModel.setViewMode(AccountDetailViewMode.ALL_TIME)
                                         }
                                     }
-                                }
-                                val dateFormatPattern = LocalDateFormat.current
+                                )
+                            } else {
                                 LazyColumn(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = screenListContentPadding(hasFab = false),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    item(key = "broker_trade_window_chips") {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            BrokerTradeWindow.entries.forEach { window ->
-                                                FilterChip(
-                                                    selected = tradeWindow == window,
-                                                    onClick = { tradeWindow = window },
-                                                    label = {
-                                                        Text(
-                                                            text = if (window == BrokerTradeWindow.ALL) "All (${trades.size})" else window.label,
-                                                            fontSize = 11.sp,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (filteredTrades.isEmpty()) {
-                                        item(key = "empty_filtered_broker_trades") {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = "No trades in ${tradeWindow.label}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                TextButton(onClick = {
-                                                    tradeWindow = BrokerTradeWindow.ALL
-                                                }) {
-                                                    Text("Show All")
-                                                }
-                                            }
-                                        }
-                                    }
                                     items(
-                                        items = filteredTrades,
+                                        items = trades,
                                         key = { "trade_${it.id}" },
                                         contentType = { "trade_card" }
                                     ) { trade ->
@@ -567,13 +662,31 @@ fun BrokerDetailScreen(
                         }
 
                         2 -> {
-                            // Tab 2: Cash Ledger Transactions
+                            // Tab 2: Cash Ledger Transactions (scoped to shared PeriodSummaryHeader)
+                            val ledger by viewModel.ledgerUiState.collectAsStateWithLifecycle()
+                            val hasMoreLedger by viewModel.hasMoreLedger.collectAsStateWithLifecycle()
                             if (ledger.isEmpty()) {
+                                val isAllTime =
+                                    periodState.viewMode == AccountDetailViewMode.ALL_TIME
                                 EmptyTabPlaceholder(
-                                    title = "No cash transactions recorded",
-                                    description = "Deposits, withdrawals, fees, dividends, and settlement entries will be listed here.",
-                                    actionLabel = "Deposit Funds",
-                                    onActionClick = { showTransferSheet = true }
+                                    title = if (isAllTime) {
+                                        "No cash transactions recorded"
+                                    } else {
+                                        "No cash entries in ${periodState.selectedDateLabel}"
+                                    },
+                                    description = if (isAllTime) {
+                                        "Deposits, withdrawals, fees, dividends, and settlement entries will be listed here."
+                                    } else {
+                                        "Switch period or view all time to inspect earlier cash ledger activity."
+                                    },
+                                    actionLabel = if (isAllTime) "Deposit Funds" else "Show All Time",
+                                    onActionClick = {
+                                        if (isAllTime) {
+                                            showTransferSheet = true
+                                        } else {
+                                            viewModel.setViewMode(AccountDetailViewMode.ALL_TIME)
+                                        }
+                                    }
                                 )
                             } else {
                                 val accountEntity = summaryState.account
@@ -620,6 +733,25 @@ fun BrokerDetailScreen(
                 }
             }
         }
+    }
+
+    // Modal Sheet 2: Date Picker Dialog for shared period header
+    if (showDatePickerDialog) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(
+                periodState.selectedDateMillis
+            )
+        )
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showDatePickerDialog = false },
+            onConfirm = { selectedMillis ->
+                selectedMillis?.let {
+                    viewModel.onSelectDate(DateUtils.utcPickerMillisToLocalStartOfDay(it))
+                }
+                showDatePickerDialog = false
+            }
+        )
     }
 
     // Modal Sheet 1: Transfer Funds (Deposit / Withdrawal)

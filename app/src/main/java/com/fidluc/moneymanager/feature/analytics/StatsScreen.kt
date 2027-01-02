@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDateRangeSheet
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
@@ -106,7 +107,11 @@ fun DashboardScreen(
                     IconButton(onClick = onNavigateToFinancialReports) {
                         Icon(
                             imageVector = Icons.Outlined.ReceiptLong,
-                            contentDescription = "Financial Reports & Tax Statements"
+                            contentDescription = if (BuildConfig.DEBUG) {
+                                "Financial Reports & Tax Statements"
+                            } else {
+                                "Financial Reports"
+                            }
                         )
                     }
                 }
@@ -160,6 +165,7 @@ fun DashboardScreen(
                         val overviewState by healthViewModel.overviewUiState.collectAsStateWithLifecycle()
                         StatsOverviewTabContent(
                             state = overviewState,
+                            showTaxEntry = BuildConfig.DEBUG,
                             onSelectTrajectoryTimeframe = {
                                 healthViewModel.setTrajectoryTimeframe(
                                     it

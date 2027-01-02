@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -79,9 +80,11 @@ import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.feature.ledger.components.JournalEntryLabelFormatter
 import com.fidluc.moneymanager.feature.ledger.components.TransactionPickerRow
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.abs
 
 private fun AccountType.displayLabel(): String = when (this) {
@@ -112,6 +115,7 @@ fun MultiLegJournalEntryScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val usePlainLabels by viewModel.usePlainLabels.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -176,8 +180,13 @@ fun MultiLegJournalEntryScreen(
 
     activePickerRowId?.let { rowId ->
         val selectedId = uiState.legs.firstOrNull { it.id == rowId }?.accountId
+        val pickerAccounts = remember(uiState.accounts, uiState.lockedBankAccountId) {
+            val lockedId = uiState.lockedBankAccountId
+            if (lockedId == null) uiState.accounts
+            else uiState.accounts.filterNot { it.id == lockedId }.toImmutableList()
+        }
         AccountPickerSheet(
-            accounts = uiState.accounts,
+            accounts = pickerAccounts,
             selectedAccountId = selectedId,
             onDismiss = { activePickerRowId = null },
             onSelect = { account ->
@@ -192,7 +201,14 @@ fun MultiLegJournalEntryScreen(
         topBar = {
             EditorTopBar(
                 title = if (uiState.editJournalId != null) "Edit Journal Entry" else "Journal Entry",
-                onDismiss = handleDismissRequest
+                onDismiss = handleDismissRequest,
+                actions = {
+                    JournalLabelModeToggle(
+                        usePlainLabels = usePlainLabels,
+                        onSelectPlain = viewModel::setUsePlainLabels,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                }
             )
         },
         bottomBar = {
@@ -218,12 +234,22 @@ fun MultiLegJournalEntryScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Dr ${formatter.format(uiState.totalDebits)}",
+                                text = "${
+                                    JournalEntryLabelFormatter.totalPrefix(
+                                        EntryType.DEBIT,
+                                        usePlainLabels
+                                    )
+                                } ${formatter.format(uiState.totalDebits)}",
                                 style = MaterialTheme.financialTypography.small,
                                 color = finColors.walletBlue
                             )
                             Text(
-                                text = "Cr ${formatter.format(uiState.totalCredits)}",
+                                text = "${
+                                    JournalEntryLabelFormatter.totalPrefix(
+                                        EntryType.CREDIT,
+                                        usePlainLabels
+                                    )
+                                } ${formatter.format(uiState.totalCredits)}",
                                 style = MaterialTheme.financialTypography.small,
                                 color = finColors.income
                             )
@@ -392,13 +418,16 @@ fun MultiLegJournalEntryScreen(
             uiState.legs.forEachIndexed { index, leg ->
                 val legAccount = leg.accountId?.let { accountMap[it] }
                 val isProtectedLeg = viewModel.isProtectedPrincipalAccount(legAccount)
+                val isLockedBankLeg = viewModel.isLockedBankLeg(leg.accountId)
                 JournalLegRowCard(
                     index = index + 1,
                     leg = leg,
                     account = legAccount,
                     currencySymbol = formatter.currencySymbol,
-                    canEdit = !uiState.isEditBlocked && !isProtectedLeg,
-                    canRemove = !uiState.isEditBlocked && !isProtectedLeg && uiState.legs.size > 2,
+                    usePlainLabels = usePlainLabels,
+                    canEdit = !uiState.isEditBlocked && !isProtectedLeg && !isLockedBankLeg,
+                    canRemove = !uiState.isEditBlocked && !isProtectedLeg && !isLockedBankLeg && uiState.legs.size > 2,
+                    isLockedBankLeg = isLockedBankLeg,
                     isLastLeg = index == uiState.legs.lastIndex,
                     onPickAccount = { activePickerRowId = leg.id },
                     onEntryTypeChange = { viewModel.updateLegEntryType(leg.id, it) },
@@ -419,11 +448,79 @@ fun MultiLegJournalEntryScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add Leg (${if (uiState.suggestedNextEntryType == EntryType.DEBIT) "Debit" else "Credit"})")
+                    Text(
+                        "Add Leg (${
+                            JournalEntryLabelFormatter.addLegLabel(
+                                uiState.suggestedNextEntryType,
+                                usePlainLabels
+                            )
+                        })"
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun JournalLabelModeToggle(
+    usePlainLabels: Boolean,
+    onSelectPlain: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val activeBg = MaterialTheme.colorScheme.primary
+            val activeText = MaterialTheme.colorScheme.onPrimary
+            val inactiveText = MaterialTheme.colorScheme.onSurfaceVariant
+
+            Box(
+                modifier = Modifier
+                    .background(
+                        color = if (usePlainLabels) activeBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(50)
+                    )
+                    .clickable { onSelectPlain(true) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+/-",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (usePlainLabels) activeText else inactiveText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .background(
+                        color = if (!usePlainLabels) activeBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(50)
+                    )
+                    .clickable { onSelectPlain(false) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Dr/Cr",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (!usePlainLabels) activeText else inactiveText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -434,8 +531,10 @@ private fun JournalLegRowCard(
     leg: JournalLegRowUi,
     account: AccountEntity?,
     currencySymbol: String,
+    usePlainLabels: Boolean,
     canEdit: Boolean,
     canRemove: Boolean,
+    isLockedBankLeg: Boolean,
     isLastLeg: Boolean,
     onPickAccount: () -> Unit,
     onEntryTypeChange: (EntryType) -> Unit,
@@ -461,11 +560,24 @@ private fun JournalLegRowCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Leg #$index",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isLockedBankLeg) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Bank leg locked",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = "Leg #$index",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -474,7 +586,18 @@ private fun JournalLegRowCard(
                         selected = leg.entryType == EntryType.DEBIT,
                         enabled = canEdit,
                         onClick = { onEntryTypeChange(EntryType.DEBIT) },
-                        label = { Text("Dr") },
+                        label = {
+                            Text(
+                                text = JournalEntryLabelFormatter.chipLabel(
+                                    accountType = account?.type,
+                                    accountSubType = account?.subType,
+                                    entryType = EntryType.DEBIT,
+                                    usePlainLabels = usePlainLabels
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = finColors.walletBlue.copy(alpha = 0.16f),
                             selectedLabelColor = finColors.walletBlue
@@ -484,7 +607,18 @@ private fun JournalLegRowCard(
                         selected = leg.entryType == EntryType.CREDIT,
                         enabled = canEdit,
                         onClick = { onEntryTypeChange(EntryType.CREDIT) },
-                        label = { Text("Cr") },
+                        label = {
+                            Text(
+                                text = JournalEntryLabelFormatter.chipLabel(
+                                    accountType = account?.type,
+                                    accountSubType = account?.subType,
+                                    entryType = EntryType.CREDIT,
+                                    usePlainLabels = usePlainLabels
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = finColors.income.copy(alpha = 0.16f),
                             selectedLabelColor = finColors.income
@@ -586,6 +720,14 @@ private fun JournalLegRowCard(
                     ),
                     singleLine = true,
                     modifier = Modifier.weight(1.2f)
+                )
+            }
+
+            if (isLockedBankLeg) {
+                Text(
+                    text = "Account leg locked to preserve closing balance",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

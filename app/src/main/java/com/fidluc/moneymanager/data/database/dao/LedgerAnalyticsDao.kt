@@ -536,28 +536,48 @@ interface LedgerAnalyticsDao {
 
     @Query(
         """
-        SELECT a.id AS category_id, a.name AS category_name, a.type AS account_type,
-               COALESCE(SUM(
-                   CASE WHEN a.type = 'EXPENSE' THEN
-                       CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
-                   ELSE
-                       CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
-                   END
-               ), 0.0) AS total_amount
-        FROM ledger_entries l
-        INNER JOIN journal_entries j ON l.journal_id = j.id
-        INNER JOIN accounts a ON l.account_id = a.id
+        SELECT
+            a.id AS category_id,
+            a.name AS category_name,
+            a.type AS account_type,
+            a.sub_type AS account_sub_type,
+            CASE
+                WHEN a.type IN ('EXPENSE', 'INCOME') THEN 'NET'
+                WHEN l.entry_type = 'DEBIT' THEN 'OUT'
+                ELSE 'IN'
+            END AS direction_key,
+            COALESCE(SUM(
+                CASE
+                    WHEN a.type = 'EXPENSE' THEN
+                        CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                    WHEN a.type = 'INCOME' THEN
+                        CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                    ELSE l.amount
+                END
+            ), 0.0) AS total_amount
+        FROM (
+            SELECT
+                le2.journal_id AS journal_id,
+                MAX(CASE WHEN le2.entry_type = 'DEBIT' THEN 1 ELSE 0 END) AS has_debit,
+                MAX(CASE WHEN le2.entry_type = 'CREDIT' THEN 1 ELSE 0 END) AS has_credit
+            FROM ledger_entries le2
+            WHERE le2.account_id = :accountId
+            GROUP BY le2.journal_id
+        ) acct_j
+        CROSS JOIN journal_entries j ON j.id = acct_j.journal_id
+        CROSS JOIN ledger_entries l ON l.journal_id = j.id
+        INNER JOIN accounts a ON a.id = l.account_id
         WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
           AND l.account_id != :accountId
-          AND a.type IN ('EXPENSE', 'INCOME')
-          AND EXISTS (
-              SELECT 1 FROM ledger_entries le2
-              WHERE le2.journal_id = j.id AND le2.account_id = :accountId
+          AND (
+              a.type IN ('EXPENSE', 'INCOME')
+              OR (l.entry_type = 'DEBIT' AND acct_j.has_credit = 1)
+              OR (l.entry_type = 'CREDIT' AND acct_j.has_debit = 1)
           )
-        GROUP BY a.id, a.name, a.type
+        GROUP BY a.id, a.name, a.type, a.sub_type, direction_key
         HAVING ABS(total_amount) > 0.0001
-        ORDER BY total_amount DESC
+        ORDER BY ABS(total_amount) DESC
     """
     )
     fun observeAccountCategorySlicesInRange(
@@ -565,6 +585,27 @@ interface LedgerAnalyticsDao {
         startTime: Long,
         endTime: Long
     ): Flow<List<AccountCategorySliceTuple>>
+
+    @Query(
+        """
+        SELECT
+            strftime('%Y-%m', j.timestamp / 1000, 'unixepoch', 'localtime') AS month_key,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT'  THEN l.amount ELSE 0.0 END), 0.0) AS self_debit,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE 0.0 END), 0.0) AS self_credit
+        FROM ledger_entries l
+        CROSS JOIN journal_entries j ON l.journal_id = j.id
+        WHERE l.account_id = :accountId
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+        GROUP BY month_key
+        ORDER BY month_key ASC
+    """
+    )
+    fun observeAccountMonthlyFlowInRange(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<AccountMonthlyFlowTuple>>
 
     @Query(
         """
@@ -680,5 +721,13 @@ data class AccountCategorySliceTuple(
     @ColumnInfo(name = "category_id") val categoryId: Long,
     @ColumnInfo(name = "category_name") val categoryName: String,
     @ColumnInfo(name = "account_type") val accountType: String,
-    @ColumnInfo(name = "total_amount") val totalAmount: Double
+    @ColumnInfo(name = "total_amount") val totalAmount: Double,
+    @ColumnInfo(name = "account_sub_type") val accountSubType: String = "",
+    @ColumnInfo(name = "direction_key") val directionKey: String = "NET"
+)
+
+data class AccountMonthlyFlowTuple(
+    @ColumnInfo(name = "month_key") val monthKey: String,
+    @ColumnInfo(name = "self_debit") val selfDebit: Double,
+    @ColumnInfo(name = "self_credit") val selfCredit: Double
 )

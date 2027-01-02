@@ -829,9 +829,16 @@ class Section04LedgerCalendarRecurringUiTest {
             .performTextInput("Manual Multi-Leg Test")
         safeCloseKeyboard()
 
-        // Verify Dr / Cr summary indicators visible on Multi-Leg Journal screen
+        // Verify default plain summary indicators, then toggle Dr/Cr
+        composeRule.waitForText("Total Dr ", substring = true, timeoutMillis = 5_000L)
+        composeRule.waitForText("Total Cr ", substring = true, timeoutMillis = 5_000L)
+
+        composeRule.onNodeWithText("Dr/Cr").performClick()
         composeRule.waitForText("Dr ", substring = true, timeoutMillis = 5_000L)
         composeRule.waitForText("Cr ", substring = true, timeoutMillis = 5_000L)
+
+        composeRule.onNodeWithText("+/-").performClick()
+        composeRule.waitForText("Total Dr ", substring = true, timeoutMillis = 5_000L)
         LedgerInvariantAsserter.assertAllInvariants()
     }
 }

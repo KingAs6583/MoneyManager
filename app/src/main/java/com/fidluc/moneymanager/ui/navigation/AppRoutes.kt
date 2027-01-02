@@ -39,7 +39,13 @@ sealed interface AppRoutes {
     data class TransactionDetailRoute(val journalId: Long) : AppRoutes
 
     @Serializable
-    data class MultiLegJournalEntryRoute(val editJournalId: Long? = null) : AppRoutes
+    data class MultiLegJournalEntryRoute(
+        val editJournalId: Long? = null,
+        val lockedBankAccountId: Long? = null
+    ) : AppRoutes
+
+    @Serializable
+    data object UncategorizedClearingRoute : AppRoutes
 
     @Serializable
     data class CalendarRoute(val initialYearMonthMillis: Long? = null) : AppRoutes

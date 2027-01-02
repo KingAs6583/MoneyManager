@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.isSuspenseUncategorizedAccount
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
@@ -33,6 +34,9 @@ import com.fidluc.moneymanager.feature.ledger.components.PersonalDebtContactOpti
 import com.fidluc.moneymanager.feature.ledger.components.SplitMode
 import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -68,7 +72,7 @@ data class TransactionEditPrefill(
     val timestamp: Long,
     val isSplitEnabled: Boolean = false,
     val splitMode: SplitMode = SplitMode.EXACT,
-    val splitParticipants: List<SplitParticipantUi> = emptyList()
+    val splitParticipants: ImmutableList<SplitParticipantUi> = persistentListOf()
 )
 
 class AddTransactionViewModel(
@@ -221,15 +225,21 @@ class AddTransactionViewModel(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val expenseCategoriesState: StateFlow<List<AccountEntity>> =
+    val expenseCategoriesState: StateFlow<ImmutableList<AccountEntity>> =
         accountRepository.observeAccountsByType(AccountType.EXPENSE)
+            .map { accounts ->
+                accounts.filterNot { it.isSuspenseUncategorizedAccount() }.toImmutableList()
+            }
             .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), persistentListOf())
 
-    val incomeCategoriesState: StateFlow<List<AccountEntity>> =
+    val incomeCategoriesState: StateFlow<ImmutableList<AccountEntity>> =
         accountRepository.observeAccountsByType(AccountType.INCOME)
+            .map { accounts ->
+                accounts.filterNot { it.isSuspenseUncategorizedAccount() }.toImmutableList()
+            }
             .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), persistentListOf())
 
     val expenseCategoryDisplayItemsState: StateFlow<List<CategoryDisplayItem>> =
         expenseCategoriesState
