@@ -104,6 +104,8 @@ fun StatementImportScreen(
     onNavigateBack: () -> Unit
 ) {
     val wizardState by viewModel.wizardUiState.collectAsStateWithLifecycle()
+    val subScreenState by viewModel.subScreenState.collectAsStateWithLifecycle()
+    val sandboxAccountSummaries by viewModel.sandboxAccountSummariesState.collectAsStateWithLifecycle()
     val readyCategoryBreakdown by viewModel.readyCategoryBreakdownState.collectAsStateWithLifecycle()
     val uncategorizedGroups by viewModel.uncategorizedGroupsState.collectAsStateWithLifecycle()
     val auxState by viewModel.triageAuxState.collectAsStateWithLifecycle()
@@ -146,7 +148,7 @@ fun StatementImportScreen(
         }
     }
 
-    when (wizardState.activeSubScreen) {
+    when (subScreenState.activeSubScreen) {
         SandboxSubScreen.RULES_MANAGER -> {
             val transferAccounts = remember(auxState.assetAccounts, auxState.liabilityAccounts) {
                 (auxState.assetAccounts + auxState.liabilityAccounts).toImmutableList()
@@ -170,7 +172,7 @@ fun StatementImportScreen(
                 (auxState.assetAccounts + auxState.liabilityAccounts).toImmutableList()
             }
             SandboxRuleEditorScreen(
-                editingRule = wizardState.editingRule,
+                editingRule = subScreenState.editingRule,
                 expenseCategories = auxState.expenseCategories,
                 incomeCategories = auxState.incomeCategories,
                 transferAccounts = transferAccounts,
@@ -207,7 +209,7 @@ fun StatementImportScreen(
         }
 
         SandboxSubScreen.CLASSIFY_ITEM -> {
-            val target = wizardState.classificationTarget
+            val target = subScreenState.classificationTarget
             if (target != null) {
                 SandboxClassificationScreen(
                     target = target,
@@ -437,7 +439,7 @@ fun StatementImportScreen(
                             if (wizardState.dateRangeStartMillis != null || wizardState.dateRangeEndMillis != null) {
                                 previewState.scopedSandboxAccountSummaries
                             } else {
-                                previewState.sandboxAccountSummaries
+                                sandboxAccountSummaries
                             }
                         val scopedSummaries = remember(
                             baseScopedSummaries,
@@ -454,7 +456,7 @@ fun StatementImportScreen(
                         }
 
                         StatementPreviewCommitStep(
-                            accountSummaries = previewState.sandboxAccountSummaries,
+                            accountSummaries = sandboxAccountSummaries,
                             scopedAccountSummaries = baseScopedSummaries,
                             selectedAccountFilterId = previewState.sandboxAccountFilterId,
                             activeTab = previewState.activeSandboxTab,

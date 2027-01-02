@@ -143,7 +143,7 @@ fun formatLedgerTitleForMode(
                     !cleanCat.contains(
                         cleanMerchant,
                         ignoreCase = true
-                    ) -> "$cleanMerchant - $cleanCat"
+                    ) -> "$cleanMerchant · $cleanCat"
 
             cleanCat.isNotBlank() -> cleanCat
             else -> cleanMerchant ?: rawNarration

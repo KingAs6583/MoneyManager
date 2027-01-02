@@ -537,10 +537,10 @@ fun SettingsScreen(
 
                     SettingsSwitchItem(
                         title = "Notifications & Reminders",
-                        subtitle = if (systemPrefs.isNotificationsEnabled) {
-                            "Advance tax deadline reminders enabled"
-                        } else {
-                            "Notifications silenced"
+                        subtitle = when {
+                            !systemPrefs.isNotificationsEnabled -> "Notifications silenced"
+                            showTaxFeatures -> "Advance tax deadline reminders enabled"
+                            else -> "Tax deadline reminders unavailable in this build"
                         },
                         checked = systemPrefs.isNotificationsEnabled,
                         icon = Icons.Default.Notifications,

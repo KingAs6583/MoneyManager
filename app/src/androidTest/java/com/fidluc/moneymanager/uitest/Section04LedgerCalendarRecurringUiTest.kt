@@ -829,16 +829,16 @@ class Section04LedgerCalendarRecurringUiTest {
             .performTextInput("Manual Multi-Leg Test")
         safeCloseKeyboard()
 
-        // Verify default plain (+/-) summary indicators, then toggle Dr/Cr
-        composeRule.waitForText("Total In (", substring = true, timeoutMillis = 5_000L)
-        composeRule.waitForText("Total Out (", substring = true, timeoutMillis = 5_000L)
+        // Verify default plain summary indicators, then toggle Dr/Cr
+        composeRule.waitForText("Total Dr ", substring = true, timeoutMillis = 5_000L)
+        composeRule.waitForText("Total Cr ", substring = true, timeoutMillis = 5_000L)
 
         composeRule.onNodeWithText("Dr/Cr").performClick()
         composeRule.waitForText("Dr ", substring = true, timeoutMillis = 5_000L)
         composeRule.waitForText("Cr ", substring = true, timeoutMillis = 5_000L)
 
         composeRule.onNodeWithText("+/-").performClick()
-        composeRule.waitForText("Total In (", substring = true, timeoutMillis = 5_000L)
+        composeRule.waitForText("Total Dr ", substring = true, timeoutMillis = 5_000L)
         LedgerInvariantAsserter.assertAllInvariants()
     }
 }

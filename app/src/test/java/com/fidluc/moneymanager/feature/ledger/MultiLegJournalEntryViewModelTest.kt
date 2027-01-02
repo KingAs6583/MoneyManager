@@ -416,6 +416,13 @@ class MultiLegJournalEntryViewModelTest : BaseDatabaseTest() {
         assertEquals(EntryType.CREDIT, unchangedBankLeg.entryType)
         assertEquals("250", unchangedBankLeg.amountText)
 
+        // Unlocked counterparty leg must reject replacing with the locked bank account
+        lockedVm.updateLegAccount(expenseLeg.id, hdfcBankId)
+        assertEquals(
+            foodId,
+            lockedVm.uiState.value.legs.first { it.id == expenseLeg.id }.accountId
+        )
+
         // Modifying counterparty leg still works while bank leg stays locked
         lockedVm.updateLegAccount(expenseLeg.id, gstId)
         lockedVm.save()

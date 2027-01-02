@@ -1024,4 +1024,137 @@ class LedgerDaoTest : BaseDatabaseTest() {
             rows.map { it.bankAccountName }.toSet()
         )
     }
+
+    @Test
+    fun observeBankUncategorizedRows_mixedSuspenseJournal_emitsTypeScopedAmounts() = runTest {
+        val bank = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val uncatExpense = accountDao.insertAccount(
+            AccountEntity(
+                name = "Uncategorized",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val uncatIncome = accountDao.insertAccount(
+            AccountEntity(
+                name = "Uncategorized Income",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val jId = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                timestamp = 5000L,
+                description = "Mixed Suspense",
+                sourceType = SourceType.STATEMENT_IMPORT
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = uncatExpense,
+                    amount = 150.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bank,
+                    amount = 100.0,
+                    entryType = EntryType.CREDIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = uncatIncome,
+                    amount = 50.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val rows = ledgerDao.observeBankUncategorizedRows().first()
+            .filter { it.journalId == jId }
+        assertEquals(2, rows.size)
+        val expenseRow = rows.first { it.isExpenseSuspense == 1 }
+        val incomeRow = rows.first { it.isExpenseSuspense == 0 }
+        assertEquals(150.0, expenseRow.amount, 0.001)
+        assertEquals(50.0, incomeRow.amount, 0.001)
+    }
+
+    @Test
+    fun observeLedgerCountForAccountInRange_countsDistinctJournalsWhenAccountHasTwoLegs() =
+        runTest {
+            val bank = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Main Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val food = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Food",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = 2000L, description = "Self Adjustment"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 100.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 100.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = 2500L, description = "Lunch"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = food,
+                        amount = 50.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 50.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = 9000L, description = "Out of range"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = food,
+                        amount = 25.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bank,
+                        amount = 25.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val count = ledgerDao.observeLedgerCountForAccountInRange(bank, 1000L, 5000L).first()
+            assertEquals(2, count)
+        }
 }

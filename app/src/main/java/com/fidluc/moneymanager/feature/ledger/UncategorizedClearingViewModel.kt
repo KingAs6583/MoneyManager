@@ -184,7 +184,7 @@ class UncategorizedClearingViewModel(
             isExpenseSuspense = isExpenseSuspense == 1
         )
 
-    class Factory(
+    class ViewModelFactory(
         private val transactionRepository: TransactionRepository,
         private val accountRepository: AccountRepository
     ) : ViewModelProvider.Factory {

@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
@@ -48,6 +50,7 @@ import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -222,7 +225,10 @@ internal fun SandboxDateFilterSheet(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 280.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 FilterChip(
                     selected = !isFiltered,
@@ -303,7 +309,7 @@ internal fun SandboxCategoryBreakdownSheet(
         if (searchQuery.isBlank()) {
             debouncedQuery = ""
         } else {
-            delay(200)
+            delay(200.milliseconds)
             debouncedQuery = searchQuery.trim().lowercase()
         }
     }

@@ -277,6 +277,62 @@ class ImportedTransactionDetailComposeTest {
     }
 
     @Test
+    fun editImportedRuleSheet_togglingIncomeVsExpenseRefund_resetsSelectedCategory() {
+        val union = AccountEntity(
+            id = 64L,
+            name = "Union Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val icici = AccountEntity(
+            id = 66L,
+            name = "ICICI Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val salary = AccountEntity(
+            id = 10L,
+            name = "Salary",
+            type = AccountType.INCOME,
+            subType = AccountSubType.INCOME_CATEGORY
+        )
+        val refund = AccountEntity(
+            id = 20L,
+            name = "Shopping",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+
+        composeTestRule.setContent {
+            MoneyManagerTheme {
+                EditImportedRuleSheet(
+                    initialTitle = "Refund",
+                    initialCategoryId = 66L,
+                    initialRulePattern = "refund",
+                    isExpense = true,
+                    isTransfer = true,
+                    categories = emptyList(),
+                    transferAccounts = listOf(union, icici),
+                    expenseCategories = listOf(refund),
+                    incomeCategories = listOf(salary),
+                    debitLegAccount = 64L to "Union Bank",
+                    creditLegAccount = 66L to "ICICI Bank",
+                    onDismiss = {},
+                    onSave = { _, _, _, _, _ -> }
+                )
+            }
+        }
+
+        // Switching to Category defaults to Income -> resets stale transfer ID (66) to Salary (10)
+        composeTestRule.onNodeWithText("Category").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Selected: Salary").performScrollTo().assertIsDisplayed()
+
+        // Toggling Expense (Refund) resets selection to Shopping (20)
+        composeTestRule.onNodeWithText("Expense (Refund)").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Selected: Shopping").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun helpGlossaryScreen_normalizesHyphenAndEnDashInSearch() {
         composeTestRule.setContent {
             MoneyManagerTheme {
@@ -366,6 +422,28 @@ class ImportedTransactionDetailComposeTest {
             !canOpenStatementImportInJournalEditor(
                 manualRow,
                 resolveTransactionEditTarget(manualRow, accountMap)
+            )
+        )
+
+        val envelopeAllocationLinked = unlinkedImported
+        assert(
+            !canOpenStatementImportInJournalEditor(
+                envelopeAllocationLinked,
+                resolveTransactionEditTarget(envelopeAllocationLinked, accountMap),
+                hasEnvelopeLinks = true
+            )
+        )
+
+        val envelopeLegLinked = unlinkedImported.copy(
+            legs = listOf(
+                baseLegs[0].copy(envelopeId = 42L),
+                baseLegs[1]
+            )
+        )
+        assert(
+            !canOpenStatementImportInJournalEditor(
+                envelopeLegLinked,
+                resolveTransactionEditTarget(envelopeLegLinked, accountMap)
             )
         )
     }

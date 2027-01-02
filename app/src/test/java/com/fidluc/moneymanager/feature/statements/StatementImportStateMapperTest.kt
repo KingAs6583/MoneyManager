@@ -94,26 +94,25 @@ class StatementImportStateMapperTest {
             totalOutflow = 250.0
         )
         val resolved = ResolvedLivePreview(hasTriageRows = true, preview = sharedPreview)
-        val streams = SandboxDataStreams(
-            livePreview = resolved,
-            accountSummaries = emptyList(),
-            scopedAccountSummaries = emptyList(),
-            rawPagedRows = emptyList()
+        val slice = SandboxPreviewWizardSlice(
+            sandboxAccountFilterId = null,
+            preferredSandboxTab = null,
+            sandboxPageLimit = 60
         )
 
         val stateInitial = buildSandboxPreviewUiState(
-            wizard = WizardState(searchQuery = "", activeFilter = SandboxRowFilter.ALL),
+            slice = slice,
             pendingCount = 1,
-            stagedData = streams
+            livePreviewResolved = resolved,
+            scopedAccountSummaries = emptyList(),
+            rawPagedRows = emptyList()
         )
         val stateAfterSearchAndFilter = buildSandboxPreviewUiState(
-            wizard = WizardState(
-                searchQuery = "ACME",
-                activeFilter = SandboxRowFilter.OUTFLOW,
-                selectedStagedIds = setOf(1L)
-            ),
+            slice = slice,
             pendingCount = 1,
-            stagedData = streams
+            livePreviewResolved = resolved,
+            scopedAccountSummaries = emptyList(),
+            rawPagedRows = emptyList()
         )
 
         assertSame(sharedPreview, stateInitial.livePreview)

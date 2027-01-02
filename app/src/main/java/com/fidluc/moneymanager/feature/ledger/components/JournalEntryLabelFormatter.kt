@@ -61,6 +61,6 @@ object JournalEntryLabelFormatter {
         if (!usePlainLabels) {
             if (entryType == EntryType.DEBIT) "Dr" else "Cr"
         } else {
-            if (entryType == EntryType.DEBIT) "Total In (+)" else "Total Out (-)"
+            if (entryType == EntryType.DEBIT) "Total Dr" else "Total Cr"
         }
 }

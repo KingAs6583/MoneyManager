@@ -178,10 +178,17 @@ fun UncategorizedClearingScreen(
                             .padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        EmptyStateView(
-                            title = "All imported transactions classified",
-                            subtitle = "No imported account rows remain in Uncategorized."
-                        )
+                        if (state.bankOptions.isEmpty()) {
+                            EmptyStateView(
+                                title = "All imported transactions classified",
+                                subtitle = "No imported account rows remain in Uncategorized."
+                            )
+                        } else {
+                            EmptyStateView(
+                                title = "No entries match these filters",
+                                subtitle = "Try switching the type or account filter to view remaining items."
+                            )
+                        }
                     }
                 }
 
@@ -194,7 +201,7 @@ fun UncategorizedClearingScreen(
                     ) {
                         items(
                             items = state.rows,
-                            key = { it.journalId },
+                            key = { "${it.journalId}_${it.isExpenseSuspense}" },
                             contentType = { "suspense_row" }
                         ) { row ->
                             val formattedDate = remember(row.timestamp, dateFormat) {

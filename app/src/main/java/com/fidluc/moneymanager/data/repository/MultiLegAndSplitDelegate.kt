@@ -220,13 +220,20 @@ internal class MultiLegAndSplitDelegate(
         referenceNo: String? = null
     ) = withContext(ioDispatcher) {
         val (cleanDescription, validatedLegs) = validateAndBuildMultiLegEntries(description, legs)
-        val existing = ledgerDao.getJournalWithLegsById(journalId)?.journal
+        val existingWithLegs = ledgerDao.getJournalWithLegsById(journalId)
             ?: throw IllegalArgumentException("Transaction $journalId not found")
+        val existing = existingWithLegs.journal
         require(!existing.isVoided && existing.reversalOfId == null) {
             "Voided or reversal transactions cannot be edited."
         }
         require(existing.linkedAssetId == null) {
             "Capitalized asset journals cannot be edited in the multi-leg editor."
+        }
+        require(
+            existingWithLegs.legs.none { it.envelopeId != null } &&
+                    ledgerDao.getEnvelopeTransactionsByJournalId(journalId).isEmpty()
+        ) {
+            "Envelope-linked journals cannot be edited in the multi-leg editor."
         }
         require(ledgerDao.findTradeLinkedJournalIds(listOf(journalId)).isEmpty()) {
             "Investment trade journals cannot be edited in the multi-leg editor."

@@ -43,6 +43,14 @@ enum class SandboxSubScreen {
     CLASSIFY_ITEM
 }
 
+@Immutable
+data class SandboxSubScreenState(
+    val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
+    val classificationTarget: SandboxClassificationTarget? = null,
+    val editingRule: MerchantRuleEntity? = null,
+    val ruleEditorSessionId: Long = 0L
+)
+
 enum class SandboxTab(val label: String) {
     READY_PREVIEW("Ready Preview"),
     UNCATEGORIZED("Uncategorized")
@@ -131,13 +139,10 @@ data class StatementWizardUiState(
     val isPasswordPromptVisible: Boolean = false,
     val passwordError: String? = null,
     val errorMessage: String? = null,
-    val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
     val sandboxPageLimit: Int = 60,
     val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
-    val classificationTarget: SandboxClassificationTarget? = null,
-    val editingRule: MerchantRuleEntity? = null,
     val readyCategoryFilterId: Long? = null,
     val groupByCleanDescription: Boolean = true,
     val dateRangeStartMillis: Long? = null,
@@ -154,7 +159,6 @@ data class StatementSandboxPreviewUiState(
     val pendingSandboxCount: Int = 0,
     val activeSandboxTab: SandboxTab = SandboxTab.UNCATEGORIZED,
     val sandboxAccountFilterId: Long? = null,
-    val sandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
     val scopedSandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
     val pagedSandboxRows: ImmutableList<StagedSandboxRowTuple> = persistentListOf(),
     val hasMoreSandboxRows: Boolean = false,

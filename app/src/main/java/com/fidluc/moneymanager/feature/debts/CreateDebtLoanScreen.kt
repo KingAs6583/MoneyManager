@@ -180,6 +180,7 @@ fun CreateDebtLoanScreen(
     var selectedBankId by rememberSaveable { mutableLongStateOf(0L) }
 
     var startTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    val initialStartTimestamp by rememberSaveable(debtLoanId) { mutableLongStateOf(startTimestamp) }
     var dueTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     var lastAutoDueStartTimestamp by rememberSaveable(debtLoanId) { mutableStateOf<Long?>(null) }
     var lastAutoDueTenure by rememberSaveable(debtLoanId) { mutableStateOf<String?>(null) }
@@ -350,6 +351,7 @@ fun CreateDebtLoanScreen(
                 tenureMonthsText != "36" ||
                 paymentDueDayText != "5" ||
                 dueTimestamp != initialAutoDueTimestamp ||
+                startTimestamp != initialStartTimestamp ||
                 emiText.isNotBlank() ||
                 notes.isNotBlank() ||
                 selectedAssetId != null ||

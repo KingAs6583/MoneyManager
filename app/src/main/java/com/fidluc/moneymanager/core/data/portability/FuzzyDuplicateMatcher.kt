@@ -19,7 +19,8 @@ data class DuplicateMatchResult(
     val status: StagedDuplicateStatus,
     val matchedJournalId: Long? = null,
     val matchedDescription: String? = null,
-    val matchedStagedId: Long? = null
+    val matchedStagedId: Long? = null,
+    val isProvenIdentityMatch: Boolean = false
 )
 
 /**
@@ -50,7 +51,8 @@ object FuzzyDuplicateMatcher {
             return DuplicateMatchResult(
                 status = StagedDuplicateStatus.EXACT_DUPLICATE,
                 matchedJournalId = exact.journalId,
-                matchedDescription = exact.description
+                matchedDescription = exact.description,
+                isProvenIdentityMatch = true
             )
         }
 
@@ -59,15 +61,15 @@ object FuzzyDuplicateMatcher {
         if (candidateNorm.isEmpty()) return DuplicateMatchResult(StagedDuplicateStatus.NONE)
 
         var bestMatch: ExistingLedgerCandidate? = null
-        var bestScore = 0.0
+        var bestScore = -1.0
 
         for (existing in existingWindow) {
             if (isDebit != null && existing.isDebit != isDebit) continue
-            if (CalendarDayDeduplicator.hasConflictingRef(
-                    referenceNo,
-                    existing.referenceNo
-                )
-            ) continue
+            val hasRefConflict = CalendarDayDeduplicator.hasConflictingRef(
+                referenceNo,
+                existing.referenceNo
+            )
+            if (hasRefConflict && !existing.isTransferLeg) continue
             if (abs(existing.timestamp - timestamp) > TWO_DAYS_MILLIS) continue
             if (abs(existing.amount - amount) > AMOUNT_EPSILON) continue
 
@@ -76,7 +78,8 @@ object FuzzyDuplicateMatcher {
                 candidateTokens = candidateTokens,
                 existingDescription = existing.description
             )
-            if (score >= MIN_JACCARD && score > bestScore) {
+            val meetsThreshold = score >= MIN_JACCARD || (hasRefConflict && existing.isTransferLeg)
+            if (meetsThreshold && score > bestScore) {
                 bestScore = score
                 bestMatch = existing
             }

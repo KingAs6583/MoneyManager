@@ -207,7 +207,7 @@ fun NavGraphBuilder.ledgerNavGraph(
     // 2c. Bank-only Uncategorized Clearing Queue
     composable<AppRoutes.UncategorizedClearingRoute> {
         val clearingViewModel: UncategorizedClearingViewModel = viewModel(
-            factory = UncategorizedClearingViewModel.Factory(
+            factory = UncategorizedClearingViewModel.ViewModelFactory(
                 transactionRepository = app.transactionRepository,
                 accountRepository = app.accountRepository
             )

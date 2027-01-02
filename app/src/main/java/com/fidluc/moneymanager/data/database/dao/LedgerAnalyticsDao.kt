@@ -556,9 +556,13 @@ interface LedgerAnalyticsDao {
                 END
             ), 0.0) AS total_amount
         FROM (
-            SELECT DISTINCT le2.journal_id AS journal_id
+            SELECT
+                le2.journal_id AS journal_id,
+                MAX(CASE WHEN le2.entry_type = 'DEBIT' THEN 1 ELSE 0 END) AS has_debit,
+                MAX(CASE WHEN le2.entry_type = 'CREDIT' THEN 1 ELSE 0 END) AS has_credit
             FROM ledger_entries le2
             WHERE le2.account_id = :accountId
+            GROUP BY le2.journal_id
         ) acct_j
         CROSS JOIN journal_entries j ON j.id = acct_j.journal_id
         CROSS JOIN ledger_entries l ON l.journal_id = j.id
@@ -566,6 +570,11 @@ interface LedgerAnalyticsDao {
         WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime AND j.timestamp <= :endTime
           AND l.account_id != :accountId
+          AND (
+              a.type IN ('EXPENSE', 'INCOME')
+              OR (l.entry_type = 'DEBIT' AND acct_j.has_credit = 1)
+              OR (l.entry_type = 'CREDIT' AND acct_j.has_debit = 1)
+          )
         GROUP BY a.id, a.name, a.type, a.sub_type, direction_key
         HAVING ABS(total_amount) > 0.0001
         ORDER BY ABS(total_amount) DESC

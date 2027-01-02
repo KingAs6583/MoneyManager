@@ -6,6 +6,13 @@ All notable changes to Money Manager are documented in this file.
 
 ### Added
 
+- **Account Detail Monthly Flow & Gross Breakdown (`ac2735f`):** Added conditional monthly Flow tab,
+  decoupled header opening/closing math, and opposite-side transfer filtering in
+  `LedgerAnalyticsDao.observeAccountCategorySlicesInRange` (`CR-3`).
+- **Bank-Only Uncategorized Clearing Queue & Journal Display Mode (`ac2735f`):** Added
+  `UncategorizedClearingScreen`, Dr/Cr vs `+/-` display mode toggle (`JournalEntryLabelFormatter`),
+  mixed-suspense type grouping in `LedgerDao.observeBankUncategorizedRows` (`CR-4`), and
+  envelope-linked multi-leg editor guards (`CR-12`).
 - **Broker Exit & Liquidation Simulator:** Added `LiquidationSimulator` and
   `LiquidationSimulatorScreen` with symbol+asset-type identity, holding-level cost/market totals,
   signed STCG/LTCG netting, whole-paise tax allocation with rounding remainder distribution, and
@@ -37,6 +44,11 @@ All notable changes to Money Manager are documented in this file.
 
 ### Changed & Fixed
 
+- **Statement Sandbox Redesign & PR #35 Review Hardening:** Bounded scrollable month filter sheet
+  (`CR-15`), `selectedUncatCount` commit button and confirmation counts (`CR-17`), rule-editor
+  session token guard (`CR-18`), transfer-ref-conflict review preservation (`CR-2`),
+  proven-identity dedup gating (`CR-5`), direction-aware pending exclusion (`CR-6`), and
+  `NonObservableLocale` lint fix in `LiquidationSimulatorScreen` (`CI-1`).
 - **PR #31 / #33 / #34 Hardening (Statements, Portfolio, Tax, Backup, Security):**
     - Statement sandbox: date-range and account-scoped summaries/commits, uncategorized row
       handling, cross-account transfer peer consumption across rechecks, and paired duplicate-leg

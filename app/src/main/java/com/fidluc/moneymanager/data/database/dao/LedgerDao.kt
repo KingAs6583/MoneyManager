@@ -298,15 +298,13 @@ interface LedgerDao {
 
     @Query(
         """
-        SELECT COUNT(*) FROM journal_entries j
-        WHERE j.timestamp >= :startTime
+        SELECT COUNT(DISTINCT l.journal_id) FROM ledger_entries l
+        CROSS JOIN journal_entries j ON j.id = l.journal_id
+        WHERE l.account_id = :accountId
+          AND j.timestamp >= :startTime
           AND j.timestamp <= :endTime
           AND j.is_voided = 0
           AND j.reversal_of_id IS NULL
-          AND EXISTS (
-              SELECT 1 FROM ledger_entries l
-              WHERE l.journal_id = j.id AND l.account_id = :accountId
-          )
     """
     )
     fun observeLedgerCountForAccountInRange(
@@ -1024,6 +1022,7 @@ interface LedgerDao {
         WITH suspense_legs AS (
             SELECT
                 ls_in.journal_id AS journalId,
+                asu_in.type AS suspenseType,
                 MIN(ls_in.id) AS firstLegId,
                 SUM(ls_in.amount) AS totalAmount
             FROM accounts asu_in
@@ -1036,7 +1035,7 @@ interface LedgerDao {
               AND j_in.is_voided = 0
               AND j_in.reversal_of_id IS NULL
               AND j_in.source_type = 'STATEMENT_IMPORT'
-            GROUP BY ls_in.journal_id
+            GROUP BY ls_in.journal_id, asu_in.type
         )
         SELECT
             j.id AS journalId,
@@ -1055,7 +1054,8 @@ interface LedgerDao {
         INNER JOIN accounts asu ON asu.id = ls.account_id
         INNER JOIN (
             SELECT
-                lb_in.journal_id AS journalId,
+                s_ref.journalId AS journalId,
+                s_ref.suspenseType AS suspenseType,
                 COALESCE(
                     MIN(CASE WHEN lb_in.entry_type != ls_ref.entry_type THEN lb_in.id END),
                     MIN(lb_in.id)
@@ -1065,8 +1065,8 @@ interface LedgerDao {
             CROSS JOIN ledger_entries lb_in ON lb_in.journal_id = s_ref.journalId
             INNER JOIN accounts ab_in ON ab_in.id = lb_in.account_id
             WHERE ab_in.sub_type IN ('BANK', 'CASH', 'CREDIT_CARD')
-            GROUP BY lb_in.journal_id
-        ) b ON b.journalId = j.id
+            GROUP BY s_ref.journalId, s_ref.suspenseType
+        ) b ON b.journalId = j.id AND b.suspenseType = s.suspenseType
         INNER JOIN ledger_entries lb ON lb.id = b.firstBankLegId
         INNER JOIN accounts ab ON ab.id = lb.account_id
         ORDER BY j.timestamp DESC, j.id DESC

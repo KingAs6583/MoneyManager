@@ -76,6 +76,7 @@ import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.feature.accounts.AccountDetailViewMode
 import com.fidluc.moneymanager.feature.investments.portfolio.AggregatedHoldingCard
@@ -208,6 +209,9 @@ fun BrokerDetailScreen(
         } else {
             var heroHeightPx by remember { mutableIntStateOf(0) }
             var heroOffsetPx by remember { mutableFloatStateOf(0f) }
+            LaunchedEffect(pagerState.currentPage) {
+                heroOffsetPx = 0f
+            }
             val heroNestedScrollConnection = remember {
                 object : NestedScrollConnection {
                     override fun onPreScroll(
@@ -734,13 +738,17 @@ fun BrokerDetailScreen(
     // Modal Sheet 2: Date Picker Dialog for shared period header
     if (showDatePickerDialog) {
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = periodState.selectedDateMillis
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(
+                periodState.selectedDateMillis
+            )
         )
         MoneyManagerDatePickerDialog(
             state = datePickerState,
             onDismissRequest = { showDatePickerDialog = false },
             onConfirm = { selectedMillis ->
-                selectedMillis?.let { viewModel.onSelectDate(it) }
+                selectedMillis?.let {
+                    viewModel.onSelectDate(DateUtils.utcPickerMillisToLocalStartOfDay(it))
+                }
                 showDatePickerDialog = false
             }
         )

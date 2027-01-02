@@ -162,7 +162,7 @@ class SandboxRedesignComposeAndHelperTest {
 
         assertEquals(3, merchantAndCat.size)
         assertEquals(3, rawMode.size)
-        assertEquals("Swiggy - Food & Dining", merchantAndCat[0].title)
+        assertEquals("Swiggy · Food & Dining", merchantAndCat[0].title)
         assertEquals("Transfer: Rahul", merchantAndCat[1].title)
         assertNotEquals(merchantAndCat[0].title, rawMode[0].title)
         assertEquals("UPI-SWIGGY-ORDER123", rawMode[0].title)

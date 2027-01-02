@@ -10,6 +10,7 @@ import com.fidluc.moneymanager.core.data.portability.StatementKind
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.data.database.dao.SandboxAccountSummaryTuple
 import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -64,12 +65,14 @@ class StatementImportViewModel(
             parsingDelegate = parsingDelegate,
             triageDelegate = triageDelegate,
             wizardState = _wizardState,
+            subScreenState = _subScreenState,
             isLoading = _isLoading,
             lastImportedCount = _lastImportedCount,
             userMessage = _userMessage,
             rawDescriptionMap = rawDescriptionMap,
             wizardStateProvider = { wizardUiState.value },
             previewStateProvider = { sandboxPreviewState.value },
+            accountSummariesProvider = { sandboxAccountSummariesState.value },
             triageSummaryProvider = { triageState.value.triageSummary },
             auxStateProvider = { triageAuxState.value }
         )
@@ -79,6 +82,7 @@ class StatementImportViewModel(
             scope = viewModelScope,
             parsingDelegate = parsingDelegate,
             wizardState = _wizardState,
+            subScreenState = _subScreenState,
             isLoading = _isLoading,
             rawDescriptionMap = rawDescriptionMap,
             wizardStateProvider = { wizardUiState.value },
@@ -96,10 +100,12 @@ class StatementImportViewModel(
             isAllSandboxMode = initialOpenSandbox
         )
     )
+    private val _subScreenState = MutableStateFlow(SandboxSubScreenState())
     private val _isLoading = MutableStateFlow(false)
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     private val _lastImportedCount = MutableStateFlow<Int?>(null)
 
+    val subScreenState: StateFlow<SandboxSubScreenState> = _subScreenState.asStateFlow()
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
     val userMessage = _userMessage.receiveAsFlow()
 
@@ -326,29 +332,13 @@ class StatementImportViewModel(
         }
         .distinctUntilChanged()
 
-    private val sandboxAuxFlow = combine(
-        sandboxRepository.observeActiveCapitalAssets(),
-        sandboxRepository.observeFormalLoanSummaries(),
-        sandboxRepository.observeMerchantRules()
-    ) { capitalAssets, loanSummaries, merchantRules ->
-        SandboxAuxStreams(
-            capitalAssets = capitalAssets,
-            loanSummaries = loanSummaries,
-            merchantRules = merchantRules
-        )
-    }
-
     val triageAuxState: StateFlow<StatementTriageAuxUiState> = combine(
         accountRepository.observeAllActiveAccounts(),
-        sandboxAuxFlow
-    ) { accounts, aux ->
-        buildTriageAuxUiState(
-            accounts = accounts,
-            capitalAssets = aux.capitalAssets,
-            loanSummaries = aux.loanSummaries,
-            merchantRules = aux.merchantRules
-        )
-    }.flowOn(Dispatchers.Default).stateIn(
+        sandboxRepository.observeActiveCapitalAssets(),
+        sandboxRepository.observeFormalLoanSummaries(),
+        sandboxRepository.observeMerchantRules(),
+        ::buildTriageAuxUiState
+    ).flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = StatementTriageAuxUiState()
@@ -372,13 +362,25 @@ class StatementImportViewModel(
         replay = 1
     )
 
-    private val sandboxCoreFlow = combine(
-        livePreviewFlow,
-        sandboxSummaryFlow,
-        scopedSandboxSummaryFlow,
-        sandboxPageFlow,
-        ::SandboxDataStreams
-    )
+    private val previewWizardSliceFlow = _wizardState
+        .map { wizard ->
+            SandboxPreviewWizardSlice(
+                sandboxAccountFilterId = wizard.sandboxAccountFilterId,
+                preferredSandboxTab = wizard.preferredSandboxTab,
+                sandboxPageLimit = wizard.sandboxPageLimit
+            )
+        }
+        .distinctUntilChanged()
+
+    val sandboxAccountSummariesState: StateFlow<ImmutableList<SandboxAccountSummaryTuple>> =
+        sandboxSummaryFlow
+            .map { it.toImmutableList() }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = persistentListOf()
+            )
 
     val triageState: StateFlow<StatementTriageUiState> = combine(
         livePreviewFlow,
@@ -438,16 +440,13 @@ class StatementImportViewModel(
     )
 
     val sandboxPreviewState: StateFlow<StatementSandboxPreviewUiState> = combine(
-        _wizardState,
+        previewWizardSliceFlow,
         sandboxRepository.observePendingSandboxCount(),
-        sandboxCoreFlow
-    ) { wizard, pendingCount, stagedData ->
-        buildSandboxPreviewUiState(
-            wizard = wizard,
-            pendingCount = pendingCount,
-            stagedData = stagedData
-        )
-    }.flowOn(Dispatchers.Default).stateIn(
+        livePreviewFlow,
+        scopedSandboxSummaryFlow,
+        sandboxPageFlow,
+        ::buildSandboxPreviewUiState
+    ).flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = StatementSandboxPreviewUiState()
@@ -503,8 +502,15 @@ class StatementImportViewModel(
                 sandboxAccountFilterId = null,
                 preferredSandboxTab = null,
                 sandboxPageLimit = 60,
-                activeSubScreen = SandboxSubScreen.WIZARD,
                 selectedFileName = "All Pending Sandbox Items"
+            )
+        }
+        _subScreenState.update {
+            it.copy(
+                activeSubScreen = SandboxSubScreen.WIZARD,
+                classificationTarget = null,
+                editingRule = null,
+                ruleEditorSessionId = it.ruleEditorSessionId + 1L
             )
         }
     }
@@ -591,34 +597,37 @@ class StatementImportViewModel(
     }
 
     fun openRulesScreen() {
-        _wizardState.update {
+        _subScreenState.update {
             it.copy(
                 activeSubScreen = SandboxSubScreen.RULES_MANAGER,
-                editingRule = null
+                editingRule = null,
+                ruleEditorSessionId = it.ruleEditorSessionId + 1L
             )
         }
     }
 
     fun openRuleEditor(rule: com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity? = null) {
-        _wizardState.update {
+        _subScreenState.update {
             it.copy(
                 activeSubScreen = SandboxSubScreen.RULE_EDITOR,
-                editingRule = rule
+                editingRule = rule,
+                ruleEditorSessionId = it.ruleEditorSessionId + 1L
             )
         }
     }
 
     fun closeRuleEditor() {
-        _wizardState.update {
+        _subScreenState.update {
             it.copy(
                 activeSubScreen = SandboxSubScreen.RULES_MANAGER,
-                editingRule = null
+                editingRule = null,
+                ruleEditorSessionId = it.ruleEditorSessionId + 1L
             )
         }
     }
 
     fun openClassifierScreen(target: SandboxClassificationTarget) {
-        _wizardState.update {
+        _subScreenState.update {
             it.copy(
                 activeSubScreen = SandboxSubScreen.CLASSIFY_ITEM,
                 classificationTarget = target
@@ -627,11 +636,12 @@ class StatementImportViewModel(
     }
 
     fun closeSubScreen() {
-        _wizardState.update {
+        _subScreenState.update {
             it.copy(
                 activeSubScreen = SandboxSubScreen.WIZARD,
                 classificationTarget = null,
-                editingRule = null
+                editingRule = null,
+                ruleEditorSessionId = it.ruleEditorSessionId + 1L
             )
         }
     }

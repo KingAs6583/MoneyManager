@@ -7,6 +7,7 @@ import com.fidluc.moneymanager.core.data.portability.CalendarDayDeduplicator
 import com.fidluc.moneymanager.core.data.portability.ExistingLedgerCandidate
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.ImportBatchEntity
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToLong
 
 /**
  * Dedicated repository for Statement Sandbox staging, date-windowed duplicate detection,
@@ -199,6 +201,21 @@ class StatementSandboxRepository(
     private fun normalizeExplicitPattern(raw: String): String =
         ruleAndDedupDelegate.normalizeExplicitPattern(raw)
 
+    private fun pendingExclusionKey(
+        fingerprint: String,
+        debitAmount: Double,
+        creditAmount: Double
+    ): String {
+        val roundedDebit = FinancialMathUtils.roundFiat(debitAmount)
+        val roundedCredit = FinancialMathUtils.roundFiat(creditAmount)
+        val signedCents = if (roundedDebit > 0.0) {
+            -(roundedDebit * 100.0).roundToLong()
+        } else {
+            (roundedCredit * 100.0).roundToLong()
+        }
+        return "$signedCents|$fingerprint"
+    }
+
     /**
      * Builds a passive merchant -> account lookup from the most recent [limit] non-voided,
      * non-reversal MANUAL & STATEMENT_IMPORT journal entries. Excludes Uncategorized buckets and
@@ -272,7 +289,8 @@ class StatementSandboxRepository(
                 isDebit = c.isDebit,
                 description = c.description,
                 fingerprint = c.fingerprint,
-                referenceNo = c.referenceNo
+                referenceNo = c.referenceNo,
+                isTransferLeg = c.isTransferLeg
             )
         }
         val sandboxCalCandidates = pendingSameAccount.map { s ->
@@ -305,7 +323,8 @@ class StatementSandboxRepository(
 
         val normalizedSource = sourceFormat.ifBlank { "CSV" }.uppercase(Locale.ROOT)
         val now = System.currentTimeMillis()
-        val staged = rows.map { row ->
+        val provenIdentityFlags = BooleanArray(rows.size)
+        val staged = rows.mapIndexed { index, row ->
             val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
             val amount = if (isDebit) row.debitAmount else row.creditAmount
             val dup = dedupIndex.matchRow(
@@ -316,6 +335,7 @@ class StatementSandboxRepository(
                 fingerprint = row.fingerprint,
                 referenceNo = row.extractedReference?.takeIf { it.isNotBlank() }?.let { "REF-$it" }
             )
+            provenIdentityFlags[index] = dup.isProvenIdentityMatch
             val isDup = dup.status != StagedDuplicateStatus.NONE
             val hasRuleMatch = StatementCategoryMatcher.hasLearnedRuleMatch(
                 description = row.description,
@@ -386,10 +406,17 @@ class StatementSandboxRepository(
             )
         }
         val newNonDupCount = staged.count { it.duplicateStatus == StagedDuplicateStatus.NONE }
-        val nonExactDupRows = staged.filter {
-            it.duplicateStatus != StagedDuplicateStatus.EXACT_DUPLICATE
+        val nonProvenOrNonExactRows = staged.filterIndexed { index, row ->
+            row.duplicateStatus != StagedDuplicateStatus.EXACT_DUPLICATE ||
+                    !provenIdentityFlags[index]
         }
-        val existingPendingFingerprints = pendingSameAccount.mapTo(HashSet()) { it.fingerprint }
+        val existingPendingKeys = pendingSameAccount.mapTo(HashSet()) { pending ->
+            pendingExclusionKey(
+                fingerprint = pending.fingerprint,
+                debitAmount = pending.debitAmount,
+                creditAmount = pending.creditAmount
+            )
+        }
         database.withTransaction {
             val latestBatch = database.importBatchDao()
                 .findLatestBatchByFileSourceAndAccount(fileName, normalizedSource, targetAccountId)
@@ -400,11 +427,17 @@ class StatementSandboxRepository(
             val resolvedBatchId: Long
             val rowsToInsert: List<StagedTransactionEntity>
             when {
-                // Case A1: Re-import where every row is an exact duplicate
-                newNonDupCount == 0 && nonExactDupRows.isEmpty() && latestBatch != null -> {
+                // Case A1: Re-import where every row is a proven identity exact duplicate
+                newNonDupCount == 0 && nonProvenOrNonExactRows.isEmpty() && latestBatch != null -> {
                     resolvedBatchId = latestBatch.id
                     rowsToInsert = if (latestLinkedCount == 0) {
-                        staged.filter { it.fingerprint !in existingPendingFingerprints }
+                        staged.filter { row ->
+                            pendingExclusionKey(
+                                fingerprint = row.fingerprint,
+                                debitAmount = row.debitAmount,
+                                creditAmount = row.creditAmount
+                            ) !in existingPendingKeys
+                        }
                     } else {
                         emptyList()
                     }
@@ -412,7 +445,13 @@ class StatementSandboxRepository(
                 // Case B: Re-import with new or fuzzy rows onto an unused batch (same file + source + account)
                 latestBatch != null && latestLinkedCount == 0 -> {
                     resolvedBatchId = latestBatch.id
-                    val toInsert = staged.filter { it.fingerprint !in existingPendingFingerprints }
+                    val toInsert = staged.filter { row ->
+                        pendingExclusionKey(
+                            fingerprint = row.fingerprint,
+                            debitAmount = row.debitAmount,
+                            creditAmount = row.creditAmount
+                        ) !in existingPendingKeys
+                    }
                     database.importBatchDao().updateBatch(
                         latestBatch.copy(
                             rowCount = maxOf(latestBatch.rowCount, rows.size),
@@ -422,7 +461,7 @@ class StatementSandboxRepository(
                     rowsToInsert = toInsert
                 }
                 // Case C / A2: Fresh import, committed previous batch with new rows,
-                // or committed batch containing non-exact (fuzzy/possible) duplicates for manual review
+                // or committed batch containing non-exact or unproven day+amount matches for review
                 else -> {
                     resolvedBatchId = database.importBatchDao().insertBatch(
                         ImportBatchEntity(
@@ -434,7 +473,7 @@ class StatementSandboxRepository(
                     rowsToInsert = if (newNonDupCount > 0 || latestBatch == null) {
                         staged
                     } else {
-                        nonExactDupRows
+                        nonProvenOrNonExactRows
                     }
                 }
             }

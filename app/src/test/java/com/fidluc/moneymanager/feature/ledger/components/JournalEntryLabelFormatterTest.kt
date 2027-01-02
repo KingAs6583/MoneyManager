@@ -184,9 +184,9 @@ class JournalEntryLabelFormatterTest {
         assertEquals("Out (-)", JournalEntryLabelFormatter.addLegLabel(EntryType.CREDIT, true))
         assertEquals("Debit", JournalEntryLabelFormatter.addLegLabel(EntryType.DEBIT, false))
         assertEquals("Credit", JournalEntryLabelFormatter.addLegLabel(EntryType.CREDIT, false))
-        assertEquals("Total In (+)", JournalEntryLabelFormatter.totalPrefix(EntryType.DEBIT, true))
+        assertEquals("Total Dr", JournalEntryLabelFormatter.totalPrefix(EntryType.DEBIT, true))
         assertEquals(
-            "Total Out (-)",
+            "Total Cr",
             JournalEntryLabelFormatter.totalPrefix(EntryType.CREDIT, true)
         )
         assertEquals("Dr", JournalEntryLabelFormatter.totalPrefix(EntryType.DEBIT, false))

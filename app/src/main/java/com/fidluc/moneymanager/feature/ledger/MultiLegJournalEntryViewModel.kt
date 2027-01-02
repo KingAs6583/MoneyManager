@@ -398,6 +398,7 @@ class MultiLegJournalEntryViewModel(
     }
 
     fun updateLegAccount(rowId: Long, accountId: Long) {
+        if (isLockedBankLeg(accountId)) return
         updateFormState { state ->
             state.copy(
                 legs = state.legs.map { row ->

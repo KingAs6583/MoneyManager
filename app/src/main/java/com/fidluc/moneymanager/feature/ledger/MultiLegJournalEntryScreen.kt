@@ -84,6 +84,7 @@ import com.fidluc.moneymanager.feature.ledger.components.JournalEntryLabelFormat
 import com.fidluc.moneymanager.feature.ledger.components.TransactionPickerRow
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.abs
 
 private fun AccountType.displayLabel(): String = when (this) {
@@ -179,8 +180,13 @@ fun MultiLegJournalEntryScreen(
 
     activePickerRowId?.let { rowId ->
         val selectedId = uiState.legs.firstOrNull { it.id == rowId }?.accountId
+        val pickerAccounts = remember(uiState.accounts, uiState.lockedBankAccountId) {
+            val lockedId = uiState.lockedBankAccountId
+            if (lockedId == null) uiState.accounts
+            else uiState.accounts.filterNot { it.id == lockedId }.toImmutableList()
+        }
         AccountPickerSheet(
-            accounts = uiState.accounts,
+            accounts = pickerAccounts,
             selectedAccountId = selectedId,
             onDismiss = { activePickerRowId = null },
             onSelect = { account ->

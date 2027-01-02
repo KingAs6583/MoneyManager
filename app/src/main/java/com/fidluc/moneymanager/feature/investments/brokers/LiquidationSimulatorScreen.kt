@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,7 +58,6 @@ import com.fidluc.moneymanager.domain.investment.LiquidationSimulationResult
 import com.fidluc.moneymanager.domain.investment.LiquidationSimulator
 import com.fidluc.moneymanager.domain.investment.SimulatorAssumptions
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -294,7 +294,8 @@ fun LiquidationSimulatorScreen(
             } else {
                 items(
                     items = result.rows,
-                    key = { LiquidationSimulator.holdingKey(it.symbol, it.assetType) }
+                    key = { LiquidationSimulator.holdingKey(it.symbol, it.assetType) },
+                    contentType = { "liquidation_row" }
                 ) { row ->
                     val symbolKey = LiquidationSimulator.holdingKey(row.symbol, row.assetType)
                     HoldingSimulationItem(
@@ -635,10 +636,11 @@ private fun HoldingSimulationItem(
                         )
                     }
                 }
+                val currentLocale = LocalLocale.current.platformLocale
                 Text(
                     text = "${
                         String.format(
-                            Locale.getDefault(),
+                            currentLocale,
                             "%.2f",
                             row.quantity
                         )

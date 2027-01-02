@@ -192,11 +192,13 @@ internal class StatementLedgerCommitDelegate(
     ): Int = withContext(ioDispatcher) {
         val hasExplicitSelection = !selectedStagedIds.isNullOrEmpty()
         var skippedFilteredOutCount = 0
-        val stagedRows = (if (batchId != null) {
+        val rawPendingRows = if (batchId != null) {
             database.stagedImportDao().getPendingByBatch(batchId)
         } else {
             database.stagedImportDao().getAllPending()
-        }).filter { row ->
+        }
+        val filteredRows = ArrayList<StagedTransactionEntity>(rawPendingRows.size)
+        for (row in rawPendingRows) {
             val effectiveAccId = row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
             val isClassified = (row.suggestedCategoryId != null && row.suggestedCategoryId > 0L) ||
                     !row.capitalizeAssetName.isNullOrBlank()
@@ -216,8 +218,13 @@ internal class StatementLedgerCommitDelegate(
             if (hasExplicitSelection && includedBySelection && !matchesFilter) {
                 skippedFilteredOutCount++
             }
-            includedBySelection && matchesFilter
-        }.sortedWith(compareBy<StagedTransactionEntity> { it.timestamp }.thenBy { it.id })
+            if (includedBySelection && matchesFilter) {
+                filteredRows.add(row)
+            }
+        }
+        val stagedRows = filteredRows.sortedWith(
+            compareBy<StagedTransactionEntity> { it.timestamp }.thenBy { it.id }
+        )
         if (skippedFilteredOutCount > 0) {
             onSkippedFilteredOut?.invoke(skippedFilteredOutCount)
         }

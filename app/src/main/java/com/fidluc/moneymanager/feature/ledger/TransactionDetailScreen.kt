@@ -57,9 +57,11 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 
 internal fun canOpenStatementImportInJournalEditor(
     transaction: com.fidluc.moneymanager.data.database.model.JournalWithLegs,
-    editTarget: TransactionEditTarget
+    editTarget: TransactionEditTarget,
+    hasEnvelopeLinks: Boolean = false
 ): Boolean {
     if (transaction.journal.isVoided || transaction.journal.reversalOfId != null) return false
+    if (hasEnvelopeLinks || transaction.legs.any { it.envelopeId != null }) return false
     return transaction.journal.sourceType == SourceType.STATEMENT_IMPORT &&
             transaction.journal.linkedAssetId == null &&
             editTarget !is TransactionEditTarget.MultiLegJournal &&
@@ -190,13 +192,19 @@ fun TransactionDetailScreen(
             isTransfer = isTransferTx,
             categories = if (isExpTx) uiState.expenseCategories else uiState.incomeCategories,
             transferAccounts = filteredTransferAccounts,
+            expenseCategories = uiState.expenseCategories,
+            incomeCategories = uiState.incomeCategories,
             debitLegAccount = debitLegPair,
             creditLegAccount = creditLegPair,
             onDismiss = { showEditRuleSheet = false },
             onSave = { newTitle, newCategoryId, saveRule, rulePattern, replacedAccountId ->
                 if (newCategoryId != retainedBankLegAccountId) {
                     val isRuleExpense = if (isTransferTx && replacedAccountId != null) {
-                        transaction.legs.firstOrNull { it.accountId == replacedAccountId }?.entryType == EntryType.DEBIT
+                        when {
+                            uiState.expenseCategories.any { it.id == newCategoryId } -> true
+                            uiState.incomeCategories.any { it.id == newCategoryId } -> false
+                            else -> transaction.legs.firstOrNull { it.accountId == replacedAccountId }?.entryType == EntryType.DEBIT
+                        }
                     } else {
                         isExpTx
                     }
@@ -287,7 +295,8 @@ fun TransactionDetailScreen(
                                     val canOpenInJournalEditor =
                                         canOpenStatementImportInJournalEditor(
                                             transaction = transaction,
-                                            editTarget = editTarget
+                                            editTarget = editTarget,
+                                            hasEnvelopeLinks = envelopeState.envelopeTransactions.isNotEmpty()
                                         )
                                     if (canOpenInJournalEditor) {
                                         TopBarOverflowMenuItem(

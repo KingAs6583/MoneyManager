@@ -180,4 +180,31 @@ class FuzzyDuplicateMatcherTest {
         )
         assertEquals(10L, catId)
     }
+
+    @Test
+    fun matchCandidate_transferLegWithConflictingRefAndDisjointNarration_preservesPossibleDuplicate() {
+        val baseTs = 1_760_000_000_000L
+        val transferCandidate = ExistingLedgerCandidate(
+            journalId = 99L,
+            timestamp = baseTs,
+            amount = 5000.0,
+            description = "Transfer Union to ICICI",
+            fingerprint = "fp-union-transfer",
+            isDebit = false,
+            referenceNo = "REF-111111",
+            isTransferLeg = true
+        )
+        val result = FuzzyDuplicateMatcher.matchCandidate(
+            timestamp = baseTs + 3_600_000L,
+            amount = 5000.0,
+            description = "NEFT CR 987654",
+            fingerprint = "fp-icici-neft",
+            existingByFingerprint = emptyMap(),
+            existingWindow = listOf(transferCandidate),
+            isDebit = false,
+            referenceNo = "REF-222222"
+        )
+        assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, result.status)
+        assertEquals(99L, result.matchedJournalId)
+    }
 }

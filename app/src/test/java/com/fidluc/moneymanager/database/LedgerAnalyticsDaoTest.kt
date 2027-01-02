@@ -1673,4 +1673,65 @@ class LedgerAnalyticsDaoTest : BaseDatabaseTest() {
             assertEquals("NET", slices[0].directionKey)
             assertEquals(50.0, slices[0].totalAmount, 0.001)
         }
+
+    @Test
+    fun observeAccountCategorySlicesInRange_coFundedExpense_excludesSameSidePeerBank() =
+        runTest {
+            val bankA = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bank A",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val bankB = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Bank B",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val dinnerExpense = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Dinner",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            val txTs = localTime(2026, Calendar.DECEMBER, 10, 19, 0)
+            ledgerDao.insertBalancedTransaction(
+                journal = JournalEntryEntity(timestamp = txTs, description = "Co-funded dinner"),
+                legs = listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = dinnerExpense,
+                        amount = 100.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankA,
+                        amount = 60.0,
+                        entryType = EntryType.CREDIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankB,
+                        amount = 40.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val slices = ledgerAnalyticsDao.observeAccountCategorySlicesInRange(
+                accountId = bankA,
+                startTime = localTime(2026, Calendar.DECEMBER, 1, 0, 0),
+                endTime = localTime(2026, Calendar.DECEMBER, 31, 23, 59)
+            ).first()
+
+            assertEquals(1, slices.size)
+            assertEquals(dinnerExpense, slices[0].categoryId)
+            assertEquals("NET", slices[0].directionKey)
+            assertEquals(100.0, slices[0].totalAmount, 0.001)
+        }
 }

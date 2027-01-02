@@ -409,5 +409,71 @@ class CalendarDayDeduplicatorTest {
         )
         assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, match.status)
         assertEquals(501L, match.matchedJournalId)
+        assertEquals(true, match.isProvenIdentityMatch)
+    }
+
+    @Test
+    fun matchRow_transferLegWithConflictingRef_preservesPossibleDuplicateForReview() {
+        val t1 = ts(2026, 9, 5, 10, 0)
+        val transferLeg = CalendarCandidate(
+            journalId = 601L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 5000.0,
+            isDebit = false,
+            description = "Transfer: Union to ICICI",
+            fingerprint = "fp-transfer-601",
+            referenceNo = "REF-A123456",
+            isTransferLeg = true
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(transferLeg),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val result = index.matchRow(
+            timestamp = t1,
+            amount = 5000.0,
+            isDebit = false,
+            description = "NEFT CR FROM UNION",
+            fingerprint = "fp-transfer-602",
+            referenceNo = "REF-B654321"
+        )
+        assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, result.status)
+        assertEquals(601L, result.matchedJournalId)
+        assertEquals(false, result.isProvenIdentityMatch)
+    }
+
+    @Test
+    fun matchRow_dayAndAmountOnlyMatch_setsProvenIdentityFalse() {
+        val t1 = ts(2026, 9, 12, 10, 0)
+        val ledgerEntry = CalendarCandidate(
+            journalId = 701L,
+            stagedId = null,
+            timestamp = t1,
+            amount = 900.0,
+            isDebit = true,
+            description = "ATM Withdrawal",
+            fingerprint = "fp-701",
+            referenceNo = ""
+        )
+        val index = CalendarDayDeduplicator.DedupIndex(
+            ledgerCandidates = listOf(ledgerEntry),
+            pendingSandboxCandidates = emptyList(),
+            timeZone = timeZone
+        )
+
+        val result = index.matchRow(
+            timestamp = t1,
+            amount = 900.0,
+            isDebit = true,
+            description = "Pharmacy Purchase",
+            fingerprint = "fp-702",
+            referenceNo = ""
+        )
+        assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, result.status)
+        assertEquals(701L, result.matchedJournalId)
+        assertEquals(false, result.isProvenIdentityMatch)
     }
 }

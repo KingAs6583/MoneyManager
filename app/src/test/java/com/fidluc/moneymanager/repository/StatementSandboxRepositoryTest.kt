@@ -1324,4 +1324,162 @@ class StatementSandboxRepositoryTest : BaseDatabaseTest() {
             val pending = db.stagedImportDao().getAllPending()
             assertTrue(pending.any { it.duplicateStatus == StagedDuplicateStatus.POSSIBLE_DUPLICATE })
         }
+
+    @Test
+    fun stageStatementRows_reimportUnprovenDayAmountMatchAfterCommit_retainsRowForReview() =
+        runTest {
+            val baseTs = 1_772_389_800_000L
+            val originalRow = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "ATM WITHDRAWAL",
+                rawDescription = "ATM WITHDRAWAL",
+                debitAmount = 500.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-atm-1"
+            )
+            val firstBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "statement.csv",
+                rows = listOf(originalRow),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+            val committedJournalId = db.ledgerDao().insertBalancedTransaction(
+                journal = JournalEntryEntity(
+                    timestamp = baseTs,
+                    description = "ATM WITHDRAWAL",
+                    importBatchId = firstBatchId,
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+                ),
+                legs = listOf(
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = diningCatId,
+                        amount = 500.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
+                        amount = 500.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            // Distinct withdrawal on same calendar day + amount, no reference, different description & fingerprint
+            val secondWithdrawal = ParsedStatementRow(
+                timestamp = baseTs + 3_600_000L,
+                formattedDate = "2026-03-02",
+                description = "MEDICAL STORE",
+                rawDescription = "MEDICAL STORE",
+                debitAmount = 500.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-med-2"
+            )
+            val secondBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "statement.csv",
+                rows = listOf(secondWithdrawal),
+                existingCandidates = listOf(
+                    ExistingLedgerCandidate(
+                        journalId = committedJournalId,
+                        timestamp = baseTs,
+                        amount = 500.0,
+                        description = "ATM WITHDRAWAL",
+                        fingerprint = "fp-atm-1",
+                        isDebit = true
+                    )
+                ),
+                sourceFormat = "CSV"
+            )
+
+            assertTrue(secondBatchId != firstBatchId)
+            val staged = db.stagedImportDao().getPendingByBatch(secondBatchId)
+            assertEquals(1, staged.size)
+            assertEquals("MEDICAL STORE", staged.single().description)
+            assertEquals(StagedDuplicateStatus.EXACT_DUPLICATE, staged.single().duplicateStatus)
+        }
+
+    @Test
+    fun stageStatementRows_pendingDebitDoesNotExcludeOppositeDirectionCreditWithSameFingerprint() =
+        runTest {
+            val baseTs = 1_772_389_800_000L
+            val sharedFp = "fp-same-dir-collision"
+            val debitRow = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "UPI/REVERSAL",
+                rawDescription = "UPI/REVERSAL",
+                debitAmount = 400.0,
+                creditAmount = 0.0,
+                fingerprint = sharedFp
+            )
+            val creditRow = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "UPI/REVERSAL",
+                rawDescription = "UPI/REVERSAL",
+                debitAmount = 0.0,
+                creditAmount = 400.0,
+                fingerprint = sharedFp
+            )
+            val firstBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "rev.csv",
+                rows = listOf(debitRow),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+            val secondBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "rev.csv",
+                rows = listOf(debitRow, creditRow),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+
+            assertEquals(firstBatchId, secondBatchId)
+            val pending = db.stagedImportDao().getPendingByBatch(firstBatchId)
+            assertEquals(2, pending.size)
+            assertTrue(pending.any { it.debitAmount == 400.0 && it.creditAmount == 0.0 })
+            assertTrue(pending.any { it.debitAmount == 0.0 && it.creditAmount == 400.0 })
+        }
+
+    @Test
+    fun stageStatementRows_forwardsIsTransferLegForConflictingRefReview() = runTest {
+        val baseTs = 1_772_389_800_000L
+        val transferRow = ParsedStatementRow(
+            timestamp = baseTs,
+            formattedDate = "2026-03-02",
+            description = "NEFT CR FROM UNION",
+            rawDescription = "NEFT CR FROM UNION",
+            extractedReference = "B654321",
+            debitAmount = 0.0,
+            creditAmount = 5000.0,
+            fingerprint = "fp-icici-xfer-new"
+        )
+        val batchId = repository.stageStatementRows(
+            targetAccountId = bankId,
+            fileName = "icici.csv",
+            rows = listOf(transferRow),
+            existingCandidates = listOf(
+                ExistingLedgerCandidate(
+                    journalId = 777L,
+                    timestamp = baseTs,
+                    amount = 5000.0,
+                    description = "Transfer: Union to ICICI",
+                    fingerprint = "fp-union-xfer-old",
+                    isDebit = false,
+                    referenceNo = "REF-A123456",
+                    isTransferLeg = true
+                )
+            ),
+            sourceFormat = "CSV"
+        )
+        val staged = db.stagedImportDao().getPendingByBatch(batchId)
+        assertEquals(1, staged.size)
+        assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, staged.single().duplicateStatus)
+        assertEquals(777L, staged.single().matchedJournalId)
+    }
 }

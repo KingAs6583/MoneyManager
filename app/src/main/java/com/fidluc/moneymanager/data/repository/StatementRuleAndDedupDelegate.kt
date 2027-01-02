@@ -228,8 +228,8 @@ internal class StatementRuleAndDedupDelegate(
                             jId !in consumedTransferJournalIds &&
                                     cand.isTransferLeg &&
                                     cand.isDebit == isDebit &&
-                                    kotlin.math.abs(cand.amount - amount) < 0.01 &&
-                                    kotlin.math.abs(cand.timestamp - row.timestamp) <= twoDaysMs
+                                    abs(cand.amount - amount) < 0.01 &&
+                                    abs(cand.timestamp - row.timestamp) <= twoDaysMs
                         }
                         val amountCents =
                             (FinancialMathUtils.roundFiat(abs(amount)) * 100.0).roundToLong()
@@ -250,8 +250,8 @@ internal class StatementRuleAndDedupDelegate(
                                 val peerAmount =
                                     if (peerIsDebit) peer.debitAmount else peer.creditAmount
                                 peerIsDebit != isDebit &&
-                                        kotlin.math.abs(peerAmount - amount) < 0.01 &&
-                                        kotlin.math.abs(peer.timestamp - row.timestamp) <= twoDaysMs
+                                        abs(peerAmount - amount) < 0.01 &&
+                                        abs(peer.timestamp - row.timestamp) <= twoDaysMs
                             }
                         } else {
                             null

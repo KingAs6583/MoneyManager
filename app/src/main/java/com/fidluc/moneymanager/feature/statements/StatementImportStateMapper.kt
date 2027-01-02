@@ -26,15 +26,12 @@ import java.util.concurrent.ConcurrentHashMap
 internal data class WizardState(
     val importStep: Int = 1,
     val activeTriageStage: TriageStage = TriageStage.CHARGES,
-    val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
     val preferredSandboxTab: SandboxTab? = null,
     val sandboxAccountFilterId: Long? = null,
     val sandboxPageLimit: Int = 60,
     val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
-    val classificationTarget: SandboxClassificationTarget? = null,
-    val editingRule: MerchantRuleEntity? = null,
     val readyCategoryFilterId: Long? = null,
     val groupByCleanDescription: Boolean = true,
     val dateRangeStartMillis: Long? = null,
@@ -91,23 +88,16 @@ internal data class ResolvedLivePreview(
     val preview: StatementImportPreview?
 )
 
-internal data class SandboxDataStreams(
-    val livePreview: ResolvedLivePreview,
-    val accountSummaries: List<SandboxAccountSummaryTuple>,
-    val scopedAccountSummaries: List<SandboxAccountSummaryTuple> = accountSummaries,
-    val rawPagedRows: List<StagedSandboxRowTuple>
+internal data class SandboxPreviewWizardSlice(
+    val sandboxAccountFilterId: Long?,
+    val preferredSandboxTab: SandboxTab?,
+    val sandboxPageLimit: Int
 )
 
 internal data class TriageWizardSlice(
     val activeTriageStage: TriageStage,
     val selectedTargetAccountId: Long?,
     val statementKind: StatementKind
-)
-
-internal data class SandboxAuxStreams(
-    val capitalAssets: List<AssetHoldingEntity>,
-    val loanSummaries: List<DebtLoanSummaryTuple>,
-    val merchantRules: List<MerchantRuleEntity>
 )
 
 internal fun buildTriageAuxUiState(
@@ -210,13 +200,10 @@ internal fun buildWizardUiState(
         isPasswordPromptVisible = wizard.isPasswordPromptVisible,
         passwordError = wizard.passwordError,
         errorMessage = wizard.errorMessage,
-        activeSubScreen = wizard.activeSubScreen,
         sandboxPageLimit = wizard.sandboxPageLimit,
         ledgerTitleMode = wizard.ledgerTitleMode,
         includeRawInNotesForClassified = wizard.includeRawInNotesForClassified,
         includeRawInNotesForUncategorized = wizard.includeRawInNotesForUncategorized,
-        classificationTarget = wizard.classificationTarget,
-        editingRule = wizard.editingRule,
         readyCategoryFilterId = wizard.readyCategoryFilterId,
         groupByCleanDescription = wizard.groupByCleanDescription,
         dateRangeStartMillis = wizard.dateRangeStartMillis,
@@ -271,36 +258,37 @@ internal fun buildTriageUiState(
 }
 
 internal fun buildSandboxPreviewUiState(
-    wizard: WizardState,
+    slice: SandboxPreviewWizardSlice,
     pendingCount: Int,
-    stagedData: SandboxDataStreams
+    livePreviewResolved: ResolvedLivePreview,
+    scopedAccountSummaries: List<SandboxAccountSummaryTuple>,
+    rawPagedRows: List<StagedSandboxRowTuple>
 ): StatementSandboxPreviewUiState {
-    val livePreview = stagedData.livePreview.preview
+    val livePreview = livePreviewResolved.preview
 
-    val scopedSummaries = if (wizard.sandboxAccountFilterId != null) {
-        stagedData.scopedAccountSummaries.filter { it.accountId == wizard.sandboxAccountFilterId }
+    val scopedSummaries = if (slice.sandboxAccountFilterId != null) {
+        scopedAccountSummaries.filter { it.accountId == slice.sandboxAccountFilterId }
     } else {
-        stagedData.scopedAccountSummaries
+        scopedAccountSummaries
     }
     val readyTotalForScope = scopedSummaries.sumOf { it.readyCount }
-    val effectiveSandboxTab = wizard.preferredSandboxTab ?: if (readyTotalForScope > 0) {
+    val effectiveSandboxTab = slice.preferredSandboxTab ?: if (readyTotalForScope > 0) {
         SandboxTab.READY_PREVIEW
     } else {
         SandboxTab.UNCATEGORIZED
     }
-    val hasMoreRows = stagedData.rawPagedRows.size > wizard.sandboxPageLimit
+    val hasMoreRows = rawPagedRows.size > slice.sandboxPageLimit
     val visiblePagedRows = if (hasMoreRows) {
-        stagedData.rawPagedRows.take(wizard.sandboxPageLimit)
+        rawPagedRows.take(slice.sandboxPageLimit)
     } else {
-        stagedData.rawPagedRows
+        rawPagedRows
     }
 
     return StatementSandboxPreviewUiState(
         pendingSandboxCount = pendingCount,
         activeSandboxTab = effectiveSandboxTab,
-        sandboxAccountFilterId = wizard.sandboxAccountFilterId,
-        sandboxAccountSummaries = stagedData.accountSummaries.toImmutableList(),
-        scopedSandboxAccountSummaries = stagedData.scopedAccountSummaries.toImmutableList(),
+        sandboxAccountFilterId = slice.sandboxAccountFilterId,
+        scopedSandboxAccountSummaries = scopedAccountSummaries.toImmutableList(),
         pagedSandboxRows = visiblePagedRows.toImmutableList(),
         hasMoreSandboxRows = hasMoreRows,
         livePreview = livePreview

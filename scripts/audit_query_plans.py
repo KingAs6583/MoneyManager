@@ -89,15 +89,13 @@ QUERIES = [
         "dao": "LedgerDao",
         "budget_ms": 50.0,
         "sql": """
-            SELECT COUNT(*) FROM journal_entries j
-            WHERE j.timestamp >= ? AND j.timestamp <= ?
+            SELECT COUNT(DISTINCT l.journal_id) FROM ledger_entries l
+            CROSS JOIN journal_entries j ON j.id = l.journal_id
+            WHERE l.account_id = ?
+              AND j.timestamp >= ? AND j.timestamp <= ?
               AND j.is_voided = 0 AND j.reversal_of_id IS NULL
-              AND EXISTS (
-                  SELECT 1 FROM ledger_entries l
-                  WHERE l.journal_id = j.id AND l.account_id = ?
-              )
         """,
-        "params": ("START_MS", "END_MS", "ACCT_ID"),
+        "params": ("ACCT_ID", "START_MS", "END_MS"),
     },
     {
         "name": "LedgerDao.observeBankUncategorizedCount",
@@ -129,6 +127,7 @@ QUERIES = [
             WITH suspense_legs AS (
                 SELECT
                     ls_in.journal_id AS journalId,
+                    asu_in.type AS suspenseType,
                     MIN(ls_in.id) AS firstLegId,
                     SUM(ls_in.amount) AS totalAmount
                 FROM accounts asu_in
@@ -141,7 +140,7 @@ QUERIES = [
                   AND j_in.is_voided = 0
                   AND j_in.reversal_of_id IS NULL
                   AND j_in.source_type = 'STATEMENT_IMPORT'
-                GROUP BY ls_in.journal_id
+                GROUP BY ls_in.journal_id, asu_in.type
             )
             SELECT
                 j.id AS journalId,
@@ -160,7 +159,8 @@ QUERIES = [
             INNER JOIN accounts asu ON asu.id = ls.account_id
             INNER JOIN (
                 SELECT
-                    lb_in.journal_id AS journalId,
+                    s_ref.journalId AS journalId,
+                    s_ref.suspenseType AS suspenseType,
                     COALESCE(
                         MIN(CASE WHEN lb_in.entry_type != ls_ref.entry_type THEN lb_in.id END),
                         MIN(lb_in.id)
@@ -170,8 +170,8 @@ QUERIES = [
                 CROSS JOIN ledger_entries lb_in ON lb_in.journal_id = s_ref.journalId
                 INNER JOIN accounts ab_in ON ab_in.id = lb_in.account_id
                 WHERE ab_in.sub_type IN ('BANK', 'CASH', 'CREDIT_CARD')
-                GROUP BY lb_in.journal_id
-            ) b ON b.journalId = j.id
+                GROUP BY s_ref.journalId, s_ref.suspenseType
+            ) b ON b.journalId = j.id AND b.suspenseType = s.suspenseType
             INNER JOIN ledger_entries lb ON lb.id = b.firstBankLegId
             INNER JOIN accounts ab ON ab.id = lb.account_id
             ORDER BY j.timestamp DESC, j.id DESC
@@ -347,9 +347,13 @@ QUERIES = [
                     END
                 ), 0.0) AS total_amount
             FROM (
-                SELECT DISTINCT le2.journal_id AS journal_id
+                SELECT
+                    le2.journal_id AS journal_id,
+                    MAX(CASE WHEN le2.entry_type = 'DEBIT' THEN 1 ELSE 0 END) AS has_debit,
+                    MAX(CASE WHEN le2.entry_type = 'CREDIT' THEN 1 ELSE 0 END) AS has_credit
                 FROM ledger_entries le2
                 WHERE le2.account_id = ?
+                GROUP BY le2.journal_id
             ) acct_j
             CROSS JOIN journal_entries j ON j.id = acct_j.journal_id
             CROSS JOIN ledger_entries l ON l.journal_id = j.id
@@ -357,6 +361,11 @@ QUERIES = [
             WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
               AND j.timestamp >= ? AND j.timestamp <= ?
               AND l.account_id != ?
+              AND (
+                  a.type IN ('EXPENSE', 'INCOME')
+                  OR (l.entry_type = 'DEBIT' AND acct_j.has_credit = 1)
+                  OR (l.entry_type = 'CREDIT' AND acct_j.has_debit = 1)
+              )
             GROUP BY a.id, a.name, a.type, a.sub_type, direction_key
             HAVING ABS(total_amount) > 0.0001
             ORDER BY ABS(total_amount) DESC
@@ -388,9 +397,13 @@ QUERIES = [
                     END
                 ), 0.0) AS total_amount
             FROM (
-                SELECT DISTINCT le2.journal_id AS journal_id
+                SELECT
+                    le2.journal_id AS journal_id,
+                    MAX(CASE WHEN le2.entry_type = 'DEBIT' THEN 1 ELSE 0 END) AS has_debit,
+                    MAX(CASE WHEN le2.entry_type = 'CREDIT' THEN 1 ELSE 0 END) AS has_credit
                 FROM ledger_entries le2
                 WHERE le2.account_id = ?
+                GROUP BY le2.journal_id
             ) acct_j
             CROSS JOIN journal_entries j ON j.id = acct_j.journal_id
             CROSS JOIN ledger_entries l ON l.journal_id = j.id
@@ -398,6 +411,11 @@ QUERIES = [
             WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
               AND j.timestamp >= ? AND j.timestamp <= ?
               AND l.account_id != ?
+              AND (
+                  a.type IN ('EXPENSE', 'INCOME')
+                  OR (l.entry_type = 'DEBIT' AND acct_j.has_credit = 1)
+                  OR (l.entry_type = 'CREDIT' AND acct_j.has_debit = 1)
+              )
             GROUP BY a.id, a.name, a.type, a.sub_type, direction_key
             HAVING ABS(total_amount) > 0.0001
             ORDER BY ABS(total_amount) DESC

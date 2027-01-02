@@ -2,11 +2,13 @@ package com.fidluc.moneymanager.feature.statements
 
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.data.database.dao.SandboxAccountSummaryTuple
 import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,17 +30,19 @@ internal class StatementSandboxActionsDelegate(
     private val parsingDelegate: StatementParsingDelegate,
     private val triageDelegate: StatementTriageDelegate,
     private val wizardState: MutableStateFlow<WizardState>,
+    private val subScreenState: MutableStateFlow<SandboxSubScreenState>,
     private val isLoading: MutableStateFlow<Boolean>,
     private val lastImportedCount: MutableStateFlow<Int?>,
     private val userMessage: Channel<String>,
     private val rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>,
     private val wizardStateProvider: () -> StatementWizardUiState,
     private val previewStateProvider: () -> StatementSandboxPreviewUiState,
+    private val accountSummariesProvider: () -> ImmutableList<SandboxAccountSummaryTuple>,
     private val triageSummaryProvider: () -> TriageStageSummary,
     private val auxStateProvider: () -> StatementTriageAuxUiState
 ) {
 
-    private suspend inline fun runSandboxAction(
+    private inline fun runSandboxAction(
         fallbackError: String,
         block: () -> Unit
     ) {
@@ -128,7 +132,11 @@ internal class StatementSandboxActionsDelegate(
                     wizardState.update {
                         it.copy(
                             isMultiSelectMode = false,
-                            selectedStagedIds = emptySet(),
+                            selectedStagedIds = emptySet()
+                        )
+                    }
+                    subScreenState.update {
+                        it.copy(
                             activeSubScreen = SandboxSubScreen.WIZARD,
                             classificationTarget = null
                         )
@@ -151,7 +159,11 @@ internal class StatementSandboxActionsDelegate(
                     val remaining = state.selectedStagedIds - validIds.toSet()
                     state.copy(
                         selectedStagedIds = remaining,
-                        isMultiSelectMode = remaining.isNotEmpty() && state.isMultiSelectMode,
+                        isMultiSelectMode = remaining.isNotEmpty() && state.isMultiSelectMode
+                    )
+                }
+                subScreenState.update {
+                    it.copy(
                         activeSubScreen = SandboxSubScreen.WIZARD,
                         classificationTarget = null
                     )
@@ -174,8 +186,8 @@ internal class StatementSandboxActionsDelegate(
                     assetName = assetName,
                     purchaseDate = purchaseDate
                 )
-                wizardState.update { state ->
-                    state.copy(
+                subScreenState.update {
+                    it.copy(
                         activeSubScreen = SandboxSubScreen.WIZARD,
                         classificationTarget = null
                     )
@@ -195,7 +207,11 @@ internal class StatementSandboxActionsDelegate(
                     val remaining = state.selectedStagedIds - validIds.toSet()
                     state.copy(
                         selectedStagedIds = remaining,
-                        isMultiSelectMode = remaining.isNotEmpty() && state.isMultiSelectMode,
+                        isMultiSelectMode = remaining.isNotEmpty() && state.isMultiSelectMode
+                    )
+                }
+                subScreenState.update {
+                    it.copy(
                         activeSubScreen = SandboxSubScreen.WIZARD,
                         classificationTarget = null
                     )
@@ -263,6 +279,7 @@ internal class StatementSandboxActionsDelegate(
         } else {
             wizardState.value.activeBatchId
         }
+        val originSessionId = subScreenState.value.ruleEditorSessionId
         scope.launch {
             runSandboxAction("Failed to save merchant rule") {
                 sandboxRepository.saveCustomMerchantRule(
@@ -288,11 +305,18 @@ internal class StatementSandboxActionsDelegate(
                     0
                 }
                 if (returnToRulesManager) {
-                    wizardState.update {
-                        it.copy(
-                            activeSubScreen = SandboxSubScreen.RULES_MANAGER,
-                            editingRule = null
-                        )
+                    subScreenState.update {
+                        if (it.activeSubScreen == SandboxSubScreen.RULE_EDITOR &&
+                            it.ruleEditorSessionId == originSessionId
+                        ) {
+                            it.copy(
+                                activeSubScreen = SandboxSubScreen.RULES_MANAGER,
+                                editingRule = null,
+                                ruleEditorSessionId = it.ruleEditorSessionId + 1L
+                            )
+                        } else {
+                            it
+                        }
                     }
                 }
                 userMessage.trySend(
@@ -318,6 +342,7 @@ internal class StatementSandboxActionsDelegate(
         } else {
             wizardState.value.activeBatchId
         }
+        val originSessionId = subScreenState.value.ruleEditorSessionId
         scope.launch {
             runSandboxAction("Failed to update merchant rule") {
                 val updated = sandboxRepository.updateMerchantRule(
@@ -347,11 +372,18 @@ internal class StatementSandboxActionsDelegate(
                     0
                 }
                 if (returnToRulesManager) {
-                    wizardState.update {
-                        it.copy(
-                            activeSubScreen = SandboxSubScreen.RULES_MANAGER,
-                            editingRule = null
-                        )
+                    subScreenState.update {
+                        if (it.activeSubScreen == SandboxSubScreen.RULE_EDITOR &&
+                            it.ruleEditorSessionId == originSessionId
+                        ) {
+                            it.copy(
+                                activeSubScreen = SandboxSubScreen.RULES_MANAGER,
+                                editingRule = null,
+                                ruleEditorSessionId = it.ruleEditorSessionId + 1L
+                            )
+                        } else {
+                            it
+                        }
                     }
                 }
                 userMessage.trySend(
@@ -497,11 +529,12 @@ internal class StatementSandboxActionsDelegate(
         val wizard = wizardStateProvider()
         val previewState = previewStateProvider()
         val accountFilter = previewState.sandboxAccountFilterId
+        val accountSummaries = accountSummariesProvider()
         val baseSummaries =
             if (wizard.dateRangeStartMillis != null || wizard.dateRangeEndMillis != null) {
                 previewState.scopedSandboxAccountSummaries
         } else {
-            previewState.sandboxAccountSummaries
+                accountSummaries
         }
         val scopedSummaries = if (accountFilter != null) {
             baseSummaries.filter { it.accountId == accountFilter }
@@ -511,14 +544,10 @@ internal class StatementSandboxActionsDelegate(
         val readyCount = scopedSummaries.sumOf { it.readyCount }
         val uncatCount = scopedSummaries.sumOf { it.uncategorizedCount }
         val totalCount = scopedSummaries.sumOf { it.totalCount }
-        val hasStagedRows = if (effectiveSelectedIds != null) {
-            true
-        } else {
-            when {
-                onlyCategorized -> readyCount > 0
-                onlyUncategorized -> uncatCount > 0
-                else -> totalCount > 0
-            }
+        val hasStagedRows = effectiveSelectedIds != null || when {
+            onlyCategorized -> readyCount > 0
+            onlyUncategorized -> uncatCount > 0
+            else -> totalCount > 0
         }
         val preview = previewState.livePreview ?: wizard.importPreview
 
@@ -531,7 +560,7 @@ internal class StatementSandboxActionsDelegate(
         }
         val fallbackTargetId = accountFilter
             ?: wizard.selectedTargetAccountId
-            ?: previewState.sandboxAccountSummaries.firstOrNull()?.accountId
+            ?: accountSummaries.firstOrNull()?.accountId
         if (fallbackTargetId == null) {
             isLoading.value = false
             wizardState.update {
