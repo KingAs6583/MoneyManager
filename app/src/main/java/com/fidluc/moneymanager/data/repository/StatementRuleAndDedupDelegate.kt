@@ -5,6 +5,7 @@ import com.fidluc.moneymanager.core.data.portability.CalendarCandidate
 import com.fidluc.moneymanager.core.data.portability.CalendarDayDeduplicator
 import com.fidluc.moneymanager.core.data.portability.ExistingLedgerCandidate
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity
@@ -15,6 +16,8 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /**
  * Internal delegate handling Statement Sandbox learned merchant rules, auto-matching,
@@ -72,6 +75,42 @@ internal class StatementRuleAndDedupDelegate(
         }
     }
 
+    /**
+     * Updates an existing merchant rule in-place by [ruleId], preserving its [MerchantRuleEntity.hitCount].
+     * If another rule already owns the target ([pattern], [isExpense]) key, merges hit counts and removes
+     * the conflicting row so rule lookup stays deterministic without schema changes.
+     */
+    suspend fun updateMerchantRule(
+        ruleId: Long,
+        pattern: String,
+        categoryId: Long,
+        isExpense: Boolean
+    ): Boolean = withContext(ioDispatcher) {
+        val clean = normalizeExplicitPattern(pattern)
+        if (ruleId <= 0L || clean.isBlank() || categoryId <= 0L) return@withContext false
+        val dao = database.stagedImportDao()
+        database.withTransaction {
+            val existing = dao.findMerchantRuleById(ruleId) ?: return@withTransaction false
+            val conflicting = dao.findMerchantRule(clean, isExpense)
+            val mergedHitCount = if (conflicting != null && conflicting.id != ruleId) {
+                dao.deleteMerchantRuleById(conflicting.id)
+                existing.hitCount + conflicting.hitCount
+            } else {
+                existing.hitCount
+            }
+            dao.upsertMerchantRule(
+                existing.copy(
+                    normalizedPattern = clean,
+                    categoryId = categoryId,
+                    isExpense = isExpense,
+                    hitCount = mergedHitCount,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            true
+        }
+    }
+
     suspend fun recheckPendingDuplicates(
         batchId: Long?,
         loadLedgerCandidates: suspend (accountId: Long, minTimestamp: Long, maxTimestamp: Long) -> List<ExistingLedgerCandidate>
@@ -87,7 +126,7 @@ internal class StatementRuleAndDedupDelegate(
         val transferPeersByKey = allPendingForTransferCheck.groupBy { peer ->
             val peerIsDebit = peer.debitAmount > 0.0 || peer.creditAmount == 0.0
             val peerAmount = if (peerIsDebit) peer.debitAmount else peer.creditAmount
-            peerIsDebit to kotlin.math.round(peerAmount * 100.0).toLong()
+            peerIsDebit to (FinancialMathUtils.roundFiat(abs(peerAmount)) * 100.0).roundToLong()
         }
         val twoDaysMs = 2L * 86_400_000L
         val now = System.currentTimeMillis()
@@ -192,7 +231,8 @@ internal class StatementRuleAndDedupDelegate(
                                     kotlin.math.abs(cand.amount - amount) < 0.01 &&
                                     kotlin.math.abs(cand.timestamp - row.timestamp) <= twoDaysMs
                         }
-                        val amountCents = kotlin.math.round(amount * 100.0).toLong()
+                        val amountCents =
+                            (FinancialMathUtils.roundFiat(abs(amount)) * 100.0).roundToLong()
                         val sandboxTransferHit = if (ledgerTransferHit == null) {
                             val oppositeIsDebit = !isDebit
                             val candidatePeers = buildList {

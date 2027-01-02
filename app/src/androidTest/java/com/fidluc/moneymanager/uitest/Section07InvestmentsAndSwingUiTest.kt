@@ -484,12 +484,12 @@ class Section07InvestmentsAndSwingUiTest {
         composeRule.onNodeWithText("Trades", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Cash Ledger", substring = true).assertIsDisplayed()
 
-        // Switch to Trades tab and toggle window chips
+        // Switch to Trades tab and toggle shared PeriodSummaryHeader mode chips
         composeRule.onNodeWithText("Trades", substring = true).performClick()
-        composeRule.waitForText("Today")
-        composeRule.onNodeWithText("7D").performClick()
-        composeRule.onNodeWithText("30D").performClick()
-        composeRule.onNodeWithText("All", substring = true).performClick()
+        composeRule.waitForText("Day")
+        composeRule.onNodeWithText("Day").performClick()
+        composeRule.onNodeWithText("Month").performClick()
+        composeRule.onNodeWithText("All Time").performClick()
 
         // Tap seeded INFY trade card -> opens full-screen Contract Note (TC-07-05 wiring)
         composeRule.waitForText("INFY")

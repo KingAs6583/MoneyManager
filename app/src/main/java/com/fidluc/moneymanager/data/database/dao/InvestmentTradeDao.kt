@@ -148,6 +148,46 @@ interface InvestmentTradeDao {
 
     @Query(
         """
+        SELECT t.* FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.account_id = :accountId
+          AND ((t.exit_timestamp IS NOT NULL AND t.exit_timestamp >= :startTime AND t.exit_timestamp <= :endTime)
+            OR (t.exit_timestamp IS NULL AND t.trade_timestamp >= :startTime AND t.trade_timestamp <= :endTime))
+        ORDER BY COALESCE(t.exit_timestamp, t.trade_timestamp) DESC
+    """
+    )
+    fun observeTradesByAccountBetween(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<InvestmentTradeEntity>>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.account_id = :accountId
+    """
+    )
+    fun observeTradeCountByAccount(accountId: Long): Flow<Int>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM investment_trades t
+        INNER JOIN accounts a ON a.id = t.account_id
+        WHERE a.is_active = 1 AND t.account_id = :accountId
+          AND ((t.exit_timestamp IS NOT NULL AND t.exit_timestamp >= :startTime AND t.exit_timestamp <= :endTime)
+            OR (t.exit_timestamp IS NULL AND t.trade_timestamp >= :startTime AND t.trade_timestamp <= :endTime))
+    """
+    )
+    fun observeTradeCountByAccountBetween(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<Int>
+
+    @Query(
+        """
         SELECT * FROM investment_trades 
         WHERE intent_tag = 'TRADING' 
         AND (:tradeStatus IS NULL OR trade_status = :tradeStatus)

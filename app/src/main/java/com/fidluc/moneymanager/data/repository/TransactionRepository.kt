@@ -7,6 +7,7 @@ import com.fidluc.moneymanager.core.utils.toSentenceCase
 import com.fidluc.moneymanager.core.utils.toStandardizedName
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.dao.AccountDao
+import com.fidluc.moneymanager.data.database.dao.BankUncategorizedTuple
 import com.fidluc.moneymanager.data.database.dao.BulkActionResult
 import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.InvestmentTradeDao
@@ -119,6 +120,14 @@ class TransactionRepository(
         offset: Int = 0
     ): Flow<List<JournalWithLegs>> =
         ledgerDao.observeTransactionsForAccountInRange(accountId, startTime, endTime, limit, offset)
+            .distinctUntilChanged()
+
+    fun observeLedgerCountForAccountInRange(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<Int> =
+        ledgerDao.observeLedgerCountForAccountInRange(accountId, startTime, endTime)
             .distinctUntilChanged()
 
     fun observeAccountLegTotalInRange(
@@ -1245,6 +1254,14 @@ class TransactionRepository(
         analyticsDao.observeAccountCategorySlicesInRange(accountId, startTime, endTime)
             .distinctUntilChanged()
 
+    fun observeAccountMonthlyFlowInRange(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<com.fidluc.moneymanager.data.database.dao.AccountMonthlyFlowTuple>> =
+        analyticsDao.observeAccountMonthlyFlowInRange(accountId, startTime, endTime)
+            .distinctUntilChanged()
+
     fun observeBadDebtRecoveryReinstatementDebitInRange(
         accountId: Long,
         startTime: Long,
@@ -1290,6 +1307,34 @@ class TransactionRepository(
         legs = legs,
         referenceNo = referenceNo
     )
+
+    fun observeBankUncategorizedCount(): Flow<Int> =
+        ledgerDao.observeBankUncategorizedCount().distinctUntilChanged()
+
+    fun observeBankUncategorizedRows(): Flow<List<BankUncategorizedTuple>> =
+        ledgerDao.observeBankUncategorizedRows().distinctUntilChanged()
+
+    /**
+     * Reclassifies only the Expense/Income suspense leg of a bank-imported transaction,
+     * leaving the bank leg untouched to preserve verified closing balances.
+     */
+    suspend fun reclassifyBankSuspenseRow(
+        journalId: Long,
+        newCategoryId: Long,
+        expectedType: AccountType
+    ): Int = withContext(ioDispatcher) {
+        runInTransaction {
+            val updated = ledgerDao.updateBankSuspenseLegForJournal(
+                journalId = journalId,
+                newCategoryId = newCategoryId,
+                expectedType = expectedType
+            )
+            if (updated > 0) {
+                ledgerDao.touchJournalUpdatedAt(journalId, System.currentTimeMillis())
+            }
+            updated
+        }
+    }
 
     companion object {
         const val MULTI_LEG_JOURNAL_REF = "MULTI_LEG"

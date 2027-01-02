@@ -162,6 +162,18 @@ class StatementSandboxRepository(
         applyToBothDirections
     )
 
+    suspend fun updateMerchantRule(
+        ruleId: Long,
+        pattern: String,
+        categoryId: Long,
+        isExpense: Boolean
+    ): Boolean = ruleAndDedupDelegate.updateMerchantRule(
+        ruleId = ruleId,
+        pattern = pattern,
+        categoryId = categoryId,
+        isExpense = isExpense
+    )
+
     suspend fun getPendingCount(): Int = withContext(ioDispatcher) {
         database.stagedImportDao().getPendingCount()
     }
@@ -291,13 +303,7 @@ class StatementSandboxRepository(
             .toMap()
         val learnedRules = database.stagedImportDao().getAllMerchantRules()
 
-        val batchId = database.importBatchDao().insertBatch(
-            ImportBatchEntity(
-                fileName = fileName,
-                sourceName = sourceFormat.ifBlank { "CSV" }.uppercase(Locale.ROOT),
-                rowCount = rows.size
-            )
-        )
+        val normalizedSource = sourceFormat.ifBlank { "CSV" }.uppercase(Locale.ROOT)
         val now = System.currentTimeMillis()
         val staged = rows.map { row ->
             val isDebit = row.debitAmount > 0.0 || row.creditAmount == 0.0
@@ -351,7 +357,7 @@ class StatementSandboxRepository(
                 null
             }
             StagedTransactionEntity(
-                batchId = batchId,
+                batchId = 0L,
                 targetAccountId = targetAccountId,
                 timestamp = row.timestamp,
                 description = row.description,
@@ -379,12 +385,68 @@ class StatementSandboxRepository(
                 updatedAt = now
             )
         }
-        database.withTransaction {
-            for (chunk in staged.chunked(500)) {
-                database.stagedImportDao().insertStagedBatch(chunk)
-            }
+        val newNonDupCount = staged.count { it.duplicateStatus == StagedDuplicateStatus.NONE }
+        val nonExactDupRows = staged.filter {
+            it.duplicateStatus != StagedDuplicateStatus.EXACT_DUPLICATE
         }
-        batchId
+        val existingPendingFingerprints = pendingSameAccount.mapTo(HashSet()) { it.fingerprint }
+        database.withTransaction {
+            val latestBatch = database.importBatchDao()
+                .findLatestBatchByFileSourceAndAccount(fileName, normalizedSource, targetAccountId)
+            val latestLinkedCount = latestBatch?.let {
+                database.importBatchDao().countLinkedJournals(it.id)
+            } ?: 0
+
+            val resolvedBatchId: Long
+            val rowsToInsert: List<StagedTransactionEntity>
+            when {
+                // Case A1: Re-import where every row is an exact duplicate
+                newNonDupCount == 0 && nonExactDupRows.isEmpty() && latestBatch != null -> {
+                    resolvedBatchId = latestBatch.id
+                    rowsToInsert = if (latestLinkedCount == 0) {
+                        staged.filter { it.fingerprint !in existingPendingFingerprints }
+                    } else {
+                        emptyList()
+                    }
+                }
+                // Case B: Re-import with new or fuzzy rows onto an unused batch (same file + source + account)
+                latestBatch != null && latestLinkedCount == 0 -> {
+                    resolvedBatchId = latestBatch.id
+                    val toInsert = staged.filter { it.fingerprint !in existingPendingFingerprints }
+                    database.importBatchDao().updateBatch(
+                        latestBatch.copy(
+                            rowCount = maxOf(latestBatch.rowCount, rows.size),
+                            importedAt = now
+                        )
+                    )
+                    rowsToInsert = toInsert
+                }
+                // Case C / A2: Fresh import, committed previous batch with new rows,
+                // or committed batch containing non-exact (fuzzy/possible) duplicates for manual review
+                else -> {
+                    resolvedBatchId = database.importBatchDao().insertBatch(
+                        ImportBatchEntity(
+                            fileName = fileName,
+                            sourceName = normalizedSource,
+                            rowCount = rows.size
+                        )
+                    )
+                    rowsToInsert = if (newNonDupCount > 0 || latestBatch == null) {
+                        staged
+                    } else {
+                        nonExactDupRows
+                    }
+                }
+            }
+
+            if (rowsToInsert.isNotEmpty()) {
+                val assigned = rowsToInsert.map { it.copy(batchId = resolvedBatchId) }
+                for (chunk in assigned.chunked(500)) {
+                    database.stagedImportDao().insertStagedBatch(chunk)
+                }
+            }
+            resolvedBatchId
+        }
     }
 
     suspend fun hasTriageItemsInBatch(batchId: Long): Boolean = withContext(ioDispatcher) {
@@ -893,8 +955,10 @@ class StatementSandboxRepository(
         includeRawInNotesForUncategorized: Boolean = true,
         onSkippedMissingAccount: ((Int) -> Unit)? = null,
         onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        onSkippedFilteredOut: ((Int) -> Unit)? = null,
         startTimestamp: Long? = null,
-        endTimestamp: Long? = null
+        endTimestamp: Long? = null,
+        selectedStagedIds: Set<Long>? = null
     ): Int = commitDelegate.bulkMoveStagedToLedger(
         batchId = batchId,
         targetAccountId = targetAccountId,
@@ -910,8 +974,10 @@ class StatementSandboxRepository(
         includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
         onSkippedMissingAccount = onSkippedMissingAccount,
         onSkippedZeroAmount = onSkippedZeroAmount,
+        onSkippedFilteredOut = onSkippedFilteredOut,
         startTimestamp = startTimestamp,
-        endTimestamp = endTimestamp
+        endTimestamp = endTimestamp,
+        selectedStagedIds = selectedStagedIds
     )
 
     suspend fun importStatementTransactions(
@@ -952,14 +1018,17 @@ class StatementSandboxRepository(
         newCategoryId: Long,
         isExpense: Boolean,
         saveRule: Boolean,
-        rulePattern: String
+        rulePattern: String,
+        replacedAccountId: Long? = null
     ) = withContext(ioDispatcher) {
         database.withTransaction {
             val existing = database.ledgerDao().getJournalWithLegsById(journalId)
                 ?: return@withTransaction
             val allAccounts = database.accountDao().getAllAccounts().associateBy { it.id }
             val updatedLegs = if (existing.legs.size == 2) {
-                val categoryLegIndex = existing.legs.indexOfFirst { leg ->
+                val categoryLegIndex = replacedAccountId?.let { targetId ->
+                    existing.legs.indexOfFirst { it.accountId == targetId }.takeIf { it >= 0 }
+                } ?: existing.legs.indexOfFirst { leg ->
                     val accType = allAccounts[leg.accountId]?.type
                     accType == AccountType.EXPENSE || accType == AccountType.INCOME
                 }.takeIf { it >= 0 } ?: existing.legs.indexOfFirst { leg ->

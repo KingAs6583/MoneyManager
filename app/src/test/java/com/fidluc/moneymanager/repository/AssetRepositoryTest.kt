@@ -1056,4 +1056,202 @@ class AssetRepositoryTest : BaseDatabaseTest() {
                 usefulLifeMonths = 12
             )
         }
+
+    @Test
+    fun updateAsset_addUpdateAndRemoveFrictionalCost_syncsJournalAndBalances() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "HDFC", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Workstation",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 100_000.0,
+            frictionalCost = 0.0,
+            usefulLifeMonths = 36,
+            downPaymentAmount = 100_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        assertTrue(assetRepository.canEditFrictionalCost(assetId))
+        val created = assetRepository.getAssetById(assetId)!!
+
+        // 0 -> 2500 (insert new frictional DEBIT leg & bump CREDIT leg)
+        assetRepository.updateAsset(created.copy(frictionalCost = 2_500.0))
+        val afterAdd = assetRepository.getAssetById(assetId)!!
+        assertEquals(2_500.0, afterAdd.frictionalCost, 0.001)
+        val journalAdd = ledgerDao.getCapitalizationJournalForAccount(afterAdd.accountId, assetId)!!
+        assertEquals(
+            journalAdd.legs.filter { it.entryType == EntryType.DEBIT }.sumOf { it.amount },
+            journalAdd.legs.filter { it.entryType == EntryType.CREDIT }.sumOf { it.amount },
+            0.0001
+        )
+        assertEquals(
+            102_500.0,
+            journalAdd.legs.single { it.entryType == EntryType.CREDIT }.amount,
+            0.001
+        )
+        assertEquals(
+            2_500.0,
+            journalAdd.legs.single { it.notes == "Sunk / Acquisition Costs" }.amount,
+            0.001
+        )
+
+        // 2500 -> 1000 (update existing frictional DEBIT leg & adjust CREDIT leg)
+        assetRepository.updateAsset(afterAdd.copy(frictionalCost = 1_000.0))
+        val afterUpdate = assetRepository.getAssetById(assetId)!!
+        assertEquals(1_000.0, afterUpdate.frictionalCost, 0.001)
+        val journalUpd =
+            ledgerDao.getCapitalizationJournalForAccount(afterUpdate.accountId, assetId)!!
+        assertEquals(
+            101_000.0,
+            journalUpd.legs.single { it.entryType == EntryType.CREDIT }.amount,
+            0.001
+        )
+        assertEquals(
+            1_000.0,
+            journalUpd.legs.single { it.notes == "Sunk / Acquisition Costs" }.amount,
+            0.001
+        )
+
+        // 1000 -> 0 (remove frictional DEBIT leg & restore CREDIT leg)
+        assetRepository.updateAsset(afterUpdate.copy(frictionalCost = 0.0))
+        val afterRemove = assetRepository.getAssetById(assetId)!!
+        assertEquals(0.0, afterRemove.frictionalCost, 0.001)
+        val journalRem =
+            ledgerDao.getCapitalizationJournalForAccount(afterRemove.accountId, assetId)!!
+        assertEquals(2, journalRem.legs.size)
+        assertEquals(
+            100_000.0,
+            journalRem.legs.single { it.entryType == EntryType.CREDIT }.amount,
+            0.001
+        )
+        assertTrue(journalRem.legs.none { it.notes == "Sunk / Acquisition Costs" })
+    }
+
+    @Test
+    fun updateAsset_frictionalCostOnLoanFundedAsset_syncsLoanPrincipal() = runTest {
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Office Bike",
+            category = AssetCategory.VEHICLE,
+            purchaseCost = 80_000.0,
+            frictionalCost = 2_000.0,
+            usefulLifeMonths = 60,
+            financedAmount = 82_000.0,
+            loanCounterpartyName = "ICICI Auto"
+        )
+        val created = assetRepository.getAssetById(assetId)!!
+        val loanId = assetRepository.getLinkedLoanIdForAsset(assetId)!!
+        assertEquals(82_000.0, debtLoanDao.getDebtLoanById(loanId)!!.principalAmount, 0.001)
+
+        assetRepository.updateAsset(created.copy(frictionalCost = 5_000.0))
+        assertEquals(85_000.0, debtLoanDao.getDebtLoanById(loanId)!!.principalAmount, 0.001)
+        val journal = ledgerDao.getCapitalizationJournalForAccount(created.accountId, assetId)!!
+        assertEquals(
+            85_000.0,
+            journal.legs.single { it.entryType == EntryType.CREDIT }.amount,
+            0.001
+        )
+        assertEquals(
+            5_000.0,
+            journal.legs.single { it.notes == "Sunk / Acquisition Costs" }.amount,
+            0.001
+        )
+    }
+
+    @Test
+    fun updateAsset_rejectsFrictionalCostOnOpeningBalanceAsset() = runTest {
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Pre-Owned Desk",
+            category = AssetCategory.OTHER,
+            purchaseCost = 15_000.0,
+            usefulLifeMonths = 60,
+            isOpeningBalance = true
+        )
+        assertTrue(assetRepository.canEditPurchaseCost(assetId))
+        org.junit.Assert.assertFalse(assetRepository.hasCapitalizationJournal(assetId))
+        org.junit.Assert.assertFalse(assetRepository.canEditFrictionalCost(assetId))
+
+        val existing = assetRepository.getAssetById(assetId)!!
+        val failure = runCatching {
+            assetRepository.updateAsset(existing.copy(frictionalCost = 1_500.0))
+        }
+        assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(
+            failure.exceptionOrNull()!!.message!!.contains(
+                "opening balance",
+                ignoreCase = true
+            )
+        )
+    }
+
+    @Test
+    fun updateAsset_rejectsFrictionalCostAfterExecutedDepreciation() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "SBI", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Monitor",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 30_000.0,
+            frictionalCost = 1_000.0,
+            usefulLifeMonths = 12,
+            downPaymentAmount = 31_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        val existing = assetRepository.getAssetById(assetId)!!
+        val depAccId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Depreciation Exp",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val firstSchedule =
+            assetRepository.observeAssetWithSchedules(assetId).first()!!.schedules.first()
+        val depJournalId = ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(
+                timestamp = firstSchedule.periodTimestamp,
+                description = "Depreciation: Monitor",
+                sourceType = SourceType.DEPRECIATION,
+                linkedAssetId = assetId
+            ),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = depAccId,
+                    amount = firstSchedule.depreciationAmount,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = existing.accountId,
+                    amount = firstSchedule.depreciationAmount,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        assetRepository.markScheduleExecuted(firstSchedule.id, depJournalId)
+        org.junit.Assert.assertFalse(assetRepository.canEditFrictionalCost(assetId))
+
+        val failure = runCatching {
+            assetRepository.updateAsset(existing.copy(frictionalCost = 2_000.0))
+        }
+        assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun updateAsset_negativeFrictionalCost_throwsIllegalArgumentException() = runTest {
+        val bankAccId = accountDao.insertAccount(
+            AccountEntity(name = "Axis", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val assetId = assetRepository.capitalizeAssetWithFinancing(
+            assetName = "Keyboard",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 5_000.0,
+            usefulLifeMonths = 12,
+            downPaymentAmount = 5_000.0,
+            downPaymentAccountId = bankAccId
+        )
+        val existing = assetRepository.getAssetById(assetId)!!
+        assetRepository.updateAsset(existing.copy(frictionalCost = -100.0))
+    }
 }

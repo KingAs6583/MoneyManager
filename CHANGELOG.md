@@ -6,6 +6,16 @@ All notable changes to Money Manager are documented in this file.
 
 ### Added
 
+- **Broker Exit & Liquidation Simulator:** Added `LiquidationSimulator` and
+  `LiquidationSimulatorScreen` with symbol+asset-type identity, holding-level cost/market totals,
+  signed STCG/LTCG netting, whole-paise tax allocation with rounding remainder distribution, and
+  FIFO replay filtered by asset type and `LONG_TERM` intent.
+- **Form Discard Protection:** Added unsaved-change baseline snapshots and discard confirmation
+  dialogs across account, category, debt/loan, envelope, envelope rule, capitalized asset, security
+  position, trade entry/close, recurring transaction, and ledger transaction forms.
+- **Formal Loan Obligations & Installment Tracking:** Enhanced formal loan alerting and due-date
+  handling in `InvestmentsDebtsMapper` with local-day refresh triggers, positive-EMI checks, and
+  start-date/payment-state guards.
 - **Country-Adaptive Tax Templates (`tax_templates`):** Added 6 policy columns (`rebate_mode`,
   `max_rebate_amount`, `allow_itemized_deductions`, `allow_stcl_against_ltcg`, `other_ltcg_rate`,
   `apply_cess_to_capital_gains`), full profile JSON import/export in `TaxProfileParser` and
@@ -27,6 +37,24 @@ All notable changes to Money Manager are documented in this file.
 
 ### Changed & Fixed
 
+- **PR #31 / #33 / #34 Hardening (Statements, Portfolio, Tax, Backup, Security):**
+    - Statement sandbox: date-range and account-scoped summaries/commits, uncategorized row
+      handling, cross-account transfer peer consumption across rechecks, and paired duplicate-leg
+      preservation (`StatementRuleAndDedupDelegate`, `StatementImportStateMapper`,
+      `StatementLedgerCommitDelegate`).
+    - Portfolio & trading: sheet-load request-ID cancellation and empty-sheet recovery in
+      `ImportPortfolioScreen`, numeric holding-row rejection in `PortfolioHoldingsCsvParser`,
+      8-decimal partial-close parity in `CloseSwingTradeScreen`/`SwingTradeLifecycleEngine`, and
+      local calendar-day date picker conversions.
+    - Tax & input parsing: European decimal-comma preservation in `NumericInputGrouping` and
+      calculator entry boundaries, journal-aware brokerage/depreciation netting in
+      `LedgerAnalyticsDao`/`TaxPnlFlowsViewModel`/`ExcelWorkbookGenerator`, and
+      realized-vs-recurring
+      charge separation in `TaxRegimesViewModel`.
+    - Backup, archive & security: unique backup filenames and reservation cleanup in
+      `DatabaseBackupEngine`, legacy snapshot pruning-status distinction in
+      `BackupSqliteValidator`/`FiscalYearArchiveEngine`, cancellation-safe workspace folder rollback
+      in `OnboardingNavGraph`, and fail-closed biometric credential launch error handling.
 - **Deep Code Review Remediation (Phases 1-7, 44/44 Audit Findings Closed):**
     - Proportional cess split into `C5` (actual YTD income tax) and `C8` (capital gains tax gated by
       `applyCessToCapitalGains`) while preserving `C9`-`C14` references in `ExcelWorkbookGenerator`.

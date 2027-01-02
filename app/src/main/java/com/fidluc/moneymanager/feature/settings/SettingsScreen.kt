@@ -100,6 +100,7 @@ private data class PreviousFyInfo(
 fun SettingsScreen(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel,
+    showTaxFeatures: Boolean = BuildConfig.DEBUG,
     onNavigateToScheduledRules: () -> Unit = {},
     onNavigateToSavedTemplates: () -> Unit = {},
     onNavigateToFinancialReports: () -> Unit = {},
@@ -407,8 +408,8 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
-                        title = "Financial Reports & Tax Statements",
-                        subtitle = "P&L, Balance Sheet, Trial Balance, Ledger Audit CSV",
+                        title = if (showTaxFeatures) "Financial Reports & Tax Statements" else "Financial Reports",
+                        subtitle = "P&L, Balance Sheet, Category Spend, Ledger Audit CSV, FY Workbook",
                         icon = Icons.Outlined.ReceiptLong,
                         onClick = onNavigateToFinancialReports
                     )
@@ -418,12 +419,14 @@ fun SettingsScreen(
             // Tier 5: Tools & Hubs
             item(key = "tier_5_tools") {
                 SettingsGroup(title = "Tools & Hubs") {
-                    SettingsNavigationItem(
-                        title = "Taxation & Profit/Loss (P&L)",
-                        subtitle = "Regime comparison, capital gains, advance tax",
-                        icon = Icons.Outlined.ReceiptLong,
-                        onClick = onNavigateToTaxAndPnl
-                    )
+                    if (showTaxFeatures) {
+                        SettingsNavigationItem(
+                            title = "Taxation & Profit/Loss (P&L)",
+                            subtitle = "Regime comparison, capital gains, advance tax",
+                            icon = Icons.Outlined.ReceiptLong,
+                            onClick = onNavigateToTaxAndPnl
+                        )
+                    }
 
                     SettingsNavigationItem(
                         title = "Trading History & Contract Notes",

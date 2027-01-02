@@ -372,6 +372,15 @@ interface StagedImportDao {
     @Query(
         """
         SELECT * FROM merchant_rules
+        WHERE id = :id
+        LIMIT 1
+        """
+    )
+    suspend fun findMerchantRuleById(id: Long): MerchantRuleEntity?
+
+    @Query(
+        """
+        SELECT * FROM merchant_rules
         WHERE normalized_pattern = :pattern AND is_expense = :isExpense
         LIMIT 1
         """

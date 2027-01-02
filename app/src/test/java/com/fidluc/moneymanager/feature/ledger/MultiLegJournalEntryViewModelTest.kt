@@ -349,4 +349,81 @@ class MultiLegJournalEntryViewModelTest : BaseDatabaseTest() {
         assertFalse(blocked.canSave)
         assertTrue(blocked.editBlockedReason?.contains("trade", ignoreCase = true) == true)
     }
+
+    @Test
+    fun toggleUsePlainLabels_persistsPreferenceWithoutResettingDirtyLegs() = runTest {
+        val vm = createViewModel()
+        val initial = vm.uiState.first { it.accounts.isNotEmpty() }
+        vm.updateDescription("Coffee with tax")
+        vm.updateLegAccount(initial.legs[0].id, foodId)
+        vm.updateLegAmount(initial.legs[0].id, "120")
+
+        assertTrue(vm.usePlainLabels.value)
+        vm.setUsePlainLabels(false)
+        assertFalse(vm.usePlainLabels.value)
+
+        val afterToggle = vm.uiState.value
+        assertTrue(afterToggle.isDirty)
+        assertEquals("Coffee with tax", afterToggle.description)
+        assertEquals(foodId, afterToggle.legs[0].accountId)
+        assertEquals("120", afterToggle.legs[0].amountText)
+    }
+
+    @Test
+    fun multiLegJournal_lockedBankLeg_rejectsTamperingOnSave() = runTest {
+        val journalId = ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_700_000_000_000L,
+                description = "Bank Uncat",
+                sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = foodId,
+                    amount = 250.0,
+                    entryType = EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = hdfcBankId,
+                    amount = 250.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val lockedVm = MultiLegJournalEntryViewModel(
+            transactionRepository = transactionRepo,
+            accountRepository = accountRepo,
+            editJournalId = journalId,
+            lockedBankAccountId = hdfcBankId
+        ).also { activeViewModels.add(it) }
+
+        val loaded = lockedVm.uiState.first { !it.isLoading }
+        val bankLeg = loaded.legs.first { it.accountId == hdfcBankId }
+        val expenseLeg = loaded.legs.first { it.accountId == foodId }
+
+        assertTrue(lockedVm.isLockedBankLeg(bankLeg.accountId))
+        lockedVm.updateLegAmount(bankLeg.id, "999")
+        lockedVm.updateLegAccount(bankLeg.id, gstId)
+        lockedVm.updateLegEntryType(bankLeg.id, EntryType.DEBIT)
+        lockedVm.removeLeg(bankLeg.id)
+
+        val afterTamper = lockedVm.uiState.value
+        val unchangedBankLeg = afterTamper.legs.first { it.id == bankLeg.id }
+        assertEquals(hdfcBankId, unchangedBankLeg.accountId)
+        assertEquals(EntryType.CREDIT, unchangedBankLeg.entryType)
+        assertEquals("250", unchangedBankLeg.amountText)
+
+        // Modifying counterparty leg still works while bank leg stays locked
+        lockedVm.updateLegAccount(expenseLeg.id, gstId)
+        lockedVm.save()
+        val savedId = lockedVm.saveSuccessEvent.first()
+        assertEquals(journalId, savedId)
+
+        val updated = transactionRepo.getTransactionById(journalId)!!
+        assertEquals(hdfcBankId, updated.legs.first { it.entryType == EntryType.CREDIT }.accountId)
+        assertEquals(gstId, updated.legs.first { it.entryType == EntryType.DEBIT }.accountId)
+    }
 }

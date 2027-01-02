@@ -26,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +48,7 @@ import com.fidluc.moneymanager.feature.ledger.components.LedgerSearchTopBar
 import com.fidluc.moneymanager.feature.ledger.components.LedgerSelectionTopBar
 import com.fidluc.moneymanager.feature.ledger.components.LedgerSpeedDialFab
 import com.fidluc.moneymanager.feature.ledger.components.LedgerTransactionsLazyList
+import com.fidluc.moneymanager.feature.ledger.components.LedgerUncategorizedBanner
 import java.util.Calendar
 
 /**
@@ -70,7 +70,9 @@ fun LedgerScreen(
     isTodayLogged: Boolean = false,
     pendingSandboxCount: Int = 0,
     dueRemindersCount: Int = 0,
+    uncategorizedBankCount: Int = 0,
     onOpenSandbox: () -> Unit = {},
+    onOpenUncategorizedQueue: () -> Unit = {},
     onNavigateToAchievements: () -> Unit = {},
     onNavigateToTemplates: () -> Unit = {},
     onNavigateToScheduledRules: () -> Unit = {},
@@ -300,6 +302,13 @@ fun LedgerScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                     }
+                    if (uncategorizedBankCount > 0) {
+                        LedgerUncategorizedBanner(
+                            uncategorizedBankCount = uncategorizedBankCount,
+                            onClick = onOpenUncategorizedQueue,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
                     Box(
                         modifier = Modifier.emptyStateCentered(hasTopHeader = true, hasFab = true)
                     ) {
@@ -338,10 +347,12 @@ fun LedgerScreen(
                         selectedJournalIds = selectedJournalIds,
                         dueRemindersCount = dueRemindersCount,
                         pendingSandboxCount = pendingSandboxCount,
+                        uncategorizedBankCount = uncategorizedBankCount,
                         hasMore = txState.hasMore,
                         formatter = formatter,
                         onNavigateToScheduledRules = onNavigateToScheduledRules,
                         onOpenSandbox = onOpenSandbox,
+                        onOpenUncategorizedQueue = onOpenUncategorizedQueue,
                         onToggleSelection = { viewModel.toggleSelection(it) },
                         onEnterSelectionMode = { viewModel.enterSelectionMode(it) },
                         onNavigateToTransactionDetail = onNavigateToTransactionDetail,
@@ -356,7 +367,7 @@ fun LedgerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.32f))
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null

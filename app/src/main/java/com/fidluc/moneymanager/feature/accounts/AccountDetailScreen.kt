@@ -1,5 +1,10 @@
 package com.fidluc.moneymanager.feature.accounts
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -28,13 +33,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,8 +67,15 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.AccountCategorySlicesTab
 import com.fidluc.moneymanager.feature.accounts.components.AccountDetailHeaderCard
+import com.fidluc.moneymanager.feature.accounts.components.AccountMonthlyFlowTab
 import com.fidluc.moneymanager.feature.accounts.components.AccountTransactionsTab
 import kotlinx.coroutines.launch
+
+private val FLOW_TAB_SUBTYPES = setOf(
+    AccountSubType.BANK,
+    AccountSubType.CASH,
+    AccountSubType.CREDIT_CARD
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,8 +98,6 @@ fun AccountDetailScreen(
     var showDatePickerDialog by remember { mutableStateOf(false) }
     var transferSheetError by remember { mutableStateOf<String?>(null) }
 
-    val tabs = remember { listOf("Transactions", "Category Slices") }
-    val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -238,82 +251,13 @@ fun AccountDetailScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                PeriodSummaryHeader(
-                    dateLabel = headerState.selectedDateLabel,
-                    showSteppers = headerState.viewMode != AccountDetailViewMode.ALL_TIME,
-                    onPreviousClick = { viewModel.onPreviousPeriod() },
-                    onNextClick = { viewModel.onNextPeriod() },
-                    onDateClick = {
-                        if (headerState.viewMode != AccountDetailViewMode.ALL_TIME) {
-                            showDatePickerDialog = true
-                        }
-                    },
-                    actionsSlot = {
-                        if (headerState.isPersonAccount) {
-                            FilterChip(
-                                selected = headerState.viewMode == AccountDetailViewMode.MONTH,
-                                onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
-                                label = {
-                                    Text(
-                                        "Month",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 32.dp)
-                            )
-                            FilterChip(
-                                selected = headerState.viewMode == AccountDetailViewMode.ALL_TIME,
-                                onClick = { viewModel.setViewMode(AccountDetailViewMode.ALL_TIME) },
-                                label = {
-                                    Text(
-                                        "All Time",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 32.dp)
-                            )
-                        } else {
-                            FilterChip(
-                                selected = headerState.viewMode == AccountDetailViewMode.DAY,
-                                onClick = { viewModel.setViewMode(AccountDetailViewMode.DAY) },
-                                label = {
-                                    Text(
-                                        "Day",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 32.dp)
-                            )
-                            FilterChip(
-                                selected = headerState.viewMode == AccountDetailViewMode.MONTH,
-                                onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
-                                label = {
-                                    Text(
-                                        "Month",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 32.dp)
-                            )
-                        }
-                    },
-                    summarySlot = {
-                        CashFlowSummaryStrip(
-                            inflow = headerState.periodInflow,
-                            outflow = headerState.periodOutflow,
-                            showNet = false,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                        )
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
                 if (headerState.isPersonAccount) {
+                    AccountPeriodSummaryHeader(
+                        headerState = headerState,
+                        viewModel = viewModel,
+                        onDateClick = { showDatePickerDialog = true }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     val txState by viewModel.transactionsTabUiState.collectAsStateWithLifecycle()
                     AccountTransactionsTab(
                         transactions = txState.transactions,
@@ -327,59 +271,115 @@ fun AccountDetailScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    // Sub-Tabs Header: Transactions vs Category Slices
-                    SecondaryTabRow(
-                        selectedTabIndex = pagerState.currentPage,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        tabs.forEachIndexed { index, title ->
-                            Tab(
-                                selected = pagerState.currentPage == index,
-                                onClick = {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(
-                                            index
+                    val showFlowTab = headerState.account?.subType in FLOW_TAB_SUBTYPES
+                    key(showFlowTab) {
+                        val tabs = remember(showFlowTab) {
+                            if (showFlowTab) {
+                                listOf("Transactions", "Breakdown", "Flow")
+                            } else {
+                                listOf("Transactions", "Breakdown")
+                            }
+                        }
+                        val pagerState = rememberPagerState(pageCount = { tabs.size })
+                        val showPeriodHeader by remember(showFlowTab, pagerState) {
+                            derivedStateOf { !(showFlowTab && pagerState.settledPage == 2) }
+                        }
+
+                        AnimatedVisibility(
+                            visible = showPeriodHeader,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Column {
+                                AccountPeriodSummaryHeader(
+                                    headerState = headerState,
+                                    viewModel = viewModel,
+                                    onDateClick = { showDatePickerDialog = true }
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
+
+                        SecondaryTabRow(
+                            selectedTabIndex = pagerState.currentPage,
+                            containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            divider = {},
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            tabs.forEachIndexed { index, title ->
+                                val isSelected = pagerState.currentPage == index
+                                Tab(
+                                    selected = isSelected,
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(index)
+                                        }
+                                    },
+                                    text = {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                },
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                                text = {
-                                    Text(
-                                        text = title,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            )
-                        }
-                    }
-
-                    // Sub-Tabs Content
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
-                        when (page) {
-                            0 -> {
-                                val txState by viewModel.transactionsTabUiState.collectAsStateWithLifecycle()
-                                AccountTransactionsTab(
-                                    transactions = txState.transactions,
-                                    viewingAccountId = headerState.account?.id ?: 0L,
-                                    accountEntity = headerState.account,
-                                    accountMap = txState.accountMap,
-                                    runningBalances = txState.runningBalances,
-                                    hasMore = txState.hasMore,
-                                    onLoadMore = { viewModel.loadMoreTransactions() },
-                                    onNavigateToTransactionDetail = onNavigateToTransactionDetail
                                 )
                             }
+                        }
 
-                            1 -> {
-                                val slicesState by viewModel.categorySlicesTabUiState.collectAsStateWithLifecycle()
-                                AccountCategorySlicesTab(
-                                    slices = slicesState.categorySlices
-                                )
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            when (page) {
+                                0 -> {
+                                    val txState by viewModel.transactionsTabUiState.collectAsStateWithLifecycle()
+                                    AccountTransactionsTab(
+                                        transactions = txState.transactions,
+                                        viewingAccountId = headerState.account?.id ?: 0L,
+                                        accountEntity = headerState.account,
+                                        accountMap = txState.accountMap,
+                                        runningBalances = txState.runningBalances,
+                                        hasMore = txState.hasMore,
+                                        onLoadMore = { viewModel.loadMoreTransactions() },
+                                        onNavigateToTransactionDetail = onNavigateToTransactionDetail
+                                    )
+                                }
+
+                                1 -> {
+                                    val slicesState by viewModel.categorySlicesTabUiState.collectAsStateWithLifecycle()
+                                    AccountCategorySlicesTab(
+                                        sections = slicesState.sections,
+                                        isLoading = slicesState.isLoading
+                                    )
+                                }
+
+                                2 -> {
+                                    val flowState by viewModel.monthlyFlowTabUiState.collectAsStateWithLifecycle()
+                                    AccountMonthlyFlowTab(
+                                        state = flowState,
+                                        onRangeChange = { viewModel.setFlowRange(it) },
+                                        onOpenTransactions = { monthKey ->
+                                            viewModel.jumpToMonth(monthKey)
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(0)
+                                            }
+                                        },
+                                        onOpenBreakdown = { monthKey ->
+                                            viewModel.jumpToMonth(monthKey)
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(1)
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -497,6 +497,88 @@ fun AccountDetailScreen(
             }
         )
     }
+}
+
+@Composable
+private fun AccountPeriodSummaryHeader(
+    headerState: AccountDetailHeaderUiState,
+    viewModel: AccountDetailViewModel,
+    onDateClick: () -> Unit
+) {
+    PeriodSummaryHeader(
+        dateLabel = headerState.selectedDateLabel,
+        showSteppers = headerState.viewMode != AccountDetailViewMode.ALL_TIME,
+        onPreviousClick = { viewModel.onPreviousPeriod() },
+        onNextClick = { viewModel.onNextPeriod() },
+        onDateClick = {
+            if (headerState.viewMode != AccountDetailViewMode.ALL_TIME) {
+                onDateClick()
+            }
+        },
+        actionsSlot = {
+            if (headerState.isPersonAccount) {
+                FilterChip(
+                    selected = headerState.viewMode == AccountDetailViewMode.MONTH,
+                    onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
+                    label = {
+                        Text(
+                            "Month",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 32.dp)
+                )
+                FilterChip(
+                    selected = headerState.viewMode == AccountDetailViewMode.ALL_TIME,
+                    onClick = { viewModel.setViewMode(AccountDetailViewMode.ALL_TIME) },
+                    label = {
+                        Text(
+                            "All Time",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 32.dp)
+                )
+            } else {
+                FilterChip(
+                    selected = headerState.viewMode == AccountDetailViewMode.DAY,
+                    onClick = { viewModel.setViewMode(AccountDetailViewMode.DAY) },
+                    label = {
+                        Text(
+                            "Day",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 32.dp)
+                )
+                FilterChip(
+                    selected = headerState.viewMode == AccountDetailViewMode.MONTH,
+                    onClick = { viewModel.setViewMode(AccountDetailViewMode.MONTH) },
+                    label = {
+                        Text(
+                            "Month",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 32.dp)
+                )
+            }
+        },
+        summarySlot = {
+            CashFlowSummaryStrip(
+                inflow = headerState.periodInflow,
+                outflow = headerState.periodOutflow,
+                showNet = false,
+                inflowLabel = if (headerState.isCreditCard) "PAYMENTS" else "INFLOW",
+                outflowLabel = if (headerState.isCreditCard) "CHARGES" else "OUTFLOW",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+            )
+        }
+    )
 }
 
 @Composable

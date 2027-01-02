@@ -195,4 +195,37 @@ class CapitalizedAssetFormValidationTest {
         assertNotNull(mismatch)
         assertTrue(mismatch!!.contains("must equal total cost"))
     }
+
+    @Test
+    fun validate_editModeValidatesFrictionalCost() {
+        assertEquals(
+            "Please enter a valid frictional cost.",
+            CapitalizedAssetFormValidation.validate(
+                baseInput(
+                    isEditMode = true,
+                    canEditCost = true,
+                    frictionalText = "abc"
+                )
+            )
+        )
+        assertEquals(
+            "Frictional cost cannot be negative.",
+            CapitalizedAssetFormValidation.validate(
+                baseInput(
+                    isEditMode = true,
+                    canEditCost = true,
+                    frictionalText = "-250"
+                )
+            )
+        )
+        assertNull(
+            CapitalizedAssetFormValidation.validate(
+                baseInput(
+                    isEditMode = true,
+                    canEditCost = true,
+                    frictionalText = "2,500"
+                )
+            )
+        )
+    }
 }

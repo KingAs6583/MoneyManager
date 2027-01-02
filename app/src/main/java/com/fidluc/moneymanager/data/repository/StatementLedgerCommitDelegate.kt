@@ -185,19 +185,27 @@ internal class StatementLedgerCommitDelegate(
         includeRawInNotesForUncategorized: Boolean = true,
         onSkippedMissingAccount: ((Int) -> Unit)? = null,
         onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        onSkippedFilteredOut: ((Int) -> Unit)? = null,
         startTimestamp: Long? = null,
-        endTimestamp: Long? = null
+        endTimestamp: Long? = null,
+        selectedStagedIds: Set<Long>? = null
     ): Int = withContext(ioDispatcher) {
-        val stagedRows = if (batchId != null) {
+        val hasExplicitSelection = !selectedStagedIds.isNullOrEmpty()
+        var skippedFilteredOutCount = 0
+        val stagedRows = (if (batchId != null) {
             database.stagedImportDao().getPendingByBatch(batchId)
         } else {
             database.stagedImportDao().getAllPending()
-        }.filter { row ->
+        }).filter { row ->
             val effectiveAccId = row.targetAccountId.takeIf { it > 0L } ?: targetAccountId
             val isClassified = (row.suggestedCategoryId != null && row.suggestedCategoryId > 0L) ||
                     !row.capitalizeAssetName.isNullOrBlank()
-            row.isSelectedForMove &&
-                    (accountIdFilter == null || effectiveAccId == accountIdFilter) &&
+            val includedBySelection = if (hasExplicitSelection) {
+                row.id in selectedStagedIds
+            } else {
+                row.isSelectedForMove
+            }
+            val matchesFilter = (accountIdFilter == null || effectiveAccId == accountIdFilter) &&
                     (startTimestamp == null || row.timestamp >= startTimestamp) &&
                     (endTimestamp == null || row.timestamp <= endTimestamp) &&
                     when {
@@ -205,7 +213,14 @@ internal class StatementLedgerCommitDelegate(
                         onlyUncategorized -> !isClassified
                         else -> true
                     }
+            if (hasExplicitSelection && includedBySelection && !matchesFilter) {
+                skippedFilteredOutCount++
+            }
+            includedBySelection && matchesFilter
         }.sortedWith(compareBy<StagedTransactionEntity> { it.timestamp }.thenBy { it.id })
+        if (skippedFilteredOutCount > 0) {
+            onSkippedFilteredOut?.invoke(skippedFilteredOutCount)
+        }
         if (stagedRows.isEmpty()) return@withContext 0
 
         val (defaultUncatExpenseId, defaultUncatIncomeId) = if (onlyCategorized) {

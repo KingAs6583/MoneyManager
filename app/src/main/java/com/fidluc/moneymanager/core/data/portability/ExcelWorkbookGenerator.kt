@@ -700,6 +700,12 @@ object ExcelWorkbookGenerator {
                             formula("C13-C14-C5-C8", PredefinedStyle.BOLD)
                         }
                     }
+                    row { }
+                    row {
+                        cell("Disclaimer", PredefinedStyle.BOLD)
+                        cell("INFORMATIONAL")
+                        cell("Estimated tax figures only; not tax or legal advice. Verify with a qualified tax professional before filing.")
+                    }
                 }
 
                 // 4. Non-empty Monthly Transaction Sheets (streamed in 250-row pages)

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
@@ -12,6 +13,9 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.MultiLegInput
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -46,13 +50,14 @@ private val AMOUNT_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
 @Immutable
 data class MultiLegJournalUiState(
     val editJournalId: Long? = null,
+    val lockedBankAccountId: Long? = null,
     val description: String = "",
     val timestamp: Long = System.currentTimeMillis(),
-    val legs: List<JournalLegRowUi> = listOf(
+    val legs: ImmutableList<JournalLegRowUi> = persistentListOf(
         JournalLegRowUi(id = 1L, entryType = EntryType.DEBIT),
         JournalLegRowUi(id = 2L, entryType = EntryType.CREDIT)
     ),
-    val accounts: List<AccountEntity> = emptyList(),
+    val accounts: ImmutableList<AccountEntity> = persistentListOf(),
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isEditBlocked: Boolean = false,
@@ -115,8 +120,29 @@ data class MultiLegJournalUiState(
 class MultiLegJournalEntryViewModel(
     private val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
-    private val editJournalId: Long? = null
+    private val editJournalId: Long? = null,
+    private val lockedBankAccountId: Long? = null,
+    private val appSettingsDataStore: AppSettingsDataStore? = null
 ) : ViewModel() {
+
+    private val _usePlainLabelsFallback = MutableStateFlow(true)
+    val usePlainLabels: StateFlow<Boolean> =
+        appSettingsDataStore?.journalUsePlainLabelsFlow
+            ?.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = true
+            ) ?: _usePlainLabelsFallback
+
+    fun setUsePlainLabels(enabled: Boolean) {
+        if (appSettingsDataStore != null) {
+            viewModelScope.launch {
+                appSettingsDataStore.setJournalUsePlainLabels(enabled)
+            }
+        } else {
+            _usePlainLabelsFallback.value = enabled
+        }
+    }
 
     private var nextRowId = 3L
     private var initialLegsSnapshot: List<Triple<Long, EntryType, Double>> = emptyList()
@@ -129,6 +155,7 @@ class MultiLegJournalEntryViewModel(
     private val _uiState = MutableStateFlow(
         MultiLegJournalUiState(
             editJournalId = editJournalId,
+            lockedBankAccountId = lockedBankAccountId,
             isLoading = editJournalId != null
         )
     )
@@ -153,7 +180,7 @@ class MultiLegJournalEntryViewModel(
             (acc.isActive || acc.id in existingLegAccountIds) &&
                     (!isProtectedPrincipalAccount(acc) || acc.id in existingLegAccountIds)
         }
-        state.copy(accounts = filtered)
+        state.copy(accounts = filtered.toImmutableList())
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
@@ -165,6 +192,9 @@ class MultiLegJournalEntryViewModel(
 
     private val _saveSuccessEvent = Channel<Long>(Channel.BUFFERED)
     val saveSuccessEvent: Flow<Long> = _saveSuccessEvent.receiveAsFlow()
+
+    fun isLockedBankLeg(accountId: Long?): Boolean =
+        lockedBankAccountId != null && accountId == lockedBankAccountId
 
     internal fun isProtectedPrincipalAccount(account: AccountEntity?): Boolean {
         if (account == null) return false
@@ -324,7 +354,7 @@ class MultiLegJournalEntryViewModel(
                     state.copy(
                         description = existing.journal.description,
                         timestamp = existing.journal.timestamp,
-                        legs = resolvedLegs,
+                        legs = resolvedLegs.toImmutableList(),
                         isLoading = false,
                         isDirty = false
                     )
@@ -350,14 +380,20 @@ class MultiLegJournalEntryViewModel(
         val rowId = nextRowId++
         updateFormState { state ->
             val type = entryType ?: state.suggestedNextEntryType
-            state.copy(legs = state.legs + JournalLegRowUi(id = rowId, entryType = type))
+            state.copy(
+                legs = (state.legs + JournalLegRowUi(
+                    id = rowId,
+                    entryType = type
+                )).toImmutableList()
+            )
         }
     }
 
     fun removeLeg(rowId: Long) {
         updateFormState { state ->
-            if (state.legs.size <= 2) state
-            else state.copy(legs = state.legs.filterNot { it.id == rowId })
+            val target = state.legs.firstOrNull { it.id == rowId }
+            if (state.legs.size <= 2 || isLockedBankLeg(target?.accountId)) state
+            else state.copy(legs = state.legs.filterNot { it.id == rowId }.toImmutableList())
         }
     }
 
@@ -365,8 +401,10 @@ class MultiLegJournalEntryViewModel(
         updateFormState { state ->
             state.copy(
                 legs = state.legs.map { row ->
-                    if (row.id == rowId) row.copy(accountId = accountId) else row
-                }
+                    if (row.id == rowId && !isLockedBankLeg(row.accountId)) {
+                        row.copy(accountId = accountId)
+                    } else row
+                }.toImmutableList()
             )
         }
     }
@@ -375,8 +413,10 @@ class MultiLegJournalEntryViewModel(
         updateFormState { state ->
             state.copy(
                 legs = state.legs.map { row ->
-                    if (row.id == rowId) row.copy(entryType = entryType) else row
-                }
+                    if (row.id == rowId && !isLockedBankLeg(row.accountId)) {
+                        row.copy(entryType = entryType)
+                    } else row
+                }.toImmutableList()
             )
         }
     }
@@ -387,8 +427,10 @@ class MultiLegJournalEntryViewModel(
         updateFormState { state ->
             state.copy(
                 legs = state.legs.map { row ->
-                    if (row.id == rowId) row.copy(amountText = sanitized) else row
-                }
+                    if (row.id == rowId && !isLockedBankLeg(row.accountId)) {
+                        row.copy(amountText = sanitized)
+                    } else row
+                }.toImmutableList()
             )
         }
     }
@@ -398,7 +440,7 @@ class MultiLegJournalEntryViewModel(
             state.copy(
                 legs = state.legs.map { row ->
                     if (row.id == rowId) row.copy(notes = notes) else row
-                }
+                }.toImmutableList()
             )
         }
     }
@@ -463,6 +505,26 @@ class MultiLegJournalEntryViewModel(
                     _userMessage.send("Loan, debt, and physical asset principal legs cannot be altered here. Use the Debt or Asset screen to keep balances synchronized.")
                     return@launch
                 }
+                if (lockedBankAccountId != null) {
+                    val oldLocked = initialLegsSnapshot
+                        .filter { it.first == lockedBankAccountId }
+                        .sortedWith(compareBy({ it.second.name }, { it.third }))
+                    val newLocked = legInputs
+                        .filter { it.accountId == lockedBankAccountId }
+                        .map {
+                            Triple(
+                                it.accountId,
+                                it.entryType,
+                                FinancialMathUtils.roundFiat(it.amount)
+                            )
+                        }
+                        .sortedWith(compareBy({ it.second.name }, { it.third }))
+                    if (oldLocked != newLocked) {
+                        _uiState.update { it.copy(isSaving = false) }
+                        _userMessage.send("Bank leg is locked to preserve closing balance.")
+                        return@launch
+                    }
+                }
                 val journalId = if (current.editJournalId != null) {
                     transactionRepository.updateMultiLegJournal(
                         journalId = current.editJournalId,
@@ -492,14 +554,18 @@ class MultiLegJournalEntryViewModel(
     class Factory(
         private val transactionRepository: TransactionRepository,
         private val accountRepository: AccountRepository,
-        private val editJournalId: Long? = null
+        private val editJournalId: Long? = null,
+        private val lockedBankAccountId: Long? = null,
+        private val appSettingsDataStore: AppSettingsDataStore? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return MultiLegJournalEntryViewModel(
                 transactionRepository = transactionRepository,
                 accountRepository = accountRepository,
-                editJournalId = editJournalId
+                editJournalId = editJournalId,
+                lockedBankAccountId = lockedBankAccountId,
+                appSettingsDataStore = appSettingsDataStore
             ) as T
         }
     }

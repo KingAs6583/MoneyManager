@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.repository
 
 import com.fidluc.moneymanager.core.data.portability.BankStatementParser
+import com.fidluc.moneymanager.core.data.portability.ExistingLedgerCandidate
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
@@ -581,4 +582,746 @@ class StatementSandboxRepositoryTest : BaseDatabaseTest() {
         assertNotNull(debtLoan)
         assertEquals(9.5, debtLoan!!.interestRate, 0.001)
     }
+
+    @Test
+    fun updateImportedTransactionAndRule_inflowTransfer_replacesExplicitCreditLegWithoutFlippingBank() =
+        runTest {
+            val unionId = db.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Union Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val iciciId = db.accountDao().insertAccount(
+                AccountEntity(
+                    name = "ICICI Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val kotakId = db.accountDao().insertAccount(
+                AccountEntity(
+                    name = "Kotak Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val journalId = db.ledgerDao().insertBalancedTransaction(
+                journal = com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                    timestamp = 1_772_389_800_000L,
+                    description = "Transfer: ICICI Bank",
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+                ),
+                legs = listOf(
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = unionId,
+                        amount = 5987.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                    ),
+                    com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = iciciId,
+                        amount = 5987.0,
+                        entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                    )
+                )
+            )
+
+            // Even if caller passes isExpense = true, explicit replacedAccountId = iciciId keeps Union DEBIT untouched.
+            repository.updateImportedTransactionAndRule(
+                journalId = journalId,
+                newTitle = "Transfer: Kotak Bank",
+                newCategoryId = kotakId,
+                isExpense = true,
+                saveRule = false,
+                rulePattern = "",
+                replacedAccountId = iciciId
+            )
+
+            val updated = db.ledgerDao().getJournalWithLegsById(journalId)!!
+            val debitLeg =
+                updated.legs.first { it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.DEBIT }
+            val creditLeg =
+                updated.legs.first { it.entryType == com.fidluc.moneymanager.data.database.model.EntryType.CREDIT }
+            assertEquals(unionId, debitLeg.accountId)
+            assertEquals(kotakId, creditLeg.accountId)
+            assertEquals(5987.0, debitLeg.amount, 0.001)
+            assertEquals(5987.0, creditLeg.amount, 0.001)
+        }
+
+    @Test
+    fun updateImportedTransactionAndRule_selfTransferAgainstRetainedLeg_throws() = runTest {
+        val unionId = db.accountDao().insertAccount(
+            AccountEntity(
+                name = "Union Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val iciciId = db.accountDao().insertAccount(
+            AccountEntity(
+                name = "ICICI Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val journalId = db.ledgerDao().insertBalancedTransaction(
+            journal = com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = 1_772_389_800_000L,
+                description = "Transfer: ICICI Bank",
+                sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+            ),
+            legs = listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = unionId,
+                    amount = 1000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = iciciId,
+                    amount = 1000.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+
+        val failed = runCatching {
+            repository.updateImportedTransactionAndRule(
+                journalId = journalId,
+                newTitle = "Transfer: Union Bank",
+                newCategoryId = unionId,
+                isExpense = false,
+                saveRule = false,
+                rulePattern = "",
+                replacedAccountId = iciciId
+            )
+        }.isFailure
+        assertTrue(failed)
+    }
+
+    @Test
+    fun stageStatementRows_reimportAllDuplicates_reusesExistingBatchWithoutCreatingGhostRow() =
+        runTest {
+            val row1 = ParsedStatementRow(
+                timestamp = 1_772_389_800_000L,
+                formattedDate = "2026-03-02",
+                description = "UPI/COFFEE",
+                rawDescription = "UPI/COFFEE/REF1",
+                debitAmount = 200.0,
+                creditAmount = 0.0,
+                balance = 1000.0,
+                fingerprint = "fp-batch-1",
+                extractedReference = "REF1"
+            )
+            val firstBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "icici.pdf",
+                rows = listOf(row1),
+                existingCandidates = emptyList(),
+                sourceFormat = "PDF"
+            )
+            val secondBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "icici.pdf",
+                rows = listOf(row1),
+                existingCandidates = emptyList(),
+                sourceFormat = "PDF"
+            )
+
+            assertEquals(firstBatchId, secondBatchId)
+            assertEquals(1, db.importBatchDao().observeAllBatches().first().size)
+            assertEquals(1, db.stagedImportDao().getPendingByBatch(firstBatchId).size)
+        }
+
+    @Test
+    fun stageStatementRows_reimportWithNewRowsAndUnusedBatch_reusesUnusedBatchAndUpdatesRowCount() =
+        runTest {
+            val row1 = ParsedStatementRow(
+                timestamp = 1_772_389_800_000L,
+                formattedDate = "2026-03-02",
+                description = "UPI/COFFEE",
+                rawDescription = "UPI/COFFEE/REF1",
+                debitAmount = 200.0,
+                creditAmount = 0.0,
+                balance = 1000.0,
+                fingerprint = "fp-unused-1",
+                extractedReference = "REF1"
+            )
+            val row2 = ParsedStatementRow(
+                timestamp = 1_772_476_200_000L,
+                formattedDate = "2026-03-03",
+                description = "UPI/LUNCH",
+                rawDescription = "UPI/LUNCH/REF2",
+                debitAmount = 350.0,
+                creditAmount = 0.0,
+                balance = 650.0,
+                fingerprint = "fp-unused-2",
+                extractedReference = "REF2"
+            )
+            val firstBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "icici.pdf",
+                rows = listOf(row1),
+                existingCandidates = emptyList(),
+                sourceFormat = "PDF"
+            )
+            val secondBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "icici.pdf",
+                rows = listOf(row1, row2),
+                existingCandidates = emptyList(),
+                sourceFormat = "PDF"
+            )
+
+            assertEquals(firstBatchId, secondBatchId)
+            val batches = db.importBatchDao().observeAllBatches().first()
+            assertEquals(1, batches.size)
+            assertEquals(2, batches.first().rowCount)
+            assertEquals(2, db.stagedImportDao().getPendingByBatch(firstBatchId).size)
+        }
+
+    @Test
+    fun stageStatementRows_reimportWithNewRowsAfterCommit_createsNewBatch() = runTest {
+        val row1 = ParsedStatementRow(
+            timestamp = 1_772_389_800_000L,
+            formattedDate = "2026-03-02",
+            description = "UPI/COFFEE",
+            rawDescription = "UPI/COFFEE/REF1",
+            debitAmount = 200.0,
+            creditAmount = 0.0,
+            balance = 1000.0,
+            fingerprint = "fp-commit-1",
+            extractedReference = "REF1"
+        )
+        val firstBatchId = repository.stageStatementRows(
+            targetAccountId = bankId,
+            fileName = "icici.pdf",
+            rows = listOf(row1),
+            existingCandidates = emptyList(),
+            sourceFormat = "PDF"
+        )
+        // Simulate that the first batch already has a committed journal entry linked to it
+        db.ledgerDao().insertBalancedTransaction(
+            journal = JournalEntryEntity(
+                timestamp = 1_772_389_800_000L,
+                description = "UPI/COFFEE",
+                importBatchId = firstBatchId,
+                sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+            ),
+            legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = diningCatId,
+                    amount = 200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0L,
+                    accountId = bankId,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val row2 = ParsedStatementRow(
+            timestamp = 1_772_476_200_000L,
+            formattedDate = "2026-03-03",
+            description = "UPI/DINNER",
+            rawDescription = "UPI/DINNER/REF2",
+            debitAmount = 500.0,
+            creditAmount = 0.0,
+            balance = 500.0,
+            fingerprint = "fp-commit-2",
+            extractedReference = "REF2"
+        )
+        val secondBatchId = repository.stageStatementRows(
+            targetAccountId = bankId,
+            fileName = "icici.pdf",
+            rows = listOf(row2),
+            existingCandidates = emptyList(),
+            sourceFormat = "PDF"
+        )
+
+        assertTrue(secondBatchId != firstBatchId)
+        assertEquals(2, db.importBatchDao().observeAllBatches().first().size)
+    }
+
+    @Test
+    fun updateMerchantRule_updatesInPlaceAndMergesConflictingPattern() = runTest {
+        val travelCatId = db.accountDao().insertAccount(
+            AccountEntity(
+                name = "Travel",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        repository.saveCustomMerchantRule("swiggy", diningCatId, isExpense = true)
+        repository.saveCustomMerchantRule("zomato", diningCatId, isExpense = true)
+        val initialRules = db.stagedImportDao().getAllMerchantRules()
+        val swiggyRule = initialRules.first { it.normalizedPattern == "swiggy" }
+        val zomatoRule = initialRules.first { it.normalizedPattern == "zomato" }
+        assertEquals(2, initialRules.size)
+
+        // Update swiggy rule in-place to match "  Zomato  " and travelCatId -> merges with zomatoRule
+        val updated = repository.updateMerchantRule(
+            ruleId = swiggyRule.id,
+            pattern = "  Zomato  ",
+            categoryId = travelCatId,
+            isExpense = true
+        )
+        assertTrue(updated)
+
+        val afterRules = db.stagedImportDao().getAllMerchantRules()
+        assertEquals(1, afterRules.size)
+        val merged = afterRules.single()
+        assertEquals(swiggyRule.id, merged.id)
+        assertEquals("zomato", merged.normalizedPattern)
+        assertEquals(travelCatId, merged.categoryId)
+        assertEquals(swiggyRule.hitCount + zomatoRule.hitCount, merged.hitCount)
+    }
+
+    @Test
+    fun commitImportedTransactions_withSelectedStagedIds_commitsOnlySelectedRows() = runTest {
+        val baseTs = 1_772_389_800_000L
+        val row1 = parsedRow(
+            timestamp = baseTs,
+            description = "UPI/COFFEE/1",
+            debit = 150.0,
+            suggestedCatId = diningCatId,
+            suggestedCatName = "Dining"
+        )
+        val row2 = parsedRow(
+            timestamp = baseTs + 86_400_000L,
+            description = "UPI/LUNCH/2",
+            debit = 450.0,
+            suggestedCatId = diningCatId,
+            suggestedCatName = "Dining"
+        )
+        val row3 = parsedRow(
+            timestamp = baseTs + 172_800_000L,
+            description = "UPI/DINNER/3",
+            debit = 750.0,
+            suggestedCatId = diningCatId,
+            suggestedCatName = "Dining"
+        )
+        val batchId = repository.stageStatementRows(
+            targetAccountId = bankId,
+            fileName = "selected_commit.csv",
+            rows = listOf(row1, row2, row3),
+            existingCandidates = emptyList()
+        )
+        val staged = repository.observeStagedRows(batchId).first()
+        assertEquals(3, staged.size)
+        val selectedId = staged.first { it.description == "UPI/LUNCH/2" }.id
+
+        val moved = repository.bulkMoveStagedToLedger(
+            batchId = batchId,
+            targetAccountId = bankId,
+            onlyCategorized = true,
+            selectedStagedIds = setOf(selectedId)
+        )
+        assertEquals(1, moved)
+
+        val remaining = repository.observeStagedRows(batchId).first()
+        assertEquals(2, remaining.size)
+        assertTrue(remaining.none { it.id == selectedId })
+    }
+
+    @Test
+    fun bulkMoveStagedToLedger_reportsSkippedFilteredOutCountForSelectedRowsOutsideFilter() =
+        runTest {
+            val baseTs = 1_772_389_800_000L
+            val inRangeRow = parsedRow(
+                timestamp = baseTs,
+                description = "UPI/IN_RANGE/1",
+                debit = 200.0,
+                suggestedCatId = diningCatId,
+                suggestedCatName = "Dining"
+            )
+            val outOfRangeRow = parsedRow(
+                timestamp = baseTs + 5 * 86_400_000L,
+                description = "UPI/OUT_RANGE/2",
+                debit = 300.0,
+                suggestedCatId = diningCatId,
+                suggestedCatName = "Dining"
+            )
+            val batchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "filtered_selection.csv",
+                rows = listOf(inRangeRow, outOfRangeRow),
+                existingCandidates = emptyList()
+            )
+            val staged = repository.observeStagedRows(batchId).first()
+            assertEquals(2, staged.size)
+            val selectedIds = staged.map { it.id }.toSet()
+
+            var skippedFilteredOut = 0
+            val moved = repository.bulkMoveStagedToLedger(
+                batchId = batchId,
+                targetAccountId = bankId,
+                onlyCategorized = true,
+                startTimestamp = baseTs,
+                endTimestamp = baseTs + 86_400_000L,
+                selectedStagedIds = selectedIds,
+                onSkippedFilteredOut = { skippedFilteredOut = it }
+            )
+            assertEquals(1, moved)
+            assertEquals(1, skippedFilteredOut)
+
+            // When all explicitly selected rows are outside the active filter, still invokes callback
+            val remainingId = repository.observeStagedRows(batchId).first().single().id
+            var allSkippedCount = 0
+            val movedNone = repository.bulkMoveStagedToLedger(
+                batchId = batchId,
+                targetAccountId = bankId,
+                onlyCategorized = true,
+                startTimestamp = baseTs,
+                endTimestamp = baseTs + 86_400_000L,
+                selectedStagedIds = setOf(remainingId),
+                onSkippedFilteredOut = { allSkippedCount = it }
+            )
+            assertEquals(0, movedNone)
+            assertEquals(1, allSkippedCount)
+        }
+
+    @Test
+    fun stageStatementRows_sameFileAndSourceForDifferentAccount_createsSeparatePendingBatch() =
+        runTest {
+            val secondBankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "ICICI Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val baseTs = 1_772_389_800_000L
+            val hdfcRow = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "UPI/HDFC/COFFEE",
+                rawDescription = "UPI/HDFC/COFFEE",
+                debitAmount = 150.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-hdfc-generic-1"
+            )
+            val iciciRow = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "UPI/ICICI/LUNCH",
+                rawDescription = "UPI/ICICI/LUNCH",
+                debitAmount = 350.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-icici-generic-1"
+            )
+
+            val firstBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "statement.csv",
+                rows = listOf(hdfcRow),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+            val secondBatchId = repository.stageStatementRows(
+                targetAccountId = secondBankId,
+                fileName = "statement.csv",
+                rows = listOf(iciciRow),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+
+            assertTrue(firstBatchId != secondBatchId)
+            assertEquals(1, repository.observeStagedRows(firstBatchId).first().size)
+            assertEquals(1, repository.observeStagedRows(secondBatchId).first().size)
+            assertEquals(
+                bankId,
+                repository.observeStagedRows(firstBatchId).first().single().targetAccountId
+            )
+            assertEquals(
+                secondBankId,
+                repository.observeStagedRows(secondBatchId).first().single().targetAccountId
+            )
+        }
+
+    @Test
+    fun stageStatementRows_sameFileAndSourceForSameAccount_reusesPendingBatchAndSkipsExistingFingerprints() =
+        runTest {
+            val baseTs = 1_772_389_800_000L
+            val row1 = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "UPI/SWIGGY/1",
+                debitAmount = 220.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-same-acc-1"
+            )
+            val row2 = ParsedStatementRow(
+                timestamp = baseTs + 86_400_000L,
+                formattedDate = "2026-03-03",
+                description = "UPI/ZOMATO/2",
+                debitAmount = 310.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-same-acc-2"
+            )
+
+            val batch1 = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "statement.csv",
+                rows = listOf(row1),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+            val batch2 = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "statement.csv",
+                rows = listOf(row1, row2),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+
+            assertEquals(batch1, batch2)
+            val staged = repository.observeStagedRows(batch1).first()
+            assertEquals(2, staged.size)
+            assertEquals(
+                setOf("fp-same-acc-1", "fp-same-acc-2"),
+                staged.map { it.fingerprint }.toSet()
+            )
+        }
+
+    @Test
+    fun stageStatementRows_reimportOnlyFuzzyDuplicatesAfterCommit_stagesForManualReview() =
+        runTest {
+            val baseTs = 1_772_389_800_000L
+            val initialRow = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "NEFT ACME PAYROLL",
+                debitAmount = 500.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-committed-fuzzy-1"
+            )
+            val committedBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "hdfc_march.csv",
+                rows = listOf(initialRow),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+            val jId = db.ledgerDao().insertBalancedTransaction(
+                journal = JournalEntryEntity(
+                    timestamp = baseTs,
+                    description = "NEFT ACME PAYROLL",
+                    importBatchId = committedBatchId,
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+                ),
+                legs = listOf(
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = diningCatId,
+                        amount = 500.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
+                        amount = 500.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val fuzzyRow = ParsedStatementRow(
+                timestamp = baseTs + 86_400_000L, // +1 day settlement lag triggers POSSIBLE_DUPLICATE
+                formattedDate = "2026-03-03",
+                description = "NEFT ACME PAYROLL",
+                debitAmount = 500.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-fuzzy-reimport-1"
+            )
+            val existing = listOf(
+                ExistingLedgerCandidate(
+                    journalId = jId,
+                    timestamp = baseTs,
+                    amount = 500.0,
+                    description = "NEFT ACME PAYROLL",
+                    fingerprint = "fp-committed-fuzzy-1",
+                    isDebit = true
+                )
+            )
+
+            val reviewBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "hdfc_march.csv",
+                rows = listOf(fuzzyRow),
+                existingCandidates = existing,
+                sourceFormat = "CSV"
+            )
+
+            assertTrue(reviewBatchId != committedBatchId)
+            val staged = repository.observeStagedRows(reviewBatchId).first()
+            assertEquals(1, staged.size)
+            assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, staged.single().duplicateStatus)
+            assertEquals("fp-fuzzy-reimport-1", staged.single().fingerprint)
+        }
+
+    @Test
+    fun stageStatementRows_reimportMixedExactAndFuzzyDuplicatesAfterCommit_excludesExactAndStagesFuzzyOnly() =
+        runTest {
+            val baseTs = 1_772_389_800_000L
+            val initialRow = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "UPI COFFEE ROASTERS",
+                debitAmount = 250.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-committed-exact-1"
+            )
+            val committedBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "mixed_reimport.csv",
+                rows = listOf(initialRow),
+                existingCandidates = emptyList(),
+                sourceFormat = "CSV"
+            )
+            val j1 = db.ledgerDao().insertBalancedTransaction(
+                journal = JournalEntryEntity(
+                    timestamp = baseTs,
+                    description = "UPI COFFEE ROASTERS",
+                    importBatchId = committedBatchId,
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+                ),
+                legs = listOf(
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = diningCatId,
+                        amount = 250.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
+                        amount = 250.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            val j2 = db.ledgerDao().insertBalancedTransaction(
+                journal = JournalEntryEntity(
+                    timestamp = baseTs,
+                    description = "UPI METRO PASS",
+                    sourceType = com.fidluc.moneymanager.data.database.model.SourceType.MANUAL
+                ),
+                legs = listOf(
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = diningCatId,
+                        amount = 400.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0L,
+                        accountId = bankId,
+                        amount = 400.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val exactReimport = initialRow
+            val fuzzyReimport = ParsedStatementRow(
+                timestamp = baseTs + 86_400_000L,
+                formattedDate = "2026-03-03",
+                description = "UPI METRO PASS",
+                debitAmount = 400.0,
+                creditAmount = 0.0,
+                fingerprint = "fp-fuzzy-mixed-2"
+            )
+            val existing = listOf(
+                ExistingLedgerCandidate(
+                    journalId = j1,
+                    timestamp = baseTs,
+                    amount = 250.0,
+                    description = "UPI COFFEE ROASTERS",
+                    fingerprint = "fp-committed-exact-1",
+                    isDebit = true
+                ),
+                ExistingLedgerCandidate(
+                    journalId = j2,
+                    timestamp = baseTs,
+                    amount = 400.0,
+                    description = "UPI METRO PASS",
+                    fingerprint = "fp-manual-metro-2",
+                    isDebit = true
+                )
+            )
+
+            val reviewBatchId = repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "mixed_reimport.csv",
+                rows = listOf(exactReimport, fuzzyReimport),
+                existingCandidates = existing,
+                sourceFormat = "CSV"
+            )
+
+            assertTrue(reviewBatchId != committedBatchId)
+            val staged = repository.observeStagedRows(reviewBatchId).first()
+            assertEquals(1, staged.size)
+            assertEquals("fp-fuzzy-mixed-2", staged.single().fingerprint)
+            assertEquals(StagedDuplicateStatus.POSSIBLE_DUPLICATE, staged.single().duplicateStatus)
+        }
+
+    @Test
+    fun recheckDuplicates_subPaiseRoundingTransferPeer_matchesConsistentlyWithRoundFiat() =
+        runTest {
+            val secondBankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "ICICI Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val baseTs = 1_772_389_800_000L
+            // Sub-paise floating drift that FinancialMathUtils.roundFiat normalizes to 1000.01 on both sides
+            val outRow = ParsedStatementRow(
+                timestamp = baseTs,
+                formattedDate = "2026-03-02",
+                description = "NEFT TO ICICI",
+                debitAmount = 1000.006,
+                creditAmount = 0.0,
+                fingerprint = "fp-round-out",
+                suggestedCategoryId = secondBankId,
+                suggestedCategoryName = "ICICI Bank"
+            )
+            val inRow = ParsedStatementRow(
+                timestamp = baseTs + 3_600_000L,
+                formattedDate = "2026-03-02",
+                description = "NEFT FROM HDFC",
+                debitAmount = 0.0,
+                creditAmount = 1000.014,
+                fingerprint = "fp-round-in",
+                suggestedCategoryId = bankId,
+                suggestedCategoryName = "HDFC Bank"
+            )
+            repository.stageStatementRows(
+                targetAccountId = bankId,
+                fileName = "hdfc_round.csv",
+                rows = listOf(outRow),
+                existingCandidates = emptyList()
+            )
+            repository.stageStatementRows(
+                targetAccountId = secondBankId,
+                fileName = "icici_round.csv",
+                rows = listOf(inRow),
+                existingCandidates = emptyList()
+            )
+
+            val dupCount = repository.recheckPendingDuplicates(batchId = null)
+            assertTrue(dupCount >= 1)
+            val pending = db.stagedImportDao().getAllPending()
+            assertTrue(pending.any { it.duplicateStatus == StagedDuplicateStatus.POSSIBLE_DUPLICATE })
+        }
 }

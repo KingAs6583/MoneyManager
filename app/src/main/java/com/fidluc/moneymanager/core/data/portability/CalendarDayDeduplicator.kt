@@ -86,7 +86,8 @@ object CalendarDayDeduplicator {
                             amount = cand.amount,
                             description = cand.description,
                             fingerprint = cand.fingerprint,
-                            isDebit = cand.isDebit
+                            isDebit = cand.isDebit,
+                            referenceNo = cand.referenceNo
                         ) to entry
                     )
                 }
@@ -130,7 +131,8 @@ object CalendarDayDeduplicator {
                 val isSameExcludedRow =
                     excludeStagedId != null && entry.candidate.stagedId == excludeStagedId
                 val available = entry.candidate.journalId == null || !entry.consumed
-                available && !isSameExcludedRow
+                available && !isSameExcludedRow &&
+                        !hasConflictingRef(referenceNo, entry.candidate.referenceNo)
             }
             if (fpExactEntry != null) {
                 if (fpExactEntry.candidate.journalId != null) {
@@ -162,6 +164,7 @@ object CalendarDayDeduplicator {
                         val isSameExcludedRow =
                             excludeStagedId != null && entry.candidate.stagedId == excludeStagedId
                         if (isSameExcludedRow) continue
+                        if (hasConflictingRef(referenceNo, entry.candidate.referenceNo)) continue
                         if (entry.candidate.journalId != null) {
                             if (entry.consumed) continue
                             ledgerSameDayMatch = entry
@@ -223,7 +226,8 @@ object CalendarDayDeduplicator {
                         fingerprint = "",
                         existingByFingerprint = emptyMap(),
                         existingWindow = availableWindow,
-                        isDebit = isDebit
+                        isDebit = isDebit,
+                        referenceNo = referenceNo
                     )
                     if (fuzzy.status != StagedDuplicateStatus.NONE) {
                         ledgerFuzzyWindow.firstOrNull { (existing, entry) ->
@@ -258,9 +262,15 @@ object CalendarDayDeduplicator {
         }
     }
 
+    internal fun hasConflictingRef(rawA: String?, rawB: String?): Boolean {
+        val a = normalizeRefKey(rawA) ?: return false
+        val b = normalizeRefKey(rawB) ?: return false
+        return a != b
+    }
+
     private fun normalizeRefKey(raw: String?): String? {
-        if (raw.isNullOrBlank() || !raw.startsWith("REF-")) return null
-        return raw.removePrefix("REF-").trim().uppercase(java.util.Locale.ROOT)
+        if (raw.isNullOrBlank() || !raw.startsWith("REF-", ignoreCase = true)) return null
+        return raw.substring(4).trim().uppercase(java.util.Locale.ROOT)
             .takeIf { it.isNotEmpty() }
     }
 

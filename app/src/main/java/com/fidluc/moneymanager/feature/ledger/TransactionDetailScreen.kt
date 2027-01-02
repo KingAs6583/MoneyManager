@@ -55,6 +55,19 @@ import com.fidluc.moneymanager.feature.ledger.components.TransactionLinkedSplits
 import com.fidluc.moneymanager.feature.ledger.components.TransactionMetadataCard
 import com.fidluc.moneymanager.ui.theme.financialColors
 
+internal fun canOpenStatementImportInJournalEditor(
+    transaction: com.fidluc.moneymanager.data.database.model.JournalWithLegs,
+    editTarget: TransactionEditTarget
+): Boolean {
+    if (transaction.journal.isVoided || transaction.journal.reversalOfId != null) return false
+    return transaction.journal.sourceType == SourceType.STATEMENT_IMPORT &&
+            transaction.journal.linkedAssetId == null &&
+            editTarget !is TransactionEditTarget.MultiLegJournal &&
+            editTarget !is TransactionEditTarget.Asset &&
+            editTarget !is TransactionEditTarget.DebtOrLoan &&
+            editTarget !is TransactionEditTarget.SecurityTrade
+}
+
 /**
  * Full-screen dedicated transaction detail view displaying complete double-entry legs,
  * envelope impacts, tax/frictional charges, and confirmation-guarded actions.
@@ -75,6 +88,7 @@ fun TransactionDetailScreen(
     onNavigateToTransaction: (Long) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val envelopeState by viewModel.envelopeState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -136,19 +150,32 @@ fun TransactionDetailScreen(
         val incomeLeg =
             transaction.legs.firstOrNull { uiState.accountMap[it.accountId]?.type == AccountType.INCOME }
         val isTransferTx = expenseLeg == null && incomeLeg == null
+        val debitLeg = transaction.legs.firstOrNull { it.entryType == EntryType.DEBIT }
+        val creditLeg = transaction.legs.firstOrNull { it.entryType == EntryType.CREDIT }
         val isExpTx = expenseLeg != null || incomeLeg == null
         val initialCatId = expenseLeg?.accountId ?: incomeLeg?.accountId
-        ?: transaction.legs.firstOrNull { it.entryType == EntryType.DEBIT }?.accountId
+        ?: debitLeg?.accountId
         val seedText = transaction.journal.bankNarration?.takeIf { it.isNotBlank() }
             ?: transaction.journal.description
         val initialPattern = remember(seedText) {
             StatementNarrationExtractor.extractMerchantPattern(seedText)
         }
-        val retainedBankLegAccountId = remember(transaction, expenseLeg, incomeLeg, isExpTx) {
-            val categoryLeg = expenseLeg ?: incomeLeg ?: transaction.legs.firstOrNull {
-                if (isExpTx) it.entryType == EntryType.DEBIT else it.entryType == EntryType.CREDIT
-            }
-            transaction.legs.firstOrNull { it != categoryLeg }?.accountId
+        val debitLegPair = debitLeg?.let { leg ->
+            leg.accountId to (uiState.accountMap[leg.accountId]?.name ?: "Debit Account")
+        }
+        val creditLegPair = creditLeg?.let { leg ->
+            leg.accountId to (uiState.accountMap[leg.accountId]?.name ?: "Credit Account")
+        }
+        val retainedBankLegAccountId =
+            remember(transaction, expenseLeg, incomeLeg, isExpTx, isTransferTx) {
+                if (isTransferTx) {
+                    null
+                } else {
+                    val categoryLeg = expenseLeg ?: incomeLeg ?: transaction.legs.firstOrNull {
+                        if (isExpTx) it.entryType == EntryType.DEBIT else it.entryType == EntryType.CREDIT
+                    }
+                    transaction.legs.firstOrNull { it != categoryLeg }?.accountId
+                }
         }
         val filteredTransferAccounts =
             remember(uiState.transferAccounts, retainedBankLegAccountId) {
@@ -163,15 +190,23 @@ fun TransactionDetailScreen(
             isTransfer = isTransferTx,
             categories = if (isExpTx) uiState.expenseCategories else uiState.incomeCategories,
             transferAccounts = filteredTransferAccounts,
+            debitLegAccount = debitLegPair,
+            creditLegAccount = creditLegPair,
             onDismiss = { showEditRuleSheet = false },
-            onSave = { newTitle, newCategoryId, saveRule, rulePattern ->
+            onSave = { newTitle, newCategoryId, saveRule, rulePattern, replacedAccountId ->
                 if (newCategoryId != retainedBankLegAccountId) {
+                    val isRuleExpense = if (isTransferTx && replacedAccountId != null) {
+                        transaction.legs.firstOrNull { it.accountId == replacedAccountId }?.entryType == EntryType.DEBIT
+                    } else {
+                        isExpTx
+                    }
                     val accepted = viewModel.updateImportedTransactionAndRule(
                         newTitle = newTitle,
                         newCategoryId = newCategoryId,
-                        isExpense = isExpTx,
+                        isExpense = isRuleExpense,
                         saveRule = saveRule,
-                        rulePattern = rulePattern
+                        rulePattern = rulePattern,
+                        replacedAccountId = replacedAccountId ?: initialCatId
                     )
                     if (accepted) {
                         showEditRuleSheet = false
@@ -249,6 +284,21 @@ fun TransactionDetailScreen(
                                             }
                                         }
                                     )
+                                    val canOpenInJournalEditor =
+                                        canOpenStatementImportInJournalEditor(
+                                            transaction = transaction,
+                                            editTarget = editTarget
+                                        )
+                                    if (canOpenInJournalEditor) {
+                                        TopBarOverflowMenuItem(
+                                            text = "Open in Journal Editor",
+                                            icon = Icons.Default.Edit,
+                                            onClick = {
+                                                showTopOverflowMenu = false
+                                                onNavigateToEditMultiLegJournal(transaction.journal.id)
+                                            }
+                                        )
+                                    }
                                 }
                                 TopBarOverflowMenuItem(
                                     text = "Save as Template",
@@ -351,10 +401,10 @@ fun TransactionDetailScreen(
                     formatter = formatter
                 )
 
-                if (uiState.envelopeTransactions.isNotEmpty()) {
+                if (envelopeState.envelopeTransactions.isNotEmpty()) {
                     TransactionEnvelopeImpactCard(
-                        envelopeTransactions = uiState.envelopeTransactions,
-                        envelopeMap = uiState.envelopeMap,
+                        envelopeTransactions = envelopeState.envelopeTransactions,
+                        envelopeMap = envelopeState.envelopeMap,
                         formatter = formatter
                     )
                 }

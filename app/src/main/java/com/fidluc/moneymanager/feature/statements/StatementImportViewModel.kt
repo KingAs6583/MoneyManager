@@ -10,10 +10,14 @@ import com.fidluc.moneymanager.core.data.portability.StatementKind
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.data.portability.WorkspaceSubfolder
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
+import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,6 +33,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -65,6 +70,7 @@ class StatementImportViewModel(
             rawDescriptionMap = rawDescriptionMap,
             wizardStateProvider = { wizardUiState.value },
             previewStateProvider = { sandboxPreviewState.value },
+            triageSummaryProvider = { triageState.value.triageSummary },
             auxStateProvider = { triageAuxState.value }
         )
     }
@@ -128,6 +134,40 @@ class StatementImportViewModel(
                 else -> flowOf(emptyList())
             }
         }
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            replay = 1
+        )
+
+    private data class SummaryActiveKey(
+        val active: Boolean,
+        val startTimestamp: Long?,
+        val endTimestamp: Long?
+    )
+
+    private data class ReadyBreakdownQueryKey(
+        val batchId: Long?,
+        val accountFilterId: Long?,
+        val isAllSandbox: Boolean,
+        val startTimestamp: Long?,
+        val endTimestamp: Long?
+    )
+
+    private data class PageFilterInput(
+        val activeBatchId: Long?,
+        val isAllSandboxMode: Boolean,
+        val importStep: Int,
+        val sandboxAccountFilterId: Long?,
+        val preferredSandboxTab: SandboxTab?,
+        val readyCategoryFilterId: Long?,
+        val activeFilter: SandboxRowFilter,
+        val searchQuery: String,
+        val sandboxPageLimit: Int,
+        val groupByCleanDescription: Boolean,
+        val dateRangeStartMillis: Long?,
+        val dateRangeEndMillis: Long?
+    )
 
     // Always observe account-level summaries across all pending Sandbox rows so multi-bank/card pills are live
     private val sandboxSummaryFlow = _wizardState
@@ -136,63 +176,85 @@ class StatementImportViewModel(
         .flatMapLatest { active ->
             if (active) sandboxRepository.observeSandboxAccountSummaries(null) else flowOf(emptyList())
         }
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            replay = 1
+        )
 
-    // Date-range-scoped summaries for action counts and reconciliation totals
+    // Date-range-scoped summaries; reuses shared sandboxSummaryFlow when no date filter is active
     private val scopedSandboxSummaryFlow = _wizardState
         .map {
-            Triple(
-                it.importStep == 4 || it.isAllSandboxMode || it.activeBatchId != null,
-                it.dateRangeStartMillis,
-                it.dateRangeEndMillis
+            SummaryActiveKey(
+                active = it.importStep == 4 || it.isAllSandboxMode || it.activeBatchId != null,
+                startTimestamp = it.dateRangeStartMillis,
+                endTimestamp = it.dateRangeEndMillis
             )
         }
         .distinctUntilChanged()
-        .flatMapLatest { (active, startTs, endTs) ->
-            if (active) {
-                sandboxRepository.observeSandboxAccountSummaries(
+        .flatMapLatest { key ->
+            when {
+                !key.active -> flowOf(emptyList())
+                key.startTimestamp == null && key.endTimestamp == null -> sandboxSummaryFlow
+                else -> sandboxRepository.observeSandboxAccountSummaries(
                     batchId = null,
-                    startTimestamp = startTs,
-                    endTimestamp = endTs
+                    startTimestamp = key.startTimestamp,
+                    endTimestamp = key.endTimestamp
                 )
-            } else {
-                flowOf(emptyList())
             }
         }
 
+    private val pageFilterInputFlow = _wizardState
+        .map { wizard ->
+            PageFilterInput(
+                activeBatchId = wizard.activeBatchId,
+                isAllSandboxMode = wizard.isAllSandboxMode,
+                importStep = wizard.importStep,
+                sandboxAccountFilterId = wizard.sandboxAccountFilterId,
+                preferredSandboxTab = wizard.preferredSandboxTab,
+                readyCategoryFilterId = wizard.readyCategoryFilterId,
+                activeFilter = wizard.activeFilter,
+                searchQuery = wizard.searchQuery,
+                sandboxPageLimit = wizard.sandboxPageLimit,
+                groupByCleanDescription = wizard.groupByCleanDescription,
+                dateRangeStartMillis = wizard.dateRangeStartMillis,
+                dateRangeEndMillis = wizard.dateRangeEndMillis
+            )
+        }
+        .distinctUntilChanged()
+
     private val sandboxPageKeyFlow =
-        combine(_wizardState, scopedSandboxSummaryFlow) { wizard, summaries ->
-            val effectiveBatchFilter =
-                if (wizard.isAllSandboxMode || wizard.sandboxAccountFilterId != null) null else wizard.activeBatchId
-            val scopedSummaries = if (wizard.sandboxAccountFilterId != null) {
-                summaries.filter { it.accountId == wizard.sandboxAccountFilterId }
+        combine(pageFilterInputFlow, scopedSandboxSummaryFlow) { input, summaries ->
+            val scopedSummaries = if (input.sandboxAccountFilterId != null) {
+                summaries.filter { it.accountId == input.sandboxAccountFilterId }
             } else {
                 summaries
             }
             val readyTotal = scopedSummaries.sumOf { it.readyCount }
-            val resolvedTab = wizard.preferredSandboxTab ?: if (readyTotal > 0) {
+            val resolvedTab = input.preferredSandboxTab ?: if (readyTotal > 0) {
                 SandboxTab.READY_PREVIEW
             } else {
                 SandboxTab.UNCATEGORIZED
             }
             val tabMode = if (resolvedTab == SandboxTab.READY_PREVIEW) 0 else 1
-            val filterMode = when (wizard.activeFilter) {
+            val filterMode = when (input.activeFilter) {
                 SandboxRowFilter.DUPLICATES -> 1
                 SandboxRowFilter.INFLOW -> 2
                 SandboxRowFilter.OUTFLOW -> 3
                 else -> 0
             }
             SandboxPageQueryKey(
-                batchId = if (wizard.activeBatchId != null && wizard.sandboxAccountFilterId == null && !wizard.isAllSandboxMode) wizard.activeBatchId else null,
-                isAllSandbox = wizard.isAllSandboxMode || wizard.importStep == 4,
-                accountFilterId = wizard.sandboxAccountFilterId,
-                categoryIdFilter = if (tabMode == 0) wizard.readyCategoryFilterId else null,
+                batchId = if (input.activeBatchId != null && input.sandboxAccountFilterId == null && !input.isAllSandboxMode) input.activeBatchId else null,
+                isAllSandbox = input.isAllSandboxMode || input.importStep == 4,
+                accountFilterId = input.sandboxAccountFilterId,
+                categoryIdFilter = if (tabMode == 0) input.readyCategoryFilterId else null,
                 tabMode = tabMode,
                 filterMode = filterMode,
-                searchQuery = wizard.searchQuery,
-                fetchLimit = wizard.sandboxPageLimit + 1,
-                groupByCleanDescription = wizard.groupByCleanDescription,
-                startTimestamp = wizard.dateRangeStartMillis,
-                endTimestamp = wizard.dateRangeEndMillis
+                searchQuery = input.searchQuery,
+                fetchLimit = input.sandboxPageLimit + 1,
+                groupByCleanDescription = input.groupByCleanDescription,
+                startTimestamp = input.dateRangeStartMillis,
+                endTimestamp = input.dateRangeEndMillis
             )
         }.distinctUntilChanged()
 
@@ -215,19 +277,23 @@ class StatementImportViewModel(
     }
 
     private val readyBreakdownFlow = sandboxPageKeyFlow
-        .map { ReadyBreakdownKey(it.batchId, it.accountFilterId, it.isAllSandbox) }
-        .distinctUntilChanged()
-        .combine(_wizardState.map { it.dateRangeStartMillis to it.dateRangeEndMillis }
-            .distinctUntilChanged()) { key, range ->
-            key to range
+        .map {
+            ReadyBreakdownQueryKey(
+                batchId = it.batchId,
+                accountFilterId = it.accountFilterId,
+                isAllSandbox = it.isAllSandbox,
+                startTimestamp = it.startTimestamp,
+                endTimestamp = it.endTimestamp
+            )
         }
-        .flatMapLatest { (key, range) ->
+        .distinctUntilChanged()
+        .flatMapLatest { key ->
             if (key.batchId != null || key.isAllSandbox) {
                 sandboxRepository.observeReadyCategoryBreakdown(
                     batchId = key.batchId,
                     accountIdFilter = key.accountFilterId,
-                    startTimestamp = range.first,
-                    endTimestamp = range.second
+                    startTimestamp = key.startTimestamp,
+                    endTimestamp = key.endTimestamp
                 )
             } else {
                 flowOf(emptyList())
@@ -250,21 +316,15 @@ class StatementImportViewModel(
         }
     }
 
-    private val stagedPreviewFlow = combine(
-        combine(triageRowsFlow, sandboxSummaryFlow, scopedSandboxSummaryFlow, ::Triple),
-        sandboxPageFlow,
-        readyBreakdownFlow,
-        uncategorizedGroupsFlow
-    ) { (triageRows, summaries, scopedSummaries), pagedRows, breakdown, groups ->
-        SandboxDataStreams(
-            triageRows = triageRows,
-            accountSummaries = summaries,
-            scopedAccountSummaries = scopedSummaries,
-            rawPagedRows = pagedRows,
-            readyBreakdown = breakdown,
-            uncategorizedGroups = groups
-        )
-    }
+    private val triageWizardSliceFlow = _wizardState
+        .map { wizard ->
+            TriageWizardSlice(
+                activeTriageStage = wizard.activeTriageStage,
+                selectedTargetAccountId = wizard.selectedTargetAccountId,
+                statementKind = wizard.columnMapping.statementKind
+            )
+        }
+        .distinctUntilChanged()
 
     private val sandboxAuxFlow = combine(
         sandboxRepository.observeActiveCapitalAssets(),
@@ -294,6 +354,69 @@ class StatementImportViewModel(
         initialValue = StatementTriageAuxUiState()
     )
 
+    private val livePreviewFlow = combine(
+        triageRowsFlow,
+        triageAuxState.map { it.capitalAssets }.distinctUntilChanged(),
+        _wizardState.map { it.importPreview }.distinctUntilChanged()
+    ) { rows, capitalAssets, fallbackPreview ->
+        resolveLivePreview(
+            triageRows = rows,
+            capitalAssets = capitalAssets,
+            fallbackPreview = fallbackPreview,
+            parsingDelegate = parsingDelegate,
+            rawDescriptionMap = rawDescriptionMap
+        )
+    }.flowOn(Dispatchers.Default).shareIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        replay = 1
+    )
+
+    private val sandboxCoreFlow = combine(
+        livePreviewFlow,
+        sandboxSummaryFlow,
+        scopedSandboxSummaryFlow,
+        sandboxPageFlow,
+        ::SandboxDataStreams
+    )
+
+    val triageState: StateFlow<StatementTriageUiState> = combine(
+        livePreviewFlow,
+        triageAuxState,
+        triageWizardSliceFlow
+    ) { livePreview, aux, slice ->
+        buildTriageUiState(
+            livePreview = livePreview,
+            aux = aux,
+            slice = slice,
+            triageDelegate = triageDelegate
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = StatementTriageUiState()
+    )
+
+    val readyCategoryBreakdownState: StateFlow<ImmutableList<SandboxCategoryBreakdownTuple>> =
+        readyBreakdownFlow
+            .map { it.toImmutableList() }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = persistentListOf()
+            )
+
+    val uncategorizedGroupsState: StateFlow<ImmutableList<SandboxDescriptionGroup>> =
+        uncategorizedGroupsFlow
+            .map { it.toImmutableList() }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = persistentListOf()
+            )
+
     val wizardUiState: StateFlow<StatementWizardUiState> = combine(
         _wizardState,
         triageAuxState,
@@ -316,18 +439,13 @@ class StatementImportViewModel(
 
     val sandboxPreviewState: StateFlow<StatementSandboxPreviewUiState> = combine(
         _wizardState,
-        triageAuxState,
         sandboxRepository.observePendingSandboxCount(),
-        stagedPreviewFlow
-    ) { wizard, aux, pendingCount, stagedData ->
+        sandboxCoreFlow
+    ) { wizard, pendingCount, stagedData ->
         buildSandboxPreviewUiState(
             wizard = wizard,
-            aux = aux,
             pendingCount = pendingCount,
-            stagedData = stagedData,
-            parsingDelegate = parsingDelegate,
-            triageDelegate = triageDelegate,
-            rawDescriptionMap = rawDescriptionMap
+            stagedData = stagedData
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -473,7 +591,30 @@ class StatementImportViewModel(
     }
 
     fun openRulesScreen() {
-        _wizardState.update { it.copy(activeSubScreen = SandboxSubScreen.RULES_MANAGER) }
+        _wizardState.update {
+            it.copy(
+                activeSubScreen = SandboxSubScreen.RULES_MANAGER,
+                editingRule = null
+            )
+        }
+    }
+
+    fun openRuleEditor(rule: com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity? = null) {
+        _wizardState.update {
+            it.copy(
+                activeSubScreen = SandboxSubScreen.RULE_EDITOR,
+                editingRule = rule
+            )
+        }
+    }
+
+    fun closeRuleEditor() {
+        _wizardState.update {
+            it.copy(
+                activeSubScreen = SandboxSubScreen.RULES_MANAGER,
+                editingRule = null
+            )
+        }
     }
 
     fun openClassifierScreen(target: SandboxClassificationTarget) {
@@ -489,7 +630,8 @@ class StatementImportViewModel(
         _wizardState.update {
             it.copy(
                 activeSubScreen = SandboxSubScreen.WIZARD,
-                classificationTarget = null
+                classificationTarget = null,
+                editingRule = null
             )
         }
     }
@@ -518,7 +660,7 @@ class StatementImportViewModel(
     fun reopenGuidedTriage() {
         _wizardState.update { state ->
             val firstStage =
-                sandboxPreviewState.value.triageSummary.availableStages.firstOrNull()
+                triageState.value.triageSummary.availableStages.firstOrNull()
                     ?: TriageStage.CHARGES
             state.copy(importStep = 3, activeTriageStage = firstStage)
         }
@@ -637,7 +779,7 @@ class StatementImportViewModel(
             } else {
                 state.selectedStagedIds + stagedId
             }
-            state.copy(isMultiSelectMode = true, selectedStagedIds = next)
+            state.copy(isMultiSelectMode = next.isNotEmpty(), selectedStagedIds = next)
         }
     }
 
@@ -651,16 +793,16 @@ class StatementImportViewModel(
             } else {
                 state.selectedStagedIds + validIds
             }
-            state.copy(isMultiSelectMode = true, selectedStagedIds = next)
+            state.copy(isMultiSelectMode = next.isNotEmpty(), selectedStagedIds = next)
         }
     }
 
     fun selectAllVisibleRows(stagedIds: List<Long>) {
-        val validIds = stagedIds.filter { it > 0L }
+        val validIds = stagedIds.filter { it > 0L }.toSet()
         _wizardState.update {
             it.copy(
-                isMultiSelectMode = true,
-                selectedStagedIds = validIds.toSet()
+                isMultiSelectMode = validIds.isNotEmpty(),
+                selectedStagedIds = validIds
             )
         }
     }
@@ -742,12 +884,32 @@ class StatementImportViewModel(
         pattern: String,
         categoryId: Long,
         isExpense: Boolean,
-        applyToBothDirections: Boolean = false
+        applyToBothDirections: Boolean = false,
+        reapplyToSandbox: Boolean = true,
+        returnToRulesManager: Boolean = false
     ) = actionsDelegate.saveAndApplyCustomRule(
-        pattern,
-        categoryId,
-        isExpense,
-        applyToBothDirections
+        pattern = pattern,
+        categoryId = categoryId,
+        isExpense = isExpense,
+        applyToBothDirections = applyToBothDirections,
+        reapplyToSandbox = reapplyToSandbox,
+        returnToRulesManager = returnToRulesManager
+    )
+
+    fun updateAndApplyCustomRule(
+        ruleId: Long,
+        pattern: String,
+        categoryId: Long,
+        isExpense: Boolean,
+        reapplyToSandbox: Boolean = true,
+        returnToRulesManager: Boolean = true
+    ) = actionsDelegate.updateAndApplyCustomRule(
+        ruleId = ruleId,
+        pattern = pattern,
+        categoryId = categoryId,
+        isExpense = isExpense,
+        reapplyToSandbox = reapplyToSandbox,
+        returnToRulesManager = returnToRulesManager
     )
 
     fun deleteMerchantRule(ruleId: Long) = actionsDelegate.deleteMerchantRule(ruleId)
@@ -844,17 +1006,32 @@ class StatementImportViewModel(
      */
     fun generateImportPreview(uri: Uri) = sessionDelegate.generateImportPreview(uri)
 
-    fun commitCategorizedOnly() = commitImportedTransactions(onlyCategorized = true)
+    fun commitCategorizedOnly() {
+        val selectedIds = _wizardState.value.selectedStagedIds.takeIf { it.isNotEmpty() }
+        actionsDelegate.commitImportedTransactions(
+            onlyCategorized = true,
+            selectedStagedIds = selectedIds
+        )
+    }
 
-    fun commitUncategorizedOnly() = actionsDelegate.commitImportedTransactions(
-        onlyCategorized = false,
-        onlyUncategorized = true
-    )
+    fun commitUncategorizedOnly() {
+        val selectedIds = _wizardState.value.selectedStagedIds.takeIf { it.isNotEmpty() }
+        actionsDelegate.commitImportedTransactions(
+            onlyCategorized = false,
+            onlyUncategorized = true,
+            selectedStagedIds = selectedIds
+        )
+    }
 
     fun commitAllSelected() = commitImportedTransactions(onlyCategorized = false)
 
-    fun commitImportedTransactions(onlyCategorized: Boolean = false) =
-        actionsDelegate.commitImportedTransactions(onlyCategorized)
+    fun commitImportedTransactions(
+        onlyCategorized: Boolean = false,
+        selectedStagedIds: Set<Long>? = null
+    ) = actionsDelegate.commitImportedTransactions(
+        onlyCategorized = onlyCategorized,
+        selectedStagedIds = selectedStagedIds
+    )
 
     fun resetSandbox(uncategorizedOnly: Boolean = false, clearAllAccounts: Boolean = false) {
         actionsDelegate.resetSandbox(

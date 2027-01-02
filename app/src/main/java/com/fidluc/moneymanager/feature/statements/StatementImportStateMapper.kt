@@ -1,11 +1,11 @@
 package com.fidluc.moneymanager.feature.statements
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.core.data.portability.StatementKind
 import com.fidluc.moneymanager.data.database.dao.SandboxAccountSummaryTuple
-import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
@@ -22,6 +22,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import java.util.concurrent.ConcurrentHashMap
 
+@Immutable
 internal data class WizardState(
     val importStep: Int = 1,
     val activeTriageStage: TriageStage = TriageStage.CHARGES,
@@ -33,6 +34,7 @@ internal data class WizardState(
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,
+    val editingRule: MerchantRuleEntity? = null,
     val readyCategoryFilterId: Long? = null,
     val groupByCleanDescription: Boolean = true,
     val dateRangeStartMillis: Long? = null,
@@ -84,13 +86,22 @@ internal data class SandboxPageQueryKey(
     val endTimestamp: Long? = null
 )
 
+internal data class ResolvedLivePreview(
+    val hasTriageRows: Boolean,
+    val preview: StatementImportPreview?
+)
+
 internal data class SandboxDataStreams(
-    val triageRows: List<StagedTransactionEntity>,
+    val livePreview: ResolvedLivePreview,
     val accountSummaries: List<SandboxAccountSummaryTuple>,
     val scopedAccountSummaries: List<SandboxAccountSummaryTuple> = accountSummaries,
-    val rawPagedRows: List<StagedSandboxRowTuple>,
-    val readyBreakdown: List<SandboxCategoryBreakdownTuple> = emptyList(),
-    val uncategorizedGroups: List<SandboxDescriptionGroup> = emptyList()
+    val rawPagedRows: List<StagedSandboxRowTuple>
+)
+
+internal data class TriageWizardSlice(
+    val activeTriageStage: TriageStage,
+    val selectedTargetAccountId: Long?,
+    val statementKind: StatementKind
 )
 
 internal data class SandboxAuxStreams(
@@ -189,7 +200,7 @@ internal fun buildWizardUiState(
         activeFilter = wizard.activeFilter,
         advancedOptionsEnabled = wizard.advancedOptionsEnabled,
         showImportOptions = wizard.showImportOptions,
-        isMultiSelectMode = wizard.isMultiSelectMode,
+        isMultiSelectMode = wizard.selectedStagedIds.isNotEmpty(),
         selectedStagedIds = wizard.selectedStagedIds.toImmutableSet(),
         statementClosingBalanceInput = wizard.statementClosingBalanceInput,
         targetAccountBalance = targetBalance,
@@ -205,6 +216,7 @@ internal fun buildWizardUiState(
         includeRawInNotesForClassified = wizard.includeRawInNotesForClassified,
         includeRawInNotesForUncategorized = wizard.includeRawInNotesForUncategorized,
         classificationTarget = wizard.classificationTarget,
+        editingRule = wizard.editingRule,
         readyCategoryFilterId = wizard.readyCategoryFilterId,
         groupByCleanDescription = wizard.groupByCleanDescription,
         dateRangeStartMillis = wizard.dateRangeStartMillis,
@@ -212,42 +224,58 @@ internal fun buildWizardUiState(
     )
 }
 
-internal fun buildSandboxPreviewUiState(
-    wizard: WizardState,
-    aux: StatementTriageAuxUiState,
-    pendingCount: Int,
-    stagedData: SandboxDataStreams,
+internal fun resolveLivePreview(
+    triageRows: List<StagedTransactionEntity>,
+    capitalAssets: List<AssetHoldingEntity>,
+    fallbackPreview: StatementImportPreview?,
     parsingDelegate: StatementParsingDelegate,
-    triageDelegate: StatementTriageDelegate,
     rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
-): StatementSandboxPreviewUiState {
-    val capitalAssetsById = aux.capitalAssets.associateBy { it.id }
-    val selectedTargetId = wizard.selectedTargetAccountId
-    val selectedTargetAcc = aux.activeAccounts.firstOrNull { it.id == selectedTargetId }
-
-    val livePreview = if (stagedData.triageRows.isNotEmpty()) {
-        parsingDelegate.buildPreviewFromStaged(
-            stagedData.triageRows,
-            capitalAssetsById,
-            rawDescriptionMap
-        )
-    } else {
-        wizard.importPreview
+): ResolvedLivePreview {
+    if (triageRows.isEmpty()) {
+        return ResolvedLivePreview(hasTriageRows = false, preview = fallbackPreview)
     }
+    val capitalAssetsById = capitalAssets.associateBy { it.id }
+    val preview = parsingDelegate.buildPreviewFromStaged(
+        triageRows,
+        capitalAssetsById,
+        rawDescriptionMap
+    )
+    return ResolvedLivePreview(hasTriageRows = true, preview = preview)
+}
 
+internal fun buildTriageUiState(
+    livePreview: ResolvedLivePreview,
+    aux: StatementTriageAuxUiState,
+    slice: TriageWizardSlice,
+    triageDelegate: StatementTriageDelegate
+): StatementTriageUiState {
+    val selectedTargetAcc =
+        aux.activeAccounts.firstOrNull { it.id == slice.selectedTargetAccountId }
     val triageSummary = triageDelegate.buildSummary(
-        validRows = if (stagedData.triageRows.isNotEmpty()) livePreview?.validRows.orEmpty() else emptyList(),
+        validRows = if (livePreview.hasTriageRows) livePreview.preview?.validRows.orEmpty() else emptyList(),
         targetAccountName = selectedTargetAcc?.name ?: "Bank",
         expenseCategories = aux.expenseCategories,
         incomeCategories = aux.incomeCategories,
         formalLoanSummaries = aux.formalLoanSummaries,
-        isCreditCardStatement = wizard.columnMapping.statementKind == StatementKind.CREDIT_CARD
+        isCreditCardStatement = slice.statementKind == StatementKind.CREDIT_CARD
     )
-    val effectiveTriageStage = if (wizard.activeTriageStage in triageSummary.availableStages) {
-        wizard.activeTriageStage
+    val effectiveTriageStage = if (slice.activeTriageStage in triageSummary.availableStages) {
+        slice.activeTriageStage
     } else {
         triageSummary.availableStages.firstOrNull() ?: TriageStage.CHARGES
     }
+    return StatementTriageUiState(
+        activeTriageStage = effectiveTriageStage,
+        triageSummary = triageSummary
+    )
+}
+
+internal fun buildSandboxPreviewUiState(
+    wizard: WizardState,
+    pendingCount: Int,
+    stagedData: SandboxDataStreams
+): StatementSandboxPreviewUiState {
+    val livePreview = stagedData.livePreview.preview
 
     val scopedSummaries = if (wizard.sandboxAccountFilterId != null) {
         stagedData.scopedAccountSummaries.filter { it.accountId == wizard.sandboxAccountFilterId }
@@ -269,16 +297,12 @@ internal fun buildSandboxPreviewUiState(
 
     return StatementSandboxPreviewUiState(
         pendingSandboxCount = pendingCount,
-        activeTriageStage = effectiveTriageStage,
-        triageSummary = triageSummary,
         activeSandboxTab = effectiveSandboxTab,
         sandboxAccountFilterId = wizard.sandboxAccountFilterId,
         sandboxAccountSummaries = stagedData.accountSummaries.toImmutableList(),
         scopedSandboxAccountSummaries = stagedData.scopedAccountSummaries.toImmutableList(),
         pagedSandboxRows = visiblePagedRows.toImmutableList(),
         hasMoreSandboxRows = hasMoreRows,
-        readyCategoryBreakdown = stagedData.readyBreakdown.toImmutableList(),
-        uncategorizedGroups = stagedData.uncategorizedGroups.toImmutableList(),
         livePreview = livePreview
     )
 }

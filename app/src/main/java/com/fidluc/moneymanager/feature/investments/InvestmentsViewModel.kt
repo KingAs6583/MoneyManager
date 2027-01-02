@@ -273,6 +273,12 @@ class InvestmentsViewModel(
     suspend fun canEditPurchaseCost(assetId: Long): Boolean =
         assetDelegate.canEditPurchaseCost(assetId)
 
+    suspend fun canEditFrictionalCost(assetId: Long): Boolean =
+        assetDelegate.canEditFrictionalCost(assetId)
+
+    suspend fun hasCapitalizationJournal(assetId: Long): Boolean =
+        assetDelegate.hasCapitalizationJournal(assetId)
+
     suspend fun canEditPurchaseDate(assetId: Long): Boolean =
         assetDelegate.canEditPurchaseDate(assetId)
 
@@ -296,11 +302,12 @@ class InvestmentsViewModel(
         purchaseDate: Long? = null,
         expectedReturnRate: Double? = null,
         opportunityCostRate: Double? = null,
+        frictionalCost: Double? = null,
         onSuccess: (() -> Unit)? = null
     ) = assetDelegate.updateCapitalizedAsset(
         assetId, name, category, purchaseCost, salvageValue, usefulLifeMonths, depreciationMethod,
         quantity, unit, purity, includeInNetWorth, reserveEnvelopeId, notes, purchaseDate,
-        expectedReturnRate, opportunityCostRate, onSuccess
+        expectedReturnRate, opportunityCostRate, frictionalCost, onSuccess
     )
 
     fun updateAssetMarketRate(

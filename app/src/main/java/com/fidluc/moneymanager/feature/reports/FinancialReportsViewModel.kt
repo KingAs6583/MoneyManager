@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.data.portability.DatePreset
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
@@ -147,6 +148,16 @@ class FinancialReportsViewModel(
         .flatMapLatest { key ->
             flow {
                 emit(PreviewLoadState(isLoading = true))
+                if (!isReportTypeAllowed(key.reportType, BuildConfig.DEBUG)) {
+                    emit(
+                        PreviewLoadState(
+                            summary = ReportPreviewSummary(title = "Preview Unavailable"),
+                            isLoading = false,
+                            errorMessage = "This report is not available in this build."
+                        )
+                    )
+                    return@flow
+                }
                 try {
                     val summary = dataPortabilityRepository.computeReportPreview(
                         reportType = key.reportType,
@@ -212,6 +223,7 @@ class FinancialReportsViewModel(
     )
 
     fun setReportType(type: ReportType) {
+        if (!isReportTypeAllowed(type, BuildConfig.DEBUG)) return
         _reportsConfig.update { it.copy(selectedReportType = type) }
     }
 
@@ -241,6 +253,10 @@ class FinancialReportsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val config = _reportsConfig.value
+                if (!isReportTypeAllowed(config.selectedReportType, BuildConfig.DEBUG)) {
+                    _userMessage.trySend("This report is not available in this build.")
+                    return@launch
+                }
                 val currentUi = uiState.value
                 val (startTime, endTime) = if (currentUi.computedStartDate > 0L &&
                     currentUi.computedEndDate >= currentUi.computedStartDate &&
@@ -361,6 +377,11 @@ class FinancialReportsViewModel(
     }
 
     companion object {
+        internal fun isReportTypeAllowed(
+            type: ReportType,
+            isDebugBuild: Boolean
+        ): Boolean = isDebugBuild || type != ReportType.TAX_CAPITAL_GAINS
+
         fun localMillisToUtcMidnight(localMillis: Long): Long {
             val localCal = Calendar.getInstance().apply { timeInMillis = localMillis }
             return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {

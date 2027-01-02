@@ -16,7 +16,6 @@ import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import kotlinx.coroutines.CancellationException
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -81,7 +80,6 @@ internal class StatementParsingDelegate(
         capitalAssetsById: Map<Long, AssetHoldingEntity>,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
     ): StatementImportPreview {
-        val fmt = DateUtils.getFormatter("dd MMM yyyy", Locale.US)
         var totalInflow = 0.0
         var totalOutflow = 0.0
         var dupCount = 0
@@ -96,7 +94,7 @@ internal class StatementParsingDelegate(
             }
             com.fidluc.moneymanager.core.data.portability.ParsedStatementRow(
                 timestamp = row.timestamp,
-                formattedDate = fmt.format(Date(row.timestamp)),
+                formattedDate = DateUtils.formatDate(row.timestamp, "dd MMM yyyy", Locale.US),
                 description = row.description,
                 debitAmount = row.debitAmount,
                 creditAmount = row.creditAmount,
@@ -151,8 +149,10 @@ internal class StatementParsingDelegate(
         includeRawInNotesForUncategorized: Boolean = true,
         onSkippedMissingAccount: ((Int) -> Unit)? = null,
         onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        onSkippedFilteredOut: ((Int) -> Unit)? = null,
         startTimestamp: Long? = null,
-        endTimestamp: Long? = null
+        endTimestamp: Long? = null,
+        selectedStagedIds: Set<Long>? = null
     ): Int {
         return if (batchId != null || isAllSandbox) {
             sandboxRepository.bulkMoveStagedToLedger(
@@ -170,18 +170,26 @@ internal class StatementParsingDelegate(
                 includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
                 onSkippedMissingAccount = onSkippedMissingAccount,
                 onSkippedZeroAmount = onSkippedZeroAmount,
+                onSkippedFilteredOut = onSkippedFilteredOut,
                 startTimestamp = startTimestamp,
-                endTimestamp = endTimestamp
+                endTimestamp = endTimestamp,
+                selectedStagedIds = selectedStagedIds
             )
         } else if (preview != null) {
             val (defaultUncatExpenseId, _) = sandboxRepository.ensureUncategorizedCategoryIds()
+            val hasExplicitSelection = !selectedStagedIds.isNullOrEmpty()
             sandboxRepository.importStatementTransactions(
                 targetAccountId = targetAccountId,
                 fallbackCategoryId = fallbackCategoryId ?: defaultUncatExpenseId,
-                rows = when {
-                    onlyCategorized -> preview.validRows.filter { it.suggestedCategoryId != null }
-                    onlyUncategorized -> preview.validRows.filter { it.suggestedCategoryId == null }
-                    else -> preview.validRows
+                rows = preview.validRows.filter { row ->
+                    val matchesSelection =
+                        !hasExplicitSelection || row.stagedId in selectedStagedIds
+                    val matchesMode = when {
+                        onlyCategorized -> row.suggestedCategoryId != null
+                        onlyUncategorized -> row.suggestedCategoryId == null
+                        else -> true
+                    }
+                    matchesSelection && matchesMode
                 }
             )
         } else {

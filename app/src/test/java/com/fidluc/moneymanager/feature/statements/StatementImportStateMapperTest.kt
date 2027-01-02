@@ -1,13 +1,19 @@
 package com.fidluc.moneymanager.feature.statements
 
+import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
+import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
+import java.util.TimeZone
 
 class StatementImportStateMapperTest {
 
@@ -65,5 +71,68 @@ class StatementImportStateMapperTest {
         assertEquals(450.0, creditGroup.totalCredit, 0.001)
         assertEquals(listOf(3L), creditGroup.stagedIds)
         assertFalse(creditGroup.isMajorityExpense)
+    }
+
+    @Test
+    fun buildSandboxPreviewUiState_reusesSharedLivePreviewAcrossFilterChanges() {
+        val sampleRow = ParsedStatementRow(
+            timestamp = 1_700_000_000_000L,
+            formattedDate = "14 Nov 2023",
+            description = "ACME GROCERY",
+            debitAmount = 250.0,
+            creditAmount = 0.0,
+            balance = 1000.0,
+            isDuplicate = false,
+            fingerprint = "fp_1"
+        )
+        val sharedPreview = StatementImportPreview(
+            totalRows = 1,
+            validRows = listOf(sampleRow),
+            newRowsCount = 1,
+            duplicateCount = 0,
+            totalInflow = 0.0,
+            totalOutflow = 250.0
+        )
+        val resolved = ResolvedLivePreview(hasTriageRows = true, preview = sharedPreview)
+        val streams = SandboxDataStreams(
+            livePreview = resolved,
+            accountSummaries = emptyList(),
+            scopedAccountSummaries = emptyList(),
+            rawPagedRows = emptyList()
+        )
+
+        val stateInitial = buildSandboxPreviewUiState(
+            wizard = WizardState(searchQuery = "", activeFilter = SandboxRowFilter.ALL),
+            pendingCount = 1,
+            stagedData = streams
+        )
+        val stateAfterSearchAndFilter = buildSandboxPreviewUiState(
+            wizard = WizardState(
+                searchQuery = "ACME",
+                activeFilter = SandboxRowFilter.OUTFLOW,
+                selectedStagedIds = setOf(1L)
+            ),
+            pendingCount = 1,
+            stagedData = streams
+        )
+
+        assertSame(sharedPreview, stateInitial.livePreview)
+        assertSame(stateInitial.livePreview, stateAfterSearchAndFilter.livePreview)
+    }
+
+    @Test
+    fun dateUtilsFormatDate_matchesDdMmmYyyyLocaleUsAcrossTimeZones() {
+        val originalTz = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val utcMillis = 1_700_000_000_000L // 2023-11-14 22:13:20 UTC
+            assertEquals("14 Nov 2023", DateUtils.formatDate(utcMillis, "dd MMM yyyy", Locale.US))
+
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
+            // 2023-11-15 03:43:20 IST
+            assertEquals("15 Nov 2023", DateUtils.formatDate(utcMillis, "dd MMM yyyy", Locale.US))
+        } finally {
+            TimeZone.setDefault(originalTz)
+        }
     }
 }

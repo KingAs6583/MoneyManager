@@ -237,7 +237,8 @@ internal class MultiLegAndSplitDelegate(
         val journal = existing.copy(
             timestamp = timestamp,
             description = cleanDescription,
-            referenceNo = referenceNo ?: existing.referenceNo
+            referenceNo = referenceNo ?: existing.referenceNo,
+            updatedAt = System.currentTimeMillis()
         )
         ledgerDao.updateBalancedTransaction(
             journalId = journalId,

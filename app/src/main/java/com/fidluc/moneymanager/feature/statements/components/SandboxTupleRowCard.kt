@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.statements.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,10 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,16 +55,18 @@ internal fun SandboxTupleRowCard(
     row: StagedSandboxRowTuple,
     isReadyPreviewTab: Boolean,
     ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode,
-    isMultiSelectMode: Boolean,
-    isBulkSelected: Boolean,
-    onToggleBulkSelect: () -> Unit,
-    onToggleIncluded: () -> Unit,
-    onOpenClassifier: () -> Unit,
+    isSelected: Boolean,
+    hasActiveSelection: Boolean,
+    onToggleSelect: () -> Unit,
+    onOpenClassifier: (forceKeepRule: Boolean) -> Unit,
+    onMoveToUncategorized: (() -> Unit)? = null,
+    onIgnoreRow: (() -> Unit)? = null,
     onAttachToExisting: (() -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
     val dateFormatPattern = LocalDateFormat.current
+    var menuExpanded by remember { mutableStateOf(false) }
     val dateLabel = remember(row.timestamp, dateFormatPattern) {
         DateUtils.formatDate(row.timestamp, dateFormatPattern, Locale.US)
     }
@@ -74,51 +84,42 @@ internal fun SandboxTupleRowCard(
             ?: StatementNarrationExtractor.extract(
                 row.rawDescription ?: row.description
             ).extractedMerchant
-        when {
-            !row.customTitle.isNullOrBlank() -> row.customTitle
-            isReadyPreviewTab && ledgerTitleMode == StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY -> {
-                when {
-                    catLabel.startsWith("Transfer:", ignoreCase = true) ||
-                            catLabel.startsWith("P2P:", ignoreCase = true) -> catLabel
-
-                    merchantLabel != null && catLabel.isNotBlank() &&
-                            !catLabel.contains(merchantLabel, ignoreCase = true) ->
-                        "$merchantLabel · $catLabel"
-
-                    catLabel.isNotBlank() -> catLabel
-                    else -> merchantLabel ?: row.description
-                }
-            }
-
-            isReadyPreviewTab && ledgerTitleMode == StatementSandboxRepository.LedgerTitleMode.MERCHANT_ONLY ->
-                merchantLabel ?: catLabel.ifBlank { row.description }
-
-            isReadyPreviewTab && ledgerTitleMode == StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY ->
-                catLabel.ifBlank { merchantLabel ?: row.description }
-
-            else -> row.description
+        if (isReadyPreviewTab) {
+            formatLedgerTitleForMode(
+                mode = ledgerTitleMode,
+                merchant = merchantLabel,
+                category = catLabel,
+                rawNarration = row.description,
+                customTitle = row.customTitle
+            )
+        } else {
+            row.customTitle?.takeIf { it.isNotBlank() } ?: row.description
         }
     }
 
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = { if (isMultiSelectMode) onToggleBulkSelect() else onOpenClassifier() },
-                onLongClick = onToggleBulkSelect
+                onClick = { if (hasActiveSelection) onToggleSelect() else onOpenClassifier(false) },
+                onLongClick = onToggleSelect
             )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(start = 6.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
-                checked = if (isMultiSelectMode) isBulkSelected else row.isSelectedForMove,
-                onCheckedChange = { if (isMultiSelectMode) onToggleBulkSelect() else onToggleIncluded() }
+                checked = isSelected,
+                onCheckedChange = { onToggleSelect() }
             )
             Spacer(modifier = Modifier.width(2.dp))
 
@@ -153,6 +154,7 @@ internal fun SandboxTupleRowCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         softWrap = false
                     )
                     if (row.duplicateStatus != StagedDuplicateStatus.NONE) {
@@ -166,6 +168,7 @@ internal fun SandboxTupleRowCard(
                                 fontWeight = FontWeight.Bold,
                                 color = finColors.onGoldContainer,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
@@ -177,7 +180,7 @@ internal fun SandboxTupleRowCard(
                     text = previewTitle,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = privacyFormatter.titleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -198,10 +201,10 @@ internal fun SandboxTupleRowCard(
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = if (row.suggestedCategoryId == null) finColors.goldContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { onOpenClassifier() }
+                        modifier = Modifier.clickable { onOpenClassifier(false) }
                     ) {
                         Text(
-                            text = "${row.suggestedCategoryName.ifBlank { "Uncategorized" }} ▾",
+                            text = row.suggestedCategoryName.ifBlank { "Uncategorized" },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (row.suggestedCategoryId == null) finColors.onGoldContainer else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -230,6 +233,7 @@ internal fun SandboxTupleRowCard(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
@@ -246,6 +250,7 @@ internal fun SandboxTupleRowCard(
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
@@ -262,6 +267,7 @@ internal fun SandboxTupleRowCard(
                                 fontWeight = FontWeight.Bold,
                                 color = finColors.onGoldContainer,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
@@ -332,6 +338,7 @@ internal fun SandboxTupleRowCard(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     softWrap = false,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                 )
@@ -341,24 +348,83 @@ internal fun SandboxTupleRowCard(
                 }
             }
 
-            if (row.creditAmount > 0.0) {
-                Text(
-                    text = "+${privacyFormatter.formatExact(row.creditAmount)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = finColors.income,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            } else {
-                Text(
-                    text = "-${privacyFormatter.formatExact(row.debitAmount)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = finColors.rose,
-                    maxLines = 1,
-                    softWrap = false
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (row.creditAmount > 0.0) {
+                    Text(
+                        text = "+${privacyFormatter.formatExact(row.creditAmount)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = finColors.income,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false
+                    )
+                } else {
+                    Text(
+                        text = "-${privacyFormatter.formatExact(row.debitAmount)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = finColors.rose,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false
+                    )
+                }
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Row actions",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Edit / Re-classify") },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenClassifier(false)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Change One-off (Keep Rule)") },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenClassifier(true)
+                            }
+                        )
+                        if (isReadyPreviewTab && onMoveToUncategorized != null) {
+                            DropdownMenuItem(
+                                text = { Text("Move to Uncategorized") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onMoveToUncategorized()
+                                }
+                            )
+                        }
+                        if (onIgnoreRow != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Ignore / Discard",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onIgnoreRow()
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -420,6 +486,7 @@ internal fun SandboxDescriptionGroupCard(
                                     fontWeight = FontWeight.Bold,
                                     color = finColors.rose,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     softWrap = false,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
@@ -442,6 +509,7 @@ internal fun SandboxDescriptionGroupCard(
                             fontWeight = FontWeight.Bold,
                             color = finColors.rose,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             softWrap = false
                         )
                     }
@@ -452,6 +520,7 @@ internal fun SandboxDescriptionGroupCard(
                             fontWeight = FontWeight.Bold,
                             color = finColors.income,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             softWrap = false
                         )
                     }
@@ -518,6 +587,7 @@ internal fun SandboxDescriptionGroupCard(
                                             fontWeight = FontWeight.Bold,
                                             color = dupFg,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             softWrap = false,
                                             modifier = Modifier.padding(
                                                 horizontal = 4.dp,
@@ -538,6 +608,7 @@ internal fun SandboxDescriptionGroupCard(
                             fontWeight = FontWeight.SemiBold,
                             color = if (isExp) finColors.rose else finColors.income,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             softWrap = false
                         )
                     }

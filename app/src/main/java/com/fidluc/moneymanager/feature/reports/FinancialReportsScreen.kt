@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.data.portability.CreateDocumentInFolderRequest
 import com.fidluc.moneymanager.core.data.portability.CreateDocumentWithInitialUriContract
 import com.fidluc.moneymanager.core.data.portability.ReportType
@@ -153,6 +154,7 @@ fun FinancialReportsScreen(
             ) {
                 ReportTypeSelectorCard(
                     selectedReportType = uiState.selectedReportType,
+                    showTaxReports = BuildConfig.DEBUG,
                     onSelectReportType = { viewModel.setReportType(it) }
                 )
 

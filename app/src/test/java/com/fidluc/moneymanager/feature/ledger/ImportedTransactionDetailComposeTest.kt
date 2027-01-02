@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.feature.ledger.components.EditImportedRuleSheet
@@ -190,7 +191,7 @@ class ImportedTransactionDetailComposeTest {
                     categories = listOf(food),
                     transferAccounts = listOf(savings),
                     onDismiss = {},
-                    onSave = { title, targetId, _, _ ->
+                    onSave = { title, targetId, _, _, _ ->
                         savedTitle = title
                         savedTargetId = targetId
                     }
@@ -210,6 +211,72 @@ class ImportedTransactionDetailComposeTest {
     }
 
     @Test
+    fun editImportedRuleSheet_transferKeepFixedChip_passesExplicitReplacedAccountId() {
+        val union = AccountEntity(
+            id = 64L,
+            name = "Union Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val icici = AccountEntity(
+            id = 66L,
+            name = "ICICI Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val kotak = AccountEntity(
+            id = 65L,
+            name = "Kotak Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        var savedTargetId: Long? = null
+        var savedReplacedId: Long? = null
+
+        composeTestRule.setContent {
+            MoneyManagerTheme {
+                EditImportedRuleSheet(
+                    initialTitle = "Transfer: ICICI Bank",
+                    initialCategoryId = 66L,
+                    initialRulePattern = "icici",
+                    isExpense = true,
+                    isTransfer = true,
+                    categories = emptyList(),
+                    transferAccounts = listOf(union, icici, kotak),
+                    debitLegAccount = 64L to "Union Bank",
+                    creditLegAccount = 66L to "ICICI Bank",
+                    onDismiss = {},
+                    onSave = { _, targetId, _, _, replacedId ->
+                        savedTargetId = targetId
+                        savedReplacedId = replacedId
+                    }
+                )
+            }
+        }
+
+        // Defaults to keeping Dr: Union Bank fixed and replacing Cr: ICICI Bank
+        composeTestRule.onNodeWithText("Dr: Union Bank").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cr: ICICI Bank").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Save Changes").performScrollTo()
+        composeTestRule.onNodeWithText("Search account or category").performTextInput("Kotak")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Kotak Bank").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Save Changes").performScrollTo().performClick()
+
+        assert(savedTargetId == 65L) { "Expected target Kotak (65), got $savedTargetId" }
+        assert(savedReplacedId == 66L) { "Expected replaced ICICI (66), got $savedReplacedId" }
+
+        // Switching keep-fixed to Cr: ICICI Bank flips replaced leg explicitly to Union (64)
+        composeTestRule.onNodeWithText("Cr: ICICI Bank").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Save Changes").performScrollTo()
+        composeTestRule.onNodeWithText("Kotak Bank").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Save Changes").performScrollTo().performClick()
+
+        assert(savedTargetId == 65L) { "Expected target Kotak (65), got $savedTargetId" }
+        assert(savedReplacedId == 64L) { "Expected replaced Union (64), got $savedReplacedId" }
+    }
+
+    @Test
     fun helpGlossaryScreen_normalizesHyphenAndEnDashInSearch() {
         composeTestRule.setContent {
             MoneyManagerTheme {
@@ -222,5 +289,84 @@ class ImportedTransactionDetailComposeTest {
         composeTestRule.onNodeWithText("No Matching Topics").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("Clear search").performClick()
         composeTestRule.onNodeWithText("Help & Financial Glossary").assertIsDisplayed()
+    }
+
+    @Test
+    fun canOpenStatementImportInJournalEditor_allowsUnlinkedStatementImportAndBlocksRestrictedRows() {
+        val bank = AccountEntity(
+            id = 1L,
+            name = "Union Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val food = AccountEntity(
+            id = 2L,
+            name = "Food & Dining",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        val baseLegs = listOf(
+            LedgerEntryEntity(
+                id = 1L,
+                journalId = 10L,
+                accountId = 2L,
+                amount = 500.0,
+                entryType = EntryType.DEBIT
+            ),
+            LedgerEntryEntity(
+                id = 2L,
+                journalId = 10L,
+                accountId = 1L,
+                amount = 500.0,
+                entryType = EntryType.CREDIT
+            )
+        )
+        val accountMap = mapOf(1L to bank, 2L to food)
+
+        val unlinkedImported = JournalWithLegs(
+            journal = JournalEntryEntity(
+                id = 10L,
+                timestamp = 1_720_000_000_000L,
+                description = "Grocery",
+                sourceType = SourceType.STATEMENT_IMPORT
+            ),
+            legs = baseLegs
+        )
+        assert(
+            canOpenStatementImportInJournalEditor(
+                unlinkedImported,
+                resolveTransactionEditTarget(unlinkedImported, accountMap)
+            )
+        )
+
+        val voidedImported = unlinkedImported.copy(
+            journal = unlinkedImported.journal.copy(isVoided = true)
+        )
+        assert(
+            !canOpenStatementImportInJournalEditor(
+                voidedImported,
+                resolveTransactionEditTarget(voidedImported, accountMap)
+            )
+        )
+
+        val assetLinkedImported = unlinkedImported.copy(
+            journal = unlinkedImported.journal.copy(linkedAssetId = 99L)
+        )
+        assert(
+            !canOpenStatementImportInJournalEditor(
+                assetLinkedImported,
+                resolveTransactionEditTarget(assetLinkedImported, accountMap)
+            )
+        )
+
+        val manualRow = unlinkedImported.copy(
+            journal = unlinkedImported.journal.copy(sourceType = SourceType.MANUAL)
+        )
+        assert(
+            !canOpenStatementImportInJournalEditor(
+                manualRow,
+                resolveTransactionEditTarget(manualRow, accountMap)
+            )
+        )
     }
 }

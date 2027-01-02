@@ -14,6 +14,7 @@ import androidx.navigation.toRoute
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.DebtType
+import com.fidluc.moneymanager.data.database.model.isSuspenseUncategorizedAccount
 import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubScreen
 import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
 import com.fidluc.moneymanager.feature.accounts.AccountDetailScreen
@@ -59,7 +60,23 @@ fun NavGraphBuilder.accountsNavGraph(
             },
             onNavigateBack = { navController.popBackStack() },
             onNavigateToFilteredLedger = { accountId ->
-                navController.navigate(AppRoutes.AccountDetailRoute(accountId))
+                if (!isLookupNavigating) {
+                    isLookupNavigating = true
+                    coroutineScope.launch {
+                        try {
+                            val account = app.accountRepository.getAccountById(accountId)
+                            if (account != null && account.isSuspenseUncategorizedAccount()) {
+                                navController.navigate(AppRoutes.UncategorizedClearingRoute) {
+                                    launchSingleTop = true
+                                }
+                            } else {
+                                navController.navigate(AppRoutes.AccountDetailRoute(accountId))
+                            }
+                        } finally {
+                            isLookupNavigating = false
+                        }
+                    }
+                }
             },
             onNavigateToAccountDetail = { accountId ->
                 if (!isLookupNavigating) {
@@ -140,8 +157,18 @@ fun NavGraphBuilder.accountsNavGraph(
                                 }
 
                                 else -> {
-                                    navController.navigate(AppRoutes.AccountDetailRoute(accountId)) {
-                                        launchSingleTop = true
+                                    if (account.isSuspenseUncategorizedAccount()) {
+                                        navController.navigate(AppRoutes.UncategorizedClearingRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        navController.navigate(
+                                            AppRoutes.AccountDetailRoute(
+                                                accountId
+                                            )
+                                        ) {
+                                            launchSingleTop = true
+                                        }
                                     }
                                 }
                             }
@@ -265,7 +292,8 @@ fun NavGraphBuilder.accountsNavGraph(
                 accountRepository = app.accountRepository,
                 transactionRepository = app.transactionRepository,
                 envelopeRepository = app.envelopeRepository,
-                dateFormatPatternFlow = app.appSettingsDataStore.dateFormatFlow
+                dateFormatPatternFlow = app.appSettingsDataStore.dateFormatFlow,
+                fyStartMonthFlow = app.appSettingsDataStore.fiscalYearStartMonthEnumFlow
             )
         )
         AccountDetailScreen(

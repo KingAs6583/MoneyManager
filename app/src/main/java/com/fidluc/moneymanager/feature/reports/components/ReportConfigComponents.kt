@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.data.portability.DatePreset
 import com.fidluc.moneymanager.core.data.portability.ReportType
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
@@ -46,6 +47,7 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 @Composable
 internal fun ReportTypeSelectorCard(
     selectedReportType: ReportType,
+    showTaxReports: Boolean = BuildConfig.DEBUG,
     onSelectReportType: (ReportType) -> Unit
 ) {
     val finColors = MaterialTheme.financialColors
@@ -65,6 +67,7 @@ internal fun ReportTypeSelectorCard(
             )
 
             ReportType.entries.forEach { type ->
+                if (!showTaxReports && type == ReportType.TAX_CAPITAL_GAINS) return@forEach
                 val isSelected = selectedReportType == type
                 Row(
                     modifier = Modifier

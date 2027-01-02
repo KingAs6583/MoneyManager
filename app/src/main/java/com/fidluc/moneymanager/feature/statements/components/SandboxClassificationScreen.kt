@@ -101,7 +101,9 @@ fun SandboxClassificationScreen(
     var applyToAllMatching by remember(target.stagedIds) {
         mutableStateOf(target.stagedIds.size > 1)
     }
-    var rememberRule by remember { mutableStateOf(true) }
+    var rememberRule by remember(target.stagedIds, target.initialRememberRule) {
+        mutableStateOf(target.initialRememberRule)
+    }
     var optionsExpanded by remember { mutableStateOf(false) }
 
     val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase() }
@@ -180,7 +182,7 @@ fun SandboxClassificationScreen(
     }
 
     val tabTitles = remember {
-        listOf("Category", "Transfer / P2P", "Asset Service")
+        listOf("Category", "Transfer / P2P", "Asset / CapEx")
     }
 
     val submitSelection: (Long?, String, Long?, Boolean) -> Unit =
@@ -211,7 +213,8 @@ fun SandboxClassificationScreen(
                             text = "Ignore",
                             color = MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -510,7 +513,8 @@ fun SandboxClassificationScreen(
                                     text = if (optionsExpanded) "Hide Options" else "Title & Options",
                                     fontSize = 12.sp,
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (target.currentCategoryId != null || customTitleInput.isNotBlank()) {
@@ -532,7 +536,12 @@ fun SandboxClassificationScreen(
                                         vertical = 6.dp
                                     )
                                 ) {
-                                    Text("Save", fontSize = 12.sp, maxLines = 1)
+                                    Text(
+                                        "Save",
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }

@@ -2,6 +2,7 @@ package com.fidluc.moneymanager.feature.analytics.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -35,9 +37,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.formatFixed
@@ -182,7 +186,10 @@ private fun NetWorthTrajectoryChart(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             )
             val badgeText = if (selectedIndex in 0 until count) {
                 formatter.formatOverview(values[selectedIndex])
@@ -200,47 +207,52 @@ private fun NetWorthTrajectoryChart(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
+        // Dedicated tight pill row prevents 360dp / 1.3x font truncation;
+        // 28dp visual pill sits centered inside a 44dp touch target.
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TRAJECTORY_TIMEFRAME_OPTIONS.forEach { (tf, label) ->
                 val isSelected = trajectoryTimeframe == tf
-                Surface(
-                    onClick = { onSelectTrajectoryTimeframe(tf) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) {
-                        lineColor.copy(alpha = 0.14f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
-                    },
-                    border = if (isSelected) {
-                        BorderStroke(1.dp, lineColor.copy(alpha = 0.4f))
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) { onSelectTrajectoryTimeframe(tf) }
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isSelected) {
+                            lineColor.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
+                        },
+                        border = if (isSelected) {
+                            BorderStroke(1.dp, lineColor.copy(alpha = 0.4f))
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.height(28.dp)
                     ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) lineColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) lineColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
 
         val fillBrush = remember(lineColor) {
             Brush.verticalGradient(
@@ -254,7 +266,7 @@ private fun NetWorthTrajectoryChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(84.dp)
+                .height(150.dp)
                 .pointerInput(count) {
                     detectTapGestures(
                         onTap = { offset ->

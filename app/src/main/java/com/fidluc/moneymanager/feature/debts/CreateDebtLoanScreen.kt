@@ -354,7 +354,7 @@ fun CreateDebtLoanScreen(
                 notes.isNotBlank() ||
                 selectedAssetId != null ||
                 isOpeningBalance ||
-                selectedBankId != null ||
+                selectedBankId > 0L ||
                 isDirectToSeller
     }
     val handleDismiss: () -> Unit = {

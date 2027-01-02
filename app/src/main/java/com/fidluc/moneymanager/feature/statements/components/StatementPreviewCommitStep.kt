@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.statements.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,18 +20,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDefaults
 import com.fidluc.moneymanager.core.ui.icons.AccountBalance
-import com.fidluc.moneymanager.core.ui.icons.AccountBalanceWallet
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
@@ -59,40 +62,40 @@ import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.SandboxAccountSummaryTuple
 import com.fidluc.moneymanager.data.database.dao.SandboxCategoryBreakdownTuple
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
-import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.feature.statements.SandboxClassificationTarget
 import com.fidluc.moneymanager.feature.statements.SandboxDescriptionGroup
 import com.fidluc.moneymanager.feature.statements.SandboxRowFilter
 import com.fidluc.moneymanager.feature.statements.SandboxTab
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import java.util.Locale
 import kotlin.math.abs
 
 /**
  * Step 4: Account-Scoped, SQL-Paginated 2-Tab Sandbox ('Ready Preview' & 'Uncategorized').
- * Backed by LazyColumn virtualization and compact Room query tuples to keep RAM & GC flat.
+ * Compact filter row (Account sheet + Date month-pill sheet), unified single checkbox per row,
+ * Config bottom sheet with 3-row live preview, and sticky bottom CTA bar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatementPreviewCommitStep(
-    accountSummaries: List<SandboxAccountSummaryTuple>,
+    accountSummaries: ImmutableList<SandboxAccountSummaryTuple>,
     selectedAccountFilterId: Long?,
     activeTab: SandboxTab,
-    pagedRows: List<StagedSandboxRowTuple>,
+    pagedRows: ImmutableList<StagedSandboxRowTuple>,
     hasMoreRows: Boolean,
     ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode,
     includeRawInNotesForClassified: Boolean,
     includeRawInNotesForUncategorized: Boolean,
     searchQuery: String,
     activeFilter: SandboxRowFilter,
-    isMultiSelectMode: Boolean,
     selectedStagedIds: Set<Long>,
     statementClosingBalanceInput: String,
     targetAccountBalance: Double,
     triagePendingCount: Int,
-    merchantRulesCount: Int,
     onSelectAccountFilter: (Long?) -> Unit,
     onSelectTab: (SandboxTab) -> Unit,
     onLoadMoreClick: () -> Unit,
@@ -100,30 +103,23 @@ fun StatementPreviewCommitStep(
     onToggleIncludeRawInNotesDefault: (isClassifiedTab: Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onFilterSelected: (SandboxRowFilter) -> Unit,
-    onToggleMultiSelectMode: () -> Unit,
     onToggleBulkRowSelect: (Long) -> Unit,
     onSelectAllVisible: (List<Long>) -> Unit,
     onClearBulkSelection: () -> Unit,
     onClosingBalanceInputChange: (String) -> Unit,
     onRerunAutoMatch: () -> Unit,
-    onRecheckDuplicates: () -> Unit,
-    onOpenRulesScreen: () -> Unit,
     onOpenTriageClick: () -> Unit,
     onDiscardSelectedRows: (List<Long>) -> Unit,
     onOpenClassifier: (SandboxClassificationTarget) -> Unit,
-    onToggleRowIncluded: (Long, Boolean) -> Unit,
     onRemoveDuplicates: () -> Unit,
-    onResetSandboxClick: () -> Unit,
-    onSaveAndExitClick: () -> Unit,
-    onBackClick: () -> Unit,
     onCommitReadyClick: () -> Unit,
     onCommitRemainingUncatClick: () -> Unit,
     modifier: Modifier = Modifier,
-    scopedAccountSummaries: List<SandboxAccountSummaryTuple> = accountSummaries,
-    readyCategoryBreakdown: List<SandboxCategoryBreakdownTuple> = emptyList(),
+    scopedAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = accountSummaries,
+    readyCategoryBreakdown: ImmutableList<SandboxCategoryBreakdownTuple> = persistentListOf(),
     readyCategoryFilterId: Long? = null,
     groupByCleanDescription: Boolean = false,
-    uncategorizedGroups: List<SandboxDescriptionGroup> = emptyList(),
+    uncategorizedGroups: ImmutableList<SandboxDescriptionGroup> = persistentListOf(),
     onSelectReadyCategoryFilter: (Long?) -> Unit = {},
     onToggleGroupByCleanDescription: () -> Unit = {},
     onUnclassifySelectedRows: (List<Long>) -> Unit = {},
@@ -138,6 +134,11 @@ fun StatementPreviewCommitStep(
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
     val dateFormatPattern = LocalDateFormat.current
+
+    var showAccountFilterSheet by remember { mutableStateOf(false) }
+    var showDateFilterSheet by remember { mutableStateOf(false) }
+    var showDateRangePicker by remember { mutableStateOf(false) }
+    var showCategoryFilterSheet by remember { mutableStateOf(false) }
 
     val accountBoundsSummaries = remember(accountSummaries, selectedAccountFilterId) {
         if (selectedAccountFilterId != null) {
@@ -154,18 +155,34 @@ fun StatementPreviewCommitStep(
         }
     }
     val allTotalCount = remember(accountSummaries) { accountSummaries.sumOf { it.totalCount } }
-    val scopedTotalCount = remember(scopedSummaries) { scopedSummaries.sumOf { it.totalCount } }
+    val selectedAccountSummary = remember(accountSummaries, selectedAccountFilterId) {
+        accountSummaries.firstOrNull { it.accountId == selectedAccountFilterId }
+    }
     val scopedMinTimestamp = remember(accountBoundsSummaries) {
         accountBoundsSummaries.mapNotNull { it.minTimestamp }.minOrNull()
     }
     val scopedMaxTimestamp = remember(accountBoundsSummaries) {
         accountBoundsSummaries.mapNotNull { it.maxTimestamp }.maxOrNull()
     }
-    var showDateRangePicker by remember { mutableStateOf(false) }
+    val monthPills = remember(
+        showDateFilterSheet,
+        dateRangeStartMillis,
+        dateRangeEndMillis,
+        scopedMinTimestamp,
+        scopedMaxTimestamp
+    ) {
+        if (scopedMinTimestamp != null && scopedMaxTimestamp != null && (showDateFilterSheet || dateRangeStartMillis != null || dateRangeEndMillis != null)) {
+            buildMonthQuickPills(scopedMinTimestamp, scopedMaxTimestamp)
+        } else {
+            persistentListOf()
+        }
+    }
+    val dateFilterLabel = remember(dateRangeStartMillis, dateRangeEndMillis, monthPills) {
+        formatActiveDateFilterLabel(dateRangeStartMillis, dateRangeEndMillis, monthPills)
+    }
     val isDateFiltered = dateRangeStartMillis != null || dateRangeEndMillis != null
+
     val scopedStats = remember(scopedSummaries) {
-        var selectedForMove = 0
-        var selectedUncat = 0
         var ready = 0
         var uncat = 0
         var dup = 0
@@ -174,8 +191,6 @@ fun StatementPreviewCommitStep(
         var uncatIn = 0.0
         var uncatOut = 0.0
         for (s in scopedSummaries) {
-            selectedForMove += s.selectedForMoveCount
-            selectedUncat += s.selectedUncategorizedCount
             ready += s.readyCount
             uncat += s.uncategorizedCount
             dup += s.duplicateCount
@@ -185,8 +200,6 @@ fun StatementPreviewCommitStep(
             uncatOut += s.uncatOutflow
         }
         ScopedSandboxStats(
-            selectedForMoveCount = selectedForMove,
-            selectedUncatCount = selectedUncat,
             readyCount = ready,
             uncatCount = uncat,
             dupCount = dup,
@@ -196,471 +209,428 @@ fun StatementPreviewCommitStep(
             uncatOutflow = uncatOut
         )
     }
-    val scopedSelectedUncatCount = scopedStats.selectedUncatCount
-    val scopedSelectedForMoveCount = scopedStats.selectedForMoveCount
-    val scopedReadyCount = scopedStats.readyCount
-    val scopedUncatCount = scopedStats.uncatCount
-    val scopedDupCount = scopedStats.dupCount
-    val scopedReadyInflow = scopedStats.readyInflow
-    val scopedReadyOutflow = scopedStats.readyOutflow
-    val scopedUncatInflow = scopedStats.uncatInflow
-    val scopedUncatOutflow = scopedStats.uncatOutflow
 
     val visibleStagedIds = remember(pagedRows) { pagedRows.map { it.id } }
+    val selectedCount = selectedStagedIds.size
+    val hasActiveSelection = selectedCount > 0
+    val selectedCategoryName = remember(readyCategoryBreakdown, readyCategoryFilterId) {
+        readyCategoryBreakdown.firstOrNull { it.categoryId == readyCategoryFilterId }?.categoryName
+    }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item(key = "sandbox_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onOpenRulesScreen,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        "Rules ($merchantRulesCount)",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                OutlinedButton(
-                    onClick = onRecheckDuplicates,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        "Check Dups",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-
-        if (triagePendingCount > 0) {
-            item(key = "triage_banner") {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+    Column(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (triagePendingCount > 0) {
+                item(key = "triage_banner", contentType = "banner") {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "$triagePendingCount Charges/EMIs/Income/Bills ready in Guided Triage",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)
-                        )
-                        TextButton(onClick = onOpenTriageClick) {
-                            Text("Run Triage", fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-
-        if (accountSummaries.isNotEmpty()) {
-            item(key = "account_scope_pills") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedAccountFilterId == null,
-                        onClick = { onSelectAccountFilter(null) },
-                        label = {
-                            Text(
-                                "All Accounts ($allTotalCount)",
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    )
-                    accountSummaries.forEach { acc ->
-                        FilterChip(
-                            selected = selectedAccountFilterId == acc.accountId,
-                            onClick = { onSelectAccountFilter(acc.accountId) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (acc.accountSubType == AccountSubType.CREDIT_CARD) {
-                                        AccountBalanceWallet
-                                    } else {
-                                        Icons.Outlined.AccountBalance
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = "${acc.accountName} (${acc.totalCount})",
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (isDateFiltered || (scopedTotalCount > 0 && scopedMinTimestamp != null && scopedMaxTimestamp != null)) {
-            item(key = "captured_date_range") {
-                val activeStart = dateRangeStartMillis ?: scopedMinTimestamp ?: 0L
-                val activeEnd = dateRangeEndMillis ?: scopedMaxTimestamp ?: activeStart
-                val rangeText = remember(activeStart, activeEnd, scopedTotalCount, isDateFiltered) {
-                    val start = DateUtils.formatDate(activeStart, "dd MMM yyyy")
-                    val end = DateUtils.formatDate(activeEnd, "dd MMM yyyy")
-                    val rowLabel = if (scopedTotalCount == 1) "row" else "rows"
-                    if (isDateFiltered) {
-                        "Filtered: $start – $end (of $scopedTotalCount $rowLabel)"
-                    } else {
-                        "$start – $end · $scopedTotalCount $rowLabel"
-                    }
-                }
-                val tintColor = if (isDateFiltered) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { showDateRangePicker = true }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = "Filter by date range",
-                            tint = tintColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = rangeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tintColor,
-                            fontWeight = if (isDateFiltered) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (isDateFiltered) {
-                        TextButton(
-                            onClick = onClearDateRange,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Reset",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "$triagePendingCount Charges/EMIs/Income/Bills ready in Triage",
+                                style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
                             )
+                            TextButton(
+                                onClick = onOpenTriageClick,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    "Run",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        item(key = "sandbox_tabs") {
-            PrimaryTabRow(
-                selectedTabIndex = if (activeTab == SandboxTab.READY_PREVIEW) 0 else 1
-            ) {
-                Tab(
-                    selected = activeTab == SandboxTab.READY_PREVIEW,
-                    onClick = { onSelectTab(SandboxTab.READY_PREVIEW) },
-                    text = {
-                        Text(
-                            text = "Ready Preview ($scopedReadyCount)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                )
-                Tab(
-                    selected = activeTab == SandboxTab.UNCATEGORIZED,
-                    onClick = { onSelectTab(SandboxTab.UNCATEGORIZED) },
-                    text = {
-                        Text(
-                            text = "Uncategorized ($scopedUncatCount)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                )
-            }
-        }
-
-        if (activeTab == SandboxTab.READY_PREVIEW) {
-            item(key = "ready_preview_controls") {
-                val exampleTitle = remember(showImportOptions, pagedRows, ledgerTitleMode) {
-                    if (!showImportOptions) return@remember null
-                    val sampleReadyRow = pagedRows.firstOrNull {
-                        it.suggestedCategoryId != null &&
-                                !it.suggestedCategoryName.startsWith(
-                                    "Transfer:",
-                                    ignoreCase = true
-                                ) &&
-                                !it.suggestedCategoryName.startsWith("P2P:", ignoreCase = true)
-                    }
-                    sampleReadyRow?.let { row ->
-                        row.customTitle?.trim()?.takeIf { it.isNotEmpty() }?.let { return@let it }
-                        val cat = row.suggestedCategoryName.trim()
-                        val merchant = row.extractedMerchant?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: com.fidluc.moneymanager.core.data.portability.StatementNarrationExtractor
-                                .extract(row.rawDescription ?: row.description).extractedMerchant
-                        when (ledgerTitleMode) {
-                            StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY ->
-                                if (merchant != null && cat.isNotBlank() && !cat.contains(
-                                        merchant,
-                                        ignoreCase = true
-                                    )
-                                ) {
-                                    "$merchant · $cat"
-                                } else cat.ifBlank { merchant ?: row.description }
-
-                            StatementSandboxRepository.LedgerTitleMode.MERCHANT_ONLY ->
-                                merchant ?: cat.ifBlank { row.description }
-
-                            StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY ->
-                                cat.ifBlank { merchant ?: row.description }
-
-                            StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION ->
-                                row.description
-                        }
-                    }
-                }
-                SandboxReadyPreviewControlsCard(
-                    scopedReadyCount = scopedReadyCount,
-                    scopedReadyInflow = scopedReadyInflow,
-                    scopedReadyOutflow = scopedReadyOutflow,
-                    ledgerTitleMode = ledgerTitleMode,
-                    includeRawInNotesForClassified = includeRawInNotesForClassified,
-                    privacyFormatter = privacyFormatter,
-                    onSetLedgerTitleMode = onSetLedgerTitleMode,
-                    onToggleIncludeRawInNotesDefault = onToggleIncludeRawInNotesDefault,
-                    onCommitReadyClick = onCommitReadyClick,
-                    exampleTitle = exampleTitle,
-                    importOptionsExpanded = showImportOptions,
-                    onToggleImportOptions = onToggleImportOptions,
-                    reconciliationContent = {
-                        SandboxReconciliationPanel(
-                            selectedAccountFilterId = selectedAccountFilterId,
-                            statementClosingBalanceInput = statementClosingBalanceInput,
-                            targetAccountBalance = targetAccountBalance,
-                            scopedReadyInflow = scopedReadyInflow,
-                            scopedReadyOutflow = scopedReadyOutflow,
-                            privacyFormatter = privacyFormatter,
-                            onClosingBalanceInputChange = onClosingBalanceInputChange
-                        )
-                    }
-                )
-            }
-
-            if (readyCategoryBreakdown.isNotEmpty()) {
-                item(key = "ready_category_breakdown") {
-                    ReadyCategoryBreakdownCard(
-                        readyCategoryBreakdown = readyCategoryBreakdown,
-                        readyCategoryFilterId = readyCategoryFilterId,
-                        scopedReadyCount = scopedReadyCount,
-                        onSelectReadyCategoryFilter = onSelectReadyCategoryFilter
-                    )
-                }
-            }
-
-            item(key = "ready_search_and_select") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (accountSummaries.isNotEmpty() || isDateFiltered || (scopedMinTimestamp != null && scopedMaxTimestamp != null)) {
+                item(key = "compact_filter_row", contentType = "filter_row") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            CompactStatementSearchBar(
-                                query = searchQuery,
-                                onQueryChange = onSearchQueryChange,
-                                placeholder = "Search ready rows..."
+                        if (accountSummaries.isNotEmpty()) {
+                            val accLabel = selectedAccountSummary?.let {
+                                "${it.accountName} (${it.totalCount})"
+                            } ?: "All Accounts ($allTotalCount)"
+                            OutlinedButton(
+                                onClick = { showAccountFilterSheet = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AccountBalance,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = accLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        if (isDateFiltered || (scopedMinTimestamp != null && scopedMaxTimestamp != null)) {
+                            OutlinedButton(
+                                onClick = { showDateFilterSheet = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DateRange,
+                                    contentDescription = null,
+                                    tint = if (isDateFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = dateFilterLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isDateFiltered) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isDateFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = if (isDateFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "sandbox_tabs", contentType = "tabs") {
+                PrimaryTabRow(
+                    selectedTabIndex = if (activeTab == SandboxTab.READY_PREVIEW) 0 else 1
+                ) {
+                    Tab(
+                        selected = activeTab == SandboxTab.READY_PREVIEW,
+                        onClick = { onSelectTab(SandboxTab.READY_PREVIEW) },
+                        text = {
+                            Text(
+                                text = "Ready Preview (${scopedStats.readyCount})",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        FilterChip(
-                            selected = isMultiSelectMode,
-                            onClick = onToggleMultiSelectMode,
-                            label = {
-                                Text(
-                                    "Select",
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        )
-                    }
-
-                    if (isMultiSelectMode) {
-                        SandboxMultiSelectActionCard(
-                            pagedRows = pagedRows,
-                            visibleStagedIds = visibleStagedIds,
-                            selectedStagedIds = selectedStagedIds,
-                            isReadyMode = true,
-                            onSelectAllVisible = onSelectAllVisible,
-                            onClearBulkSelection = onClearBulkSelection,
-                            onOpenClassifier = onOpenClassifier,
-                            onSecondaryAction = onUnclassifySelectedRows
-                        )
-                    }
+                    )
+                    Tab(
+                        selected = activeTab == SandboxTab.UNCATEGORIZED,
+                        onClick = { onSelectTab(SandboxTab.UNCATEGORIZED) },
+                        text = {
+                            Text(
+                                text = "Uncategorized (${scopedStats.uncatCount})",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
                 }
             }
-        } else {
-            item(key = "uncategorized_controls") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (scopedDupCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    finColors.gold.copy(alpha = 0.15f),
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .padding(10.dp)
+
+            if (activeTab == SandboxTab.READY_PREVIEW) {
+                item(key = "ready_preview_controls", contentType = "summary_strip") {
+                    SandboxReadyPreviewControlsCard(
+                        scopedReadyCount = scopedStats.readyCount,
+                        scopedReadyInflow = scopedStats.readyInflow,
+                        scopedReadyOutflow = scopedStats.readyOutflow,
+                        privacyFormatter = privacyFormatter,
+                        onOpenConfigSheet = onToggleImportOptions,
+                        showReconciliationToggle = selectedAccountFilterId != null,
+                        reconciliationContent = {
+                            SandboxReconciliationPanel(
+                                selectedAccountFilterId = selectedAccountFilterId,
+                                statementClosingBalanceInput = statementClosingBalanceInput,
+                                targetAccountBalance = targetAccountBalance,
+                                scopedReadyInflow = scopedStats.readyInflow,
+                                scopedReadyOutflow = scopedStats.readyOutflow,
+                                privacyFormatter = privacyFormatter,
+                                onClosingBalanceInputChange = onClosingBalanceInputChange
+                            )
+                        }
+                    )
+                }
+
+                item(key = "ready_search_and_filter", contentType = "search_row") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Box(modifier = Modifier.weight(1f)) {
+                                CompactStatementSearchBar(
+                                    query = searchQuery,
+                                    onQueryChange = onSearchQueryChange,
+                                    placeholder = "Search ready rows..."
+                                )
+                            }
+                            if (readyCategoryBreakdown.isNotEmpty()) {
+                                FilterChip(
+                                    selected = readyCategoryFilterId != null,
+                                    onClick = { showCategoryFilterSheet = true },
+                                    label = {
+                                        Text(
+                                            text = selectedCategoryName
+                                                ?: "All Cats (${readyCategoryBreakdown.size})",
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        if (hasActiveSelection) {
+                            SandboxMultiSelectActionCard(
+                                pagedRows = pagedRows,
+                                visibleStagedIds = visibleStagedIds,
+                                selectedStagedIds = selectedStagedIds,
+                                isReadyMode = true,
+                                onSelectAllVisible = onSelectAllVisible,
+                                onClearBulkSelection = onClearBulkSelection,
+                                onOpenClassifier = onOpenClassifier,
+                                onSecondaryAction = onUnclassifySelectedRows
+                            )
+                        }
+                    }
+                }
+            } else {
+                item(key = "uncategorized_controls", contentType = "uncat_controls") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (scopedStats.dupCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        finColors.gold.copy(alpha = 0.15f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(10.dp)
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = finColors.onGoldContainer,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "$scopedDupCount calendar-date/exact duplicates flagged.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = finColors.onGoldContainer,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                Surface(
-                                    onClick = { onRemoveDuplicates() },
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = finColors.goldContainer
-                                ) {
-                                    Text(
-                                        text = "Remove Dups",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = finColors.onGoldContainer,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(
-                                            horizontal = 8.dp,
-                                            vertical = 4.dp
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Info,
+                                            contentDescription = null,
+                                            tint = finColors.onGoldContainer,
+                                            modifier = Modifier.size(16.dp)
                                         )
-                                    )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "${scopedStats.dupCount} duplicate(s) flagged (exact/possible).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = finColors.onGoldContainer,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = onRemoveDuplicates,
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = finColors.goldContainer
+                                    ) {
+                                        Text(
+                                            text = "Remove Dups",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = finColors.onGoldContainer,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(
+                                                horizontal = 8.dp,
+                                                vertical = 4.dp
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    CompactStatementSearchBar(
-                        query = searchQuery,
-                        onQueryChange = onSearchQueryChange,
-                        placeholder = "Search narration, title, or amount..."
-                    )
-
-                    UncategorizedToolbarSection(
-                        activeFilter = activeFilter,
-                        groupByCleanDescription = groupByCleanDescription,
-                        isMultiSelectMode = isMultiSelectMode,
-                        onFilterSelected = onFilterSelected,
-                        onToggleGroupByCleanDescription = onToggleGroupByCleanDescription,
-                        onToggleMultiSelectMode = onToggleMultiSelectMode,
-                        onRerunAutoMatch = onRerunAutoMatch
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Save raw bank narration (Uncategorized)",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)
+                        CompactStatementSearchBar(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            placeholder = "Search narration, title, or amount..."
                         )
-                        Switch(
-                            checked = includeRawInNotesForUncategorized,
-                            onCheckedChange = { onToggleIncludeRawInNotesDefault(false) }
-                        )
-                    }
 
-                    if (isMultiSelectMode) {
-                        SandboxMultiSelectActionCard(
-                            pagedRows = pagedRows,
-                            visibleStagedIds = visibleStagedIds,
-                            selectedStagedIds = selectedStagedIds,
-                            isReadyMode = false,
-                            onSelectAllVisible = onSelectAllVisible,
-                            onClearBulkSelection = onClearBulkSelection,
-                            onOpenClassifier = onOpenClassifier,
-                            onSecondaryAction = onDiscardSelectedRows
+                        UncategorizedToolbarSection(
+                            activeFilter = activeFilter,
+                            groupByCleanDescription = groupByCleanDescription,
+                            onFilterSelected = onFilterSelected,
+                            onToggleGroupByCleanDescription = onToggleGroupByCleanDescription,
+                            onRerunAutoMatch = onRerunAutoMatch
                         )
+
+                        if (hasActiveSelection) {
+                            SandboxMultiSelectActionCard(
+                                pagedRows = pagedRows,
+                                visibleStagedIds = visibleStagedIds,
+                                selectedStagedIds = selectedStagedIds,
+                                isReadyMode = false,
+                                onSelectAllVisible = onSelectAllVisible,
+                                onClearBulkSelection = onClearBulkSelection,
+                                onOpenClassifier = onOpenClassifier,
+                                onSecondaryAction = onDiscardSelectedRows
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        if (activeTab == SandboxTab.UNCATEGORIZED && groupByCleanDescription) {
-            if (uncategorizedGroups.isEmpty()) {
-                item(key = "empty_grouped_state") {
+            if (activeTab == SandboxTab.UNCATEGORIZED && groupByCleanDescription) {
+                if (uncategorizedGroups.isEmpty()) {
+                    item(key = "empty_grouped_state", contentType = "empty_state") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "No uncategorized groups remaining for this filter.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = uncategorizedGroups,
+                        key = { "grp_${it.patternKey}_${if (it.isMajorityExpense) "dr" else "cr"}" },
+                        contentType = { "uncat_group" }
+                    ) { group ->
+                        SandboxDescriptionGroupCard(
+                            group = group,
+                            onClassifyGroup = {
+                                val totalAmt = if (group.isMajorityExpense) {
+                                    "-${privacyFormatter.formatExact(group.totalDebit)}"
+                                } else {
+                                    "+${privacyFormatter.formatExact(group.totalCredit)}"
+                                }
+                                onOpenClassifier(
+                                    SandboxClassificationTarget(
+                                        title = group.displayTitle,
+                                        subtitle = "${group.rowCount} matching rows · $totalAmt",
+                                        stagedIds = group.stagedIds,
+                                        isExpense = group.isMajorityExpense,
+                                        suggestedKeyword = group.patternKey,
+                                        accountName = group.rows.firstOrNull()?.accountName.orEmpty(),
+                                        initialRememberRule = true
+                                    )
+                                )
+                            },
+                            onOpenRowClassifier = { row ->
+                                val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
+                                val amt =
+                                    if (isExp) "-${privacyFormatter.formatExact(row.debitAmount)}"
+                                    else "+${privacyFormatter.formatExact(row.creditAmount)}"
+                                val dateText =
+                                    DateUtils.formatDate(
+                                        row.timestamp,
+                                        dateFormatPattern,
+                                        Locale.US
+                                    )
+                                onOpenClassifier(
+                                    SandboxClassificationTarget(
+                                        title = row.description,
+                                        subtitle = "$dateText · $amt",
+                                        stagedIds = persistentListOf(row.id),
+                                        isExpense = isExp,
+                                        suggestedKeyword = StatementCategoryMatcher.extractMerchantPattern(
+                                            row.description
+                                        ),
+                                        accountName = row.accountName,
+                                        currentCategoryId = row.suggestedCategoryId,
+                                        currentCategoryName = row.suggestedCategoryName,
+                                        currentLinkedAssetId = row.linkedAssetId,
+                                        currentCustomTitle = row.customTitle.orEmpty(),
+                                        currentIncludeRawInNotes = row.includeRawInNotes,
+                                        currentSplitLoanPrincipal = row.splitLoanPrincipal,
+                                        amount = if (isExp) row.debitAmount else row.creditAmount,
+                                        timestamp = row.timestamp,
+                                        rawDescription = row.rawDescription ?: row.description,
+                                        extractedReference = row.extractedReference,
+                                        paymentRail = row.paymentRail,
+                                        narrationQuality = row.narrationQuality,
+                                        matchSource = row.matchSource,
+                                        initialRememberRule = defaultRememberRuleForRow(row.suggestedCategoryId)
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+            } else if (pagedRows.isEmpty()) {
+                item(key = "empty_tab_state", contentType = "empty_state") {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "No uncategorized groups remaining for this filter.",
+                            text = if (activeTab == SandboxTab.READY_PREVIEW) {
+                                "No classified transactions ready to move yet. Switch to Uncategorized to classify rows or check Saved Rules."
+                            } else {
+                                "No uncategorized items remaining for this filter. Everything here is clean!"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -669,30 +639,26 @@ fun StatementPreviewCommitStep(
                 }
             } else {
                 items(
-                    items = uncategorizedGroups,
-                    key = { "grp_${it.patternKey}_${if (it.isMajorityExpense) "dr" else "cr"}" },
-                    contentType = { "uncat_group" }
-                ) { group ->
-                    SandboxDescriptionGroupCard(
-                        group = group,
-                        onClassifyGroup = {
-                            val totalAmt = if (group.isMajorityExpense) {
-                                "-${privacyFormatter.formatExact(group.totalDebit)}"
-                            } else {
-                                "+${privacyFormatter.formatExact(group.totalCredit)}"
-                            }
-                            onOpenClassifier(
-                                SandboxClassificationTarget(
-                                    title = "${group.displayTitle} (${group.rowCount} rows)",
-                                    subtitle = "${group.rowCount} matching rows · $totalAmt",
-                                    stagedIds = group.stagedIds,
-                                    isExpense = group.isMajorityExpense,
-                                    suggestedKeyword = group.patternKey,
-                                    accountName = group.rows.firstOrNull()?.accountName.orEmpty()
-                                )
-                            )
-                        },
-                        onOpenRowClassifier = { row ->
+                    items = pagedRows,
+                    key = { it.id },
+                    contentType = { "sandbox_row" }
+                ) { row ->
+                    val isRowSelected = row.id in selectedStagedIds
+                    SandboxTupleRowCard(
+                        row = row,
+                        isReadyPreviewTab = activeTab == SandboxTab.READY_PREVIEW,
+                        ledgerTitleMode = ledgerTitleMode,
+                        isSelected = isRowSelected,
+                        hasActiveSelection = hasActiveSelection,
+                        onToggleSelect = { onToggleBulkRowSelect(row.id) },
+                        onMoveToUncategorized = if (activeTab == SandboxTab.READY_PREVIEW) {
+                            { onUnclassifySelectedRows(listOf(row.id)) }
+                        } else null,
+                        onIgnoreRow = { onDiscardSelectedRows(listOf(row.id)) },
+                        onAttachToExisting = if (row.matchedJournalId != null && row.duplicateStatus != StagedDuplicateStatus.NONE) {
+                            { onAttachDuplicateToExisting(row.id) }
+                        } else null,
+                        onOpenClassifier = { forceKeepRule ->
                             val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
                             val amt = if (isExp) "-${privacyFormatter.formatExact(row.debitAmount)}"
                             else "+${privacyFormatter.formatExact(row.creditAmount)}"
@@ -720,159 +686,149 @@ fun StatementPreviewCommitStep(
                                     extractedReference = row.extractedReference,
                                     paymentRail = row.paymentRail,
                                     narrationQuality = row.narrationQuality,
-                                    matchSource = row.matchSource
+                                    matchSource = row.matchSource,
+                                    initialRememberRule = if (forceKeepRule) {
+                                        false
+                                    } else {
+                                        defaultRememberRuleForRow(row.suggestedCategoryId)
+                                    }
                                 )
                             )
                         }
                     )
                 }
             }
-        } else if (pagedRows.isEmpty()) {
-            item(key = "empty_tab_state") {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
+
+            if (hasMoreRows && !(activeTab == SandboxTab.UNCATEGORIZED && groupByCleanDescription)) {
+                item(key = "load_more_footer", contentType = "footer") {
+                    OutlinedButton(
+                        onClick = onLoadMoreClick,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Load More Rows (+60)")
+                    }
+                }
+            }
+        }
+
+        // Single sticky bottom CTA bar (no duplicate Back / Save / Reset footer row)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (activeTab == SandboxTab.READY_PREVIEW) {
+                val ctaEnabled =
+                    if (hasActiveSelection) selectedCount > 0 else scopedStats.readyCount > 0
+                val ctaText = if (hasActiveSelection) {
+                    "Import Selected ($selectedCount)"
+                } else {
+                    "Import All Ready (${scopedStats.readyCount})"
+                }
+                Button(
+                    onClick = onCommitReadyClick,
+                    enabled = ctaEnabled,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = if (activeTab == SandboxTab.READY_PREVIEW) {
-                            "No classified transactions ready to move yet. Switch to Uncategorized to classify rows or check Saved Rules."
-                        } else {
-                            "No uncategorized items remaining for this filter. Everything here is clean!"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
+                        text = ctaText,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                if (scopedStats.uncatCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "In: ${privacyFormatter.formatExact(scopedStats.uncatInflow)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = finColors.income
+                        )
+                        Text(
+                            text = "Out: ${privacyFormatter.formatExact(scopedStats.uncatOutflow)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = finColors.expense
+                        )
+                    }
+                }
+                val ctaText = if (hasActiveSelection) {
+                    "Commit Selected ($selectedCount)"
+                } else {
+                    "Commit as Uncategorized (${scopedStats.uncatCount})"
+                }
+                OutlinedButton(
+                    onClick = onCommitRemainingUncatClick,
+                    enabled = if (hasActiveSelection) selectedCount > 0 else scopedStats.uncatCount > 0,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = ctaText,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-        } else {
-            items(
-                items = pagedRows,
-                key = { it.id },
-                contentType = { "sandbox_row" }
-            ) { row ->
-                SandboxTupleRowCard(
-                    row = row,
-                    isReadyPreviewTab = activeTab == SandboxTab.READY_PREVIEW,
-                    ledgerTitleMode = ledgerTitleMode,
-                    isMultiSelectMode = isMultiSelectMode,
-                    isBulkSelected = row.id in selectedStagedIds,
-                    onToggleBulkSelect = { onToggleBulkRowSelect(row.id) },
-                    onToggleIncluded = { onToggleRowIncluded(row.id, row.isSelectedForMove) },
-                    onAttachToExisting = if (row.matchedJournalId != null && row.duplicateStatus != com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus.NONE) {
-                        { onAttachDuplicateToExisting(row.id) }
-                    } else null,
-                    onOpenClassifier = {
-                        val isExp = row.debitAmount > 0.0 || row.creditAmount == 0.0
-                        val amt = if (isExp) "-${privacyFormatter.formatExact(row.debitAmount)}"
-                        else "+${privacyFormatter.formatExact(row.creditAmount)}"
-                        val dateText =
-                            DateUtils.formatDate(row.timestamp, dateFormatPattern, Locale.US)
-                        onOpenClassifier(
-                            SandboxClassificationTarget(
-                                title = row.description,
-                                subtitle = "$dateText · $amt",
-                                stagedIds = persistentListOf(row.id),
-                                isExpense = isExp,
-                                suggestedKeyword = StatementCategoryMatcher.extractMerchantPattern(
-                                    row.description
-                                ),
-                                accountName = row.accountName,
-                                currentCategoryId = row.suggestedCategoryId,
-                                currentCategoryName = row.suggestedCategoryName,
-                                currentLinkedAssetId = row.linkedAssetId,
-                                currentCustomTitle = row.customTitle.orEmpty(),
-                                currentIncludeRawInNotes = row.includeRawInNotes,
-                                currentSplitLoanPrincipal = row.splitLoanPrincipal,
-                                amount = if (isExp) row.debitAmount else row.creditAmount,
-                                timestamp = row.timestamp,
-                                rawDescription = row.rawDescription ?: row.description,
-                                extractedReference = row.extractedReference,
-                                paymentRail = row.paymentRail,
-                                narrationQuality = row.narrationQuality,
-                                matchSource = row.matchSource
-                            )
-                        )
-                    }
-                )
-            }
         }
+    }
 
-        if (hasMoreRows && !(activeTab == SandboxTab.UNCATEGORIZED && groupByCleanDescription)) {
-            item(key = "load_more_footer") {
-                OutlinedButton(
-                    onClick = onLoadMoreClick,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Load More Rows (+60)")
-                }
-            }
-        }
+    if (showAccountFilterSheet) {
+        SandboxAccountFilterSheet(
+            accountSummaries = accountSummaries,
+            selectedAccountFilterId = selectedAccountFilterId,
+            onSelectAccount = onSelectAccountFilter,
+            onDismiss = { showAccountFilterSheet = false }
+        )
+    }
 
-        item(key = "sandbox_footer") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (activeTab == SandboxTab.UNCATEGORIZED && scopedUncatCount > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "In: ${privacyFormatter.formatExact(scopedUncatInflow)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = finColors.income
-                            )
-                            Text(
-                                text = "Out: ${privacyFormatter.formatExact(scopedUncatOutflow)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = finColors.expense
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onCommitRemainingUncatClick,
-                        enabled = scopedSelectedUncatCount > 0,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Move Uncategorized ($scopedSelectedUncatCount)",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(onClick = onBackClick) {
-                        Text("Back", maxLines = 1, softWrap = false)
-                    }
-                    TextButton(onClick = onSaveAndExitClick) {
-                        Text("Save & Exit", maxLines = 1, softWrap = false)
-                    }
-                    TextButton(onClick = onResetSandboxClick) {
-                        Text(
-                            text = if (selectedAccountFilterId != null) "Reset Account" else "Reset All",
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-        }
+    if (showDateFilterSheet) {
+        SandboxDateFilterSheet(
+            monthPills = monthPills,
+            dateRangeStartMillis = dateRangeStartMillis,
+            dateRangeEndMillis = dateRangeEndMillis,
+            onSelectDateRange = onDateRangeChange,
+            onClearDateRange = onClearDateRange,
+            onOpenCustomRangePicker = { showDateRangePicker = true },
+            onDismiss = { showDateFilterSheet = false }
+        )
+    }
+
+    if (showCategoryFilterSheet) {
+        SandboxCategoryBreakdownSheet(
+            categories = readyCategoryBreakdown,
+            selectedCategoryId = readyCategoryFilterId,
+            scopedReadyCount = scopedStats.readyCount,
+            onSelectCategory = onSelectReadyCategoryFilter,
+            onDismiss = { showCategoryFilterSheet = false }
+        )
+    }
+
+    if (showImportOptions) {
+        SandboxImportConfigSheet(
+            ledgerTitleMode = ledgerTitleMode,
+            includeRawInNotesForClassified = includeRawInNotesForClassified,
+            includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
+            stagedRows = pagedRows,
+            onSetLedgerTitleMode = onSetLedgerTitleMode,
+            onToggleIncludeRawInNotesDefault = onToggleIncludeRawInNotesDefault,
+            onDismiss = onToggleImportOptions
+        )
     }
 
     if (showDateRangePicker && scopedMinTimestamp != null && scopedMaxTimestamp != null) {
@@ -951,8 +907,6 @@ fun StatementPreviewCommitStep(
 }
 
 private data class ScopedSandboxStats(
-    val selectedForMoveCount: Int,
-    val selectedUncatCount: Int,
     val readyCount: Int,
     val uncatCount: Int,
     val dupCount: Int,
@@ -966,84 +920,62 @@ private data class ScopedSandboxStats(
 private fun UncategorizedToolbarSection(
     activeFilter: SandboxRowFilter,
     groupByCleanDescription: Boolean,
-    isMultiSelectMode: Boolean,
     onFilterSelected: (SandboxRowFilter) -> Unit,
     onToggleGroupByCleanDescription: () -> Unit,
-    onToggleMultiSelectMode: () -> Unit,
     onRerunAutoMatch: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            val uncatFilters = remember {
-                listOf(
-                    SandboxRowFilter.ALL to "All",
-                    SandboxRowFilter.DUPLICATES to "Dups",
-                    SandboxRowFilter.INFLOW to "Inflow",
-                    SandboxRowFilter.OUTFLOW to "Outflow"
-                )
-            }
-            uncatFilters.forEach { (filter, label) ->
-                FilterChip(
-                    selected = activeFilter == filter,
-                    onClick = { onFilterSelected(filter) },
-                    label = {
-                        Text(
-                            label,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                )
-            }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val uncatFilters = remember {
+            listOf(
+                SandboxRowFilter.ALL to "All",
+                SandboxRowFilter.DUPLICATES to "Dups",
+                SandboxRowFilter.INFLOW to "Inflow",
+                SandboxRowFilter.OUTFLOW to "Outflow"
+            )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        uncatFilters.forEach { (filter, label) ->
             FilterChip(
-                selected = groupByCleanDescription,
-                onClick = onToggleGroupByCleanDescription,
+                selected = activeFilter == filter,
+                onClick = { onFilterSelected(filter) },
                 label = {
                     Text(
-                        "Group",
+                        label,
                         fontSize = 11.sp,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             )
-            if (!groupByCleanDescription) {
-                FilterChip(
-                    selected = isMultiSelectMode,
-                    onClick = onToggleMultiSelectMode,
-                    label = {
-                        Text(
-                            "Select",
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                )
-            }
-            TextButton(onClick = onRerunAutoMatch) {
+        }
+        FilterChip(
+            selected = groupByCleanDescription,
+            onClick = onToggleGroupByCleanDescription,
+            label = {
                 Text(
-                    "Re-run Rules",
+                    "Group",
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+        )
+        TextButton(onClick = onRerunAutoMatch) {
+            Text(
+                "Re-run Rules",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1059,21 +991,7 @@ private fun SandboxReconciliationPanel(
     onClosingBalanceInputChange: (String) -> Unit
 ) {
     val finColors = MaterialTheme.financialColors
-    if (selectedAccountFilterId == null) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "Select a specific account above to reconcile against its closing balance.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(10.dp)
-            )
-        }
-        return
-    }
+    if (selectedAccountFilterId == null) return
     val enteredClosing = remember(statementClosingBalanceInput) {
         FinancialMathUtils.parseDecimalInput(statementClosingBalanceInput)
             ?.takeIf { it.isFinite() }

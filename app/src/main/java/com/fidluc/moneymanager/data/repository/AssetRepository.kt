@@ -25,6 +25,7 @@ import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
+import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
 import com.fidluc.moneymanager.data.database.model.SourceType
 import kotlinx.coroutines.CoroutineDispatcher
@@ -248,6 +249,42 @@ class AssetRepository(
         return true
     }
 
+    private suspend fun isOpeningBalanceCapitalization(capJournal: JournalWithLegs): Boolean {
+        if (capJournal.journal.description.startsWith("Opening Balance:", ignoreCase = true)) {
+            return true
+        }
+        val accDao = accountDao ?: return false
+        for (leg in capJournal.legs) {
+            if (leg.entryType == EntryType.CREDIT &&
+                accDao.getAccountById(leg.accountId)?.type == AccountType.EQUITY
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    suspend fun hasCapitalizationJournal(assetId: Long): Boolean = withContext(ioDispatcher) {
+        val asset = assetDao.getAssetById(assetId) ?: return@withContext false
+        val capJournal = ledgerDao?.getCapitalizationJournalForAccount(asset.accountId, asset.id)
+            ?: return@withContext false
+        !isOpeningBalanceCapitalization(capJournal)
+    }
+
+    /**
+     * Returns true when [assetId] can have its frictional / sunk cost edited safely.
+     * Requires both [canEditPurchaseCost] AND a non-opening-balance capitalization journal
+     * (Opening Balance assets post only to equity and have no cash/expense journal).
+     */
+    suspend fun canEditFrictionalCost(assetId: Long): Boolean = withContext(ioDispatcher) {
+        val asset = assetDao.getAssetById(assetId) ?: return@withContext false
+        val executedScheduleCount = assetDao.getExecutedScheduleCount(assetId)
+        if (!canEditPurchaseCostInternal(asset, executedScheduleCount)) return@withContext false
+        val capJournal = ledgerDao?.getCapitalizationJournalForAccount(asset.accountId, asset.id)
+            ?: return@withContext false
+        !isOpeningBalanceCapitalization(capJournal)
+    }
+
     suspend fun canEditPurchaseDate(assetId: Long): Boolean = withContext(ioDispatcher) {
         val asset = assetDao.getAssetById(assetId) ?: return@withContext false
         asset.status == AssetStatus.ACTIVE && assetDao.getExecutedScheduleCount(assetId) == 0
@@ -271,6 +308,9 @@ class AssetRepository(
             require(asset.purchaseCost.isFinite() && asset.purchaseCost > 0.0) {
                 "Purchase cost must be a finite positive number."
             }
+            require(asset.frictionalCost.isFinite() && asset.frictionalCost >= 0.0) {
+                "Frictional cost must be a finite non-negative number."
+            }
             require(asset.salvageValue.isFinite() && asset.salvageValue >= 0.0) {
                 "Salvage value must be a finite non-negative number."
             }
@@ -280,12 +320,15 @@ class AssetRepository(
             val existing = assetDao.getAssetById(asset.id)
             val stdName = asset.assetName.toStandardizedName()
             val roundedNewCost = FinancialMathUtils.roundFiat(asset.purchaseCost)
+            val roundedNewFrictional = FinancialMathUtils.roundFiat(asset.frictionalCost)
             val roundedNewSalvage = FinancialMathUtils.roundFiat(asset.salvageValue)
             require(roundedNewSalvage <= roundedNewCost) {
                 "Salvage value cannot exceed purchase cost."
             }
             val costChanged = existing != null &&
                     abs(roundedNewCost - existing.purchaseCost) > 0.001
+            val frictionalChanged = existing != null &&
+                    abs(roundedNewFrictional - existing.frictionalCost) > 0.001
             val quantityChanged = existing != null &&
                     abs(asset.quantity - existing.quantity) > 0.0001
             val purchaseDateChanged = existing != null &&
@@ -302,6 +345,20 @@ class AssetRepository(
                     "Purchase cost is locked because depreciation, disposal, split financing, or loan repayments exist."
                 }
             }
+            if (frictionalChanged) {
+                require(canEditPurchaseCostInternal(existing, executedScheduleCount)) {
+                    "Sunk / frictional cost is locked because depreciation, disposal, split financing, or loan repayments exist."
+                }
+                val capJournalForCheck =
+                    ledgerDao?.getCapitalizationJournalForAccount(existing.accountId, existing.id)
+                require(
+                    capJournalForCheck != null && !isOpeningBalanceCapitalization(
+                        capJournalForCheck
+                    )
+                ) {
+                    "Sunk / frictional cost cannot be edited on opening balance assets without a capitalization journal."
+                }
+            }
             if (purchaseDateChanged) {
                 require(canEditPurchaseDate(asset.id)) {
                     "Purchase date is locked because depreciation entries or disposal exist."
@@ -313,29 +370,89 @@ class AssetRepository(
                 )
             }
 
-            if ((costChanged || purchaseDateChanged) && ledgerDao != null) {
+            if ((costChanged || frictionalChanged || purchaseDateChanged) && ledgerDao != null) {
                 val capJournal =
                     ledgerDao.getCapitalizationJournalForAccount(existing.accountId, existing.id)
                 if (capJournal != null) {
+                    val amountChanged = costChanged || frictionalChanged
                     val existingCreditLegs = capJournal.legs.filter {
                         it.entryType == EntryType.CREDIT
                     }
-                    val otherDebits = if (costChanged) {
+                    if (amountChanged) {
+                        require(existingCreditLegs.size <= 1) {
+                            "Cannot edit cost or frictional amount on a capitalization journal with multiple credit legs."
+                        }
+                    }
+                    val intermediateLegs = if (frictionalChanged) {
+                        val existingFrictionalAccountId = accountDao?.getAllAccounts()
+                            ?.firstOrNull {
+                                it.type == AccountType.EXPENSE &&
+                                        it.name.equals(
+                                            "Frictional & Acquisition Expenses",
+                                            ignoreCase = true
+                                        )
+                            }?.id
+                        val matchedIdx = capJournal.legs.indexOfFirst { leg ->
+                            leg.entryType == EntryType.DEBIT &&
+                                    leg.accountId != existing.accountId &&
+                                    (leg.notes == "Sunk / Acquisition Costs" ||
+                                            (existingFrictionalAccountId != null &&
+                                                    leg.accountId == existingFrictionalAccountId))
+                        }
+                        when {
+                            matchedIdx >= 0 && roundedNewFrictional > 0.0 -> {
+                                capJournal.legs.mapIndexed { idx, leg ->
+                                    if (idx == matchedIdx) leg.copy(amount = roundedNewFrictional)
+                                    else leg
+                                }
+                            }
+
+                            matchedIdx >= 0 -> {
+                                capJournal.legs.filterIndexed { idx, _ -> idx != matchedIdx }
+                            }
+
+                            roundedNewFrictional > 0.0 -> {
+                                val accDao = requireNotNull(accountDao) {
+                                    "AccountDao is required to record frictional acquisition costs."
+                                }
+                                val frictionalAccountId =
+                                    SystemCategoryProvisioner.ensureSystemCategory(
+                                        accountDao = accDao,
+                                        parentName = SystemCategoryProvisioner.PARENT_ASSET_CAPITAL_EXPENSE,
+                                        childName = "Frictional & Acquisition Expenses",
+                                        type = AccountType.EXPENSE,
+                                        subType = AccountSubType.EXPENSE_CATEGORY
+                                    )
+                                capJournal.legs + LedgerEntryEntity(
+                                    journalId = capJournal.journal.id,
+                                    accountId = frictionalAccountId,
+                                    amount = roundedNewFrictional,
+                                    entryType = EntryType.DEBIT,
+                                    notes = "Sunk / Acquisition Costs"
+                                )
+                            }
+
+                            else -> capJournal.legs
+                        }
+                    } else {
                         capJournal.legs
+                    }
+                    val otherDebits = if (amountChanged) {
+                        intermediateLegs
                             .filter { it.entryType == EntryType.DEBIT && it.accountId != existing.accountId }
                             .sumOf { it.amount }
                     } else {
                         0.0
                     }
-                    val newCreditTotal = if (costChanged) {
+                    val newCreditTotal = if (amountChanged) {
                         FinancialMathUtils.roundFiat(roundedNewCost + otherDebits)
                     } else {
                         0.0
                     }
-                    val updatedLegs = if (costChanged) {
-                        capJournal.legs.map { leg ->
+                    val updatedLegs = if (amountChanged) {
+                        intermediateLegs.map { leg ->
                             when {
-                                leg.entryType == EntryType.DEBIT && leg.accountId == existing.accountId ->
+                                costChanged && leg.entryType == EntryType.DEBIT && leg.accountId == existing.accountId ->
                                     leg.copy(amount = roundedNewCost)
 
                                 leg.entryType == EntryType.CREDIT ->
@@ -345,7 +462,7 @@ class AssetRepository(
                             }
                         }
                     } else {
-                        capJournal.legs
+                        intermediateLegs
                     }
                     val updatedJournal = capJournal.journal.copy(
                         description = if (costChanged) "Acquisition & Capitalization: $stdName" else capJournal.journal.description,
@@ -356,7 +473,7 @@ class AssetRepository(
                         journal = updatedJournal,
                         legs = updatedLegs
                     )
-                    if (costChanged && existingCreditLegs.isNotEmpty() && debtLoanDao != null) {
+                    if (amountChanged && existingCreditLegs.isNotEmpty() && debtLoanDao != null) {
                         for (oldLeg in existingCreditLegs) {
                             val delta = FinancialMathUtils.roundFiat(newCreditTotal - oldLeg.amount)
                             if (abs(delta) > 0.0001) {
@@ -411,6 +528,7 @@ class AssetRepository(
             val finalAsset = asset.copy(
                 assetName = stdName,
                 purchaseCost = roundedNewCost,
+                frictionalCost = roundedNewFrictional,
                 unitPrice = if (shouldSyncUnitPrice) unitRate else asset.unitPrice,
                 currentMarketRate = if (shouldSyncUnitPrice && shouldSyncMarketRate) unitRate else asset.currentMarketRate,
                 notes = asset.notes.trim(),

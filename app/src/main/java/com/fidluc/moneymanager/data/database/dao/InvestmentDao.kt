@@ -291,6 +291,25 @@ interface InvestmentDao {
         intentTag: IntentTag
     ): Flow<List<InvestmentPositionEntity>>
 
+    @Query(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT 1 FROM investment_positions ip
+            INNER JOIN accounts a ON ip.account_id = a.id
+            WHERE a.is_active = 1
+              AND ip.account_id = :accountId
+              AND ip.asset_type IN (:assetTypes)
+              AND ip.intent_tag = :intentTag
+            GROUP BY UPPER(TRIM(ip.symbol)), UPPER(TRIM(ip.asset_type))
+        )
+        """
+    )
+    fun observeAggregatedHoldingCountByAccount(
+        accountId: Long,
+        assetTypes: List<String>,
+        intentTag: IntentTag
+    ): Flow<Int>
+
     @Query("SELECT * FROM investment_positions ORDER BY symbol ASC")
     suspend fun getAllPositions(): List<InvestmentPositionEntity>
 

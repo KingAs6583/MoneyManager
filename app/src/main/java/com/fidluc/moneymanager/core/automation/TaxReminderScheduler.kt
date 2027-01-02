@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.utils.AppLogger
 import java.util.concurrent.TimeUnit
 
@@ -15,6 +16,10 @@ object TaxReminderScheduler {
     private const val TAG = "TaxReminderScheduler"
 
     fun schedule(context: Context) {
+        if (!BuildConfig.DEBUG) {
+            cancel(context)
+            return
+        }
         val request = PeriodicWorkRequestBuilder<TaxReminderWorker>(
             24, TimeUnit.HOURS,
             2, TimeUnit.HOURS

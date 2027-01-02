@@ -215,4 +215,26 @@ class FinancialReportsViewModelTest {
         assertTrue(csv.contains("Equity STCG (30.0% flat)"))
         assertTrue(csv.contains("Equity LTCG (15.0% flat)"))
     }
+
+    @Test
+    fun isReportTypeAllowed_gatesTaxCapitalGainsToDebugBuilds() {
+        assertTrue(
+            FinancialReportsViewModel.isReportTypeAllowed(
+                type = com.fidluc.moneymanager.core.data.portability.ReportType.TAX_CAPITAL_GAINS,
+                isDebugBuild = true
+            )
+        )
+        org.junit.Assert.assertFalse(
+            FinancialReportsViewModel.isReportTypeAllowed(
+                type = com.fidluc.moneymanager.core.data.portability.ReportType.TAX_CAPITAL_GAINS,
+                isDebugBuild = false
+            )
+        )
+        assertTrue(
+            FinancialReportsViewModel.isReportTypeAllowed(
+                type = com.fidluc.moneymanager.core.data.portability.ReportType.PNL,
+                isDebugBuild = false
+            )
+        )
+    }
 }

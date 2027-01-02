@@ -90,6 +90,8 @@ class AppSettingsDataStore(context: Context) {
             booleanPreferencesKey("statement_include_raw_classified")
         private val STATEMENT_INCLUDE_RAW_UNCATEGORIZED_KEY =
             booleanPreferencesKey("statement_include_raw_uncategorized")
+        private val JOURNAL_USE_PLAIN_LABELS_KEY =
+            booleanPreferencesKey("journal_use_plain_labels")
 
         // Statutory Tax Policy Keys
         private val TAX_LTCG_EXEMPTION_LIMIT_KEY = doublePreferencesKey("tax_ltcg_exemption_limit")
@@ -515,6 +517,16 @@ class AppSettingsDataStore(context: Context) {
     suspend fun setStatementIncludeRawUncategorized(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[STATEMENT_INCLUDE_RAW_UNCATEGORIZED_KEY] = enabled
+        }
+    }
+
+    val journalUsePlainLabelsFlow: Flow<Boolean> = dataStore.data
+        .map { prefs -> prefs[JOURNAL_USE_PLAIN_LABELS_KEY] ?: true }
+        .distinctUntilChanged()
+
+    suspend fun setJournalUsePlainLabels(usePlainLabels: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[JOURNAL_USE_PLAIN_LABELS_KEY] = usePlainLabels
         }
     }
 

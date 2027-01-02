@@ -212,4 +212,31 @@ class AccountDetailHeaderCardComposeTest {
 
         composeTestRule.onAllNodesWithText("~", substring = true).assertCountEquals(0)
     }
+
+    @Test
+    fun headerCard_longOpeningAndClosing_rendersWithLargeFiguresAndNoOverlapCrash() {
+        composeTestRule.setContent {
+            MoneyManagerTheme {
+                AccountDetailHeaderCard(
+                    headerState = AccountDetailHeaderUiState(
+                        account = AccountEntity(
+                            name = "Union Bank Primary Savings",
+                            type = AccountType.ASSET,
+                            subType = AccountSubType.BANK
+                        ),
+                        balance = 1_23_45_678.90,
+                        openingBalance = 98_76_543.21,
+                        closingBalance = 1_23_45_678.90,
+                        viewMode = AccountDetailViewMode.MONTH,
+                        showCarryOver = true
+                    ),
+                    onOpenEnvelopeTransfer = {},
+                    onOpenAccountTransfer = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Opening:", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Closing:", substring = true).assertIsDisplayed()
+    }
 }

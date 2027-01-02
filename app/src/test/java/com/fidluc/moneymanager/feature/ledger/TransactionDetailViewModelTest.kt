@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.ledger
 import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
+import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -627,5 +629,29 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
         } finally {
             cancelViewModelsAndJoinSuspend(vm)
         }
+    }
+
+    @Test
+    fun envelopeState_slicesEnvelopeAllocationsSeparatelyFromUiState() = runTest {
+        val envId = envelopeDao.insertEnvelope(
+            EnvelopeEntity(name = "Dining Bucket", targetMonthlyBudget = 5000.0)
+        )
+        envelopeDao.insertEnvelopeTransaction(
+            EnvelopeTransactionEntity(
+                envelopeId = envId,
+                journalEntryId = journalId,
+                amount = -450.0,
+                notes = "Lunch spend",
+                timestamp = 1_000L,
+                movementSource = EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
+            )
+        )
+
+        val coreState = viewModel.uiState.first { !it.isLoading }
+        val envState = viewModel.envelopeState.first { it.envelopeTransactions.isNotEmpty() }
+
+        assertEquals("Lunch", coreState.transaction?.journal?.description)
+        assertEquals(1, envState.envelopeTransactions.size)
+        assertEquals("Dining Bucket", envState.envelopeMap[envId]?.name)
     }
 }

@@ -55,18 +55,37 @@ fun EditImportedRuleSheet(
     isTransfer: Boolean = false,
     categories: List<AccountEntity>,
     transferAccounts: List<AccountEntity>,
+    debitLegAccount: Pair<Long, String>? = null,
+    creditLegAccount: Pair<Long, String>? = null,
     onDismiss: () -> Unit,
     onSave: (
         newTitle: String,
         newCategoryId: Long,
         saveRule: Boolean,
-        rulePattern: String
+        rulePattern: String,
+        replacedAccountId: Long?
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var titleInput by remember(initialTitle) { mutableStateOf(initialTitle) }
-    var selectedCategoryId by remember(initialCategoryId) {
-        mutableStateOf(initialCategoryId ?: categories.firstOrNull()?.id)
+    var keepDebitLeg by remember(isTransfer, debitLegAccount, creditLegAccount, initialCategoryId) {
+        mutableStateOf(
+            if (isTransfer && creditLegAccount != null && initialCategoryId == creditLegAccount.first) {
+                true
+            } else {
+                false
+            }
+        )
+    }
+    val hasTransferPair = isTransfer && debitLegAccount != null && creditLegAccount != null
+    val keptAccountId = if (hasTransferPair) {
+        if (keepDebitLeg) debitLegAccount.first else creditLegAccount.first
+    } else null
+    val replacedAccountId = if (hasTransferPair) {
+        if (keepDebitLeg) creditLegAccount.first else debitLegAccount.first
+    } else initialCategoryId
+    var selectedCategoryId by remember(initialCategoryId, replacedAccountId) {
+        mutableStateOf(replacedAccountId ?: categories.firstOrNull()?.id)
     }
     var saveRule by remember { mutableStateOf(true) }
     var rulePattern by remember(initialRulePattern) { mutableStateOf(initialRulePattern) }
@@ -81,8 +100,14 @@ fun EditImportedRuleSheet(
     }
 
     val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase() }
-    val activeList = remember(tabIndex, categories, transferAccounts, normalizedQuery) {
-        val base = if (tabIndex == 0) categories else transferAccounts
+    val activeList =
+        remember(tabIndex, categories, transferAccounts, normalizedQuery, keptAccountId) {
+            val base = if (tabIndex == 0) {
+                categories
+            } else {
+                if (keptAccountId != null) transferAccounts.filterNot { it.id == keptAccountId }
+                else transferAccounts
+            }
         if (normalizedQuery.isEmpty()) base
         else base.filter { it.name.lowercase().contains(normalizedQuery) }
     }
@@ -140,6 +165,45 @@ fun EditImportedRuleSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            if (hasTransferPair) {
+                Text(
+                    text = "Keep fixed (statement bank leg):",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = keepDebitLeg,
+                        onClick = {
+                            keepDebitLeg = true
+                            selectedCategoryId = creditLegAccount.first
+                        },
+                        label = {
+                            Text(
+                                text = "Dr: ${debitLegAccount.second}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                    FilterChip(
+                        selected = !keepDebitLeg,
+                        onClick = {
+                            keepDebitLeg = false
+                            selectedCategoryId = debitLegAccount.first
+                        },
+                        label = {
+                            Text(
+                                text = "Cr: ${creditLegAccount.second}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -235,10 +299,12 @@ fun EditImportedRuleSheet(
                             titleInput.trim().ifBlank { initialTitle },
                             catId,
                             saveRule,
-                            rulePattern.trim()
+                            rulePattern.trim(),
+                            replacedAccountId
                         )
                     },
                     enabled = selectedCategoryId != null &&
+                            selectedCategoryId != keptAccountId &&
                             (!saveRule || rulePattern.isNotBlank())
                 ) {
                     Text("Save Changes")

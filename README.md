@@ -9,9 +9,9 @@ DataStore.
 - **100% Offline-First & Zero Telemetry:** All ledgers, budgets, valuations, tax calculations, and
   backups are stored locally in SQLite (`money_manager.db`) and Jetpack DataStore. There are no ads,
   no analytics SDKs, and no external market-data APIs. `INTERNET` and `ACCESS_NETWORK_STATE`
-  `INTERNET` and `ACCESS_NETWORK_STATE` permissions are declared solely for optional, user-initiated
-  Google Drive backup and restore (AES-256-GCM encryption is supported on password-protected manual
-  backups; scheduled auto-backups currently store unencrypted `.db` snapshots).
+  permissions are declared solely for optional, user-initiated Google Drive backup and restore
+  (AES-256-GCM encryption is supported on password-protected manual backups; scheduled auto-backups
+  currently store unencrypted `.db` snapshots).
 - **Modified Double-Entry Accounting Engine:** Every financial entry records balanced debit and
   credit legs across five accounting heads (`ASSET`, `LIABILITY`, `EQUITY`, `INCOME`, `EXPENSE`)
   with immutable audit history and void/reversal support.
@@ -33,7 +33,8 @@ DataStore.
   hierarchies, and Virtual Envelopes.
 - **Wealth & Portfolio Hub:** Net Worth tracking, Shares/Equities (`LONG_TERM` vs `TRADING` intent),
   Fixed Income (FDs/Bonds), Precious Metals (Gold/Silver bullion), Capitalized Physical Assets with
-  automated depreciation, and Flat-Rate / Reducing-Balance loan amortization.
+  automated depreciation, Flat-Rate / Reducing-Balance loan amortization, formal loan obligations,
+  portfolio CSV/Excel import, and a broker exit/liquidation simulator.
 - **Statement Import & Sandbox:** On-device CSV, Excel (`.xlsx`), and PDF statement parsing
   (`sheetstream`, `pdftablestream`) with a guided triage workflow, merchant pattern grouping,
   same-day 1-to-1 duplicate detection (`CalendarDayDeduplicator`, including Sandbox-vs-Sandbox) and
@@ -41,9 +42,9 @@ DataStore.
 - **Analytics & Tax Engine:** Interactive Vico charts, separated Expense/Income analytics,
   carry-over balance tracking, and a multi-jurisdiction tax calculation engine.
 - **Data Portability & Backup:** Streaming `.xlsx` workbook export, optional AES-256 encrypted
-  SQLite/JSON manual backups via Storage Access Framework (SAF), versioned database merge/restore,
-  and optional daily local SAF folder and Google Drive `.db` auto-backup (5-day Drive retention;
-  scheduled auto-backups currently run unencrypted).
+  SQLite/JSON manual backups via Storage Access Framework (SAF), fiscal-year archiving, versioned
+  database merge/restore, and optional daily local SAF folder and Google Drive `.db` auto-backup
+  (5-day Drive retention; scheduled auto-backups currently run unencrypted).
 
 ## Tech Stack
 
@@ -67,10 +68,10 @@ DataStore.
 .\gradlew.bat :app:lintDebug --no-configuration-cache
 
 # Run Unit Tests (excludes slow 10k-row stress benchmarks by default)
-.\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :app:testUitestUnitTest
 
 # Run Unit Tests including stress benchmarks
-.\gradlew.bat :app:testDebugUnitTest -PincludeStressTests=true
+.\gradlew.bat :app:testUitestUnitTest -PincludeStressTests=true
 
 # Build Debug APK
 .\gradlew.bat :app:assembleDebug

@@ -298,6 +298,25 @@ interface LedgerDao {
 
     @Query(
         """
+        SELECT COUNT(*) FROM journal_entries j
+        WHERE j.timestamp >= :startTime
+          AND j.timestamp <= :endTime
+          AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
+    """
+    )
+    fun observeLedgerCountForAccountInRange(
+        accountId: Long,
+        startTime: Long,
+        endTime: Long
+    ): Flow<Int>
+
+    @Query(
+        """
         SELECT COALESCE(SUM(l.amount), 0.0) FROM ledger_entries l
         INNER JOIN journal_entries j ON l.journal_id = j.id
         WHERE l.account_id = :accountId 
@@ -672,9 +691,38 @@ interface LedgerDao {
         SET account_id = :newCategoryId
         WHERE journal_id = :journalId
           AND account_id IN (SELECT id FROM accounts WHERE type = :expectedType)
+          AND EXISTS (SELECT 1 FROM journal_entries j WHERE j.id = :journalId AND j.is_voided = 0)
     """
     )
     suspend fun updateCategoryLegForJournal(
+        journalId: Long,
+        newCategoryId: Long,
+        expectedType: AccountType
+    ): Int
+
+    @Query(
+        """
+        UPDATE ledger_entries
+        SET account_id = :newCategoryId
+        WHERE journal_id = :journalId
+          AND journal_id IN (
+              SELECT id FROM journal_entries
+              WHERE id = :journalId
+                AND is_voided = 0
+                AND reversal_of_id IS NULL
+                AND source_type = 'STATEMENT_IMPORT'
+          )
+          AND account_id IN (
+              SELECT id FROM accounts
+              WHERE type = :expectedType
+                AND (
+                    (type = 'EXPENSE' AND LOWER(name) = 'uncategorized')
+                    OR (type = 'INCOME' AND LOWER(name) = 'uncategorized income')
+                )
+          )
+    """
+    )
+    suspend fun updateBankSuspenseLegForJournal(
         journalId: Long,
         newCategoryId: Long,
         expectedType: AccountType
@@ -951,6 +999,84 @@ interface LedgerDao {
     @Query("SELECT id FROM journal_entries WHERE timestamp BETWEEN :startTime AND :endTime")
     suspend fun getJournalIdsBetween(startTime: Long, endTime: Long): List<Long>
 
+    @Query(
+        """
+        SELECT COUNT(DISTINCT j.id)
+        FROM accounts asu
+        CROSS JOIN ledger_entries ls ON ls.account_id = asu.id
+        CROSS JOIN journal_entries j ON j.id = ls.journal_id
+        INNER JOIN ledger_entries lb ON lb.journal_id = j.id
+        INNER JOIN accounts ab ON ab.id = lb.account_id
+        WHERE (
+              (asu.type = 'EXPENSE' AND LOWER(asu.name) = 'uncategorized')
+              OR (asu.type = 'INCOME' AND LOWER(asu.name) = 'uncategorized income')
+          )
+          AND j.is_voided = 0
+          AND j.reversal_of_id IS NULL
+          AND j.source_type = 'STATEMENT_IMPORT'
+          AND ab.sub_type IN ('BANK', 'CASH', 'CREDIT_CARD')
+        """
+    )
+    fun observeBankUncategorizedCount(): Flow<Int>
+
+    @Query(
+        """
+        WITH suspense_legs AS (
+            SELECT
+                ls_in.journal_id AS journalId,
+                MIN(ls_in.id) AS firstLegId,
+                SUM(ls_in.amount) AS totalAmount
+            FROM accounts asu_in
+            CROSS JOIN ledger_entries ls_in ON ls_in.account_id = asu_in.id
+            INNER JOIN journal_entries j_in ON j_in.id = ls_in.journal_id
+            WHERE (
+                (asu_in.type = 'EXPENSE' AND LOWER(asu_in.name) = 'uncategorized')
+                OR (asu_in.type = 'INCOME' AND LOWER(asu_in.name) = 'uncategorized income')
+            )
+              AND j_in.is_voided = 0
+              AND j_in.reversal_of_id IS NULL
+              AND j_in.source_type = 'STATEMENT_IMPORT'
+            GROUP BY ls_in.journal_id
+        )
+        SELECT
+            j.id AS journalId,
+            j.timestamp AS timestamp,
+            j.description AS description,
+            j.bank_narration AS bankNarration,
+            ab.id AS bankAccountId,
+            ab.name AS bankAccountName,
+            lb.entry_type AS bankEntryType,
+            s.totalAmount AS amount,
+            asu.id AS suspenseAccountId,
+            CASE WHEN asu.type = 'EXPENSE' THEN 1 ELSE 0 END AS isExpenseSuspense
+        FROM suspense_legs s
+        INNER JOIN journal_entries j ON j.id = s.journalId
+        INNER JOIN ledger_entries ls ON ls.id = s.firstLegId
+        INNER JOIN accounts asu ON asu.id = ls.account_id
+        INNER JOIN (
+            SELECT
+                lb_in.journal_id AS journalId,
+                COALESCE(
+                    MIN(CASE WHEN lb_in.entry_type != ls_ref.entry_type THEN lb_in.id END),
+                    MIN(lb_in.id)
+                ) AS firstBankLegId
+            FROM suspense_legs s_ref
+            INNER JOIN ledger_entries ls_ref ON ls_ref.id = s_ref.firstLegId
+            CROSS JOIN ledger_entries lb_in ON lb_in.journal_id = s_ref.journalId
+            INNER JOIN accounts ab_in ON ab_in.id = lb_in.account_id
+            WHERE ab_in.sub_type IN ('BANK', 'CASH', 'CREDIT_CARD')
+            GROUP BY lb_in.journal_id
+        ) b ON b.journalId = j.id
+        INNER JOIN ledger_entries lb ON lb.id = b.firstBankLegId
+        INNER JOIN accounts ab ON ab.id = lb.account_id
+        ORDER BY j.timestamp DESC, j.id DESC
+        """
+    )
+    fun observeBankUncategorizedRows(): Flow<List<BankUncategorizedTuple>>
+
+    @Query("UPDATE journal_entries SET updated_at = :updatedAt WHERE id = :journalId")
+    suspend fun touchJournalUpdatedAt(journalId: Long, updatedAt: Long)
+
     @Query("DELETE FROM journal_entries WHERE id IN (:ids)")
     suspend fun deleteJournalEntriesByIds(ids: List<Long>)
 
@@ -972,6 +1098,19 @@ data class AccountPeriodFlowTuple(
     val accountId: Long,
     val totalDebit: Double,
     val totalCredit: Double
+)
+
+data class BankUncategorizedTuple(
+    val journalId: Long,
+    val timestamp: Long,
+    val description: String,
+    val bankNarration: String?,
+    val bankAccountId: Long,
+    val bankAccountName: String,
+    val bankEntryType: EntryType,
+    val amount: Double,
+    val suspenseAccountId: Long,
+    val isExpenseSuspense: Int
 )
 
 data class BulkActionResult(
