@@ -142,6 +142,7 @@ internal class StatementParsingDelegate(
         fallbackCategoryId: Long?,
         preview: StatementImportPreview?,
         onlyCategorized: Boolean,
+        onlyUncategorized: Boolean = false,
         useRawDescriptions: Boolean,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>,
         accountIdFilter: Long? = null,
@@ -149,7 +150,9 @@ internal class StatementParsingDelegate(
         includeRawInNotesForClassified: Boolean = true,
         includeRawInNotesForUncategorized: Boolean = true,
         onSkippedMissingAccount: ((Int) -> Unit)? = null,
-        onSkippedZeroAmount: ((Int) -> Unit)? = null
+        onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Int {
         return if (batchId != null || isAllSandbox) {
             sandboxRepository.bulkMoveStagedToLedger(
@@ -158,6 +161,7 @@ internal class StatementParsingDelegate(
                 fallbackExpenseId = 0L,
                 fallbackIncomeId = 0L,
                 onlyCategorized = onlyCategorized,
+                onlyUncategorized = onlyUncategorized,
                 useRawDescriptions = useRawDescriptions,
                 rawDetailsByFingerprint = rawDescriptionMap.toMap(),
                 accountIdFilter = accountIdFilter,
@@ -165,17 +169,19 @@ internal class StatementParsingDelegate(
                 includeRawInNotesForClassified = includeRawInNotesForClassified,
                 includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
                 onSkippedMissingAccount = onSkippedMissingAccount,
-                onSkippedZeroAmount = onSkippedZeroAmount
+                onSkippedZeroAmount = onSkippedZeroAmount,
+                startTimestamp = startTimestamp,
+                endTimestamp = endTimestamp
             )
         } else if (preview != null) {
             val (defaultUncatExpenseId, _) = sandboxRepository.ensureUncategorizedCategoryIds()
             sandboxRepository.importStatementTransactions(
                 targetAccountId = targetAccountId,
                 fallbackCategoryId = fallbackCategoryId ?: defaultUncatExpenseId,
-                rows = if (onlyCategorized) {
-                    preview.validRows.filter { it.suggestedCategoryId != null }
-                } else {
-                    preview.validRows
+                rows = when {
+                    onlyCategorized -> preview.validRows.filter { it.suggestedCategoryId != null }
+                    onlyUncategorized -> preview.validRows.filter { it.suggestedCategoryId == null }
+                    else -> preview.validRows
                 }
             )
         } else {

@@ -145,7 +145,9 @@ internal fun NavGraphBuilder.debtLoanRoutes(
                     notes = notes,
                     timestamp = timestamp,
                     dueDate = dueDate,
-                    onSuccess = onSuccess
+                    onSuccess = {
+                        navController.popBackStack<AppRoutes.PersonalDebtTransactionRoute>(inclusive = true)
+                    }
                 )
             },
             userMessageFlow = personalDebtVm.userMessage,

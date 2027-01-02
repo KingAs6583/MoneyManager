@@ -978,4 +978,99 @@ class FiscalYearArchiveEngineTest {
         }
         assertTrue("Second prune attempt must be rejected", secondPruneRejected)
     }
+
+    @Test
+    fun closeFiscalYearAndArchive_exportOnlyOnPrunedFy_throwsAndPreservesIsPruned() =
+        kotlinx.coroutines.runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val accountDao = fileDb.accountDao()
+            val ledgerDao = fileDb.ledgerDao()
+            val snapshotDao = fileDb.accountFiscalSnapshotDao()
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Archive ExportOnly Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val salaryId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Archive ExportOnly Salary",
+                    type = AccountType.INCOME,
+                    subType = AccountSubType.INCOME_CATEGORY
+                )
+            )
+            val fyStart = 1_711_929_600_000L // 2024-04-01 UTC
+            val fyEnd = 1_743_465_599_000L // 2025-03-31 UTC
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = fyStart + 10_000L, description = "FY Salary"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 5000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = salaryId,
+                        amount = 5000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            // 1. Export without pruning twice succeeds (unpruned closed FY can be re-exported).
+            repeat(2) {
+                FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                    context = context,
+                    database = fileDb,
+                    fiscalYearLabel = "2024-25",
+                    fyStartMillis = fyStart,
+                    fyEndMillis = fyEnd,
+                    exportOutputStream = ByteArrayOutputStream(),
+                    password = null,
+                    pruneAfterExport = false
+                )
+            }
+            assertEquals(0, snapshotDao.getPrunedSnapshotCountForFiscalYear("2024-25"))
+
+            // 2. Prune the FY.
+            FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                context = context,
+                database = fileDb,
+                fiscalYearLabel = "2024-25",
+                fyStartMillis = fyStart,
+                fyEndMillis = fyEnd,
+                exportOutputStream = ByteArrayOutputStream(),
+                password = null,
+                pruneAfterExport = true
+            )
+            val prunedSnapshotBefore = snapshotDao.getSnapshot(bankId, "2024-25")
+            assertNotNull(prunedSnapshotBefore)
+            assertTrue(prunedSnapshotBefore!!.isPruned)
+            assertEquals(5000.0, prunedSnapshotBefore.closingBalance, 0.01)
+
+            // 3. Export-only close on an already-pruned FY MUST be rejected without overwriting snapshots.
+            var rejected = false
+            try {
+                FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                    context = context,
+                    database = fileDb,
+                    fiscalYearLabel = "2024-25",
+                    fyStartMillis = fyStart,
+                    fyEndMillis = fyEnd,
+                    exportOutputStream = ByteArrayOutputStream(),
+                    password = null,
+                    pruneAfterExport = false
+                )
+            } catch (e: IllegalStateException) {
+                rejected = e.message?.contains("already been closed", ignoreCase = true) == true
+            }
+            assertTrue("Export-only close on pruned FY must be rejected", rejected)
+            val prunedSnapshotAfter = snapshotDao.getSnapshot(bankId, "2024-25")
+            assertNotNull(prunedSnapshotAfter)
+            assertTrue(prunedSnapshotAfter!!.isPruned)
+            assertEquals(5000.0, prunedSnapshotAfter.closingBalance, 0.01)
+        }
 }

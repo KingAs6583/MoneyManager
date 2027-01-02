@@ -79,8 +79,13 @@ fun SettingsNavigationItem(
     subtitle: String? = null,
     showArrow: Boolean = true,
     icon: ImageVector? = null,
-    trailingText: String? = null
+    trailingText: String? = null,
+    isDestructive: Boolean = false
 ) {
+    val contentTint =
+        if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val titleColor =
+        if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -92,7 +97,7 @@ fun SettingsNavigationItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = contentTint,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
@@ -103,7 +108,7 @@ fun SettingsNavigationItem(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = titleColor
             )
             if (subtitle != null) {
                 val wrapText = LocalUiPreferences.current.wrapListItemText

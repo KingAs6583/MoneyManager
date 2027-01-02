@@ -86,13 +86,32 @@ object FinancialMathUtils {
         )
         val cleaned = when {
             decimalCommaIdx >= 0 -> {
-                if (hasDot) {
-                    // European layout: e.g. "1.234,50"
-                    trimmed.replace(".", "").replace(',', '.')
-                } else {
-                    // Single European decimal comma: e.g. "300,50"
-                    trimmed.replace(',', '.')
+                val stripped = buildString(trimmed.length) {
+                    var seenSign = false
+                    var seenDigit = false
+                    for (c in trimmed) {
+                        when {
+                            c in '0'..'9' -> {
+                                seenDigit = true
+                                append(c)
+                            }
+
+                            (c == '-' || c == '+') && !seenSign && !seenDigit -> {
+                                seenSign = true
+                                append(c)
+                            }
+
+                            c == ',' -> append('.')
+                            c == '.' && !hasDot -> Unit
+                            // Dots in European dot-grouped values are thousands separators.
+                            c == '.' -> Unit
+                            // Ignore leading/trailing currency symbols, whitespace, and ISO codes
+                            // already validated by detectDecimalCommaIndex.
+                            else -> Unit
+                        }
+                    }
                 }
+                stripped
             }
 
             hasComma && hasDot -> {

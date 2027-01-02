@@ -43,6 +43,7 @@ import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -113,6 +114,8 @@ fun AddTransactionScreen(
     // Tax & Frictional Charges State (hoisted above tab switch helper)
     var taxAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
     var frictionalCost by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var pendingInheritedTaxIsIncome by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var pendingInheritedTaxMode by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTaxAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
     var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -151,6 +154,8 @@ fun AddTransactionScreen(
         selectedTabTypeIndex = newIndex
         taxAmount = 0.0
         frictionalCost = 0.0
+        pendingInheritedTaxIsIncome = null
+        pendingInheritedTaxMode = null
         selectedTaxAccountId = null
         showAdditionalDetails = false
         selectedEnvelopeId = null
@@ -428,10 +433,14 @@ fun AddTransactionScreen(
                     snapSecondary != snap.secondaryAccountId ||
                     selectedEnvelopeId != snap.envelopeId ||
                     selectedLinkedAssetId != snap.linkedAssetId ||
+                    selectedTaxAccountId != snap.taxAccountId ||
                     kotlin.math.abs(taxAmount - snap.taxAmount) > 0.005 ||
                     kotlin.math.abs(frictionalCost - snap.frictionalCost) > 0.005 ||
-                    isSplitEnabled != snap.isSplitEnabled ||
-                    splitParticipants != snap.splitParticipants
+                    (snap.tabIndex == 1 && (
+                            isSplitEnabled != snap.isSplitEnabled ||
+                                    splitMode != snap.splitMode ||
+                                    splitParticipants != snap.splitParticipants
+                            ))
         }
     } else {
         amountText.isNotBlank() ||
@@ -507,9 +516,11 @@ fun AddTransactionScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
+                    val isInheritedTaxPending =
+                        pendingInheritedTaxIsIncome != null && activeTaxProfile == null
                     Button(
                         onClick = { submitTransaction() },
-                        enabled = !isSubmitting,
+                        enabled = !isSubmitting && !isInheritedTaxPending,
                         colors = ButtonDefaults.buttonColors(containerColor = themeTabColor),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -517,7 +528,12 @@ fun AddTransactionScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = if (isSubmitting) "Saving..." else if (prefillJournalId != null) "Update ${tabs[selectedTabTypeIndex]}" else "Save ${tabs[selectedTabTypeIndex]}",
+                            text = when {
+                                isSubmitting -> "Saving..."
+                                isInheritedTaxPending -> "Loading tax profile..."
+                                prefillJournalId != null -> "Update ${tabs[selectedTabTypeIndex]}"
+                                else -> "Save ${tabs[selectedTabTypeIndex]}"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = themeTabContentColor
@@ -548,7 +564,11 @@ fun AddTransactionScreen(
                 onDatePickerClick = { showDatePickerDialog = true },
                 amountText = amountText,
                 onAmountChange = { amountText = it },
-                onCalculatorClick = { onNavigateToCalculator(amountText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(amountText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = themeTabColor
             )
@@ -576,6 +596,14 @@ fun AddTransactionScreen(
                     selectedTaxAccountId = applied.selectedTaxAccountId
                     taxAmount = applied.taxAmount
                     showAdditionalDetails = applied.showAdditionalDetails
+                    if (applied.pendingInheritedTaxProfile) {
+                        pendingInheritedTaxIsIncome =
+                            template.transactionType.equals("INCOME", ignoreCase = true)
+                        pendingInheritedTaxMode = template.taxMode
+                    } else {
+                        pendingInheritedTaxIsIncome = null
+                        pendingInheritedTaxMode = null
+                    }
                     when (applied.tabIndex) {
                         0 -> {
                             selectedIncomeCategoryId = applied.fromAccountId
@@ -596,6 +624,35 @@ fun AddTransactionScreen(
                         snackbarHostState.showSnackbar("Loaded '${template.title}'")
                     }
                 }
+            }
+
+            LaunchedEffect(activeTaxProfile, pendingInheritedTaxIsIncome, amountText) {
+                val profile = activeTaxProfile ?: return@LaunchedEffect
+                val isIncomeTemplate = pendingInheritedTaxIsIncome ?: return@LaunchedEffect
+                val effectiveRate = if (isIncomeTemplate) {
+                    profile.defaultWithholdingRate
+                } else {
+                    profile.defaultIndirectTaxRate
+                }
+                val effectiveTaxMode = profile.defaultIndirectTaxMode.ifBlank {
+                    pendingInheritedTaxMode.orEmpty()
+                }
+                val baseAmt = FinancialMathUtils.parseDecimalInput(amountText)?.takeIf { it > 0.0 }
+                if (effectiveRate > 0.0 && (baseAmt == null || !baseAmt.isFinite())) {
+                    return@LaunchedEffect
+                }
+                if (effectiveRate > 0.0 && baseAmt != null && baseAmt.isFinite()) {
+                    taxAmount = if (isIncomeTemplate) {
+                        FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))
+                    } else if (effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
+                        FinancialMathUtils.extractInclusiveGst(baseAmt, effectiveRate).gstAmount
+                    } else {
+                        FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))
+                    }
+                    showAdditionalDetails = true
+                }
+                pendingInheritedTaxIsIncome = null
+                pendingInheritedTaxMode = null
             }
 
             if (!isEditMode) {
@@ -660,6 +717,12 @@ fun AddTransactionScreen(
                 taxAmount = taxAmount,
                 frictionalCost = frictionalCost,
                 onChargesChanged = { calcTax, calcFrict ->
+                    val isActualTaxEdit = calcTax != taxAmount &&
+                            !(pendingInheritedTaxIsIncome != null && activeTaxProfile == null && calcTax == 0.0)
+                    if (isActualTaxEdit) {
+                        pendingInheritedTaxIsIncome = null
+                        pendingInheritedTaxMode = null
+                    }
                     taxAmount = calcTax
                     frictionalCost = calcFrict
                 },

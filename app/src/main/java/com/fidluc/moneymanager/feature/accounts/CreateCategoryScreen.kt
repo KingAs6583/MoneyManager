@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.accounts
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,14 @@ fun CreateCategoryScreen(
     var parentDirectTxCount by remember { mutableIntStateOf(0) }
     var migrateParentTransactions by remember { mutableStateOf(false) }
     var prefilledCategoryId by remember { mutableStateOf<Long?>(null) }
+    var initialEditName by remember { mutableStateOf("") }
+    var initialEditParentId by remember { mutableStateOf<Long?>(null) }
+    var initialEditStealthText by remember { mutableStateOf("100") }
+    var initialEditDefaultAssetId by remember { mutableStateOf<Long?>(null) }
+    val initialCreateIsExpense =
+        remember(parentId, isEditMode) { if (parentId != null || isEditMode) null else true }
+    val initialCreateIsSubcategory = remember(parentId) { parentId != null }
+    val initialCreateParentId = remember(parentId) { parentId }
 
     val allCategoryNodes = remember(
         categoriesState.expenseCategoryNodes,
@@ -157,6 +166,12 @@ fun CreateCategoryScreen(
                 isExpense = accountEntity.type == AccountType.EXPENSE
                 typeError = null
                 selectedDefaultAssetId = accountEntity.defaultAssetId
+                initialEditName = accountEntity.name
+                initialEditParentId = accountEntity.parentId
+                initialEditStealthText =
+                    if (accountEntity.displayPercentage < 100.0) accountEntity.displayPercentage.toInt()
+                        .toString() else "100"
+                initialEditDefaultAssetId = accountEntity.defaultAssetId
                 prefilledCategoryId = categoryId
             } else {
                 snackbarHostState.showSnackbar("Category not found.")
@@ -198,6 +213,47 @@ fun CreateCategoryScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val handleDismiss: () -> Unit = {
+        val isDirty = if (isEditMode) {
+            prefilledCategoryId == categoryId && (
+                    name != initialEditName ||
+                            activeParentId != initialEditParentId ||
+                            stealthPercentageText != initialEditStealthText ||
+                            selectedDefaultAssetId != initialEditDefaultAssetId
+                    )
+        } else {
+            val expectedType =
+                if (initialCreateParentId != null && activeParentId == initialCreateParentId) {
+                    resolvedActiveParent?.let { it.type == AccountType.EXPENSE }
+                } else {
+                    initialCreateIsExpense
+                }
+            name.isNotBlank() ||
+                    isSubcategoryMode != initialCreateIsSubcategory ||
+                    activeParentId != initialCreateParentId ||
+                    isExpense != expectedType ||
+                    stealthPercentageText != "100" ||
+                    selectedDefaultAssetId != null
+        }
+        if (isDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Category",
+            message = "You have unsaved category details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             var showOverflowMenu by remember { mutableStateOf(false) }
@@ -208,7 +264,7 @@ fun CreateCategoryScreen(
                     isSubcategoryMode -> "New Subcategory"
                     else -> "New Parent Category"
                 },
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     if (isEditMode) {
                         Box {

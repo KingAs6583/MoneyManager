@@ -137,8 +137,30 @@ class StatementImportViewModel(
             if (active) sandboxRepository.observeSandboxAccountSummaries(null) else flowOf(emptyList())
         }
 
+    // Date-range-scoped summaries for action counts and reconciliation totals
+    private val scopedSandboxSummaryFlow = _wizardState
+        .map {
+            Triple(
+                it.importStep == 4 || it.isAllSandboxMode || it.activeBatchId != null,
+                it.dateRangeStartMillis,
+                it.dateRangeEndMillis
+            )
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { (active, startTs, endTs) ->
+            if (active) {
+                sandboxRepository.observeSandboxAccountSummaries(
+                    batchId = null,
+                    startTimestamp = startTs,
+                    endTimestamp = endTs
+                )
+            } else {
+                flowOf(emptyList())
+            }
+        }
+
     private val sandboxPageKeyFlow =
-        combine(_wizardState, sandboxSummaryFlow) { wizard, summaries ->
+        combine(_wizardState, scopedSandboxSummaryFlow) { wizard, summaries ->
             val effectiveBatchFilter =
                 if (wizard.isAllSandboxMode || wizard.sandboxAccountFilterId != null) null else wizard.activeBatchId
             val scopedSummaries = if (wizard.sandboxAccountFilterId != null) {
@@ -229,15 +251,15 @@ class StatementImportViewModel(
     }
 
     private val stagedPreviewFlow = combine(
-        triageRowsFlow,
-        sandboxSummaryFlow,
+        combine(triageRowsFlow, sandboxSummaryFlow, scopedSandboxSummaryFlow, ::Triple),
         sandboxPageFlow,
         readyBreakdownFlow,
         uncategorizedGroupsFlow
-    ) { triageRows, summaries, pagedRows, breakdown, groups ->
+    ) { (triageRows, summaries, scopedSummaries), pagedRows, breakdown, groups ->
         SandboxDataStreams(
             triageRows = triageRows,
             accountSummaries = summaries,
+            scopedAccountSummaries = scopedSummaries,
             rawPagedRows = pagedRows,
             readyBreakdown = breakdown,
             uncategorizedGroups = groups
@@ -593,6 +615,10 @@ class StatementImportViewModel(
         _wizardState.update { it.copy(advancedOptionsEnabled = !it.advancedOptionsEnabled) }
     }
 
+    fun toggleShowImportOptions() {
+        _wizardState.update { it.copy(showImportOptions = !it.showImportOptions) }
+    }
+
     fun toggleMultiSelectMode() {
         _wizardState.update { state ->
             val next = !state.isMultiSelectMode
@@ -820,13 +846,21 @@ class StatementImportViewModel(
 
     fun commitCategorizedOnly() = commitImportedTransactions(onlyCategorized = true)
 
+    fun commitUncategorizedOnly() = actionsDelegate.commitImportedTransactions(
+        onlyCategorized = false,
+        onlyUncategorized = true
+    )
+
     fun commitAllSelected() = commitImportedTransactions(onlyCategorized = false)
 
     fun commitImportedTransactions(onlyCategorized: Boolean = false) =
         actionsDelegate.commitImportedTransactions(onlyCategorized)
 
-    fun resetSandbox() {
-        actionsDelegate.resetSandbox()
+    fun resetSandbox(uncategorizedOnly: Boolean = false, clearAllAccounts: Boolean = false) {
+        actionsDelegate.resetSandbox(
+            uncategorizedOnly = uncategorizedOnly,
+            clearAllAccounts = clearAllAccounts
+        )
     }
 
     override fun onCleared() {
@@ -846,6 +880,14 @@ class StatementImportViewModel(
         type: AccountType,
         subType: AccountSubType,
         initialBalance: Double = 0.0,
+        annualInterestRate: Double = 0.0,
         onCreated: (Long, String) -> Unit
-    ) = actionsDelegate.createAccountInline(name, type, subType, initialBalance, onCreated)
+    ) = actionsDelegate.createAccountInline(
+        name = name,
+        type = type,
+        subType = subType,
+        initialBalance = initialBalance,
+        annualInterestRate = annualInterestRate,
+        onCreated = onCreated
+    )
 }

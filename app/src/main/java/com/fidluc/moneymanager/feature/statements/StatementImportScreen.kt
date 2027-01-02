@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.statements
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -24,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -147,7 +149,8 @@ fun StatementImportScreen(
                 onCreateAccountClick = { prefillName, onCreated ->
                     inlineAccountPrefill =
                         InlineAccountPromptState(prefillName, AccountSubType.RECEIVABLE, onCreated)
-                }
+                },
+                snackbarHostState = snackbarHostState
             )
         }
 
@@ -193,7 +196,8 @@ fun StatementImportScreen(
                             AccountSubType.RECEIVABLE,
                             onCreated
                         )
-                    }
+                    },
+                    snackbarHostState = snackbarHostState
                 )
             } else {
                 androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -203,6 +207,24 @@ fun StatementImportScreen(
         }
 
         SandboxSubScreen.WIZARD -> {
+            BackHandler(enabled = wizardState.importStep > 1) {
+                when (wizardState.importStep) {
+                    4 -> when {
+                        previewState.triageSummary.availableStages.isNotEmpty() -> viewModel.setImportStep(
+                            3
+                        )
+
+                        wizardState.isAllSandboxMode -> viewModel.setImportStep(1)
+                        else -> viewModel.setImportStep(2)
+                    }
+
+                    3 -> if (wizardState.isAllSandboxMode) viewModel.setImportStep(1) else viewModel.setImportStep(
+                        2
+                    )
+
+                    2 -> viewModel.setImportStep(1)
+                }
+            }
             AppScreenContainer(
                 isStandalone = true,
                 topBar = {
@@ -277,21 +299,29 @@ fun StatementImportScreen(
                     } else if (wizardState.importStep == 4) {
                         var showCommitUncatDialog by remember { mutableStateOf(false) }
                         var showResetDialog by remember { mutableStateOf(false) }
-                        val scopedSummaries = remember(
-                            previewState.sandboxAccountSummaries,
-                            previewState.sandboxAccountFilterId
-                        ) {
-                            if (previewState.sandboxAccountFilterId != null) {
-                                previewState.sandboxAccountSummaries.filter { it.accountId == previewState.sandboxAccountFilterId }
+                        val baseScopedSummaries =
+                            if (wizardState.dateRangeStartMillis != null || wizardState.dateRangeEndMillis != null) {
+                                previewState.scopedSandboxAccountSummaries
                             } else {
                                 previewState.sandboxAccountSummaries
                             }
+                        val scopedSummaries = remember(
+                            baseScopedSummaries,
+                            previewState.sandboxAccountFilterId
+                        ) {
+                            if (previewState.sandboxAccountFilterId != null) {
+                                baseScopedSummaries.filter { it.accountId == previewState.sandboxAccountFilterId }
+                            } else {
+                                baseScopedSummaries
+                            }
                         }
-                        val scopedSelectedForMoveCount =
-                            remember(scopedSummaries) { scopedSummaries.sumOf { it.selectedForMoveCount } }
+                        val scopedUncatCount = remember(scopedSummaries) {
+                            scopedSummaries.sumOf { it.selectedUncategorizedCount }
+                        }
 
                         StatementPreviewCommitStep(
                             accountSummaries = previewState.sandboxAccountSummaries,
+                            scopedAccountSummaries = baseScopedSummaries,
                             selectedAccountFilterId = previewState.sandboxAccountFilterId,
                             activeTab = previewState.activeSandboxTab,
                             pagedRows = previewState.pagedSandboxRows,
@@ -301,7 +331,6 @@ fun StatementImportScreen(
                             includeRawInNotesForUncategorized = wizardState.includeRawInNotesForUncategorized,
                             searchQuery = wizardState.searchQuery,
                             activeFilter = wizardState.activeFilter,
-                            advancedOptionsEnabled = wizardState.advancedOptionsEnabled,
                             isMultiSelectMode = wizardState.isMultiSelectMode,
                             selectedStagedIds = wizardState.selectedStagedIds,
                             statementClosingBalanceInput = wizardState.statementClosingBalanceInput,
@@ -319,7 +348,6 @@ fun StatementImportScreen(
                             },
                             onSearchQueryChange = { viewModel.setSearchQuery(it) },
                             onFilterSelected = { viewModel.setSandboxFilter(it) },
-                            onToggleAdvancedOptions = { viewModel.toggleAdvancedOptions() },
                             onToggleMultiSelectMode = { viewModel.toggleMultiSelectMode() },
                             onToggleBulkRowSelect = { viewModel.toggleBulkRowSelection(it) },
                             onSelectAllVisible = { viewModel.selectAllVisibleRows(it) },
@@ -366,6 +394,8 @@ fun StatementImportScreen(
                             },
                             dateRangeStartMillis = wizardState.dateRangeStartMillis,
                             dateRangeEndMillis = wizardState.dateRangeEndMillis,
+                            showImportOptions = wizardState.showImportOptions,
+                            onToggleImportOptions = { viewModel.toggleShowImportOptions() },
                             onDateRangeChange = { start, end ->
                                 viewModel.setDateRangeFilter(start, end)
                             },
@@ -374,26 +404,72 @@ fun StatementImportScreen(
                         )
                         if (showCommitUncatDialog) {
                             ConfirmationDialog(
-                                title = "Move Queued Rows to Ledger",
-                                message = "Move $scopedSelectedForMoveCount row(s) queued for import into the ledger? Any remaining unrecognized items (including P2P) will be marked Uncategorized.",
-                                confirmButtonText = "Move Queued ($scopedSelectedForMoveCount)",
+                                title = "Move Uncategorized to Ledger",
+                                message = "Move $scopedUncatCount uncategorized row(s) directly into the ledger as Uncategorized / Uncategorized Income? Ready categorized rows remain untouched in Sandbox.",
+                                confirmButtonText = "Move Uncategorized ($scopedUncatCount)",
                                 onConfirm = {
                                     showCommitUncatDialog = false
-                                    viewModel.commitAllSelected()
+                                    viewModel.commitUncategorizedOnly()
                                 },
                                 onDismiss = { showCommitUncatDialog = false }
                             )
                         }
                         if (showResetDialog) {
-                            ConfirmationDialog(
-                                title = if (previewState.sandboxAccountFilterId != null) "Reset Account Sandbox" else "Reset All Sandbox",
-                                message = "Clear pending staged transactions for this Sandbox view? Already-committed ledger transactions will not be affected.",
-                                confirmButtonText = "Reset",
-                                onConfirm = {
-                                    showResetDialog = false
-                                    viewModel.resetSandbox()
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { showResetDialog = false },
+                                title = { Text("Reset Sandbox") },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Choose which pending Sandbox rows to clear. Committed ledger and manual entries are never affected.",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                showResetDialog = false
+                                                viewModel.resetSandbox(uncategorizedOnly = true)
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Clear Uncategorized Only")
+                                        }
+                                        if (previewState.sandboxAccountFilterId != null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    showResetDialog = false
+                                                    viewModel.resetSandbox(
+                                                        uncategorizedOnly = false,
+                                                        clearAllAccounts = false
+                                                    )
+                                                },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text("Clear Selected Account")
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                showResetDialog = false
+                                                viewModel.resetSandbox(
+                                                    uncategorizedOnly = false,
+                                                    clearAllAccounts = true
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                "Clear All Pending Sandbox",
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
                                 },
-                                onDismiss = { showResetDialog = false }
+                                confirmButton = {},
+                                dismissButton = {
+                                    TextButton(onClick = { showResetDialog = false }) {
+                                        Text("Cancel")
+                                    }
+                                }
                             )
                         }
                     } else {
@@ -550,9 +626,16 @@ fun StatementImportScreen(
             initialSubType = prompt.initialSubType,
             allowSpecializedTypes = prompt.allowSpecializedTypes,
             onDismiss = { inlineAccountPrefill = null },
-            onAccountCreated = { name, type, subType, initialBalance ->
+            onAccountCreated = { name, type, subType, initialBalance, annualInterestRate ->
                 inlineAccountPrefill = null
-                viewModel.createAccountInline(name, type, subType, initialBalance, prompt.onCreated)
+                viewModel.createAccountInline(
+                    name = name,
+                    type = type,
+                    subType = subType,
+                    initialBalance = initialBalance,
+                    annualInterestRate = annualInterestRate,
+                    onCreated = prompt.onCreated
+                )
             }
         )
     }

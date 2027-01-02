@@ -1,5 +1,7 @@
 package com.fidluc.moneymanager.feature.statements.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,12 +11,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -40,7 +46,10 @@ internal fun SandboxReadyPreviewControlsCard(
     onSetLedgerTitleMode: (StatementSandboxRepository.LedgerTitleMode) -> Unit,
     onToggleIncludeRawInNotesDefault: (Boolean) -> Unit,
     onCommitReadyClick: () -> Unit,
-    exampleTitle: String? = null
+    exampleTitle: String? = null,
+    importOptionsExpanded: Boolean = false,
+    onToggleImportOptions: () -> Unit = {},
+    reconciliationContent: (@Composable () -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
     Card(
@@ -117,85 +126,112 @@ internal fun SandboxReadyPreviewControlsCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
 
-            Text(
-                text = "LEDGER TITLE STYLE",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                StatementSandboxRepository.LedgerTitleMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = ledgerTitleMode == mode,
-                        onClick = { onSetLedgerTitleMode(mode) },
-                        label = {
-                            Text(
-                                mode.label,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    )
-                }
-            }
-
-            val resolvedExample =
-                exampleTitle?.takeIf { it.isNotBlank() } ?: when (ledgerTitleMode) {
-                    StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY ->
-                        "Corner Bakery · Food & Dining"
-
-                    StatementSandboxRepository.LedgerTitleMode.MERCHANT_ONLY ->
-                        "Corner Bakery"
-
-                    StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY ->
-                        "Food & Dining"
-
-                    StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION ->
-                        "UPI-CORNER BAKERY-ORDER"
-                }
-            Text(
-                text = "Example: $resolvedExample",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
+                    .clickable { onToggleImportOptions() }
+                    .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                ) {
-                    Text(
-                        text = "Save raw bank narration",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (includeRawInNotesForClassified) {
-                            "Stored separately in Bank Narration (keeps Notes clean; excluded from FTS search)."
-                        } else {
-                            "Omits raw bank narration; keeps Payment Rail & Ref # only."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = includeRawInNotesForClassified,
-                    onCheckedChange = { onToggleIncludeRawInNotesDefault(true) }
+                Text(
+                    text = "Import options",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
                 )
+                Icon(
+                    imageVector = if (importOptionsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (importOptionsExpanded) "Collapse import options" else "Expand import options",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            AnimatedVisibility(visible = importOptionsExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "LEDGER TITLE STYLE",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StatementSandboxRepository.LedgerTitleMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = ledgerTitleMode == mode,
+                                onClick = { onSetLedgerTitleMode(mode) },
+                                label = {
+                                    Text(
+                                        mode.label,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    val resolvedExample =
+                        exampleTitle?.takeIf { it.isNotBlank() } ?: when (ledgerTitleMode) {
+                            StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY ->
+                                "Corner Bakery · Food & Dining"
+
+                            StatementSandboxRepository.LedgerTitleMode.MERCHANT_ONLY ->
+                                "Corner Bakery"
+
+                            StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY ->
+                                "Food & Dining"
+
+                            StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION ->
+                                "UPI-CORNER BAKERY-ORDER"
+                        }
+                    Text(
+                        text = "Example: $resolvedExample",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
+                            Text(
+                                text = "Save raw bank narration",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (includeRawInNotesForClassified) {
+                                    "Stored separately in Bank Narration (keeps Notes clean; excluded from FTS search)."
+                                } else {
+                                    "Omits raw bank narration; keeps Payment Rail & Ref # only."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = includeRawInNotesForClassified,
+                            onCheckedChange = { onToggleIncludeRawInNotesDefault(true) }
+                        )
+                    }
+
+                    reconciliationContent?.invoke()
+                }
             }
 
             Button(

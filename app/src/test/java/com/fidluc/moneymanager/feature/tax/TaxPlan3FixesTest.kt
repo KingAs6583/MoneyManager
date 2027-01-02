@@ -327,4 +327,25 @@ class TaxPlan3FixesTest {
         assertEquals(85_000.0, business.assessment.taxableIncome, 0.01)
         assertEquals(8_500.0, business.assessment.totalTaxLiability, 0.01)
     }
+
+    @Test
+    fun fiscalYearTaxRunner_signedNetting_handlesNegativeGrossIncomeWithRefunds() {
+        val flatProfile = usProfile().copy(
+            standardDeduction = 0.0,
+            allowItemizedDeductions = false,
+            brackets = listOf(TaxBracketModel(upTo = 1.0E12, rate = 10.0))
+        )
+        val result = FiscalYearTaxRunner.run(
+            profile = flatProfile,
+            policyConfig = TaxPolicyConfig(),
+            incomeCats = listOf(CategorySpendingTuple(1L, "Business", -100.0, 1)),
+            spendingCats = listOf(CategorySpendingTuple(2L, "Vendor Refund", -200.0, 1)),
+            prepaid = PrepaidTaxTotalsTuple(0.0, 0.0),
+            capitalGainsSummary = CapitalGainsSummary(),
+            taxpayerType = TaxpayerType.BUSINESS
+        )
+        assertEquals(-100.0, result.grossIncome, 0.01)
+        assertEquals(100.0, result.assessment.taxableIncome, 0.01)
+        assertEquals(10.0, result.assessment.totalTaxLiability, 0.01)
+    }
 }

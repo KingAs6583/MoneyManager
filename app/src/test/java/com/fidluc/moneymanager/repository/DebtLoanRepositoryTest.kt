@@ -748,4 +748,51 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
         assertEquals(10.5, updated.interestRate, 0.001)
         assertEquals(InterestCalculationType.FLAT, updated.interestType)
     }
+
+    @Test
+    fun recoverBadDebt_exceedingWriteOffErrorUsesFormattedCurrency() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Recovery Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val debtId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "WriteOff Contact",
+            debtType = DebtType.LENT_TO_OTHER,
+            amount = 1000.0,
+            bankAccountId = bankId
+        )
+        debtLoanRepository.writeOffBadDebt(
+            debtId = debtId,
+            amount = 400.0,
+            notes = "Partial write-off"
+        )
+
+        var err: IllegalArgumentException? = null
+        try {
+            debtLoanRepository.recoverBadDebt(
+                debtId = debtId,
+                amount = 650.50,
+                depositAccountId = bankId
+            )
+        } catch (e: IllegalArgumentException) {
+            err = e
+        }
+        assertNotNull(err)
+        val msg = err!!.message!!
+        val expectedRecovery =
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(650.50)
+        val expectedWriteOff =
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(400.0)
+        assertTrue(
+            "Expected formatted recovery '$expectedRecovery' in '$msg'",
+            msg.contains(expectedRecovery)
+        )
+        assertTrue(
+            "Expected formatted write-off '$expectedWriteOff' in '$msg'",
+            msg.contains(expectedWriteOff)
+        )
+    }
 }

@@ -240,6 +240,7 @@ fun AccountDetailScreen(
 
                 PeriodSummaryHeader(
                     dateLabel = headerState.selectedDateLabel,
+                    showSteppers = headerState.viewMode != AccountDetailViewMode.ALL_TIME,
                     onPreviousClick = { viewModel.onPreviousPeriod() },
                     onNextClick = { viewModel.onNextPeriod() },
                     onDateClick = {

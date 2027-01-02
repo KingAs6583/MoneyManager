@@ -173,23 +173,25 @@ fun EnvelopeDetailScreen(
                                         showFundDialog = true
                                     }
                                 )
-                                TopBarOverflowMenuItem(
-                                    text = "Transfer",
-                                    icon = Icons.Filled.SwapHoriz,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        if (allEnvelopes.size < 2) {
-                                            snackbarScope.launch {
-                                                snackbarHostState.showSnackbar("Create at least two envelopes to transfer funds.")
+                                if (!env.isProtected) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Transfer",
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            if (allEnvelopes.size < 2) {
+                                                snackbarScope.launch {
+                                                    snackbarHostState.showSnackbar("Create at least two envelopes to transfer funds.")
+                                                }
+                                            } else {
+                                                transferInitialFromId = env.envelopeId
+                                                transferInitialToId = null
+                                                transferInitialAmount = null
+                                                showTransferDialog = true
                                             }
-                                        } else {
-                                            transferInitialFromId = env.envelopeId
-                                            transferInitialToId = null
-                                            transferInitialAmount = null
-                                            showTransferDialog = true
                                         }
-                                    }
-                                )
+                                    )
+                                }
                                 if (env.currentBalance > 0.0 && !env.isProtected) {
                                     TopBarOverflowMenuItem(
                                         text = "Release to Unallocated Pool",

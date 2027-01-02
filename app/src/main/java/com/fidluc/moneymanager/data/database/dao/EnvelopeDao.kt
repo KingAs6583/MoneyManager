@@ -309,7 +309,11 @@ interface EnvelopeDao {
         val availableMinor = (FinancialMathUtils.roundFiat(availablePool) * 100.0).roundToLong()
         if (requestedMinor > availableMinor) {
             throw IllegalStateException(
-                "Insufficient unallocated cash in pool (available: $availablePool, requested: $roundedAmount)"
+                "Insufficient unallocated cash in pool (available: ${
+                    FinancialMathUtils.formatCurrency(
+                        availablePool
+                    )
+                }, requested: ${FinancialMathUtils.formatCurrency(roundedAmount)})"
             )
         }
         insertEnvelopeTransaction(

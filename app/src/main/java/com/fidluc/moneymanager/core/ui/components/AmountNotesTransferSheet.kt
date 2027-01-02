@@ -106,7 +106,11 @@ fun <T> AmountNotesTransferSheet(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = {
-                    amountText = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    amountText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                        it
+                    } else {
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    }
                 },
                 label = { Text(amountLabel) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

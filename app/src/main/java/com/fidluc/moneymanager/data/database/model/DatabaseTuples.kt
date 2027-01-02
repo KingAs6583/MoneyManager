@@ -182,7 +182,8 @@ data class DebtLoanSummaryTuple(
     @ColumnInfo(name = "status") val status: DebtStatus,
     @ColumnInfo(name = "notes") val notes: String,
     @ColumnInfo(name = "current_balance") val currentBalance: Double,
-    @ColumnInfo(name = "asset_name") val assetName: String? = null
+    @ColumnInfo(name = "asset_name") val assetName: String? = null,
+    @ColumnInfo(name = "last_payment_timestamp") val lastPaymentTimestamp: Long? = null
 )
 
 /**

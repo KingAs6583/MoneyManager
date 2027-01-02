@@ -491,7 +491,13 @@ private fun RuleItemCard(
                     Text(
                         text = when (rule.ruleType) {
                             RuleType.FIXED_AMOUNT -> "Fixed: ${formatter.format(rule.allocationValue)}"
-                            RuleType.PERCENTAGE -> "${rule.allocationValue}% of Income"
+                            RuleType.PERCENTAGE -> {
+                                val pctText = com.fidluc.moneymanager.core.utils.formatFixed(
+                                    rule.allocationValue,
+                                    2
+                                ).trimEnd('0').trimEnd('.')
+                                "$pctText% of Income"
+                            }
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,

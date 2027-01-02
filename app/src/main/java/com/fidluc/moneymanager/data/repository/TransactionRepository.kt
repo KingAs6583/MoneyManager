@@ -152,6 +152,18 @@ class TransactionRepository(
     ): Flow<List<CategorySpendingTuple>> =
         analyticsDao.observeCategorySpendingBetween(startTime, endTime).distinctUntilChanged()
 
+    fun observeCategorySpendingExcludingTradingIntentBetween(
+        startTime: Long,
+        endTime: Long,
+        excludedCategoryNames: List<String> =
+            com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+    ): Flow<List<CategorySpendingTuple>> =
+        analyticsDao.observeCategorySpendingExcludingTradingIntentBetween(
+            startTime = startTime,
+            endTime = endTime,
+            excludedCategoryNames = excludedCategoryNames
+        ).distinctUntilChanged()
+
     fun observeCategoryIncomeBetween(
         startTime: Long,
         endTime: Long
@@ -241,6 +253,13 @@ class TransactionRepository(
         endTime: Long
     ): Flow<Double> =
         analyticsDao.observeOperatingExpenseTotalExcludingDepreciationBetween(startTime, endTime)
+            .distinctUntilChanged()
+
+    fun observeCategorySpendingExcludingDepreciationBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<CategorySpendingTuple>> =
+        analyticsDao.observeCategorySpendingExcludingDepreciationBetween(startTime, endTime)
             .distinctUntilChanged()
 
     fun observeTransactionsForDateRange(

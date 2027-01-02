@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +66,8 @@ fun SandboxMerchantRulesScreen(
     onDeleteRule: (ruleId: Long) -> Unit,
     onCreateCategoryClick: (isExpense: Boolean, onCreated: (Long, String) -> Unit) -> Unit,
     onCreateAccountClick: (prefillName: String, onCreated: (Long, String) -> Unit) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     BackHandler(onBack = onClose)
 
@@ -112,6 +114,7 @@ fun SandboxMerchantRulesScreen(
 
     AppScreenContainer(
         isStandalone = true,
+        snackbarHostState = snackbarHostState,
         topBar = {
             DrilldownTopBar(
                 title = "Saved Import Rules",

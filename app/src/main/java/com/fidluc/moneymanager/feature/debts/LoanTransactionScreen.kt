@@ -424,7 +424,11 @@ fun LoanTransactionScreen(
                     autoPrefilledEmi = false
                     principalText = it
                 },
-                onCalculatorClick = { onNavigateToCalculator(principalText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(principalText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = accentColor
             )
@@ -506,8 +510,11 @@ fun LoanTransactionScreen(
                     value = interestText,
                     onValueChange = {
                         autoPrefilledEmi = false
-                        interestText =
+                        interestText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                            it
+                        } else {
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        }
                     },
                     label = "Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
@@ -524,6 +531,7 @@ fun LoanTransactionScreen(
                     items = expenseCategories,
                     selectedItem = expenseCategories.find { it.id == selectedInterestExpenseAccountId },
                     onSelect = { selectedInterestExpenseAccountId = it.id },
+                    onClearSelection = { selectedInterestExpenseAccountId = null },
                     itemLabel = { it.name },
                     itemKey = { it.id },
                     itemSecondaryLabel = { "Expense Category" },
@@ -544,7 +552,9 @@ fun LoanTransactionScreen(
                     } else {
                         String.format(java.util.Locale.US, "%.2f", targetForeclosure)
                     }
-                    val isFullForeclosureSelected = principalText == formattedRemaining
+                    val parsedPrincipal = FinancialMathUtils.parseDecimalInput(principalText) ?: 0.0
+                    val isFullForeclosureSelected =
+                        kotlin.math.abs(parsedPrincipal - targetForeclosure) < 0.005
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -580,8 +590,11 @@ fun LoanTransactionScreen(
                     value = interestText,
                     onValueChange = {
                         autoPrefilledEmi = false
-                        interestText =
+                        interestText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                            it
+                        } else {
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        }
                     },
                     label = "Accrued Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
@@ -598,7 +611,11 @@ fun LoanTransactionScreen(
                     value = foreclosureChargesText,
                     onValueChange = {
                         foreclosureChargesText =
+                            if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                                it
+                            } else {
                             NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                            }
                     },
                     label = "Foreclosure / Prepayment Charges (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00 (e.g. 2% bank penalty + GST)",

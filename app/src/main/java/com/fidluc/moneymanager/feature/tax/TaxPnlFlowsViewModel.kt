@@ -61,12 +61,26 @@ class TaxPnlFlowsViewModel(
         transactionRepository.observeCategorySpendingBetween(boundary.startTime, boundary.endTime)
     }
 
+    private val activeFyOperatingSpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeCategorySpendingExcludingDepreciationBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
+    }
+
     private val activeFyDepreciationFlow = fyBoundaryFlow.flatMapLatest { boundary ->
         transactionRepository.observeDepreciationTotalBetween(boundary.startTime, boundary.endTime)
     }
 
     private val activeFyOperatingExpenseExclDepFlow = fyBoundaryFlow.flatMapLatest { boundary ->
         transactionRepository.observeOperatingExpenseTotalExcludingDepreciationBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
+    }
+
+    private val activeFyTaxSpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeCategorySpendingExcludingTradingIntentBetween(
             boundary.startTime,
             boundary.endTime
         )
@@ -94,7 +108,7 @@ class TaxPnlFlowsViewModel(
         activeFyTradesFlow,
         activeFyPrepaidTaxFlow,
         activeFyIncomeCategoriesFlow,
-        activeFySpendingCategoriesFlow,
+        activeFyTaxSpendingCategoriesFlow,
         taxTemplateRepository.activeProfileFlow
     ) { trades, prepaid, incomeCats, spendingCats, profile ->
         TaxPnlProvisionInputs(trades, prepaid, incomeCats, spendingCats, profile)
@@ -118,11 +132,11 @@ class TaxPnlFlowsViewModel(
 
     val categoryBreakdownUiState: StateFlow<TaxCategoryBreakdownUiState> = combine(
         activeFyIncomeCategoriesFlow,
-        activeFySpendingCategoriesFlow
-    ) { income, spending ->
+        activeFyOperatingSpendingCategoriesFlow
+    ) { income, operatingSpending ->
         TaxCategoryBreakdownUiState(
             incomeCategories = income.toImmutableList(),
-            expenseCategories = spending.toImmutableList(),
+            expenseCategories = operatingSpending.toImmutableList(),
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(

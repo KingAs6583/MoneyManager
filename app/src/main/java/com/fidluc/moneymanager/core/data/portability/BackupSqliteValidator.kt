@@ -297,6 +297,9 @@ internal object BackupSqliteValidator {
                             sqlite.execSQL(
                                 "ALTER TABLE `account_fiscal_snapshots` ADD COLUMN `is_pruned` INTEGER NOT NULL DEFAULT 0"
                             )
+                            // Keep legacy closed snapshots as is_pruned = 0 because export-only
+                            // archives also set is_closed = 1. FiscalYearArchiveEngine detects
+                            // genuinely pruned legacy years by checking retained journals in range.
                         }
                         if (referenceDb != null) {
                             val (postOk, postReason) = verifySchemaParityAgainstReference(

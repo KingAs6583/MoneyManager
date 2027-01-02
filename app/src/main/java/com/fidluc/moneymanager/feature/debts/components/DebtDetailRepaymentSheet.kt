@@ -108,7 +108,11 @@ internal fun DebtDetailRepaymentModalSheet(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = {
-                    amountText = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    amountText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                        it
+                    } else {
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    }
                 },
                 label = {
                     Text(

@@ -598,6 +598,82 @@ interface LedgerAnalyticsDao {
         startTime: Long,
         endTime: Long
     ): Flow<Double>
+
+    /**
+     * Category spending aggregation excluding only journals with source_type = 'DEPRECIATION',
+     * preserving ordinary expense categories whose names happen to contain "Depreciation".
+     */
+    @Query(
+        """
+        SELECT
+            a.id AS category_id,
+            a.name AS category_name,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END), 0.0) AS total_amount,
+            COUNT(DISTINCT j.id) AS tx_count,
+            COALESCE(e.target_monthly_budget, 0.0) AS budget_target_monthly
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
+        LEFT JOIN envelopes e ON a.default_envelope_id = e.id AND e.is_archived = 0
+        WHERE a.type = 'EXPENSE'
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.source_type != 'DEPRECIATION'
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+        GROUP BY a.id, a.name, e.target_monthly_budget
+        HAVING ABS(total_amount) > 0.0001
+        ORDER BY total_amount DESC
+    """
+    )
+    fun observeCategorySpendingExcludingDepreciationBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<CategorySpendingTuple>>
+
+    /**
+     * Category spending aggregation excluding specified trading expense categories ONLY on
+     * journals linked to IntentTag.TRADING trades, so non-trading business brokerage fees
+     * remain deductible.
+     *
+     * Note: On a full swing exit, `investment_trades.journal_id` is updated from the entry
+     * journal to the exit journal; excluding unlinked historical entry-charge journals would
+     * require a dedicated `entry_journal_id` column in a future schema update.
+     */
+    @Query(
+        """
+        SELECT
+            a.id AS category_id,
+            a.name AS category_name,
+            COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END), 0.0) AS total_amount,
+            COUNT(DISTINCT j.id) AS tx_count,
+            COALESCE(e.target_monthly_budget, 0.0) AS budget_target_monthly
+        FROM journal_entries j
+        INNER JOIN ledger_entries l ON j.id = l.journal_id
+        INNER JOIN accounts a ON l.account_id = a.id
+        LEFT JOIN envelopes e ON a.default_envelope_id = e.id AND e.is_archived = 0
+        WHERE a.type = 'EXPENSE'
+          AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+          AND j.timestamp >= :startTime AND j.timestamp <= :endTime
+          AND NOT (
+              a.name IN (:excludedCategoryNames)
+              AND EXISTS (
+                  SELECT 1 FROM investment_trades t
+                  WHERE t.journal_id = j.id
+                    AND t.intent_tag = 'TRADING'
+                    AND t.trade_status IN ('OPEN', 'PARTIAL', 'CLOSED')
+                    AND COALESCE(t.exit_timestamp, t.trade_timestamp) >= :startTime
+                    AND COALESCE(t.exit_timestamp, t.trade_timestamp) <= :endTime
+              )
+          )
+        GROUP BY a.id, a.name, e.target_monthly_budget
+        HAVING ABS(total_amount) > 0.0001
+        ORDER BY total_amount DESC
+    """
+    )
+    fun observeCategorySpendingExcludingTradingIntentBetween(
+        startTime: Long,
+        endTime: Long,
+        excludedCategoryNames: List<String>
+    ): Flow<List<CategorySpendingTuple>>
 }
 
 data class AccountCategorySliceTuple(
