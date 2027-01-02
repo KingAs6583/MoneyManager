@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.accounts
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -38,9 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fidluc.moneymanager.core.ui.components.AmountNotesTransferSheet
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.CashFlowSummaryStrip
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
@@ -53,13 +54,12 @@ import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.SwapHoriz
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.ui.util.sharePlainText
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.accounts.components.AccountCategorySlicesTab
 import com.fidluc.moneymanager.feature.accounts.components.AccountDetailHeaderCard
 import com.fidluc.moneymanager.feature.accounts.components.AccountTransactionsTab
-import com.fidluc.moneymanager.feature.accounts.components.MoveToEnvelopeSheet
-import com.fidluc.moneymanager.feature.accounts.components.TransferToAccountSheet
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,9 +79,11 @@ fun AccountDetailScreen(
 
     var showEnvelopeTransferSheet by remember { mutableStateOf(false) }
     var showAccountTransferSheet by remember { mutableStateOf(false) }
+    var showPayCardBillSheet by remember { mutableStateOf(false) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
+    var transferSheetError by remember { mutableStateOf<String?>(null) }
 
-    val tabs = listOf("Transactions", "Category Slices")
+    val tabs = remember { listOf("Transactions", "Category Slices") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
@@ -135,25 +137,46 @@ fun AccountDetailScreen(
                                             showOverflowMenu = false
                                             val shareText =
                                                 viewModel.buildShareableStatementText(formatter.currencySymbol)
-                                            val sendIntent = Intent().apply {
-                                                action = Intent.ACTION_SEND
-                                                putExtra(Intent.EXTRA_TEXT, shareText)
-                                                type = "text/plain"
+                                            if (!sharePlainText(
+                                                    context,
+                                                    shareText,
+                                                    "Share Statement"
+                                                )
+                                            ) {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar("No app available to share statement.")
+                                                }
                                             }
-                                            context.startActivity(
-                                                Intent.createChooser(sendIntent, "Share Statement")
-                                            )
                                         }
                                     )
                                 }
-                                TopBarOverflowMenuItem(
-                                    text = "Transfer to Account",
-                                    icon = Icons.Filled.SwapHoriz,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showAccountTransferSheet = true
-                                    }
-                                )
+                                if (headerState.isCreditCard) {
+                                    TopBarOverflowMenuItem(
+                                        text = "Pay Card Bill",
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showPayCardBillSheet = true
+                                        }
+                                    )
+                                    TopBarOverflowMenuItem(
+                                        text = "Transfer from Card",
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showAccountTransferSheet = true
+                                        }
+                                    )
+                                } else {
+                                    TopBarOverflowMenuItem(
+                                        text = "Transfer to Account",
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showAccountTransferSheet = true
+                                        }
+                                    )
+                                }
                                 if (account.type == AccountType.ASSET && account.subType != AccountSubType.PHYSICAL_ASSET) {
                                     TopBarOverflowMenuItem(
                                         text = "Capitalize as Asset",
@@ -207,13 +230,17 @@ fun AccountDetailScreen(
                 AccountDetailHeaderCard(
                     headerState = headerState,
                     onOpenEnvelopeTransfer = { showEnvelopeTransferSheet = true },
-                    onOpenAccountTransfer = { showAccountTransferSheet = true }
+                    onOpenAccountTransfer = {
+                        if (headerState.isCreditCard) showPayCardBillSheet = true
+                        else showAccountTransferSheet = true
+                    }
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
                 PeriodSummaryHeader(
                     dateLabel = headerState.selectedDateLabel,
+                    showSteppers = headerState.viewMode != AccountDetailViewMode.ALL_TIME,
                     onPreviousClick = { viewModel.onPreviousPeriod() },
                     onNextClick = { viewModel.onNextPeriod() },
                     onDateClick = {
@@ -316,7 +343,14 @@ fun AccountDetailScreen(
                                     }
                                 },
                                 modifier = Modifier.padding(horizontal = 4.dp),
-                                text = { Text(title, fontWeight = FontWeight.SemiBold) }
+                                text = {
+                                    Text(
+                                        text = title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -372,26 +406,154 @@ fun AccountDetailScreen(
     // Modal: Move to Envelope
     if (showEnvelopeTransferSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
-        MoveToEnvelopeSheet(
-            envelopes = pickersState.activeEnvelopes,
-            onDismiss = { showEnvelopeTransferSheet = false },
-            onConfirm = { envelopeId, amount, notes ->
-                viewModel.transferToEnvelope(envelopeId, amount, notes)
-                showEnvelopeTransferSheet = false
+        val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+        AccountTransferActionSheet(
+            title = "Move Money to Envelope",
+            selectorLabel = "Target Envelope",
+            items = pickersState.activeEnvelopes,
+            itemLabel = { it.name },
+            itemKey = { it.id },
+            searchPlaceholder = "Search envelope...",
+            selectorPlaceholder = "Select Envelope",
+            amountLabel = "Amount",
+            notesLabel = "Notes / Memo (Optional)",
+            confirmText = "Confirm Transfer",
+            isSaving = isSaving,
+            errorMessage = transferSheetError,
+            onErrorChange = { transferSheetError = it },
+            onClose = { showEnvelopeTransferSheet = false },
+            onExecute = { envelope, amount, notes, onError, onSuccess ->
+                viewModel.transferToEnvelope(
+                    envelopeId = envelope.id,
+                    amount = amount,
+                    notes = notes,
+                    onError = onError,
+                    onSuccess = onSuccess
+                )
             }
         )
     }
 
-    // Modal: Transfer to Another Account
-    if (showAccountTransferSheet) {
+    // Modal: Pay Card Bill (Bank -> Credit Card)
+    if (showPayCardBillSheet) {
         val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
-        TransferToAccountSheet(
-            otherAccounts = pickersState.otherAccounts,
-            onDismiss = { showAccountTransferSheet = false },
-            onConfirm = { targetId, amount, notes ->
-                viewModel.transferToAccount(targetId, amount, notes)
-                showAccountTransferSheet = false
+        val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+        AccountTransferActionSheet(
+            title = "Pay Card Bill",
+            selectorLabel = "Pay From Account",
+            items = pickersState.payFromBankAccounts,
+            itemLabel = { it.name },
+            itemSecondaryLabel = { it.currency },
+            itemKey = { it.id },
+            searchPlaceholder = "Search bank or cash account...",
+            selectorPlaceholder = "Select Pay From Account",
+            amountLabel = "Payment Amount",
+            notesLabel = "Payment Memo (Optional)",
+            confirmText = "Pay Bill",
+            isSaving = isSaving,
+            errorMessage = transferSheetError,
+            onErrorChange = { transferSheetError = it },
+            onClose = { showPayCardBillSheet = false },
+            onExecute = { target, amount, notes, onError, onSuccess ->
+                viewModel.payCreditCardBill(
+                    fromBankAccountId = target.id,
+                    amount = amount,
+                    notes = notes,
+                    onError = onError,
+                    onSuccess = onSuccess
+                )
             }
         )
     }
+
+    // Modal: Transfer to Another Account (Outgoing from current account)
+    if (showAccountTransferSheet) {
+        val pickersState by viewModel.auxiliaryPickersUiState.collectAsStateWithLifecycle()
+        val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+        AccountTransferActionSheet(
+            title = "Transfer to Another Account",
+            selectorLabel = "Destination Account",
+            items = pickersState.otherAccounts,
+            itemLabel = { it.name },
+            itemSecondaryLabel = { it.currency },
+            itemKey = { it.id },
+            searchPlaceholder = "Search destination account...",
+            selectorPlaceholder = "Select Destination Account",
+            amountLabel = "Transfer Amount",
+            notesLabel = "Transfer Memo (Optional)",
+            confirmText = "Execute Transfer",
+            isSaving = isSaving,
+            errorMessage = transferSheetError,
+            onErrorChange = { transferSheetError = it },
+            onClose = { showAccountTransferSheet = false },
+            onExecute = { target, amount, notes, onError, onSuccess ->
+                viewModel.transferToAccount(
+                    targetAccountId = target.id,
+                    amount = amount,
+                    notes = notes,
+                    onError = onError,
+                    onSuccess = onSuccess
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun <T> AccountTransferActionSheet(
+    title: String,
+    selectorLabel: String,
+    items: List<T>,
+    itemLabel: (T) -> String,
+    itemKey: (T) -> Any,
+    searchPlaceholder: String,
+    selectorPlaceholder: String,
+    amountLabel: String,
+    notesLabel: String,
+    confirmText: String,
+    isSaving: Boolean,
+    errorMessage: String?,
+    onErrorChange: (String?) -> Unit,
+    onClose: () -> Unit,
+    onExecute: (
+        item: T,
+        amount: Double,
+        notes: String,
+        onError: (String) -> Unit,
+        onSuccess: () -> Unit
+    ) -> Unit,
+    itemSecondaryLabel: ((T) -> String)? = null
+) {
+    AmountNotesTransferSheet(
+        title = title,
+        selectorLabel = selectorLabel,
+        items = items,
+        itemLabel = itemLabel,
+        itemSecondaryLabel = itemSecondaryLabel,
+        itemKey = itemKey,
+        searchPlaceholder = searchPlaceholder,
+        selectorPlaceholder = selectorPlaceholder,
+        amountLabel = amountLabel,
+        notesLabel = notesLabel,
+        confirmText = confirmText,
+        isSaving = isSaving,
+        errorMessage = errorMessage,
+        onDismiss = {
+            onErrorChange(null)
+            onClose()
+        },
+        onConfirm = { item, amount, notes ->
+            onErrorChange(null)
+            onExecute(
+                item,
+                amount,
+                notes,
+                { err -> onErrorChange(err) },
+                {
+                    onErrorChange(null)
+                    onClose()
+                }
+            )
+        }
+    )
 }

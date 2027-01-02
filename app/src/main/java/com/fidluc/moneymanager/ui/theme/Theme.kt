@@ -10,8 +10,10 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -106,6 +108,14 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerHighest = PetrolLightSurfaceContainerHighest,
     outline = PetrolLightOutline
 )
+
+/**
+ * Returns `true` when the active MaterialTheme surface color is dark (luminance < 0.5).
+ * Prefer this over `isSystemInDarkTheme()` so in-app theme overrides are respected.
+ */
+@Composable
+@ReadOnlyComposable
+fun isAppInDarkTheme(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
 /**
  * MoneyManagerTheme provides Material 3 theming harmonized with color theory (Deep Petrol / Peacock Teal):

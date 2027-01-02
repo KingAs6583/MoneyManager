@@ -1,7 +1,10 @@
 package com.fidluc.moneymanager.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.data.database.dao.BackfillCandidateLegTuple
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
@@ -10,6 +13,7 @@ import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.data.database.model.EnvelopeMovementLedgerItem
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
+import com.fidluc.moneymanager.data.database.model.RuleType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -47,9 +51,6 @@ class EnvelopeRepository(
             envelopeDao.getEnvelopeTransactionsByJournalId(journalId)
         }
 
-    fun observeActiveRules(): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeAllActiveRules().distinctUntilChanged()
-
     fun observeRulesForEnvelope(envelopeId: Long): Flow<List<EnvelopeRuleEntity>> =
         envelopeDao.observeRulesForEnvelope(envelopeId).distinctUntilChanged()
 
@@ -64,6 +65,9 @@ class EnvelopeRepository(
         iconName: String,
         targetMonthlyBudget: Double = 0.0,
         capAmount: Double = 0.0,
+        targetDate: Long? = null,
+        floorAmount: Double = 0.0,
+        linkedAccountId: Long? = null,
         rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,
         envelopeType: EnvelopeType = EnvelopeType.SPENDING,
         isProtected: Boolean = false,
@@ -73,15 +77,24 @@ class EnvelopeRepository(
         require(initialBalance.isFinite() && initialBalance >= 0.0) {
             "Initial balance must be finite and non-negative: $initialBalance"
         }
+        val enforcedRollover = if (envelopeType == EnvelopeType.RESERVE) {
+            RolloverMode.ACCUMULATE
+        } else {
+            rolloverMode
+        }
         try {
-            envelopeDao.createEnvelopeWithOpeningBalance(
+            val stdName = name.toStandardizedName()
+            envelopeDao.createEnvelopeAndSyncAssetLink(
                 envelope = EnvelopeEntity(
-                    name = name.toStandardizedName(),
+                    name = stdName,
                     colorHex = colorHex,
                     iconName = iconName,
                     targetMonthlyBudget = targetMonthlyBudget,
                     capAmount = capAmount,
-                    rolloverMode = rolloverMode,
+                    targetDate = targetDate,
+                    floorAmount = floorAmount,
+                    linkedAccountId = linkedAccountId,
+                    rolloverMode = enforcedRollover,
                     envelopeType = envelopeType,
                     isProtected = isProtected,
                     orderIndex = orderIndex
@@ -89,7 +102,7 @@ class EnvelopeRepository(
                 initialBalance = initialBalance
             )
         } catch (_: SQLiteConstraintException) {
-            throw IllegalArgumentException("An envelope with this name already exists.")
+            throw IllegalArgumentException("An envelope with this name already exists (including archived envelopes).")
         }
     }
 
@@ -98,15 +111,20 @@ class EnvelopeRepository(
     }
 
     suspend fun updateEnvelope(envelope: EnvelopeEntity) = withContext(ioDispatcher) {
+        val enforcedRollover = if (envelope.envelopeType == EnvelopeType.RESERVE) {
+            RolloverMode.ACCUMULATE
+        } else {
+            envelope.rolloverMode
+        }
         try {
-            envelopeDao.updateEnvelope(
-                envelope.copy(
-                    name = envelope.name.toStandardizedName(),
-                    updatedAt = System.currentTimeMillis()
-                )
+            val updated = envelope.copy(
+                name = envelope.name.toStandardizedName(),
+                rolloverMode = enforcedRollover,
+                updatedAt = System.currentTimeMillis()
             )
+            envelopeDao.updateEnvelopeAndSyncAssetLink(updated)
         } catch (_: SQLiteConstraintException) {
-            throw IllegalArgumentException("An envelope with this name already exists.")
+            throw IllegalArgumentException("An envelope with this name already exists (including archived envelopes).")
         }
     }
 
@@ -134,7 +152,7 @@ class EnvelopeRepository(
         enforcePoolLimit: Boolean = true
     ): Long = withContext(ioDispatcher) {
         require(amount.isFinite() && amount > 0.0) { "Allocation amount must be positive: $amount" }
-        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount > 0.0) { "Allocation amount must be at least 0.01: $amount" }
         if (enforcePoolLimit) {
             envelopeDao.allocateFundsIfAvailable(
@@ -160,20 +178,24 @@ class EnvelopeRepository(
         journalId: Long,
         allocations: List<Pair<Long, Double>>,
         timestamp: Long,
-        notes: String = "Auto-allocated from edited income"
+        notes: String = "Auto-allocated from edited income",
+        spilloverFlags: List<Boolean> = emptyList()
     ) = withContext(ioDispatcher) {
-        val rows = allocations.mapNotNull { (envelopeId, amount) ->
+        val rows = allocations.mapIndexedNotNull { index, (envelopeId, amount) ->
             require(amount.isFinite() && amount >= 0.0) {
                 "Allocation amount must be finite and non-negative: $amount"
             }
-            val rounded = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+            val rounded = FinancialMathUtils.roundFiat(amount)
             if (rounded > 0.0) {
+                val isSpillover = spilloverFlags.getOrNull(index) == true
+                val rowNotes = if (isSpillover) "$notes (Spillover)" else notes
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
                     journalEntryId = journalId,
                     amount = rounded,
                     timestamp = timestamp,
-                    notes = notes
+                    notes = rowNotes,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE
                 )
             } else {
                 null
@@ -192,7 +214,7 @@ class EnvelopeRepository(
         timestamp: Long = System.currentTimeMillis()
     ): Long = withContext(ioDispatcher) {
         require(amount.isFinite() && amount > 0.0) { "Release amount must be positive: $amount" }
-        val roundedAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(amount)
+        val roundedAmount = FinancialMathUtils.roundFiat(amount)
         require(roundedAmount > 0.0) { "Release amount must be at least 0.01: $amount" }
         envelopeDao.releaseToPoolIfAvailable(
             envelopeId = envelopeId,
@@ -229,40 +251,163 @@ class EnvelopeRepository(
         envelopeDao.observeEnvelopeMovementLedger(envelopeId, limit = limit).distinctUntilChanged()
 
     fun observeAllRules(): Flow<List<EnvelopeRuleEntity>> =
-        envelopeDao.observeAllActiveRules().distinctUntilChanged()
+        envelopeDao.observeAllRules().distinctUntilChanged()
 
     suspend fun getRuleById(id: Long): EnvelopeRuleEntity? = withContext(ioDispatcher) {
         envelopeDao.getRuleById(id)
     }
 
-    suspend fun saveRule(rule: EnvelopeRuleEntity): Long = withContext(ioDispatcher) {
-        if (rule.id == 0L && rule.isActive) {
-            val existing = envelopeDao.getAllEnvelopeRules().firstOrNull {
-                it.isActive &&
-                        it.incomeCategoryId == rule.incomeCategoryId &&
-                        it.envelopeId == rule.envelopeId
-            }
-            if (existing != null) {
-                envelopeDao.updateEnvelopeRule(
-                    existing.copy(
-                        ruleType = rule.ruleType,
-                        allocationValue = rule.allocationValue,
-                        priority = rule.priority,
-                        spilloverEnvelopeId = rule.spilloverEnvelopeId,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                )
-                return@withContext existing.id
-            }
+    suspend fun deleteArchivedEnvelope(envelopeId: Long): Boolean = withContext(ioDispatcher) {
+        envelopeDao.deleteArchivedEnvelopeById(envelopeId) > 0
+    }
+
+    suspend fun deleteManualEnvelopeTransaction(txId: Long): Boolean = withContext(ioDispatcher) {
+        envelopeDao.deleteManualEnvelopeTransactionById(txId) > 0
+    }
+
+    private suspend fun enforcePercentageLimitIfNeeded(
+        rule: EnvelopeRuleEntity,
+        excludeRuleId: Long
+    ) {
+        if (!rule.isActive || rule.ruleType != RuleType.PERCENTAGE) return
+        val existingSum = envelopeDao.getActivePercentageSumExcluding(
+            categoryId = rule.incomeCategoryId,
+            excludeRuleId = excludeRuleId
+        )
+        val remaining = (100.0 - existingSum).coerceAtLeast(0.0)
+        if (existingSum + rule.allocationValue > 100.0 + 1e-6) {
+            val formattedRemaining = "${formatFixed(remaining, 2)}%"
+            val formattedExisting = "${formatFixed(existingSum, 2)}%"
+            throw IllegalStateException(
+                "Total allocation exceeds 100% (already allocated: $formattedExisting, remaining: $formattedRemaining)."
+            )
         }
-        envelopeDao.insertEnvelopeRule(rule)
+    }
+
+    suspend fun saveRule(rule: EnvelopeRuleEntity): Long = withContext(ioDispatcher) {
+        envelopeDao.saveRuleAtomic(rule) { r, excludeId ->
+            enforcePercentageLimitIfNeeded(r, excludeRuleId = excludeId)
+        }
     }
 
     suspend fun updateRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {
-        envelopeDao.updateEnvelopeRule(rule.copy(updatedAt = System.currentTimeMillis()))
+        envelopeDao.saveRuleAtomic(rule) { r, excludeId ->
+            enforcePercentageLimitIfNeeded(r, excludeRuleId = excludeId)
+        }
     }
 
     suspend fun deleteRule(rule: EnvelopeRuleEntity) = withContext(ioDispatcher) {
         envelopeDao.deleteEnvelopeRule(rule)
+    }
+
+    suspend fun getEnvelopeInflowSince(envelopeId: Long, startTime: Long): Double =
+        withContext(ioDispatcher) {
+            envelopeDao.getEnvelopeInflowSince(envelopeId, startTime)
+        }
+
+    data class BackfillPreview(
+        val matchedCount: Int,
+        val skippedCount: Int,
+        val totalDelta: Double,
+        val rowsToInsert: List<EnvelopeTransactionEntity>
+    )
+
+    /**
+     * Pure preview calculation for one-time historical envelope backfill.
+     * Uses run-time parameters only; persists zero rule configuration columns.
+     */
+    suspend fun computeBackfillPreview(
+        envelopeId: Long,
+        accountId: Long,
+        startTime: Long,
+        endTime: Long,
+        isFill: Boolean,
+        isFixedAmount: Boolean,
+        value: Double,
+        skipExistingLinked: Boolean
+    ): BackfillPreview = withContext(ioDispatcher) {
+        require(value.isFinite() && value > 0.0) { "Amount / percentage must be positive." }
+        require(startTime <= endTime) { "Start date must be on or before end date." }
+        val candidates = envelopeDao.getBackfillCandidateLegs(accountId, startTime, endTime)
+            .filter { leg ->
+                when (leg.accountType) {
+                    "INCOME" -> leg.entryType == "CREDIT"
+                    "EXPENSE" -> leg.entryType == "DEBIT"
+                    "ASSET" -> if (isFill) leg.entryType == "DEBIT" else leg.entryType == "CREDIT"
+                    "LIABILITY" -> if (isFill) leg.entryType == "CREDIT" else leg.entryType == "DEBIT"
+                    "EQUITY" -> false
+                    else -> true
+                }
+            }
+            .groupBy { it.journalId }
+            .values
+            .map { legs ->
+                val first = legs.first()
+                BackfillCandidateLegTuple(
+                    journalId = first.journalId,
+                    timestamp = first.timestamp,
+                    amount = legs.sumOf { kotlin.math.abs(it.amount) },
+                    description = first.description
+                )
+            }
+            .sortedWith(compareBy({ it.timestamp }, { it.journalId }))
+        val existingIds = if (skipExistingLinked) {
+            envelopeDao.getExistingEnvelopeJournalIds(envelopeId).toSet()
+        } else {
+            emptySet()
+        }
+        var skipped = 0
+        val rows = mutableListOf<EnvelopeTransactionEntity>()
+        var totalDelta = 0.0
+        val sign = if (isFill) 1.0 else -1.0
+
+        for (leg in candidates) {
+            if (skipExistingLinked && leg.journalId in existingIds) {
+                skipped++
+                continue
+            }
+            val raw = if (isFixedAmount) {
+                value
+            } else {
+                kotlin.math.abs(leg.amount) * (value / 100.0)
+            }
+            val rounded = FinancialMathUtils.roundFiat(raw)
+            if (rounded <= 0.0) continue
+            val signed = rounded * sign
+            totalDelta = FinancialMathUtils.roundFiat(totalDelta + signed)
+            val label = if (isFill) "Backfill credit" else "Backfill debit"
+            val note = if (leg.description.isNotBlank()) "$label: ${leg.description}" else label
+            rows.add(
+                EnvelopeTransactionEntity(
+                    envelopeId = envelopeId,
+                    journalEntryId = leg.journalId,
+                    amount = signed,
+                    timestamp = leg.timestamp,
+                    notes = note,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_BACKFILL
+                )
+            )
+        }
+
+        BackfillPreview(
+            matchedCount = rows.size,
+            skippedCount = skipped,
+            totalDelta = totalDelta,
+            rowsToInsert = rows
+        )
+    }
+
+    suspend fun applyBackfill(
+        envelopeId: Long,
+        rows: List<EnvelopeTransactionEntity>
+    ) = withContext(ioDispatcher) {
+        if (rows.isEmpty()) return@withContext
+        val envelope = envelopeDao.getEnvelopeById(envelopeId)
+            ?: throw IllegalArgumentException("Envelope not found.")
+        val hasDebit = rows.any { it.amount < 0.0 }
+        if (hasDebit && envelope.isProtected) {
+            throw IllegalStateException("Cannot apply debit backfill to protected envelope '${envelope.name}'. Disable protection first.")
+        }
+        envelopeDao.applyBackfillRows(rows, enforcePoolLimit = true)
     }
 }

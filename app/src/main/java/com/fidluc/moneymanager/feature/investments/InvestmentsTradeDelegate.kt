@@ -3,6 +3,7 @@ package com.fidluc.moneymanager.feature.investments
 import com.fidluc.moneymanager.core.data.portability.HoldingImportMode
 import com.fidluc.moneymanager.core.data.portability.ParsedHoldingRow
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -12,9 +13,12 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.feature.investments.trading.PortfolioTradingDelegate
 import com.fidluc.moneymanager.feature.investments.trading.components.TradeEntryMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Domain delegate handling security positions, fixed-income settlements,
@@ -28,13 +32,13 @@ internal class InvestmentsTradeDelegate(
     private val onMessage: (String) -> Unit,
     private val onTradeRecorded: (String) -> Unit
 ) {
-    private val isAddSecurityInFlight = AtomicBoolean(false)
-    private val isLiquidateInFlight = AtomicBoolean(false)
-    private val isSellInFlight = AtomicBoolean(false)
-    private val isEditTradeInFlight = AtomicBoolean(false)
-    private val isVoidTradeInFlight = AtomicBoolean(false)
-    private val _isImportingHoldings = kotlinx.coroutines.flow.MutableStateFlow(false)
-    val isImportingHoldings: kotlinx.coroutines.flow.StateFlow<Boolean> = _isImportingHoldings
+    private val addSecurityGuard = SingleFlightGuard()
+    private val liquidateGuard = SingleFlightGuard()
+    private val sellGuard = SingleFlightGuard()
+    private val editTradeGuard = SingleFlightGuard()
+    private val voidTradeGuard = SingleFlightGuard()
+    private val _isImportingHoldings = MutableStateFlow(false)
+    val isImportingHoldings: StateFlow<Boolean> = _isImportingHoldings.asStateFlow()
 
     fun createDefaultBrokerageAccount(name: String = "Demat Brokerage Vault") {
         coroutineScope.launch {
@@ -45,6 +49,8 @@ internal class InvestmentsTradeDelegate(
                     subType = AccountSubType.BROKERAGE
                 )
                 onMessage("Brokerage Vault created successfully")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to create brokerage account")
             }
@@ -72,7 +78,7 @@ internal class InvestmentsTradeDelegate(
         payoutBankAccountId: Long? = null,
         onSuccess: () -> Unit = {}
     ) {
-        if (!isAddSecurityInFlight.compareAndSet(false, true)) return
+        if (!addSecurityGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 val targetBrokerAccountId = brokerageAccountId ?: run {
@@ -108,10 +114,12 @@ internal class InvestmentsTradeDelegate(
                 )
                 onMessage("Security $symbol added to portfolio.")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to add security")
             } finally {
-                isAddSecurityInFlight.set(false)
+                addSecurityGuard.release()
             }
         }
     }
@@ -138,6 +146,8 @@ internal class InvestmentsTradeDelegate(
                     "Import complete: ${result.insertedCount} added, ${result.updatedCount} updated, ${result.skippedCount} skipped."
                 )
                 onComplete()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to import holdings")
             } finally {
@@ -155,7 +165,7 @@ internal class InvestmentsTradeDelegate(
         penaltyAmount: Double = 0.0,
         onSuccess: () -> Unit = {}
     ) {
-        if (!isLiquidateInFlight.compareAndSet(false, true)) return
+        if (!liquidateGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 investmentRepository.liquidateFixedIncomePosition(
@@ -168,10 +178,12 @@ internal class InvestmentsTradeDelegate(
                 )
                 onMessage("Fixed income position settled and funds credited to bank.")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to settle fixed income position")
             } finally {
-                isLiquidateInFlight.set(false)
+                liquidateGuard.release()
             }
         }
     }
@@ -184,7 +196,7 @@ internal class InvestmentsTradeDelegate(
         taxes: Double = 0.0,
         destinationAccountId: Long
     ) {
-        if (!isSellInFlight.compareAndSet(false, true)) return
+        if (!sellGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 investmentRepository.sellSecurityToBrokerageWallet(
@@ -196,10 +208,12 @@ internal class InvestmentsTradeDelegate(
                     destinationAccountId = destinationAccountId
                 )
                 onMessage("Sale recorded successfully.")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to sell security")
             } finally {
-                isSellInFlight.set(false)
+                sellGuard.release()
             }
         }
     }
@@ -209,6 +223,8 @@ internal class InvestmentsTradeDelegate(
             try {
                 investmentRepository.updatePrice(positionId, newPrice)
                 onMessage("Market price updated.")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update price")
             }
@@ -220,6 +236,8 @@ internal class InvestmentsTradeDelegate(
             try {
                 investmentRepository.updatePriceForSymbol(symbol, newPrice)
                 onMessage("Updated $symbol market price to $newPrice")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update price")
             }
@@ -341,7 +359,7 @@ internal class InvestmentsTradeDelegate(
         entryTimestamp: Long? = null,
         exitTimestamp: Long? = null
     ) {
-        if (!isEditTradeInFlight.compareAndSet(false, true)) return
+        if (!editTradeGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 val existing = investmentRepository.getTradeById(editTradeId)
@@ -375,25 +393,29 @@ internal class InvestmentsTradeDelegate(
                 )
                 onMessage("Trade updated for ${symbol.trim().uppercase()}")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to update trade")
             } finally {
-                isEditTradeInFlight.set(false)
+                editTradeGuard.release()
             }
         }
     }
 
     fun voidTrade(tradeId: Long, onSuccess: () -> Unit = {}) {
-        if (!isVoidTradeInFlight.compareAndSet(false, true)) return
+        if (!voidTradeGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 investmentRepository.voidSecurityTrade(tradeId, "Voided from Trade Editor")
                 onMessage("Trade voided and portfolio updated")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to void trade")
             } finally {
-                isVoidTradeInFlight.set(false)
+                voidTradeGuard.release()
             }
         }
     }

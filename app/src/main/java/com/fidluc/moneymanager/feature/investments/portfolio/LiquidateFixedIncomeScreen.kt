@@ -26,7 +26,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,11 +38,14 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 /**
  * ModalBottomSheet for double-entry liquidation of Fixed Deposits, Recurring Deposits, and Bonds.
@@ -66,22 +68,16 @@ fun LiquidateFixedIncomeScreen(
     var isEarlyBreak by remember { mutableStateOf(false) }
     var penaltyAmountText by remember { mutableStateOf("") }
     var settlementAmountText by remember {
-        mutableStateOf(String.format(Locale.US, "%.2f", initialSettlement))
+        mutableStateOf(formatFixed(initialSettlement, 2))
     }
-    var selectedBankAccountId by remember {
-        mutableStateOf(bankAccounts.firstOrNull()?.id)
-    }
-    LaunchedEffect(bankAccounts) {
-        if (selectedBankAccountId == null && bankAccounts.isNotEmpty()) {
-            selectedBankAccountId = bankAccounts.first().id
-        }
-    }
+    var selectedBankAccountId by remember { mutableStateOf<Long?>(null) }
 
-    val parsedAmount = settlementAmountText.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+    val parsedAmount = FinancialMathUtils.parseDecimalInput(settlementAmountText)
+        ?.takeIf { it.isFinite() } ?: 0.0
     val parsedPenalty = if (!isEarlyBreak || penaltyAmountText.isBlank()) {
         0.0
     } else {
-        penaltyAmountText.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+        FinancialMathUtils.parseDecimalInput(penaltyAmountText)?.takeIf { it.isFinite() }
     }
     val penaltyError = isEarlyBreak && penaltyAmountText.isNotBlank() &&
             (parsedPenalty == null || parsedPenalty < 0.0)
@@ -200,7 +196,7 @@ fun LiquidateFixedIncomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "+${formatter.formatExact(holding.accruedInterest)}",
+                            text = formatter.formatSigned(holding.accruedInterest),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = finColors.income
@@ -269,15 +265,20 @@ fun LiquidateFixedIncomeScreen(
                 }
             }
 
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
             MoneyManagerTextField(
                 value = settlementAmountText,
-                onValueChange = { settlementAmountText = it },
+                onValueChange = {
+                    settlementAmountText =
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                },
                 label = if (isEarlyBreak) {
                     "Net Bank Proceeds (${formatter.currencySymbol})"
                 } else {
                     "Final Settlement Proceeds (${formatter.currencySymbol})"
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = currencyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -285,11 +286,15 @@ fun LiquidateFixedIncomeScreen(
             if (isEarlyBreak) {
                 MoneyManagerTextField(
                     value = penaltyAmountText,
-                    onValueChange = { penaltyAmountText = it },
+                    onValueChange = {
+                        penaltyAmountText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    },
                     label = "Premature Break Penalty / Charges (${formatter.currencySymbol}, optional)",
                     placeholder = "e.g. 500",
                     isError = penaltyError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

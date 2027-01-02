@@ -163,7 +163,11 @@ internal fun DateScopingCard(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(DatePreset.entries, key = { it.name }) { preset ->
+                items(
+                    items = DatePreset.entries,
+                    key = { it.name },
+                    contentType = { "DATE_PRESET_CHIP" }
+                ) { preset ->
                     val isSelected = selectedPreset == preset
                     FilterChip(
                         selected = isSelected,
@@ -213,7 +217,7 @@ internal fun DateScopingCard(
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
@@ -237,7 +241,8 @@ internal fun DateScopingCard(
 @Composable
 internal fun ReportLivePreviewCard(
     preview: ReportPreviewSummary,
-    isLoading: Boolean
+    isLoading: Boolean,
+    errorMessage: String? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -264,6 +269,12 @@ internal fun ReportLivePreviewCard(
 
             if (isLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            } else if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -297,7 +308,7 @@ internal fun ReportLivePreviewCard(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )

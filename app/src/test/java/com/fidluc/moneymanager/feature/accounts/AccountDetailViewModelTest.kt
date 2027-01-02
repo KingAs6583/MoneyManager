@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.accounts
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -9,7 +8,7 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -19,6 +18,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountDetailViewModelTest : BaseDatabaseTest() {
@@ -64,7 +65,7 @@ class AccountDetailViewModelTest : BaseDatabaseTest() {
 
     @After
     fun tearDownViewModel() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
     }
 
     @Test
@@ -125,5 +126,85 @@ class AccountDetailViewModelTest : BaseDatabaseTest() {
             it.viewMode == AccountDetailViewMode.ALL_TIME
         }
         assertEquals(false, allTimeState.showCarryOver)
+    }
+
+    @Test
+    fun payablePersonAccount_defaultsToMonthAndShowsYouOweInShareText() = runTest {
+        val payableId = accountRepository.createAccount(
+            name = "Rahul",
+            type = AccountType.LIABILITY,
+            subType = AccountSubType.PAYABLE
+        )
+        val cashId = accountRepository.createAccount(
+            name = "Cash",
+            type = AccountType.ASSET,
+            subType = AccountSubType.CASH
+        )
+        transactionRepository.recordTransfer(
+            amount = 1500.0,
+            fromAccountId = payableId,
+            toAccountId = cashId,
+            description = "Borrowed from Rahul"
+        )
+
+        val personVm = AccountDetailViewModel(
+            accountId = payableId,
+            accountRepository = accountRepository,
+            transactionRepository = transactionRepository,
+            envelopeRepository = envelopeRepository
+        )
+        try {
+            val state = personVm.headerUiState.first {
+                it.account != null && it.viewMode == AccountDetailViewMode.MONTH && it.balance > 0.0
+            }
+            assertEquals(true, state.isPersonAccount)
+            assertEquals(AccountDetailViewMode.MONTH, state.viewMode)
+            val shareText = personVm.buildShareableStatementText("₹")
+            org.junit.Assert.assertTrue(
+                "Expected 'You Owe' in share text for positive PAYABLE balance, got:\n$shareText",
+                shareText.contains("You Owe: ₹1,500.00")
+            )
+        } finally {
+            cancelViewModelsAndJoinSuspend(personVm)
+        }
+    }
+
+    @Test
+    fun payCreditCardBill_validatesAccountAndNonFiniteAmount() = runTest {
+        viewModel.payCreditCardBill(fromBankAccountId = 0L, amount = 100.0, notes = "")
+        assertEquals(
+            "Please select a source bank or cash account.",
+            viewModel.userMessage.first()
+        )
+
+        viewModel.payCreditCardBill(
+            fromBankAccountId = accountId,
+            amount = Double.POSITIVE_INFINITY,
+            notes = ""
+        )
+        assertEquals(
+            "Payment amount must be greater than zero.",
+            viewModel.userMessage.first()
+        )
+    }
+
+    @Test
+    fun dayModeLabel_respectsSettingsDateFormatFlow() = runTest {
+        val patternFlow = MutableStateFlow("yyyy-MM-dd")
+        val formattedVm = AccountDetailViewModel(
+            accountId = accountId,
+            accountRepository = accountRepository,
+            transactionRepository = transactionRepository,
+            envelopeRepository = envelopeRepository,
+            dateFormatPatternFlow = patternFlow
+        )
+        try {
+            val state = formattedVm.headerUiState.first {
+                it.selectedDateLabel.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+            }
+            assertEquals(AccountDetailViewMode.DAY, state.viewMode)
+        } finally {
+            cancelViewModelsAndJoinSuspend(formattedVm)
+        }
     }
 }

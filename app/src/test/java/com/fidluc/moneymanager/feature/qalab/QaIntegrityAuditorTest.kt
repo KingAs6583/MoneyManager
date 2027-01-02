@@ -65,4 +65,43 @@ class QaIntegrityAuditorTest : BaseDatabaseTest() {
             results.all { it.passed }
         )
     }
+
+    @Test
+    fun runEnvelopePoolAudit_excludesReversalJournalsMatchingEnvelopeDao() = runBlocking {
+        val sqliteDb = db.openHelper.writableDatabase
+        DefaultDataSeeder.injectProductionDefaults(sqliteDb)
+        DatabaseSeeder.seedDatabase(sqliteDb)
+
+        // Insert a reversal journal crediting a liquid CASH account (id=7) so it would cause a
+        // false deficit if reversal_of_id IS NULL were missing.
+        sqliteDb.execSQL(
+            "INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, reversal_of_id, created_at, updated_at) VALUES (88881, 1000, 'Reversal', 'REV-1', 'MANUAL', 0, 1, 1000, 1000)"
+        )
+        sqliteDb.execSQL(
+            "INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (88881, 7, 'CREDIT', 9999999.0)"
+        )
+        sqliteDb.execSQL(
+            "INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (88881, 4, 'DEBIT', 9999999.0)"
+        )
+
+        val result = QaIntegrityAuditor.runEnvelopePoolAudit(db)
+        assertTrue("Expected reversal journal excluded: ${result.summary}", result.passed)
+    }
+
+    @Test
+    fun runBadDebtAndFyArchiveAudit_detectsOrphanOrInvalidFiscalSnapshot() = runBlocking {
+        val sqliteDb = db.openHelper.writableDatabase
+        DefaultDataSeeder.injectProductionDefaults(sqliteDb)
+        DatabaseSeeder.seedDatabase(sqliteDb)
+
+        val clean = QaIntegrityAuditor.runBadDebtAndFyArchiveAudit(db)
+        assertTrue(clean.summary, clean.passed)
+
+        sqliteDb.execSQL(
+            "INSERT INTO account_fiscal_snapshots (account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp, opening_balance, total_debit, total_credit, closing_balance, is_closed, last_recalculated_at) VALUES (7, 'FY 2025-26', 2000, 1000, 0.0, 0.0, 0.0, 0.0, 1, 1000)"
+        )
+        val fail = QaIntegrityAuditor.runBadDebtAndFyArchiveAudit(db)
+        assertFalse(fail.passed)
+        assertTrue(fail.summary.contains("1 invalid FY snapshot"))
+    }
 }

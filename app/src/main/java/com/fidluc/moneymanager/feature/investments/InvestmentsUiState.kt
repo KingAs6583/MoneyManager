@@ -10,7 +10,9 @@ import com.fidluc.moneymanager.data.database.model.CreditCardUtilizationTuple
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.repository.AccountTreeNode
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 
 /**
  * Sliced UI State for Overview Tab (Hero card, wealth breakdown, pending depreciation approvals)
@@ -51,6 +53,7 @@ data class CapitalAssetsTabUiState(
 
 enum class UrgentObligationType {
     CREDIT_CARD,
+    FORMAL_LOAN,
     BORROWED_DEBT,
     LENT_DEBT
 }
@@ -108,6 +111,7 @@ data class PortfolioMetricsUiState(
     val tradingChargesPaid: Double = 0.0,
     val winningTradesCount: Int = 0,
     val losingTradesCount: Int = 0,
+    val closedSwingTradesCount: Int = 0,
     val openSwingTradesCount: Int = 0,
     val isLoading: Boolean = false
 ) {
@@ -139,5 +143,5 @@ data class InvestmentsAuxiliaryUiState(
     val assetAccounts: ImmutableList<AccountEntity> = persistentListOf(),
     val envelopes: ImmutableList<EnvelopeEntity> = persistentListOf(),
     val physicalAssets: ImmutableList<AssetHoldingEntity> = persistentListOf(),
-    val brokerBalances: Map<Long, Double> = emptyMap()
+    val brokerBalances: ImmutableMap<Long, Double> = persistentMapOf()
 )

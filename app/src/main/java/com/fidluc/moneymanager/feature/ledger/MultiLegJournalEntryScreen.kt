@@ -1,7 +1,10 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,15 +25,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -55,21 +59,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.feature.ledger.components.TransactionPickerRow
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlin.math.abs
+
+private fun AccountType.displayLabel(): String = when (this) {
+    AccountType.ASSET -> "Asset"
+    AccountType.LIABILITY -> "Liability"
+    AccountType.INCOME -> "Income"
+    AccountType.EXPENSE -> "Expense"
+    AccountType.EQUITY -> "Equity"
+}
+
+private fun AccountType.groupHeaderLabel(): String = when (this) {
+    AccountType.ASSET -> "Assets"
+    AccountType.LIABILITY -> "Liabilities"
+    AccountType.INCOME -> "Income Categories"
+    AccountType.EXPENSE -> "Expense Categories"
+    AccountType.EQUITY -> "Equity"
+}
 
 /**
  * Full-screen editor for manual balanced multi-leg double-entry journal entries
@@ -89,6 +118,19 @@ fun MultiLegJournalEntryScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var activePickerRowId by remember { mutableStateOf<Long?>(null) }
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+
+    val handleDismissRequest: () -> Unit = {
+        if (uiState.isDirty && !uiState.isEditBlocked) {
+            showDiscardConfirmDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    BackHandler(enabled = uiState.isDirty && !uiState.isEditBlocked) {
+        showDiscardConfirmDialog = true
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
@@ -106,6 +148,20 @@ fun MultiLegJournalEntryScreen(
         uiState.accounts.associateBy { it.id }
     }
 
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Journal Entry",
+            message = "You have unsaved journal legs. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = uiState.timestamp)
         MoneyManagerDatePickerDialog(
@@ -119,8 +175,10 @@ fun MultiLegJournalEntryScreen(
     }
 
     activePickerRowId?.let { rowId ->
+        val selectedId = uiState.legs.firstOrNull { it.id == rowId }?.accountId
         AccountPickerSheet(
             accounts = uiState.accounts,
+            selectedAccountId = selectedId,
             onDismiss = { activePickerRowId = null },
             onSelect = { account ->
                 viewModel.updateLegAccount(rowId, account.id)
@@ -134,7 +192,7 @@ fun MultiLegJournalEntryScreen(
         topBar = {
             EditorTopBar(
                 title = if (uiState.editJournalId != null) "Edit Journal Entry" else "Journal Entry",
-                onDismiss = onNavigateBack
+                onDismiss = handleDismissRequest
             )
         },
         bottomBar = {
@@ -170,27 +228,39 @@ fun MultiLegJournalEntryScreen(
                                 color = finColors.income
                             )
                         }
-                        val statusColor =
-                            if (uiState.isBalanced) finColors.income else finColors.expense
+                        val statusHint = uiState.validationHint
+                        val isReady =
+                            uiState.isBalanced && !uiState.hasInvalidRows && !uiState.isEditBlocked
+                        val statusColor = when {
+                            uiState.isEditBlocked -> finColors.expense
+                            isReady -> finColors.income
+                            statusHint != null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> finColors.expense
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = if (uiState.isBalanced) Icons.Default.CheckCircle else Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = statusColor,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (statusHint == null || uiState.isEditBlocked) {
+                                Icon(
+                                    imageVector = if (isReady) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = statusColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Text(
-                                text = if (uiState.isBalanced) {
-                                    "Balanced"
-                                } else {
-                                    "Diff ${formatter.format(abs(uiState.difference))}"
+                                text = when {
+                                    uiState.isEditBlocked -> "Read-only"
+                                    isReady -> "Balanced"
+                                    statusHint != null -> statusHint
+                                    else -> "Diff ${formatter.format(abs(uiState.difference))}"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = statusColor
+                                color = statusColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -219,6 +289,18 @@ fun MultiLegJournalEntryScreen(
         snackbarHostState = snackbarHostState,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
+        if (uiState.isLoading) {
+            Box(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+            return@AppScreenContainer
+        }
+
         Column(
             modifier = Modifier
                 .padding(innerPadding)
@@ -229,39 +311,65 @@ fun MultiLegJournalEntryScreen(
         ) {
             Spacer(modifier = Modifier.height(4.dp))
 
+            if (uiState.isEditBlocked) {
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = uiState.editBlockedReason
+                                ?: "This journal entry cannot be modified here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = uiState.description,
                 onValueChange = viewModel::updateDescription,
                 label = { Text("Description") },
-                placeholder = { Text("e.g., Dinner with GST") },
+                placeholder = { Text("e.g., Dinner with tax") },
+                enabled = !uiState.isEditBlocked,
                 singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Next
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedCard(
-                onClick = { showDatePicker = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+            TransactionPickerRow(
+                label = "Transaction Date",
+                value = DateUtils.formatDate(uiState.timestamp, LocalDateFormat.current),
+                icon = {
                     Icon(
-                        imageVector = Icons.Default.DateRange,
+                        imageVector = Icons.Outlined.CalendarMonth,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = DateUtils.formatDate(uiState.timestamp, "dd MMM yyyy"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+                },
+                onClick = { if (!uiState.isEditBlocked) showDatePicker = true }
+            )
 
             Text(
                 text = "Ledger Legs (${uiState.legs.size})",
@@ -270,12 +378,28 @@ fun MultiLegJournalEntryScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            val hasProtectedPrincipalLegs = uiState.legs.any { leg ->
+                viewModel.isProtectedPrincipalAccount(leg.accountId?.let { accountMap[it] })
+            }
+            if (hasProtectedPrincipalLegs && !uiState.isEditBlocked) {
+                Text(
+                    text = "Loan, debt, and physical asset principal legs are locked here to keep balances synchronized. You can still edit description, date, and other legs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             uiState.legs.forEachIndexed { index, leg ->
+                val legAccount = leg.accountId?.let { accountMap[it] }
+                val isProtectedLeg = viewModel.isProtectedPrincipalAccount(legAccount)
                 JournalLegRowCard(
                     index = index + 1,
                     leg = leg,
-                    account = leg.accountId?.let { accountMap[it] },
-                    canRemove = uiState.legs.size > 2,
+                    account = legAccount,
+                    currencySymbol = formatter.currencySymbol,
+                    canEdit = !uiState.isEditBlocked && !isProtectedLeg,
+                    canRemove = !uiState.isEditBlocked && !isProtectedLeg && uiState.legs.size > 2,
+                    isLastLeg = index == uiState.legs.lastIndex,
                     onPickAccount = { activePickerRowId = leg.id },
                     onEntryTypeChange = { viewModel.updateLegEntryType(leg.id, it) },
                     onAmountChange = { viewModel.updateLegAmount(leg.id, it) },
@@ -284,13 +408,19 @@ fun MultiLegJournalEntryScreen(
                 )
             }
 
-            OutlinedButton(
-                onClick = { viewModel.addLeg() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Add Leg (${if (uiState.suggestedNextEntryType == EntryType.DEBIT) "Debit" else "Credit"})")
+            if (!uiState.isEditBlocked) {
+                OutlinedButton(
+                    onClick = { viewModel.addLeg() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Add Leg (${if (uiState.suggestedNextEntryType == EntryType.DEBIT) "Debit" else "Credit"})")
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -303,7 +433,10 @@ private fun JournalLegRowCard(
     index: Int,
     leg: JournalLegRowUi,
     account: AccountEntity?,
+    currencySymbol: String,
+    canEdit: Boolean,
     canRemove: Boolean,
+    isLastLeg: Boolean,
     onPickAccount: () -> Unit,
     onEntryTypeChange: (EntryType) -> Unit,
     onAmountChange: (String) -> Unit,
@@ -339,6 +472,7 @@ private fun JournalLegRowCard(
                 ) {
                     FilterChip(
                         selected = leg.entryType == EntryType.DEBIT,
+                        enabled = canEdit,
                         onClick = { onEntryTypeChange(EntryType.DEBIT) },
                         label = { Text("Dr") },
                         colors = FilterChipDefaults.filterChipColors(
@@ -348,6 +482,7 @@ private fun JournalLegRowCard(
                     )
                     FilterChip(
                         selected = leg.entryType == EntryType.CREDIT,
+                        enabled = canEdit,
                         onClick = { onEntryTypeChange(EntryType.CREDIT) },
                         label = { Text("Cr") },
                         colors = FilterChipDefaults.filterChipColors(
@@ -369,6 +504,7 @@ private fun JournalLegRowCard(
 
             OutlinedCard(
                 onClick = onPickAccount,
+                enabled = canEdit,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -391,7 +527,7 @@ private fun JournalLegRowCard(
                         )
                         if (account != null) {
                             Text(
-                                text = account.type.name,
+                                text = account.type.displayLabel(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -411,9 +547,30 @@ private fun JournalLegRowCard(
             ) {
                 OutlinedTextField(
                     value = leg.amountText,
-                    onValueChange = onAmountChange,
+                    onValueChange = { raw ->
+                        onAmountChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                raw,
+                                maxDecimals = 2
+                            )
+                        )
+                    },
                     label = { Text("Amount") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    prefix = {
+                        Text(
+                            text = "$currencySymbol ",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (leg.entryType == EntryType.DEBIT) finColors.walletBlue else finColors.income
+                        )
+                    },
+                    placeholder = { Text("0.00") },
+                    enabled = canEdit,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    ),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -421,6 +578,12 @@ private fun JournalLegRowCard(
                     value = leg.notes,
                     onValueChange = onNotesChange,
                     label = { Text("Note (optional)") },
+                    enabled = canEdit,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = if (isLastLeg) ImeAction.Done else ImeAction.Next
+                    ),
                     singleLine = true,
                     modifier = Modifier.weight(1.2f)
                 )
@@ -433,17 +596,30 @@ private fun JournalLegRowCard(
 @Composable
 private fun AccountPickerSheet(
     accounts: List<AccountEntity>,
+    selectedAccountId: Long?,
     onDismiss: () -> Unit,
     onSelect: (AccountEntity) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
 
-    val filteredAccounts = remember(accounts, searchQuery) {
+    val groupedAccounts = remember(accounts, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) accounts
+        val filtered = if (q.isEmpty()) accounts
         else accounts.filter {
-            it.name.lowercase().contains(q) || it.type.name.lowercase().contains(q)
+            it.name.lowercase().contains(q) ||
+                    it.type.displayLabel().lowercase().contains(q)
+        }
+        val order = listOf(
+            AccountType.ASSET,
+            AccountType.EXPENSE,
+            AccountType.INCOME,
+            AccountType.LIABILITY,
+            AccountType.EQUITY
+        )
+        order.mapNotNull { type ->
+            val group = filtered.filter { it.type == type }
+            if (group.isEmpty()) null else type to group
         }
     }
 
@@ -468,38 +644,98 @@ private fun AccountPickerSheet(
                 onValueChange = { searchQuery = it },
                 placeholder = { Text("Search accounts or categories") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-            ) {
-                items(filteredAccounts, key = { it.id }) { account ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(account) }
-                            .padding(vertical = 12.dp, horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = account.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = account.type.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if (groupedAccounts.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No accounts found",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                ) {
+                    groupedAccounts.forEach { (type, groupItems) ->
+                        item(key = "header_${type.name}") {
+                            Text(
+                                text = type.groupHeaderLabel(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp, bottom = 4.dp, start = 4.dp)
+                            )
+                        }
+                        items(
+                            items = groupItems,
+                            key = { it.id },
+                            contentType = { "account_option" }
+                        ) { account ->
+                            val isSelected = account.id == selectedAccountId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { onSelect(account) }
+                                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = account.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = account.type.displayLabel(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                        }
                     }
-                    HorizontalDivider()
                 }
             }
         }

@@ -164,7 +164,11 @@ fun SplitFriendPickerSheet(
                         .fillMaxWidth()
                         .heightIn(max = 320.dp)
                 ) {
-                    items(filteredContacts, key = { it.name.lowercase() }) { contact ->
+                    items(
+                        items = filteredContacts,
+                        key = { it.name.lowercase() },
+                        contentType = { "contact_row" }
+                    ) { contact ->
                         val isChecked =
                             selectedNames.any { it.equals(contact.name, ignoreCase = true) }
                         val balanceLabel = when {

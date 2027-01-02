@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,7 +92,11 @@ internal fun QaDatabaseAuditsTab(
             )
         }
 
-        items(auditResults, key = { "audit_${it.title}" }) { result ->
+        items(
+            items = auditResults,
+            key = { "audit_${it.title}" },
+            contentType = { "qa_audit_result" }
+        ) { result ->
             QaAuditResultCard(result = result)
         }
 
@@ -168,7 +173,8 @@ internal fun QaDatabaseAuditsTab(
                                     Text(
                                         text = "${preset / 1000}k",
                                         fontSize = 11.sp,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 },
                                 shape = RoundedCornerShape(8.dp),

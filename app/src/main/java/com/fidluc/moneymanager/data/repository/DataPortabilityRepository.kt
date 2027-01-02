@@ -2,7 +2,6 @@ package com.fidluc.moneymanager.data.repository
 
 import android.content.Context
 import android.content.Intent
-import com.fidluc.moneymanager.core.data.portability.BankStatementParser
 import com.fidluc.moneymanager.core.data.portability.CsvReportGenerator
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
 import com.fidluc.moneymanager.core.data.portability.DatabaseMergeEngine
@@ -12,12 +11,18 @@ import com.fidluc.moneymanager.core.data.portability.DatabaseRestoreResult
 import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
 import com.fidluc.moneymanager.core.data.portability.LocalBackupItem
 import com.fidluc.moneymanager.core.data.portability.ReportType
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
-import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
+import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.domain.tax.toFallbackProfile
 import com.fidluc.moneymanager.feature.reports.ReportPreviewSummary
+import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -64,14 +69,13 @@ class DataPortabilityRepository(
     }
 
     /**
-     * Generates a formal Balance Sheet CSV snapshot.
+     * Generates a formal Balance Sheet CSV snapshot strictly as of [asOfTimestamp].
      */
     suspend fun generateBalanceSheetReport(
         asOfTimestamp: Long,
         currencySymbol: String
     ): String = withContext(ioDispatcher) {
-        val accounts = database.accountDao().getAllAccounts()
-        val balances = database.accountDao().observeAllAccountBalances().first()
+        val (accounts, balances) = computeAccountBalancesAsOf(asOfTimestamp)
 
         CsvReportGenerator.generateBalanceSheetCsv(
             asOfTimestamp = asOfTimestamp,
@@ -79,6 +83,116 @@ class DataPortabilityRepository(
             accounts = accounts,
             balances = balances
         )
+    }
+
+    private suspend fun computeAccountBalancesAsOf(
+        asOfTimestamp: Long
+    ): Pair<List<AccountEntity>, List<AccountBalanceTuple>> {
+        val allAccounts = database.accountDao().getAllAccounts()
+        val closedSnapshots = database.accountFiscalSnapshotDao().getAllClosedSnapshots()
+
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = asOfTimestamp
+        val targetYear = cal.get(java.util.Calendar.YEAR)
+        val targetDayOfYear = cal.get(java.util.Calendar.DAY_OF_YEAR)
+
+        var matchingFy: String? = null
+        for (snap in closedSnapshots) {
+            cal.timeInMillis = snap.fyEndTimestamp
+            if (cal.get(java.util.Calendar.YEAR) == targetYear &&
+                cal.get(java.util.Calendar.DAY_OF_YEAR) == targetDayOfYear
+            ) {
+                matchingFy = snap.fiscalYear
+                break
+            }
+        }
+        if (matchingFy != null) {
+            val fySnapshots =
+                HashMap<Long, com.fidluc.moneymanager.data.database.entity.AccountFiscalSnapshotEntity>()
+            for (snap in closedSnapshots) {
+                if (snap.fiscalYear == matchingFy) {
+                    fySnapshots[snap.accountId] = snap
+                }
+            }
+            val eligibleAccounts = ArrayList<AccountEntity>(allAccounts.size)
+            val balances = ArrayList<AccountBalanceTuple>(allAccounts.size)
+            for (acc in allAccounts) {
+                if (acc.type != AccountType.ASSET &&
+                    acc.type != AccountType.LIABILITY &&
+                    acc.type != AccountType.EQUITY
+                ) {
+                    continue
+                }
+                val snap = fySnapshots[acc.id] ?: continue
+                val bal = snap.closingBalance
+                if (acc.isActive || abs(bal) >= 0.01) {
+                    eligibleAccounts.add(acc)
+                    balances.add(
+                        AccountBalanceTuple(
+                            accountId = acc.id,
+                            accountName = acc.name,
+                            accountType = acc.type,
+                            accountSubType = acc.subType,
+                            currentBalance = bal,
+                            totalDebit = snap.totalDebit,
+                            totalCredit = snap.totalCredit,
+                            includeInNetWorth = acc.includeInNetWorth,
+                            displayPercentage = acc.displayPercentage
+                        )
+                    )
+                }
+            }
+            return eligibleAccounts to balances
+        }
+
+        // If closed FY snapshots exist for periods on or after the requested date,
+        // historical ledger rows may have been pruned and cannot be reconstructed safely.
+        val latestClosedEnd = closedSnapshots.maxOfOrNull { it.fyEndTimestamp }
+        if (latestClosedEnd != null && asOfTimestamp < latestClosedEnd) {
+            throw IllegalArgumentException(
+                "Historical balance sheet for the selected date cannot be reconstructed after fiscal year closing/pruning. Choose a closed fiscal year end date or a date after the latest closed fiscal year."
+            )
+        }
+
+        val flows = database.ledgerDao()
+            .getAccountPeriodFlowsBetween(0L, asOfTimestamp)
+            .associateBy { it.accountId }
+
+        val eligibleAccounts = ArrayList<AccountEntity>(allAccounts.size)
+        val balances = ArrayList<AccountBalanceTuple>(allAccounts.size)
+        for (acc in allAccounts) {
+            if (acc.type != AccountType.ASSET &&
+                acc.type != AccountType.LIABILITY &&
+                acc.type != AccountType.EQUITY
+            ) {
+                continue
+            }
+            val flow = flows[acc.id]
+            val debit = flow?.totalDebit ?: 0.0
+            val credit = flow?.totalCredit ?: 0.0
+            val bal = when (acc.type) {
+                AccountType.ASSET -> debit - credit
+                AccountType.LIABILITY, AccountType.EQUITY -> credit - debit
+                AccountType.INCOME, AccountType.EXPENSE -> 0.0
+            }
+            if (acc.isActive || abs(bal) >= 0.01) {
+                eligibleAccounts.add(acc)
+                balances.add(
+                    AccountBalanceTuple(
+                        accountId = acc.id,
+                        accountName = acc.name,
+                        accountType = acc.type,
+                        accountSubType = acc.subType,
+                        currentBalance = bal,
+                        totalDebit = debit,
+                        totalCredit = credit,
+                        includeInNetWorth = acc.includeInNetWorth,
+                        displayPercentage = acc.displayPercentage
+                    )
+                )
+            }
+        }
+        return eligibleAccounts to balances
     }
 
     /**
@@ -124,19 +238,78 @@ class DataPortabilityRepository(
         startTime: Long,
         endTime: Long,
         currencySymbol: String,
-        config: com.fidluc.moneymanager.domain.tax.TaxPolicyConfig = com.fidluc.moneymanager.domain.tax.TaxPolicyConfig()
+        config: TaxPolicyConfig = TaxPolicyConfig(),
+        profile: TaxProfileModel? = null
     ): String = withContext(ioDispatcher) {
         val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
         val prepaid =
             database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades, config)
+        val effectiveProfile = profile ?: config.toFallbackProfile()
+        val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(trades, effectiveProfile)
+        val stcgPct = formatFixed(effectiveProfile.stcgRate * 100.0, 1)
+        val ltcgPct = formatFixed(effectiveProfile.ltcgRate * 100.0, 1)
+        val ltcgLabel = if (effectiveProfile.ltcgAnnualExemption > 0.0) {
+            "Equity LTCG ($ltcgPct% above $currencySymbol${
+                formatFixed(
+                    effectiveProfile.ltcgAnnualExemption,
+                    0
+                )
+            } exemption)"
+        } else {
+            "Equity LTCG ($ltcgPct% flat)"
+        }
         CsvReportGenerator.generateTaxCapitalGainsCsv(
             startTime = startTime,
             endTime = endTime,
             currencySymbol = currencySymbol,
             summary = cgSummary,
             advanceTaxPaid = prepaid.advanceTaxPaid,
-            tdsWithheld = prepaid.tdsWithheld
+            tdsWithheld = prepaid.tdsWithheld,
+            stcgLabel = "Equity STCG ($stcgPct% flat)",
+            ltcgLabel = ltcgLabel
+        )
+    }
+
+    /**
+     * Computes a tax export context matching [com.fidluc.moneymanager.feature.tax.TaxRegimesViewModel]
+     * so Fiscal-Year Workbook exports from Financial Reports carry accurate income tax, deductions, and cess.
+     */
+    suspend fun computeFiscalYearTaxContext(
+        startTime: Long,
+        endTime: Long,
+        taxpayerType: TaxpayerType,
+        taxProfile: TaxProfileModel?,
+        taxPolicyConfig: TaxPolicyConfig
+    ): ExcelWorkbookGenerator.TaxWorkbookExportContext = withContext(ioDispatcher) {
+        if (taxProfile == null) {
+            return@withContext ExcelWorkbookGenerator.TaxWorkbookExportContext(
+                taxpayerType = taxpayerType,
+                taxPolicyConfig = taxPolicyConfig,
+                cessOrSurtaxPct = taxPolicyConfig.cessOrSurtaxPct,
+                applyCessToCapitalGains = taxPolicyConfig.applyCessToCapitalGains
+            )
+        }
+        val analyticsDao = database.ledgerAnalyticsDao()
+        val incomeCats = analyticsDao.observeCategoryIncomeBetween(startTime, endTime).first()
+        val spendingCats = analyticsDao.observeCategorySpendingExcludingTradingIntentBetween(
+            startTime = startTime,
+            endTime = endTime,
+            excludedCategoryNames = com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+        ).first()
+        val trades = database.investmentTradeDao().observeTradesBetween(startTime, endTime).first()
+        val prepaid = analyticsDao.observePrepaidTaxTotalsBetween(startTime, endTime).first()
+        val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(
+            trades = trades,
+            profile = taxProfile
+        )
+        ExcelWorkbookGenerator.buildWorkbookExportContext(
+            taxpayerType = taxpayerType,
+            taxProfile = taxProfile,
+            taxPolicyConfig = taxPolicyConfig,
+            incomeCats = incomeCats,
+            spendingCats = spendingCats,
+            prepaid = prepaid,
+            capitalGainsSummary = cgSummary
         )
     }
 
@@ -165,7 +338,8 @@ class DataPortabilityRepository(
         reportType: ReportType,
         startTime: Long,
         endTime: Long,
-        taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig()
+        taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig(),
+        taxProfile: TaxProfileModel? = null
     ): ReportPreviewSummary = withContext(ioDispatcher) {
         when (reportType) {
             ReportType.PNL -> {
@@ -190,7 +364,7 @@ class DataPortabilityRepository(
             }
 
             ReportType.BALANCE_SHEET -> {
-                val balances = database.accountDao().observeAllAccountBalances().first()
+                val (_, balances) = computeAccountBalancesAsOf(endTime)
                 val totalAssets = balances.filter { it.accountType == AccountType.ASSET }
                     .sumOf { it.currentBalance }
                 val totalLiabilities = balances.filter { it.accountType == AccountType.LIABILITY }
@@ -232,7 +406,11 @@ class DataPortabilityRepository(
                 val prepaid =
                     database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime)
                         .first()
-                val cg = CapitalGainsTaxEngine.computeCapitalGains(trades, config = taxPolicyConfig)
+                val effectiveProfile = taxProfile ?: taxPolicyConfig.toFallbackProfile()
+                val cg = UniversalCapitalGainsEngine.computeCapitalGains(
+                    trades,
+                    profile = effectiveProfile
+                )
                 val totalGains = cg.totalRealizedGains
                 val netDue =
                     cg.totalCapitalGainsTax - (prepaid.advanceTaxPaid + prepaid.tdsWithheld)
@@ -290,36 +468,6 @@ class DataPortabilityRepository(
                 )
             }
         }
-    }
-
-    /**
-     * Gathers all existing fingerprints for an account to prevent duplicate imports.
-     */
-    suspend fun getExistingFingerprints(accountId: Long): Set<String> = withContext(ioDispatcher) {
-        val set = mutableSetOf<String>()
-        val pageSize = 2000
-        var offset = 0
-        while (true) {
-            val page = database.ledgerDao()
-                .getTransactionsForAccountPagedSync(accountId, limit = pageSize, offset = offset)
-            for (tx in page) {
-                val amount = tx.legs.firstOrNull { it.accountId == accountId }?.amount ?: 0.0
-                val ledgerRef = tx.journal.referenceNo
-                    .takeIf { it.startsWith("REF-") }
-                    ?.removePrefix("REF-")
-                val fp = BankStatementParser.computeFingerprint(
-                    accountId,
-                    tx.journal.timestamp,
-                    amount,
-                    tx.journal.description,
-                    ledgerRef
-                )
-                set.add(fp)
-            }
-            if (page.size < pageSize) break
-            offset += pageSize
-        }
-        set
     }
 
     private val backupMutex = Mutex()

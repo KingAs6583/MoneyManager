@@ -57,6 +57,7 @@ data class RegimeComparisonUiState(
     val selectedRegime: TaxRegime = TaxRegime.NEW,
     val comparison: RegimeComparison? = null,
     val deductions: TaxDeductions = TaxDeductions(),
+    val allowableDeductions: Double = 0.0,
     val isCustomComparison: Boolean = false,
     val isLoading: Boolean = false
 )

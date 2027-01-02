@@ -3,35 +3,24 @@ package com.fidluc.moneymanager.feature.statements.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -51,18 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
-import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
-import com.fidluc.moneymanager.data.database.model.displayName
 import com.fidluc.moneymanager.feature.statements.SandboxClassificationTarget
-
-private data class CategoryTreeRow(
-    val category: AccountEntity,
-    val isChild: Boolean,
-    val parentName: String? = null
-)
 
 /**
  * Full-screen Hierarchical Category, Transfer Account, Asset Service & Title/Notes Classifier.
@@ -95,7 +76,8 @@ fun SandboxClassificationScreen(
     modifier: Modifier = Modifier,
     onCapitalizeAsset: ((stagedId: Long, assetName: String, purchaseDate: Long) -> Unit)? = null,
     onCreateCategoryClick: (isExpense: Boolean, onCreated: (Long, String) -> Unit) -> Unit,
-    onCreateAccountClick: (prefillName: String, onCreated: (Long, String) -> Unit) -> Unit
+    onCreateAccountClick: (prefillName: String, onCreated: (Long, String) -> Unit) -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     BackHandler(onBack = onClose)
 
@@ -197,12 +179,8 @@ fun SandboxClassificationScreen(
         }
     }
 
-    val tabTitles = remember(advancedOptionsEnabled) {
-        if (advancedOptionsEnabled) {
-            listOf("Category", "Transfer / P2P", "Asset Service")
-        } else {
-            listOf("Category", "Transfer / P2P")
-        }
+    val tabTitles = remember {
+        listOf("Category", "Transfer / P2P", "Asset Service")
     }
 
     val submitSelection: (Long?, String, Long?, Boolean) -> Unit =
@@ -222,6 +200,7 @@ fun SandboxClassificationScreen(
 
     AppScreenContainer(
         isStandalone = true,
+        snackbarHostState = snackbarHostState,
         topBar = {
             DrilldownTopBar(
                 title = "Classify & Map",
@@ -294,6 +273,65 @@ fun SandboxClassificationScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val hasExtraContext = !target.paymentRail.isNullOrBlank() ||
+                            !target.extractedReference.isNullOrBlank() ||
+                            (target.rawDescription.isNotBlank() && target.rawDescription != target.title)
+                    if (hasExtraContext) {
+                        var showRawContext by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showRawContext = !showRawContext }
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!target.paymentRail.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = target.paymentRail,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(
+                                            horizontal = 5.dp,
+                                            vertical = 1.dp
+                                        )
+                                    )
+                                }
+                            }
+                            if (!target.extractedReference.isNullOrBlank()) {
+                                Text(
+                                    text = "Ref: ${target.extractedReference}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                            if (target.rawDescription.isNotBlank() && target.rawDescription != target.title) {
+                                Text(
+                                    text = if (showRawContext) "Hide Original ▲" else "Original Narration ▼",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = showRawContext && target.rawDescription.isNotBlank()
+                        ) {
+                            Text(
+                                text = target.rawDescription,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -335,285 +373,31 @@ fun SandboxClassificationScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
             ) {
                 when (selectedTab) {
-                    0 -> {
-                        if (quickCategories.isNotEmpty() && normalizedQuery.isEmpty()) {
-                            item(key = "quick_cats") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    quickCategories.forEach { cat ->
-                                        AssistChip(
-                                            onClick = {
-                                                submitSelection(
-                                                    cat.id,
-                                                    cat.name,
-                                                    null,
-                                                    false
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    cat.name,
-                                                    fontSize = 12.sp,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    0 -> categoryPickerItems(
+                        target = target,
+                        quickCategories = quickCategories,
+                        categoryTreeRows = categoryTreeRows,
+                        normalizedQuery = normalizedQuery,
+                        onCreateCategoryClick = onCreateCategoryClick,
+                        onSubmitSelection = submitSelection
+                    )
 
-                        item(key = "cat_actions") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    onClick = {
-                                        onCreateCategoryClick(target.isExpense) { id, name ->
-                                            submitSelection(id, name, null, false)
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        Icons.Default.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (target.isExpense) "New Category" else "New Income",
-                                        fontSize = 12.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                                TextButton(
-                                    onClick = {
-                                        submitSelection(
-                                            null,
-                                            "Uncategorized",
-                                            null,
-                                            false
-                                        )
-                                    }
-                                ) {
-                                    Text("Uncategorized", fontSize = 12.sp, maxLines = 1)
-                                }
-                            }
-                        }
-
-                        items(categoryTreeRows, key = { "cat_${it.category.id}" }) { treeRow ->
-                            val cat = treeRow.category
-                            val isSelected =
-                                cat.id == target.currentCategoryId && target.currentLinkedAssetId == null
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { submitSelection(cat.id, cat.name, null, false) }
-                                    .padding(
-                                        start = if (treeRow.isChild) 20.dp else 4.dp,
-                                        end = 4.dp,
-                                        top = 10.dp,
-                                        bottom = 10.dp
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (treeRow.isChild) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ChevronRight,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = cat.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = when {
-                                                isSelected -> FontWeight.Bold
-                                                !treeRow.isChild -> FontWeight.SemiBold
-                                                else -> FontWeight.Normal
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (treeRow.parentName != null) {
-                                                "Under ${treeRow.parentName}"
-                                            } else {
-                                                cat.subType.displayName()
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
-                        }
-                    }
-
-                    1 -> {
-                        item(key = "transfer_create") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    onClick = {
-                                        onCreateAccountClick(editableKeyword.ifBlank { target.title }) { id, name ->
-                                            submitSelection(id, "Transfer: $name", null, false)
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        Icons.Default.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        "New Demat / Friend / Loan",
-                                        fontSize = 12.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                                if (loanAndCardAccounts.any { it.subType == AccountSubType.LOAN }) {
-                                    FilterChip(
-                                        selected = splitLoanPrincipal,
-                                        onClick = { splitLoanPrincipal = !splitLoanPrincipal },
-                                        label = {
-                                            Text(
-                                                "Split EMI",
-                                                fontSize = 11.sp,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (bankAndCashAccounts.isNotEmpty()) {
-                            item(key = "hdr_banks") { TreeSectionHeader("CASH WALLET & BANK TRANSFERS") }
-                            items(bankAndCashAccounts, key = { "bk_${it.id}" }) { acc ->
-                                TransferRowItem(
-                                    name = acc.name,
-                                    subtitle = if (acc.subType == AccountSubType.CASH) {
-                                        "Cash Wallet (ATM / Cash Transfer)"
-                                    } else {
-                                        acc.subType.displayName()
-                                    },
-                                    isSelected = acc.id == target.currentCategoryId,
-                                    onClick = {
-                                        submitSelection(
-                                            acc.id,
-                                            "Transfer: ${acc.name}",
-                                            null,
-                                            false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        if (brokerAccounts.isNotEmpty()) {
-                            item(key = "hdr_brokers") { TreeSectionHeader("BROKERS & DEMAT") }
-                            items(brokerAccounts, key = { "b_${it.id}" }) { acc ->
-                                TransferRowItem(
-                                    name = acc.name,
-                                    subtitle = acc.subType.displayName(),
-                                    isSelected = acc.id == target.currentCategoryId,
-                                    onClick = {
-                                        submitSelection(
-                                            acc.id,
-                                            "Transfer: ${acc.name}",
-                                            null,
-                                            false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        if (friendAccounts.isNotEmpty()) {
-                            item(key = "hdr_friends") { TreeSectionHeader("FRIENDS & P2P (Dr / Cr)") }
-                            items(friendAccounts, key = { "f_${it.id}" }) { acc ->
-                                TransferRowItem(
-                                    name = acc.name,
-                                    subtitle = acc.subType.displayName(),
-                                    isSelected = acc.id == target.currentCategoryId,
-                                    onClick = {
-                                        submitSelection(
-                                            acc.id,
-                                            "P2P: ${acc.name}",
-                                            null,
-                                            false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        if (loanAndCardAccounts.isNotEmpty()) {
-                            item(key = "hdr_loans") { TreeSectionHeader("LOANS & CREDIT CARDS") }
-                            items(loanAndCardAccounts, key = { "l_${it.id}" }) { acc ->
-                                TransferRowItem(
-                                    name = acc.name,
-                                    subtitle = acc.subType.displayName(),
-                                    isSelected = acc.id == target.currentCategoryId,
-                                    onClick = {
-                                        submitSelection(
-                                            acc.id,
-                                            "Transfer: ${acc.name}",
-                                            null,
-                                            acc.subType == AccountSubType.LOAN
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        if (otherAssetAccounts.isNotEmpty()) {
-                            item(key = "hdr_assets") { TreeSectionHeader("CAPITAL ASSETS") }
-                            items(otherAssetAccounts, key = { "oa_${it.id}" }) { acc ->
-                                TransferRowItem(
-                                    name = acc.name,
-                                    subtitle = acc.subType.displayName(),
-                                    isSelected = acc.id == target.currentCategoryId,
-                                    onClick = {
-                                        submitSelection(
-                                            acc.id,
-                                            "Transfer: ${acc.name}",
-                                            null,
-                                            false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    1 -> transferPickerItems(
+                        target = target,
+                        editableKeyword = editableKeyword,
+                        splitLoanPrincipal = splitLoanPrincipal,
+                        onToggleSplitLoanPrincipal = { splitLoanPrincipal = !splitLoanPrincipal },
+                        bankAndCashAccounts = bankAndCashAccounts,
+                        brokerAccounts = brokerAccounts,
+                        friendAccounts = friendAccounts,
+                        loanAndCardAccounts = loanAndCardAccounts,
+                        otherAssetAccounts = otherAssetAccounts,
+                        onCreateAccountClick = onCreateAccountClick,
+                        onSubmitSelection = submitSelection
+                    )
 
                     2 -> {
-                        item(key = "asset_service_body") {
+                        item(key = "asset_service_body", contentType = "asset_service") {
                             SandboxAssetServiceTab(
                                 target = target,
                                 expenseCategories = expenseCategories,
@@ -656,7 +440,7 @@ fun SandboxClassificationScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Save bank narration in Notes",
+                                        text = "Save raw bank narration",
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier
                                             .weight(1f)
@@ -757,57 +541,4 @@ fun SandboxClassificationScreen(
             }
         }
     }
-}
-
-@Composable
-private fun TreeSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-    )
-}
-
-@Composable
-private fun TransferRowItem(
-    name: String,
-    subtitle: String,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (isSelected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = "Selected",
-                tint = MaterialTheme.colorScheme.primary
-            )
-        }
-    }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
 }

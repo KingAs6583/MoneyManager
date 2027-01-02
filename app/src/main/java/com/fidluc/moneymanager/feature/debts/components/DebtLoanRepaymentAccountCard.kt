@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.feature.debts.DebtLoanBankAccountsUiState
@@ -264,7 +265,10 @@ fun DebtLoanRepaymentAccountCard(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = DateUtils.formatDate(startTimestamp),
+                                        text = DateUtils.formatDate(
+                                            startTimestamp,
+                                            LocalDateFormat.current
+                                        ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -304,8 +308,9 @@ fun DebtLoanRepaymentAccountCard(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = dueTimestamp?.let { DateUtils.formatDate(it) }
-                                            ?: "Set tenure",
+                                        text = dueTimestamp?.let {
+                                            DateUtils.formatDate(it, LocalDateFormat.current)
+                                        } ?: "Set tenure",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )

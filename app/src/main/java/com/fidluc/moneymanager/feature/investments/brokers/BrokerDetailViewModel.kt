@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -15,13 +16,13 @@ import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 @Immutable
 data class BrokerSummaryUiState(
@@ -52,10 +52,8 @@ class BrokerDetailViewModel(
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
-    private val isTransferInFlight = AtomicBoolean(false)
+    private val transferGuard = SingleFlightGuard()
     private val _ledgerLimit = MutableStateFlow(100)
-    private val _hasMoreLedger = MutableStateFlow(false)
-    val hasMoreLedger: StateFlow<Boolean> = _hasMoreLedger.asStateFlow()
 
     // Discrete Sliced StateFlow 1: Broker Wealth Summary
     val summaryUiState: StateFlow<BrokerSummaryUiState> = combine(
@@ -119,10 +117,6 @@ class BrokerDetailViewModel(
     val ledgerUiState: StateFlow<List<JournalWithLegs>> = _ledgerLimit
         .flatMapLatest { limit ->
             transactionRepository.observeTransactionsForAccount(accountId = brokerId, limit = limit)
-                .map { list ->
-                    _hasMoreLedger.value = list.size >= limit && limit < 5000
-                    list
-                }
         }
         .flowOn(Dispatchers.Default)
         .stateIn(
@@ -130,6 +124,14 @@ class BrokerDetailViewModel(
             started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
+
+    val hasMoreLedger: StateFlow<Boolean> = combine(ledgerUiState, _ledgerLimit) { list, limit ->
+        list.size >= limit && limit < 5000
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = false
+    )
 
     fun loadMoreLedger() {
         _ledgerLimit.value = (_ledgerLimit.value + 100).coerceAtMost(5000)
@@ -158,7 +160,7 @@ class BrokerDetailViewModel(
             _userMessage.trySend("Transfer amount must be greater than zero")
             return false
         }
-        if (!isTransferInFlight.compareAndSet(false, true)) {
+        if (!transferGuard.tryAcquire()) {
             _userMessage.trySend("Another transfer is in progress. Please try again.")
             return false
         }
@@ -178,10 +180,12 @@ class BrokerDetailViewModel(
                 _userMessage.trySend(
                     if (isDeposit) "Funds deposited successfully" else "Funds withdrawn successfully"
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Transfer failed")
             } finally {
-                isTransferInFlight.set(false)
+                transferGuard.release()
             }
         }
         return true

@@ -41,10 +41,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.analytics.MonthlyTrendPoint
 import com.fidluc.moneymanager.feature.analytics.PeriodComparisonUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 private val TrendsTnumTextStyle = TextStyle(fontFeatureSettings = "tnum")
 
@@ -89,7 +89,7 @@ internal fun ComparePeriodsCard(
         netDelta = pointA.netSurplus - pointB.netSurplus
         val srDelta = pointA.savingsRate - pointB.savingsRate
         rateDeltaText =
-            "${if (srDelta > 0) "+" else ""}${String.format(Locale.US, "%.1f pp", srDelta)}"
+            "${if (srDelta > 0) "+" else ""}${formatFixed(srDelta, 1)} pp"
         rateDeltaPositive = srDelta >= 0.0
     } else {
         return
@@ -206,42 +206,52 @@ internal fun ComparePeriodsCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CompareDeltaMetric(
-                    title = "Income",
-                    value = "${if (incomeDelta > 0) "+" else ""}${
-                        formatter.formatOverview(
-                            incomeDelta
-                        )
-                    }",
-                    color = if (incomeDelta >= 0.0) finColors.income else finColors.expense,
-                    modifier = Modifier.weight(1f)
-                )
-                CompareDeltaMetric(
-                    title = "Expenses",
-                    value = "${if (expenseDelta > 0) "+" else ""}${
-                        formatter.formatOverview(
-                            expenseDelta
-                        )
-                    }",
-                    color = if (expenseDelta <= 0.0) finColors.income else finColors.expense,
-                    modifier = Modifier.weight(1f)
-                )
-                CompareDeltaMetric(
-                    title = "Net",
-                    value = "${if (netDelta > 0) "+" else ""}${formatter.formatOverview(netDelta)}",
-                    color = if (netDelta >= 0.0) finColors.income else finColors.expense,
-                    modifier = Modifier.weight(1f)
-                )
-                CompareDeltaMetric(
-                    title = "Rate",
-                    value = rateDeltaText,
-                    color = if (rateDeltaPositive) finColors.income else finColors.expense,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompareDeltaMetric(
+                        title = "Income",
+                        value = "${if (incomeDelta > 0) "+" else ""}${
+                            formatter.formatOverview(
+                                incomeDelta
+                            )
+                        }",
+                        color = if (incomeDelta >= 0.0) finColors.income else finColors.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompareDeltaMetric(
+                        title = "Expenses",
+                        value = "${if (expenseDelta > 0) "+" else ""}${
+                            formatter.formatOverview(
+                                expenseDelta
+                            )
+                        }",
+                        color = if (expenseDelta <= 0.0) finColors.income else finColors.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompareDeltaMetric(
+                        title = "Net",
+                        value = "${if (netDelta > 0) "+" else ""}${formatter.formatOverview(netDelta)}",
+                        color = if (netDelta >= 0.0) finColors.income else finColors.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompareDeltaMetric(
+                        title = "Rate",
+                        value = rateDeltaText,
+                        color = if (rateDeltaPositive) finColors.income else finColors.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             if (customComparison != null && customComparison.topMovers.isNotEmpty()) {

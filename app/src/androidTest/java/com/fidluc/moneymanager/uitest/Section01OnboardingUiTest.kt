@@ -2,21 +2,25 @@ package com.fidluc.moneymanager.uitest
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.UiDevice
 import com.fidluc.moneymanager.MainActivity
+import com.fidluc.moneymanager.core.security.BiometricStatus
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -75,10 +79,20 @@ class Section01OnboardingUiTest {
 
         // Swipe to Slide 3
         composeRule.onNodeWithTag("onboarding_pager").performTouchInput { swipeLeft() }
-        composeRule.waitForText("100% Private & Offline")
-        composeRule.onNodeWithText("100% Private & Offline").assertIsDisplayed()
+        composeRule.waitForText("Offline-First & Private")
+        composeRule.onNodeWithText("Offline-First & Private").assertIsDisplayed()
         composeRule.onNodeWithText("Quick Setup").assertIsDisplayed()
         screenshotRule.capture("03_slide3")
+
+        // Verify Quick Setup toolbar Back and system Back return to Slide 3
+        composeRule.onNodeWithText("Quick Setup").performClick()
+        composeRule.waitForText("Base Currency Symbol")
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitForText("Offline-First & Private")
+        composeRule.onNodeWithText("Quick Setup").performClick()
+        composeRule.waitForText("Base Currency Symbol")
+        Espresso.pressBack()
+        composeRule.waitForText("Offline-First & Private")
 
         // Tap Skip to bypass Quick Setup and land on Ledger
         composeRule.onNodeWithText("Skip").performClick()
@@ -109,20 +123,56 @@ class Section01OnboardingUiTest {
         composeRule.waitForText("Base Currency Symbol")
         screenshotRule.capture("01_quick_setup_initial")
 
+        // Generic currency symbol chip must not be shown
+        assertTrue(
+            composeRule.onAllNodes(hasText("¤")).fetchSemanticsNodes().isEmpty()
+        )
+
         // Select INR currency chip
         composeRule.onNodeWithText("₹").performClick()
 
-        // Enter bank account & balances
+        // Enter bank account & test invalid negative / non-finite / text balances
         composeRule.onNodeWithText("Bank Name").performScrollTo().performTextInput("HDFC Test")
-        composeRule.onNodeWithText("Opening Bank Balance").performScrollTo()
-            .performTextInput("50000")
+        val bankBalField = composeRule.onNodeWithText("Opening Bank Balance").performScrollTo()
+        bankBalField.performTextInput("-500")
+        closeSoftKeyboard()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Get Started").performClick()
+        composeRule.waitForText("Enter a valid amount (0 or higher)")
+
+        bankBalField.performScrollTo().performTextClearance()
+        bankBalField.performTextInput("Infinity")
+        closeSoftKeyboard()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Get Started").performClick()
+        composeRule.waitForText("Enter a valid amount (0 or higher)")
+
+        bankBalField.performScrollTo().performTextClearance()
+        bankBalField.performTextInput("abc")
+        closeSoftKeyboard()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Get Started").performClick()
+        composeRule.waitForText("Enter a valid amount (0 or higher)")
+
+        // Replace with comma-formatted valid balance
+        bankBalField.performScrollTo().performTextClearance()
+        bankBalField.performTextInput("50,000")
         composeRule.onNodeWithText("Physical Cash Amount").performScrollTo()
             .performTextInput("5000")
 
-        // Verify biometric switch defaults to OFF
+        // Verify biometric switch defaults to OFF and reflects hardware status
+        val bioStatus = TestStateResetter.app.biometricAuthManager.checkBiometricAvailability()
         composeRule.onNodeWithTag("onboarding_biometric_switch")
             .performScrollTo()
             .assertIsOff()
+        if (bioStatus != BiometricStatus.AVAILABLE) {
+            val expectedHelper = if (bioStatus == BiometricStatus.NONE_ENROLLED) {
+                "No fingerprint, face, or device PIN set up yet. Enable later in Settings."
+            } else {
+                "Biometric lock isn't available on this device."
+            }
+            composeRule.waitForText(expectedHelper)
+        }
         screenshotRule.capture("02_quick_setup_filled")
 
         // Dismiss keyboard safely so Get Started button is cleanly clickable
@@ -161,6 +211,53 @@ class Section01OnboardingUiTest {
             ).use { c -> if (c.moveToFirst()) c.getDouble(0) else 0.0 }
 
             assertEquals("Bank opening balance mismatch", 50_000.0, totalBankBalance, 0.01)
+
+            val cash = accounts.firstOrNull { it.name == "Cash Wallet" }
+            assertTrue("Expected Cash Wallet account to exist", cash != null)
+            val totalCashBalance = db.query(
+                """
+                SELECT COALESCE(SUM(
+                    CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
+                ), 0.0)
+                FROM ledger_entries l
+                INNER JOIN journal_entries j ON l.journal_id = j.id
+                WHERE l.account_id = ? AND j.is_voided = 0
+                """.trimIndent(),
+                arrayOf(cash!!.id)
+            ).use { c -> if (c.moveToFirst()) c.getDouble(0) else 0.0 }
+
+            assertEquals("Cash opening balance mismatch", 5_000.0, totalCashBalance, 0.01)
+            assertTrue("Expected updated_at > 0 on bank account", bank.updatedAt > 0L)
+        }
+
+        LedgerInvariantAsserter.assertAllInvariants()
+    }
+
+    @Test
+    fun tc01_04_emptyQuickSetupCompletesWithoutForcedBankAccount() {
+        launchFreshApp()
+
+        composeRule.waitForText("Continue")
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForText("Plan with Virtual Envelopes")
+        composeRule.onNodeWithText("Continue").performClick()
+        composeRule.waitForText("Quick Setup")
+        composeRule.onNodeWithText("Quick Setup").performClick()
+
+        composeRule.waitForText("Get Started")
+        composeRule.onNodeWithText("Get Started").performClick()
+
+        composeRule.waitForText("Trans")
+        composeRule.onNodeWithText("Trans").assertIsDisplayed()
+
+        runBlocking {
+            val app = TestStateResetter.app
+            assertTrue(app.appConfigDataStore.isOnboardingCompletedSync)
+            val accounts = app.database.accountDao().getAllAccounts()
+            val hasBank = accounts.any {
+                it.type == AccountType.ASSET && it.subType == AccountSubType.BANK
+            }
+            assertTrue("Empty Quick Setup should not force-create a bank account", !hasBank)
         }
 
         LedgerInvariantAsserter.assertAllInvariants()

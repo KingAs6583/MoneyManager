@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
 
@@ -72,7 +72,6 @@ fun RecordAdvanceTaxBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
         ) {
             Column(
                 modifier = Modifier
@@ -254,7 +253,7 @@ fun RecordAdvanceTaxBottomSheet(
                 }
                 Button(
                     onClick = {
-                        val parsed = amountText.toDoubleOrNull()
+                        val parsed = FinancialMathUtils.parseDecimalInput(amountText)
                         when {
                             parsed == null || !parsed.isFinite() || parsed <= 0.0 -> {
                                 errorMessage = "Please enter a valid positive amount."

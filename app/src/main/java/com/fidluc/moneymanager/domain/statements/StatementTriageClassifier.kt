@@ -35,9 +35,10 @@ data class TriageClassification(
 )
 
 /**
- * Pure Kotlin, allocation-light classifier assigning each imported statement row to its
+ * Pure Kotlin, brand-neutral classifier assigning each imported statement row to its
  * Guided Triage bucket (Bank Charges, EMIs & Loans, Structured Income, Utilities & Bills)
  * or leaving general/P2P items in Sandbox.
+ * Specific lenders/utilities are matched dynamically from the user's own active loan/account names.
  */
 object StatementTriageClassifier {
 
@@ -47,21 +48,24 @@ object StatementTriageClassifier {
         "non-maintenance", "mab chg", "cheque bounce", "chq return", "ecs return",
         "nach return", "debit interest", "int charged", "int.chg", "finance charge",
         "late fee", "late payment", "overlimit", "forex markup", "markup fee",
-        "conv fee", "convenience fee", "gst on fee", "gst on chg", "card fee",
-        "bank charge", "folio chg", "folio charge", "imps chg", "neft chg",
-        "rtgs chg", "atm fee", "debit card fee", "issuance fee", "service charge"
+        "conv fee", "convenience fee", "convenience", "processing fee", "penalty",
+        "overdraft", "returned", "gst on fee", "gst on chg", "gst chg",
+        "cgst", "sgst", "igst", "stamp duty", "commission", "renewal fee",
+        "joining fee", "foreign txn", "currency conv", "card fee", "bank charge",
+        "folio chg", "folio charge", "imps chg", "neft chg", "rtgs chg",
+        "atm fee", "debit card fee", "issuance fee", "service charge"
     )
 
     private val emiKeywords = listOf(
         "emi", "loan", "instalment", "installment", "mortgage", "nach", "ach dr",
-        "ecs", "bajaj fin", "hdfc ltd", "lichfl", "pnb hfl", "icici home",
-        "tata capital", "hdb fin", "fullerton", "car loan", "home loan",
-        "personal loan", "education loan", "sbi card emi", "auto debit loan"
+        "ecs", "auto debit", "mandate", "repayment", "housing fin", "car loan",
+        "home loan", "auto loan", "personal loan", "education loan", "gold loan",
+        "consumer durable"
     )
 
     private val salaryKeywords = listOf(
         "salary", "payroll", "sal cr", "monthly sal", "neft sal", "wages",
-        "stipend", "sal-", "salary/", "bonus cr"
+        "stipend", "sal-", "salary/", "bonus cr", "bonus", "reimbursement"
     )
 
     private val dividendKeywords = listOf(
@@ -76,14 +80,13 @@ object StatementTriageClassifier {
     )
 
     private val cashbackKeywords = listOf(
-        "cashback", "cash back", "cb credit", "cb cr", "cred cashback",
-        "gpay cashback", "amazon pay cashback", "reward credit", "reward points",
-        "supercoins", "flipkart axis cb"
+        "cashback", "cash back", "cb credit", "cb cr",
+        "reward credit", "reward points", "rewards"
     )
 
     private val creditCardRepaymentGuard = listOf(
-        "payment received", "thank you", "billdesk", "autopay", "auto pay",
-        "bbps", "card payment"
+        "payment received", "thank you", "autopay", "auto pay",
+        "bbps", "card payment", "cc payment", "bill payment"
     )
 
     private data class UtilityRule(
@@ -94,40 +97,26 @@ object StatementTriageClassifier {
     private val utilityRules = listOf(
         UtilityRule(
             subCategoryName = "Electricity",
-            keywords = listOf(
-                "electricity", "power bill", "bescom", "tata power", "adani elec",
-                "msedcl", "mahavitaran", "tneb", "uppcl", "bses", "torrent power",
-                "cesc", "kseb", "wbseb", "dhbvn", "uhbvn", "apcpdcl", "tsspdcl"
-            )
+            keywords = listOf("electricity", "power bill", "electric bill", "electric", "ebill")
         ),
         UtilityRule(
             subCategoryName = "Water",
-            keywords = listOf(
-                "water bill", "jal board", "bwssb", "bmc water", "municipal water",
-                "water tax", "metro water", "hmwssb", "delhi jal"
-            )
+            keywords = listOf("water bill", "municipal water", "water tax", "water supply")
         ),
         UtilityRule(
             subCategoryName = "Mobile & DTH Recharge",
             keywords = listOf(
-                "recharge", "prepaid", "postpaid", "airtel", "jio ", "jio-",
-                "vodafone", "bsnl", "tata play", "tatasky", "d2h", "dish tv",
-                "sun direct", "fastag", "mobile bill", "vi post", "vi pre"
+                "recharge", "prepaid", "postpaid", "mobile bill",
+                "dth", "cable tv", "toll", "telecom"
             )
         ),
         UtilityRule(
             subCategoryName = "Internet & Broadband",
-            keywords = listOf(
-                "broadband", "jiofiber", "act fibernet", "airtel xstream",
-                "hathway", "tikona", "wifi", "internet", "fiber", "excitel"
-            )
+            keywords = listOf("broadband", "wifi", "internet", "fiber", "fibernet", "dsl")
         ),
         UtilityRule(
             subCategoryName = "Gas",
-            keywords = listOf(
-                "gas bill", "piped gas", "indane", "bharatgas", "hp gas",
-                "mahanagar gas", "igl", "adani gas", "gujarat gas", "png bill"
-            )
+            keywords = listOf("gas bill", "piped gas", "lpg", "png bill", "png")
         )
     )
 
@@ -149,13 +138,19 @@ object StatementTriageClassifier {
         isCreditCard: Boolean = false,
         formalLoans: List<DebtLoanEntity> = emptyList(),
         loanAccounts: List<AccountEntity> = emptyList(),
-        hasLearnedRuleMatch: Boolean = false
+        hasLearnedRuleMatch: Boolean = false,
+        rawDescription: String? = null
     ): TriageClassification {
         if (hasLearnedRuleMatch) {
             return TriageClassification(bucket = StagedTriageBucket.SANDBOX_GENERAL)
         }
 
-        val lower = description.lowercase(Locale.ROOT)
+        val combined = if (!rawDescription.isNullOrBlank() && rawDescription != description) {
+            "$description $rawDescription"
+        } else {
+            description
+        }
+        val lower = combined.lowercase(Locale.ROOT)
         val isDebit = debitAmount > 0.0 && creditAmount == 0.0
         val isCredit = creditAmount > 0.0 && debitAmount == 0.0
 
@@ -270,7 +265,6 @@ object StatementTriageClassifier {
             }
         }
 
-        // Also check standalone LOAN accounts if no formal DebtLoanEntity matched
         for (acc in loanAccounts) {
             if (acc.subType != AccountSubType.LOAN || acc.id in seenAccountIds) continue
             val score = scoreNameTokens(descTokens, lowerDesc, acc.name, acc.name)

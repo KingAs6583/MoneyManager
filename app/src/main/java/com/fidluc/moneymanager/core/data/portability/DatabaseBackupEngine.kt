@@ -10,15 +10,13 @@ import android.os.Process
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import com.fidluc.moneymanager.core.utils.AppLogger
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import kotlin.system.exitProcess
 
@@ -26,8 +24,8 @@ import kotlin.system.exitProcess
  * Enterprise database backup and disaster recovery engine for MoneyManager.
  * Supports:
  * - Ultra-fast O(1) memory direct file copy.
- * - Complete 18-table WAL checkpointing (PRAGMA wal_checkpoint(TRUNCATE)).
- * - Bank-grade AES-256-GCM streaming encryption with PBKDF2 key derivation (100,000 iterations).
+ * - Complete 21-table WAL checkpointing (PRAGMA wal_checkpoint(TRUNCATE)).
+ * - AES-256-GCM streaming encryption with PBKDF2 key derivation (100,000 iterations).
  * - Automatic pre-flight safety snapshot with instant rollback on corruption.
  * - Sandboxed local quick backups with 5-slot rolling retention.
  * - SAF-compliant export/import and Android ShareSheet integration via FileProvider.
@@ -230,21 +228,32 @@ object DatabaseBackupEngine {
 
         val backupsDir = File(context.filesDir, BACKUP_DIR_NAME).apply { mkdirs() }
         val timestamp = System.currentTimeMillis()
-        val timeString = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(timestamp))
+        val timeString = DateUtils.formatFileTimestamp(timestamp, includeSeconds = true)
         val isEncrypted = !password.isNullOrBlank()
         val extension = if (isEncrypted) "db.enc" else "db"
-        val backupFile = File(backupsDir, "QuickBackup_$timeString.$extension")
-
-        onProgress?.invoke(
-            if (isEncrypted) "Encrypting database with AES-256-GCM..." else "Copying database snapshot...",
-            0.40f
-        )
-
-        val tempSnapshotFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+        val backupFile = run {
+            var candidate = File(backupsDir, "QuickBackup_$timeString.$extension")
+            var suffix = 1
+            while (!candidate.createNewFile()) {
+                candidate = File(backupsDir, "QuickBackup_${timeString}_$suffix.$extension")
+                suffix++
+            }
+            candidate
+        }
+        val createdBackupFile = true
+        var writeCompleted = false
+        var tempSnapshotFile: File? = null
         try {
+            onProgress?.invoke(
+                if (isEncrypted) "Encrypting database with AES-256-GCM..." else "Copying database snapshot...",
+                0.40f
+            )
+
+            val snapFile = File.createTempFile("qb_snap_", ".db", context.cacheDir)
+            tempSnapshotFile = snapFile
             withConsistentSnapshotLock(database, liveDbFile) {
                 FileInputStream(liveDbFile).use { input ->
-                    FileOutputStream(tempSnapshotFile).use { output ->
+                    FileOutputStream(snapFile).use { output ->
                         BackupCryptoHelper.copyStream(
                             sourceStream = input,
                             destStream = output,
@@ -254,8 +263,8 @@ object DatabaseBackupEngine {
                 }
             }
 
-            val snapshotLength = tempSnapshotFile.length()
-            FileInputStream(tempSnapshotFile).use { input ->
+            val snapshotLength = snapFile.length()
+            FileInputStream(snapFile).use { input ->
                 FileOutputStream(backupFile).use { output ->
                     if (isEncrypted) {
                         BackupCryptoHelper.encryptStream(
@@ -285,9 +294,15 @@ object DatabaseBackupEngine {
                     }
                 }
             }
+            writeCompleted = true
         } finally {
-            if (tempSnapshotFile.exists()) {
-                secureWipeAndDelete(tempSnapshotFile)
+            tempSnapshotFile?.let { snap ->
+                if (snap.exists()) {
+                    secureWipeAndDelete(snap)
+                }
+            }
+            if (!writeCompleted && createdBackupFile && backupFile.exists()) {
+                secureWipeAndDelete(backupFile)
             }
         }
 
@@ -447,21 +462,62 @@ object DatabaseBackupEngine {
 
         onProgress?.invoke("Validating SQLite integrity & schema...", 0.65f)
         if (!BackupSqliteValidator.isSQLiteHeaderValid(workingSqliteFile)) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException("The selected file is not a valid SQLite database.")
         }
 
         val (isIntegrityValid, integrityReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
-            workingSqliteFile
+            file = workingSqliteFile,
+            allowLegacyMissingMovementSource = true,
+            allowLegacyMissingIsPruned = true
         )
         if (!isIntegrityValid) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException("Database verification failed: $integrityReason")
+        }
+        val expectedIdentityHash = try {
+            database.openHelper.readableDatabase.query(
+                "SELECT identity_hash FROM room_master_table WHERE id = 42 LIMIT 1;"
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
+        } catch (_: Exception) {
+            null
+        } ?: BackupSqliteValidator.CURRENT_SCHEMA_IDENTITY_HASH
+
+        try {
+            BackupSqliteValidator.ensureLegacyV1Columns(
+                file = workingSqliteFile,
+                targetIdentityHash = expectedIdentityHash,
+                referenceDb = database.openHelper.readableDatabase
+            )
+        } catch (e: Exception) {
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
+            throw IllegalArgumentException(
+                "Database schema upgrade failed: ${e.message}",
+                e
+            )
+        }
+        val (isPostUpgradeValid, postUpgradeReason) = BackupSqliteValidator.verifyDatabaseIntegrity(
+            file = workingSqliteFile,
+            allowLegacyMissingMovementSource = false,
+            allowLegacyMissingIsPruned = false
+        )
+        if (!isPostUpgradeValid) {
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
+            throw IllegalArgumentException("Database verification failed after schema upgrade: $postUpgradeReason")
+        }
+        val candidateIdentityHash = BackupSqliteValidator.readRoomIdentityHash(workingSqliteFile)
+        if (candidateIdentityHash != expectedIdentityHash) {
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
+            throw IllegalArgumentException(
+                "Database schema identity mismatch after upgrade ($candidateIdentityHash != $expectedIdentityHash)."
+            )
         }
 
         val archiveFy = BackupSqliteValidator.checkIsFiscalYearArchive(workingSqliteFile)
         if (archiveFy != null) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw IllegalArgumentException(
                 "This file is a Fiscal Year Audit Archive (FY $archiveFy), not a full database backup. Open it in the Read-Only Audit Archive Viewer instead."
             )
@@ -472,7 +528,7 @@ object DatabaseBackupEngine {
         val safetySnapshotFile = try {
             File.createTempFile("ss_", ".db", context.cacheDir)
         } catch (e: Exception) {
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
             throw e
         }
 
@@ -522,9 +578,9 @@ object DatabaseBackupEngine {
 
                     // Ensure restarted process skips onboarding immediately after a successful restore
                     context.getSharedPreferences("app_config_sync", Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean("onboarding_completed", true)
-                        .commit()
+                        .edit(commit = true) {
+                            putBoolean("onboarding_completed", true)
+                        }
 
                     onProgress?.invoke("Restore completed! Restarting application...", 1.0f)
                     restartApp(context, 750L)
@@ -591,7 +647,7 @@ object DatabaseBackupEngine {
             if (!preserveSafetySnapshot && safetySnapshotFile.exists()) {
                 secureWipeAndDelete(safetySnapshotFile)
             }
-            secureWipeAndDelete(workingSqliteFile)
+            DatabaseMergeHelpers.secureDeleteSessionFile(workingSqliteFile)
         }
     }
 

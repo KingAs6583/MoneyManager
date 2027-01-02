@@ -60,13 +60,16 @@ val TOP_LEVEL_DESTINATIONS = listOf(
 /**
  * Shared memory-safe navigation helper for switching between top-level hub destinations.
  */
-fun NavController.navigateToTopLevel(route: AppRoutes) {
+fun NavController.navigateToTopLevel(
+    route: AppRoutes,
+    restoreState: Boolean = true
+) {
     navigate(route) {
-        popUpTo(AppRoutes.LedgerRoute) {
+        popUpTo<AppRoutes.LedgerRoute> {
             saveState = true
         }
         launchSingleTop = true
-        restoreState = true
+        this.restoreState = restoreState
     }
 }
 
@@ -115,7 +118,8 @@ fun AppBottomNavBar(
                 label = {
                     Text(
                         text = destination.label,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
+                        letterSpacing = (-0.2).sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis

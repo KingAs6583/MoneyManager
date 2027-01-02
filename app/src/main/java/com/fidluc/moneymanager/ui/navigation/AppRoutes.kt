@@ -16,9 +16,6 @@ sealed interface AppRoutes {
     data object LedgerRoute : AppRoutes
 
     @Serializable
-    data object EnvelopesRoute : AppRoutes
-
-    @Serializable
     data class InvestmentsRoute(
         val initialBrokerId: Long? = null,
         val initialTab: Int = 0
@@ -86,6 +83,9 @@ sealed interface AppRoutes {
 
     @Serializable
     data class BrokerDetailRoute(val brokerId: Long) : AppRoutes
+
+    @Serializable
+    data class BrokerExitSimulatorRoute(val brokerId: Long) : AppRoutes
 
     @Serializable
     data class CategoryDetailRoute(
@@ -182,7 +182,8 @@ sealed interface AppRoutes {
         val initialAssetType: String = "EQUITY",
         val initialSymbol: String = "",
         val initialCompanyName: String = "",
-        val initialPrice: Double? = null
+        val initialPrice: Double? = null,
+        val editPositionId: Long? = null
     ) : AppRoutes
 
     @Serializable
@@ -220,9 +221,6 @@ sealed interface AppRoutes {
 
     @Serializable
     data class LiquidateFixedIncomeRoute(val holdingId: Long) : AppRoutes
-
-    @Serializable
-    data class FixedIncomeDetailRoute(val holdingId: Long) : AppRoutes
 
     // Full-Screen Detail Routes: Physical Capital Assets
     @Serializable

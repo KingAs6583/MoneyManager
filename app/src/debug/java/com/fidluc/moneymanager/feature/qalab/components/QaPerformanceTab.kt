@@ -33,14 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.SettingsGroup
 import com.fidluc.moneymanager.core.ui.components.SettingsSwitchItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.qalab.FrameMetricsSnapshot
 import com.fidluc.moneymanager.feature.qalab.PerfBudgetStatus
 import com.fidluc.moneymanager.feature.qalab.QaFrameMonitor
@@ -56,6 +59,7 @@ internal fun QaPerformanceTab(
     isStrictModeEnabled: Boolean,
     storageMemory: StorageMemorySnapshot,
     queryBenchmarks: List<QueryBenchmarkResult>,
+    bottomPadding: Dp = 0.dp,
     onToggleStrictMode: (Boolean) -> Unit,
     onRefreshSnapshot: (triggerGc: Boolean) -> Unit,
     onRunQueryBenchmarks: () -> Unit,
@@ -103,7 +107,12 @@ internal fun QaPerformanceTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = bottomPadding + 24.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier.fillMaxSize()
     ) {
@@ -132,12 +141,9 @@ internal fun QaPerformanceTab(
                         )
                         PerfStatPill(
                             label = "p95 / Max",
-                            value = String.format(
-                                Locale.US,
-                                "%.0f/%.0f",
-                                frameSnapshot.p95Ms,
-                                frameSnapshot.maxMs
-                            ),
+                            value = "${formatFixed(frameSnapshot.p95Ms, 0)}/${
+                                formatFixed(frameSnapshot.maxMs, 0)
+                            }",
                             accent = if (frameSnapshot.p95Ms > 16.7) finColors.expense else finColors.income,
                             modifier = Modifier.weight(1f)
                         )
@@ -202,12 +208,9 @@ internal fun QaPerformanceTab(
                     )
                     StorageDiagRow(
                         "ART Heap",
-                        String.format(
-                            Locale.US,
-                            "%.1f / %.1f MB",
-                            storageMemory.heapUsedMb,
-                            storageMemory.heapMaxMb
-                        )
+                        "${formatFixed(storageMemory.heapUsedMb, 1)} / ${
+                            formatFixed(storageMemory.heapMaxMb, 1)
+                        } MB"
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
@@ -264,7 +267,11 @@ internal fun QaPerformanceTab(
             }
         }
 
-        items(queryBenchmarks, key = { "qb_${it.name}" }) { item ->
+        items(
+            items = queryBenchmarks,
+            key = { "qb_${it.name}" },
+            contentType = { "qa_query_benchmark" }
+        ) { item ->
             QueryBenchmarkCard(item = item)
         }
 
@@ -318,23 +325,17 @@ private fun QueryBenchmarkCard(item: QueryBenchmarkResult) {
                         .weight(1f)
                         .padding(end = 8.dp)
                 )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = statusColor.copy(alpha = 0.14f)
-                ) {
-                    Text(
-                        text = if (item.elapsedMs < 0) "ERR" else String.format(
-                            Locale.US,
-                            "%.2f ms",
-                            item.elapsedMs
-                        ),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
+                QaStatusBadge(
+                    text = if (item.elapsedMs < 0) "ERR" else "${
+                        formatFixed(
+                            item.elapsedMs,
+                            2
+                        )
+                    } ms",
+                    color = statusColor,
+                    fontSize = 11.sp,
+                    horizontalPadding = 8.dp
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -371,7 +372,7 @@ private fun PerfStatPill(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    accent: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface
+    accent: Color = MaterialTheme.colorScheme.onSurface
 ) {
     Surface(
         modifier = modifier,

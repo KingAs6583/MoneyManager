@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.feature.settings
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -10,13 +11,20 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
 import com.fidluc.moneymanager.core.achievements.AchievementEvent
 import com.fidluc.moneymanager.core.data.portability.FiscalYearArchiveEngine
+import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
 import com.fidluc.moneymanager.core.preferences.FirstDayOfWeek
 import com.fidluc.moneymanager.core.preferences.ThemeMode
 import com.fidluc.moneymanager.core.security.BiometricAuthManager
 import com.fidluc.moneymanager.core.security.BiometricStatus
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
+import com.fidluc.moneymanager.core.utils.KeyedFlightGuard
+import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchKeyedMutation
+import com.fidluc.moneymanager.core.utils.openOutputStreamTruncated
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -24,6 +32,10 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -41,8 +53,8 @@ import kotlinx.coroutines.launch
 @Immutable
 data class DisplayPreferencesUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val currencySymbol: String = "₹",
-    val dateFormat: String = "EEE, dd MMMM yyyy",
+    val currencySymbol: String = LocaleCurrencyHelper.getDefaultCurrencySymbol(),
+    val dateFormat: String = DateUtils.DISPLAY_DATE_FORMAT,
     val firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
     val fiscalYearStartMonth: String = "APRIL",
     val numberScaleSystem: NumberScaleSystem = NumberScaleSystem.INDIAN,
@@ -77,8 +89,8 @@ data class FyCloseProgressUiState(
 
 @Immutable
 data class ArchivedItemsUiState(
-    val archivedAccounts: List<AccountEntity> = emptyList(),
-    val archivedEnvelopes: List<EnvelopeEntity> = emptyList()
+    val archivedAccounts: ImmutableList<AccountEntity> = persistentListOf(),
+    val archivedEnvelopes: ImmutableList<EnvelopeEntity> = persistentListOf()
 )
 
 class SettingsViewModel(
@@ -87,10 +99,14 @@ class SettingsViewModel(
     private val biometricAuthManager: BiometricAuthManager? = null,
     private val achievementEngine: AchievementEngine? = null,
     private val accountRepository: AccountRepository? = null,
-    private val envelopeRepository: EnvelopeRepository? = null
+    private val envelopeRepository: EnvelopeRepository? = null,
+    private val appConfigDataStore: AppConfigDataStore? = null
 ) : ViewModel() {
 
-    private val activeDbOperation = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val activeDbOperation = SingleFlightGuard()
+    private val activeRestoreAccountGuard = KeyedFlightGuard<Long>()
+    private val activeRestoreEnvelopeGuard = KeyedFlightGuard<Long>()
+    private val activeDeleteEnvelopeGuard = KeyedFlightGuard<Long>()
 
     private val _isOptimizingDatabase = MutableStateFlow(false)
     val isOptimizingDatabase: StateFlow<Boolean> = _isOptimizingDatabase.asStateFlow()
@@ -191,8 +207,8 @@ class SettingsViewModel(
         envelopeRepository?.observeArchivedEnvelopes() ?: flowOf(emptyList())
     ) { accounts, envelopes ->
         ArchivedItemsUiState(
-            archivedAccounts = accounts,
-            archivedEnvelopes = envelopes
+            archivedAccounts = accounts.toImmutableList(),
+            archivedEnvelopes = envelopes.toImmutableList()
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -249,12 +265,14 @@ class SettingsViewModel(
     fun setCurrencySymbol(symbol: String) {
         viewModelScope.launch {
             appSettingsDataStore.setCurrencySymbol(symbol)
+            _userMessage.trySend("Currency symbol set to $symbol")
         }
     }
 
     fun setDateFormat(format: String) {
         viewModelScope.launch {
             appSettingsDataStore.setDateFormat(format)
+            _userMessage.trySend("Date format set to $format")
         }
     }
 
@@ -318,7 +336,7 @@ class SettingsViewModel(
     }
 
     fun optimizeDatabase() {
-        if (!activeDbOperation.compareAndSet(false, true)) return
+        if (!activeDbOperation.tryAcquire()) return
         _isDbMaintenanceBusy.value = true
         _isOptimizingDatabase.value = true
         viewModelScope.launch {
@@ -334,62 +352,146 @@ class SettingsViewModel(
             } finally {
                 _isOptimizingDatabase.value = false
                 _isDbMaintenanceBusy.value = false
-                activeDbOperation.set(false)
+                activeDbOperation.release()
             }
         }
     }
 
     fun restoreAccount(account: AccountEntity) {
-        viewModelScope.launch {
-            try {
-                accountRepository?.restoreAccount(account)
-                _userMessage.trySend("Restored account \"${account.name}\"")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to restore account")
-            }
+        launchKeyedMutation(
+            guard = activeRestoreAccountGuard,
+            key = account.id,
+            userMessage = _userMessage,
+            errorMessage = "Failed to restore account"
+        ) {
+            accountRepository?.restoreAccount(account)
+            "Restored account \"${account.name}\""
         }
     }
 
     fun restoreEnvelope(envelope: EnvelopeEntity) {
-        viewModelScope.launch {
-            try {
-                envelopeRepository?.restoreEnvelope(envelope)
-                _userMessage.trySend("Restored envelope \"${envelope.name}\"")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to restore envelope")
+        launchKeyedMutation(
+            guard = activeRestoreEnvelopeGuard,
+            key = envelope.id,
+            userMessage = _userMessage,
+            errorMessage = "Failed to restore envelope"
+        ) {
+            envelopeRepository?.restoreEnvelope(envelope)
+            "Restored envelope \"${envelope.name}\""
+        }
+    }
+
+    fun deleteArchivedEnvelope(envelope: EnvelopeEntity) {
+        launchKeyedMutation(
+            guard = activeDeleteEnvelopeGuard,
+            key = envelope.id,
+            userMessage = _userMessage,
+            errorMessage = "Failed to delete envelope"
+        ) {
+            val deleted = envelopeRepository?.deleteArchivedEnvelope(envelope.id) == true
+            if (deleted) {
+                "Permanently deleted envelope \"${envelope.name}\""
+            } else {
+                "Only archived envelopes can be permanently deleted."
             }
         }
     }
 
     fun resetAllDataToDefaults() {
-        if (!activeDbOperation.compareAndSet(false, true)) return
+        if (!activeDbOperation.tryAcquire()) return
         _isDbMaintenanceBusy.value = true
         viewModelScope.launch {
             try {
                 database.resetToProductionDefaults()
+                appConfigDataStore?.resetMilestones()
+                appConfigDataStore?.setLastCatchUpTimestamp(0L)
                 _userMessage.trySend("All data cleared and reset to clean defaults.")
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Failed to reset data")
             } finally {
                 _isDbMaintenanceBusy.value = false
-                activeDbOperation.set(false)
+                activeDbOperation.release()
+            }
+        }
+    }
+
+    fun closeFiscalYearAndArchive(
+        context: Context,
+        fiscalYearLabel: String,
+        fyStartMillis: Long,
+        fyEndMillis: Long,
+        exportUri: Uri,
+        pruneAfterExport: Boolean,
+        password: String? = null
+    ) {
+        if (!activeDbOperation.tryAcquire()) return
+        _isDbMaintenanceBusy.value = true
+        val appContext = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            _fyCloseProgress.value = FyCloseProgressUiState(
+                isRunning = true,
+                stepLabel = "Preparing $fiscalYearLabel archive...",
+                progress = 0.05f
+            )
+            var rollbackBackupName: String? = null
+            var pruningCommitted = false
+            try {
+                val outStream = appContext.contentResolver.openOutputStreamTruncated(exportUri)
+                    ?: throw IllegalStateException("Unable to open destination file for archive export.")
+                val result = try {
+                    FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                        context = appContext,
+                        database = database,
+                        fiscalYearLabel = fiscalYearLabel,
+                        fyStartMillis = fyStartMillis,
+                        fyEndMillis = fyEndMillis,
+                        exportOutputStream = outStream,
+                        password = password,
+                        pruneAfterExport = pruneAfterExport,
+                        onProgress = { step, progress ->
+                            _fyCloseProgress.value = FyCloseProgressUiState(
+                                isRunning = true,
+                                stepLabel = step,
+                                progress = progress
+                            )
+                        },
+                        onRollbackBackupCreated = { rollbackBackupName = it },
+                        onPruneCommitted = { pruningCommitted = true }
+                    )
+                } finally {
+                    // Safety close if engine threw before reaching its Step 3 flush/close.
+                    runCatching { outStream.close() }
+                }
+                _userMessage.trySend(
+                    "Archived ${result.fiscalYear}: ${result.snapshotsSaved} snapshots saved, ${result.prunedJournalCount} entries pruned."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val backupSuffix = rollbackBackupName?.let { " Local rollback backup: $it." } ?: ""
+                val msg = if (pruningCommitted) {
+                    "Archive and pruning committed; finalization reported an error: ${e.message ?: "Unknown error"}.$backupSuffix"
+                } else {
+                    "${e.message ?: "Fiscal Year archive failed."} No data was pruned.$backupSuffix"
+                }
+                _userMessage.trySend(msg)
+            } finally {
+                _fyCloseProgress.value = FyCloseProgressUiState()
+                _isDbMaintenanceBusy.value = false
+                activeDbOperation.release()
             }
         }
     }
 
     fun resetTransactionsKeepingAccounts(context: Context) {
-        if (!activeDbOperation.compareAndSet(false, true)) return
+        if (!activeDbOperation.tryAcquire()) return
         _isDbMaintenanceBusy.value = true
         viewModelScope.launch {
             _fyCloseProgress.value = FyCloseProgressUiState(
                 isRunning = true,
-                stepLabel = "Saving 5-day local safety backup...",
+                stepLabel = "Saving local rollback backup (up to 5 retained)...",
                 progress = 0.25f
             )
             try {
@@ -400,14 +502,14 @@ class SettingsViewModel(
                 _userMessage.trySend(
                     "Transactions cleared & balances reset to 0. Safety backup saved: ${backup.fileName}"
                 )
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend(e.message ?: "Reset aborted: failed to create safety backup.")
             } finally {
                 _fyCloseProgress.value = FyCloseProgressUiState()
                 _isDbMaintenanceBusy.value = false
-                activeDbOperation.set(false)
+                activeDbOperation.release()
             }
         }
     }
@@ -419,7 +521,8 @@ class SettingsViewModel(
             biometricAuthManager: BiometricAuthManager? = null,
             achievementEngine: AchievementEngine? = null,
             accountRepository: AccountRepository? = null,
-            envelopeRepository: EnvelopeRepository? = null
+            envelopeRepository: EnvelopeRepository? = null,
+            appConfigDataStore: AppConfigDataStore? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
@@ -428,7 +531,8 @@ class SettingsViewModel(
                     biometricAuthManager = biometricAuthManager,
                     achievementEngine = achievementEngine,
                     accountRepository = accountRepository,
-                    envelopeRepository = envelopeRepository
+                    envelopeRepository = envelopeRepository,
+                    appConfigDataStore = appConfigDataStore
                 )
             }
         }

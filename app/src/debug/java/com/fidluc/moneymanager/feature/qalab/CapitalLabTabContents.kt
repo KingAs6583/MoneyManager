@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -46,6 +47,7 @@ internal fun CapitalLabEquityTab(
     modifier: Modifier = Modifier
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
+    val dateFormat = LocalDateFormat.current
     val finColors = MaterialTheme.financialColors
     var selectedEquityAccountId by remember { mutableStateOf<Long?>(null) }
 
@@ -60,11 +62,11 @@ internal fun CapitalLabEquityTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxSize()
     ) {
-        item {
+        item(key = "equity_accounts_header") {
             LabSectionTitle("EQUITY ACCOUNTS (${uiState.equityAccounts.size})")
         }
         if (uiState.equityAccounts.isEmpty()) {
-            item {
+            item(key = "equity_accounts_empty") {
                 Text(
                     text = "No AccountType.EQUITY accounts created yet.",
                     style = MaterialTheme.typography.bodySmall,
@@ -72,7 +74,11 @@ internal fun CapitalLabEquityTab(
                 )
             }
         } else {
-            items(uiState.equityAccounts, key = { "eq_${it.account.id}" }) { item ->
+            items(
+                items = uiState.equityAccounts,
+                key = { "eq_${it.account.id}" },
+                contentType = { "equity_account_card" }
+            ) { item ->
                 val isSelected = selectedEquityAccountId == item.account.id
                 Card(
                     shape = RoundedCornerShape(12.dp),
@@ -133,7 +139,7 @@ internal fun CapitalLabEquityTab(
             }
         }
 
-        item {
+        item(key = "equity_journals_header") {
             Spacer(modifier = Modifier.height(4.dp))
             LabSectionTitle("EQUITY & OPENING BALANCE JOURNALS (${visibleJournals.size})")
             selectedEquityAccountId?.let { filterId ->
@@ -146,7 +152,7 @@ internal fun CapitalLabEquityTab(
             }
         }
         if (visibleJournals.isEmpty()) {
-            item {
+            item(key = "equity_journals_empty") {
                 Text(
                     text = "No Opening Balances Equity journal entries yet.",
                     style = MaterialTheme.typography.bodySmall,
@@ -154,13 +160,22 @@ internal fun CapitalLabEquityTab(
                 )
             }
         } else {
-            items(visibleJournals, key = { "j_${it.journal.id}" }) { jwl ->
-                val debitTotal = jwl.legs
-                    .filter { it.entryType.name == "DEBIT" }
-                    .sumOf { it.amount }
-                val legsSummary = jwl.legs.joinToString(" | ") { leg ->
-                    val accName = uiState.accountNameMap[leg.accountId] ?: "Acc#${leg.accountId}"
-                    "${leg.entryType.name.take(2)} $accName"
+            items(
+                items = visibleJournals,
+                key = { "j_${it.journal.id}" },
+                contentType = { "equity_journal_card" }
+            ) { jwl ->
+                val debitTotal = remember(jwl.journal.id, jwl.legs) {
+                    jwl.legs
+                        .filter { it.entryType.name == "DEBIT" }
+                        .sumOf { it.amount }
+                }
+                val legsSummary = remember(jwl.journal.id, jwl.legs, uiState.accountNameMap) {
+                    jwl.legs.joinToString(" | ") { leg ->
+                        val accName =
+                            uiState.accountNameMap[leg.accountId] ?: "Acc#${leg.accountId}"
+                        "${leg.entryType.name.take(2)} $accName"
+                    }
                 }
                 Card(
                     shape = RoundedCornerShape(12.dp),
@@ -200,7 +215,12 @@ internal fun CapitalLabEquityTab(
                             )
                         }
                         Text(
-                            text = "${DateUtils.formatDisplayDate(jwl.journal.timestamp)} • ${jwl.journal.sourceType.name} • $legsSummary",
+                            text = "${
+                                DateUtils.formatDate(
+                                    jwl.journal.timestamp,
+                                    dateFormat
+                                )
+                            } • ${jwl.journal.sourceType.name} • $legsSummary",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -229,11 +249,11 @@ internal fun CapitalLabAssetsAndQaTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxSize()
     ) {
-        item {
+        item(key = "capitalized_assets_header") {
             LabSectionTitle("CAPITALIZED PHYSICAL ASSETS (${uiState.capitalizedAssets.size})")
         }
         if (uiState.capitalizedAssets.isEmpty()) {
-            item {
+            item(key = "capitalized_assets_empty") {
                 Text(
                     text = "No capitalized physical assets recorded.",
                     style = MaterialTheme.typography.bodySmall,
@@ -241,7 +261,11 @@ internal fun CapitalLabAssetsAndQaTab(
                 )
             }
         } else {
-            items(uiState.capitalizedAssets, key = { "ast_${it.assetId}" }) { asset ->
+            items(
+                items = uiState.capitalizedAssets,
+                key = { "ast_${it.assetId}" },
+                contentType = { "capitalized_asset_card" }
+            ) { asset ->
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -289,7 +313,7 @@ internal fun CapitalLabAssetsAndQaTab(
             }
         }
 
-        item {
+        item(key = "envelope_calibration_card") {
             Spacer(modifier = Modifier.height(4.dp))
             Card(
                 shape = RoundedCornerShape(16.dp),

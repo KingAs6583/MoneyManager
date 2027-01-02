@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.templates
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -10,7 +9,6 @@ import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -21,6 +19,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreateTemplateViewModelTest : BaseDatabaseTest() {
@@ -74,7 +74,7 @@ class CreateTemplateViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -171,7 +171,7 @@ class CreateTemplateViewModelTest : BaseDatabaseTest() {
             assertNull(loanVm.uiState.value.debtLoanId)
             assertEquals(coffeeId, loanVm.uiState.value.toAccountId)
         } finally {
-            loanVm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(loanVm)
         }
     }
 }

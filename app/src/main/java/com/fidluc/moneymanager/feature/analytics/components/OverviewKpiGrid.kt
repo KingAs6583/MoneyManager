@@ -1,9 +1,11 @@
 package com.fidluc.moneymanager.feature.analytics.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -37,11 +40,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.analytics.HealthStatus
 import com.fidluc.moneymanager.feature.analytics.NetWorthTrajectory
 import com.fidluc.moneymanager.feature.analytics.StatsOverviewUiState
+import com.fidluc.moneymanager.feature.analytics.TrendsTimeframe
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -52,8 +56,8 @@ internal fun NetWorthPositionCard(
     totalAssets: Double,
     totalLiabilities: Double,
     trajectory: NetWorthTrajectory,
-    trajectoryTimeframe: com.fidluc.moneymanager.feature.analytics.TrendsTimeframe = com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.SIX_M,
-    onSelectTrajectoryTimeframe: (com.fidluc.moneymanager.feature.analytics.TrendsTimeframe) -> Unit = {},
+    trajectoryTimeframe: TrendsTimeframe = TrendsTimeframe.SIX_M,
+    onSelectTrajectoryTimeframe: (TrendsTimeframe) -> Unit = {},
     formatter: FinancialPrivacyFormatter,
 ) {
     val finColors = MaterialTheme.financialColors
@@ -140,8 +144,8 @@ internal fun NetWorthPositionCard(
 @Composable
 private fun NetWorthTrajectoryChart(
     trajectory: NetWorthTrajectory,
-    trajectoryTimeframe: com.fidluc.moneymanager.feature.analytics.TrendsTimeframe,
-    onSelectTrajectoryTimeframe: (com.fidluc.moneymanager.feature.analytics.TrendsTimeframe) -> Unit,
+    trajectoryTimeframe: TrendsTimeframe,
+    onSelectTrajectoryTimeframe: (TrendsTimeframe) -> Unit,
     formatter: FinancialPrivacyFormatter
 ) {
     val finColors = MaterialTheme.financialColors
@@ -158,8 +162,8 @@ private fun NetWorthTrajectoryChart(
     val fillPath = remember { Path() }
 
     val tfLabel = when (trajectoryTimeframe) {
-        com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.TWELVE_M -> "12M"
-        com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.FY -> "FY"
+        TrendsTimeframe.TWELVE_M -> "12M"
+        TrendsTimeframe.FY -> "FY"
         else -> "6M"
     }
 
@@ -202,14 +206,7 @@ private fun NetWorthTrajectoryChart(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val options = remember {
-                listOf(
-                    com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.SIX_M to "6M",
-                    com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.TWELVE_M to "12M",
-                    com.fidluc.moneymanager.feature.analytics.TrendsTimeframe.FY to "FY"
-                )
-            }
-            options.forEach { (tf, label) ->
+            TRAJECTORY_TIMEFRAME_OPTIONS.forEach { (tf, label) ->
                 val isSelected = trajectoryTimeframe == tf
                 Surface(
                     onClick = { onSelectTrajectoryTimeframe(tf) },
@@ -220,18 +217,25 @@ private fun NetWorthTrajectoryChart(
                         MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
                     },
                     border = if (isSelected) {
-                        androidx.compose.foundation.BorderStroke(1.dp, lineColor.copy(alpha = 0.4f))
+                        BorderStroke(1.dp, lineColor.copy(alpha = 0.4f))
                     } else {
                         null
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) lineColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) lineColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -404,12 +408,7 @@ internal fun OverviewKpiRowOne(
         } else 0.0
         val srDelta = state.digestSavingsRate - prevSavingsRate
         val srDeltaText = if (prevSavingsRate > 0.0) {
-            String.format(
-                Locale.US,
-                "%s%.1f%% vs prev",
-                if (srDelta >= 0) "↑ +" else "↓ ",
-                abs(srDelta)
-            )
+            "${if (srDelta >= 0) "↑ +" else "↓ "}${formatFixed(abs(srDelta), 1)}% vs prev"
         } else null
         val srStatus = when {
             state.digestSavingsRate >= 20.0 -> HealthStatus.HEALTHY
@@ -419,7 +418,7 @@ internal fun OverviewKpiRowOne(
 
         HealthKpiCard(
             title = "Savings Rate",
-            value = String.format(Locale.US, "%.1f%%", state.digestSavingsRate),
+            value = "${formatFixed(state.digestSavingsRate, 1)}%",
             trendText = srDeltaText,
             trendPositive = srDelta >= 0.0,
             healthStatus = srStatus,
@@ -438,12 +437,12 @@ internal fun OverviewKpiRowOne(
             (expenseDelta / state.prevMonthExpenses) * 100.0
         } else 0.0
         val expenseDeltaText = if (state.prevMonthExpenses > 0.0) {
-            String.format(
-                Locale.US,
-                "%s%.1f%% vs prev",
-                if (expenseDelta >= 0) "↑ +" else "↓ ",
-                abs(expenseDeltaPct)
-            )
+            "${if (expenseDelta >= 0) "↑ +" else "↓ "}${
+                formatFixed(
+                    abs(expenseDeltaPct),
+                    1
+                )
+            }% vs prev"
         } else null
         val expenseStatus = when {
             expenseDelta <= 0.0 -> HealthStatus.HEALTHY
@@ -512,11 +511,7 @@ internal fun OverviewKpiRowTwo(
 
         HealthKpiCard(
             title = "Liquid Runway",
-            value = if (hasSpendData) String.format(
-                Locale.US,
-                "%.0f Days",
-                state.liquidCashDays
-            ) else "--",
+            value = if (hasSpendData) "${formatFixed(state.liquidCashDays, 0)} Days" else "--",
             trendText = daysTrendText,
             trendPositive = if (hasSpendData) state.liquidCashDays >= 30.0 else null,
             healthStatus = daysStatus,
@@ -559,11 +554,12 @@ internal fun OverviewKpiRowThree(
         HealthKpiCard(
             title = "Debt Position",
             value = if (!hasDebt) formatter.formatOverview(0.0) else formatter.formatOverview(state.totalLiabilities),
-            trendText = if (!hasDebt) "Zero liabilities" else String.format(
-                Locale.US,
-                "%.0f%% of assets",
-                debtRatio * 100.0
-            ),
+            trendText = if (!hasDebt) "Zero liabilities" else "${
+                formatFixed(
+                    debtRatio * 100.0,
+                    0
+                )
+            }% of assets",
             trendPositive = !hasDebt,
             healthStatus = debtStatus,
             healthLabel = debtLabel,
@@ -573,31 +569,46 @@ internal fun OverviewKpiRowThree(
         )
 
         if (state.creditCards.isNotEmpty()) {
-            val cu = state.creditUtilizationPct
-            val cuStatus = when {
-                cu < 30.0 -> HealthStatus.HEALTHY
-                cu <= 60.0 -> HealthStatus.WARNING
-                else -> HealthStatus.CRITICAL
+            val hasConfiguredLimit = state.creditCards.any { it.creditLimit > 0.0 }
+            if (!hasConfiguredLimit) {
+                HealthKpiCard(
+                    title = "Credit Usage",
+                    value = "No Limit",
+                    trendText = "Set card limit to track",
+                    trendPositive = null,
+                    healthStatus = HealthStatus.NEUTRAL,
+                    healthLabel = "Set Limit",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            } else {
+                val cu = state.creditUtilizationPct
+                val cuStatus = when {
+                    cu < 30.0 -> HealthStatus.HEALTHY
+                    cu <= 60.0 -> HealthStatus.WARNING
+                    else -> HealthStatus.CRITICAL
+                }
+                HealthKpiCard(
+                    title = "Credit Usage",
+                    value = "${formatFixed(cu, 1)}%",
+                    trendText = when {
+                        cu < 30.0 -> "Optimal (<30%)"
+                        cu <= 60.0 -> "Moderate (<60%)"
+                        else -> "Elevated utilization"
+                    },
+                    trendPositive = cu < 30.0,
+                    healthStatus = cuStatus,
+                    healthLabel = when (cuStatus) {
+                        HealthStatus.HEALTHY -> "Low"
+                        HealthStatus.WARNING -> "Moderate"
+                        else -> "High"
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
             }
-            HealthKpiCard(
-                title = "Credit Usage",
-                value = String.format(Locale.US, "%.1f%%", cu),
-                trendText = when {
-                    cu < 30.0 -> "Optimal (<30%)"
-                    cu <= 60.0 -> "Moderate (<60%)"
-                    else -> "Elevated utilization"
-                },
-                trendPositive = cu < 30.0,
-                healthStatus = cuStatus,
-                healthLabel = when (cuStatus) {
-                    HealthStatus.HEALTHY -> "Low"
-                    HealthStatus.WARNING -> "Moderate"
-                    else -> "High"
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            )
         } else {
             HealthKpiCard(
                 title = "Liquid Cash",
@@ -613,3 +624,9 @@ internal fun OverviewKpiRowThree(
         }
     }
 }
+
+private val TRAJECTORY_TIMEFRAME_OPTIONS = listOf(
+    TrendsTimeframe.SIX_M to "6M",
+    TrendsTimeframe.TWELVE_M to "12M",
+    TrendsTimeframe.FY to "FY"
+)

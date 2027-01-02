@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -25,16 +24,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.core.ui.icons.Calculate
+import com.fidluc.moneymanager.core.ui.components.CalculatorTrailingIcon
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 
 /**
  * Header section of Add/Edit Transaction form containing tabs, date picker, and amount input.
  */
-private val AMOUNT_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
-
 @Composable
 fun TransactionFormHeader(
     modifier: Modifier = Modifier,
@@ -132,12 +131,16 @@ fun TransactionFormHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(4.dp))
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { input ->
-                    if (input.isEmpty() || input.matches(AMOUNT_INPUT_REGEX)) {
-                        onAmountChange(input)
-                    }
+                    val nextAmount = NumericInputGrouping.sanitizeLiveDecimalInput(
+                        previous = amountText,
+                        next = input,
+                        maxDecimals = 2
+                    )
+                    onAmountChange(nextAmount)
                 },
                 prefix = {
                     Text(
@@ -148,13 +151,10 @@ fun TransactionFormHeader(
                     )
                 },
                 trailingIcon = {
-                    IconButton(onClick = onCalculatorClick) {
-                        Icon(
-                            imageVector = Icons.Filled.Calculate,
-                            contentDescription = "Open Calculator",
-                            tint = themeTabColor
-                        )
-                    }
+                    CalculatorTrailingIcon(
+                        onClick = onCalculatorClick,
+                        tint = themeTabColor
+                    )
                 },
                 placeholder = {
                     Text(
@@ -170,6 +170,7 @@ fun TransactionFormHeader(
                     fontSize = 18.sp
                 ),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = currencyVisualTransformation,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = themeTabColor,

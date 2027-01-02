@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,8 +42,11 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.TradeStatus
@@ -184,11 +186,7 @@ internal fun BrokerCashTransferSheet(
     onConfirm: (targetBankId: Long, amount: Double, isDeposit: Boolean, notes: String) -> Unit
 ) {
     var isDeposit by remember { mutableStateOf(true) }
-    var selectedBankAccountId by remember {
-        mutableLongStateOf(
-            bankAccounts.firstOrNull()?.id ?: 0L
-        )
-    }
+    var selectedBankAccountId by remember { mutableLongStateOf(0L) }
     var amountText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
@@ -196,7 +194,6 @@ internal fun BrokerCashTransferSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -254,9 +251,12 @@ internal fun BrokerCashTransferSheet(
 
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { amountText = it },
+                onValueChange = {
+                    amountText = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                },
                 label = { Text("Transfer Amount") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -271,12 +271,13 @@ internal fun BrokerCashTransferSheet(
 
             Button(
                 onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
+                    val amount = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
                     if (amount > 0.0 && selectedBankAccountId > 0L) {
                         onConfirm(selectedBankAccountId, amount, isDeposit, notesText)
                     }
                 },
-                enabled = (amountText.toDoubleOrNull() ?: 0.0) > 0.0 && selectedBankAccountId > 0L,
+                enabled = (FinancialMathUtils.parseDecimalInput(amountText)
+                    ?.let { it.isFinite() && it > 0.0 } == true) && selectedBankAccountId > 0L,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()

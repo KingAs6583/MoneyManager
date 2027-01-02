@@ -35,7 +35,9 @@ import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.feature.analytics.BreakdownDomain
 import com.fidluc.moneymanager.feature.analytics.CategoryBreakdownItem
 import com.fidluc.moneymanager.feature.analytics.CategoryTrendBar
@@ -184,12 +186,29 @@ fun CategoryTransactionSheet(
                 ) {
                     items(
                         items = transactions,
-                        key = { "tx_${it.journal.id}" }
+                        key = { "tx_${it.journal.id}" },
+                        contentType = { "category_tx_row" }
                     ) { item ->
                         val primaryLeg =
                             item.legs.firstOrNull { it.accountId == category.categoryId }
                                 ?: item.legs.firstOrNull()
                         val legAmount = primaryLeg?.amount ?: 0.0
+                        val isReversal = when {
+                            primaryLeg == null -> false
+                            isExpense -> primaryLeg.entryType == EntryType.CREDIT
+                            else -> primaryLeg.entryType == EntryType.DEBIT
+                        }
+                        val signPrefix = when {
+                            formatter.mode == PrivacyScalerMode.MASKED -> ""
+                            isReversal -> if (isExpense) "+ " else "- "
+                            else -> ""
+                        }
+                        val amountColor = when {
+                            isReversal && isExpense -> finColors.income
+                            isReversal -> finColors.expense
+                            isExpense -> finColors.expense
+                            else -> finColors.income
+                        }
 
                         val dateFormatPattern = LocalDateFormat.current
                         FinancialListItem(
@@ -199,8 +218,8 @@ fun CategoryTransactionSheet(
                                 dateFormatPattern,
                                 "hh:mm a"
                             ),
-                            amountText = formatter.format(legAmount),
-                            amountColor = if (isExpense) finColors.expense else finColors.income,
+                            amountText = "$signPrefix${formatter.format(legAmount)}",
+                            amountColor = amountColor,
                             onClick = {
                                 onDismiss()
                                 onNavigateToTransactionDetail(item.journal.id)

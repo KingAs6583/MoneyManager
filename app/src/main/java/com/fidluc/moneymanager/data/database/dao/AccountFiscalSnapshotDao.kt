@@ -26,6 +26,9 @@ interface AccountFiscalSnapshotDao {
     @Query("SELECT * FROM account_fiscal_snapshots WHERE account_id = :accountId ORDER BY fy_end_timestamp DESC")
     fun observeSnapshotsForAccount(accountId: Long): Flow<List<AccountFiscalSnapshotEntity>>
 
+    @Query("SELECT * FROM account_fiscal_snapshots WHERE is_closed = 1 ORDER BY fy_end_timestamp DESC")
+    suspend fun getAllClosedSnapshots(): List<AccountFiscalSnapshotEntity>
+
     @Query("SELECT * FROM account_fiscal_snapshots WHERE account_id = :accountId AND is_closed = 1 ORDER BY fy_end_timestamp DESC LIMIT 1")
     suspend fun getLatestClosedSnapshot(accountId: Long): AccountFiscalSnapshotEntity?
 
@@ -50,6 +53,12 @@ interface AccountFiscalSnapshotDao {
 
     @Query("SELECT * FROM account_fiscal_snapshots WHERE fiscal_year = :fiscalYear ORDER BY account_id ASC")
     fun observeSnapshotsForFiscalYear(fiscalYear: String): Flow<List<AccountFiscalSnapshotEntity>>
+
+    @Query("SELECT COUNT(*) FROM account_fiscal_snapshots WHERE fiscal_year = :fiscalYear AND is_closed = 1")
+    suspend fun getClosedSnapshotCountForFiscalYear(fiscalYear: String): Int
+
+    @Query("SELECT COUNT(*) FROM account_fiscal_snapshots WHERE fiscal_year = :fiscalYear AND is_pruned = 1")
+    suspend fun getPrunedSnapshotCountForFiscalYear(fiscalYear: String): Int
 
     @Query("DELETE FROM account_fiscal_snapshots WHERE account_id = :accountId")
     suspend fun deleteSnapshotsByAccount(accountId: Long)

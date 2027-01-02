@@ -37,6 +37,8 @@ import com.fidluc.moneymanager.domain.tax.AdvanceTaxMilestone
 import com.fidluc.moneymanager.feature.tax.AdvanceTaxUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 
+private val REMINDER_LEAD_DAYS_OPTIONS = listOf(3, 7, 14)
+
 @Composable
 fun AdvanceTaxCard(
     state: AdvanceTaxUiState,
@@ -265,7 +267,7 @@ fun AdvanceTaxCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(3, 7, 14).forEach { days ->
+                    REMINDER_LEAD_DAYS_OPTIONS.forEach { days ->
                         androidx.compose.material3.FilterChip(
                             selected = reminderLeadDays == days,
                             onClick = { onSelectLeadDays(days) },

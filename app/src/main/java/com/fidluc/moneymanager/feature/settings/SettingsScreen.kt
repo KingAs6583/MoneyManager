@@ -1,6 +1,10 @@
 package com.fidluc.moneymanager.feature.settings
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,6 +41,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.BuildConfig
+import com.fidluc.moneymanager.core.security.securityManager
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
@@ -66,17 +73,27 @@ import com.fidluc.moneymanager.core.ui.icons.PrivacyEye
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
 import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.core.ui.icons.Timeline
+import com.fidluc.moneymanager.core.ui.util.launchWithAutoLockSuppression
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
+import com.fidluc.moneymanager.core.utils.PermissionManager
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
+import com.fidluc.moneymanager.feature.settings.components.CloseFiscalYearSheet
 import com.fidluc.moneymanager.feature.settings.components.FyOperationProgressSheet
 import com.fidluc.moneymanager.feature.settings.components.ResetTransactionsKeepAccountsSheet
 import com.fidluc.moneymanager.feature.settings.components.SettingsHeaderSummaryCard
 import com.fidluc.moneymanager.feature.settings.components.SettingsPickerSheetDispatcher
 import com.fidluc.moneymanager.feature.settings.components.SettingsSheetType
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.launch
+
+private data class PreviousFyInfo(
+    val label: String,
+    val startMillis: Long,
+    val endMillis: Long
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,13 +123,57 @@ fun SettingsScreen(
     val fyCloseProgress by viewModel.fyCloseProgress.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val finColors = MaterialTheme.financialColors
     val fiscalYearContext = LocalFiscalYearContext.current
 
-    var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
-    var showResetConfirmDialog by remember { mutableStateOf(false) }
-    var showResetKeepAccountsSheet by remember { mutableStateOf(false) }
+    var activeSheet by rememberSaveable { mutableStateOf<SettingsSheetType?>(null) }
+    var showResetConfirmDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetKeepAccountsSheet by rememberSaveable { mutableStateOf(false) }
+    var showCloseFySheet by rememberSaveable { mutableStateOf(false) }
+    var pendingFyPruneAfterExport by rememberSaveable { mutableStateOf(false) }
+
+    val previousFy = remember(fiscalYearContext) {
+        val (currentStart, _) = fiscalYearContext.getFiscalYearRange()
+        val prevTimestamp = currentStart - 1L
+        val (prevStart, prevEnd) = fiscalYearContext.getFiscalYearRange(prevTimestamp)
+        PreviousFyInfo(
+            label = fiscalYearContext.getFiscalYearLabel(prevTimestamp),
+            startMillis = prevStart,
+            endMillis = prevEnd
+        )
+    }
+
+    val closeFyArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        context.securityManager.clearAutoLockSuppression()
+        if (uri != null) {
+            viewModel.closeFiscalYearAndArchive(
+                context = context,
+                fiscalYearLabel = previousFy.label,
+                fyStartMillis = previousFy.startMillis,
+                fyEndMillis = previousFy.endMillis,
+                exportUri = uri,
+                pruneAfterExport = pendingFyPruneAfterExport
+            )
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.toggleNotifications(true)
+        } else {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    "Notification permission denied. Enable it in App Info to receive tax reminders."
+                )
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect {
@@ -277,8 +338,24 @@ fun SettingsScreen(
                                     Intent.ACTION_VIEW,
                                     "https://kingas6583-solutions.blogspot.com/p/privacy-policy.html".toUri()
                                 )
-                                context.startActivity(intent)
+                                launchWithAutoLockSuppression(
+                                    context = context,
+                                    onNotFound = {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                "Unable to open browser. Please check your default browser app."
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    context.startActivity(intent)
+                                }
                             } catch (_: Exception) {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        "Unable to open browser. Please check your default browser app."
+                                    )
+                                }
                             }
                         }
                     )
@@ -394,6 +471,22 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
+                        title = "Close & Archive Fiscal Year",
+                        subtitle = if (isDbMaintenanceBusy) {
+                            "Another database operation is in progress..."
+                        } else {
+                            "Archive ${previousFy.label} snapshot & carry forward opening balances"
+                        },
+                        icon = Icons.Filled.Archive,
+                        showArrow = !isDbMaintenanceBusy,
+                        onClick = {
+                            if (!isDbMaintenanceBusy) {
+                                showCloseFySheet = true
+                            }
+                        }
+                    )
+
+                    SettingsNavigationItem(
                         title = "Reset Transactions (Keep Accounts)",
                         subtitle = if (isDbMaintenanceBusy) {
                             "Another database operation is in progress..."
@@ -402,6 +495,7 @@ fun SettingsScreen(
                         },
                         icon = Icons.Default.Delete,
                         showArrow = !isDbMaintenanceBusy,
+                        isDestructive = true,
                         onClick = {
                             if (!isDbMaintenanceBusy) {
                                 showResetKeepAccountsSheet = true
@@ -418,6 +512,7 @@ fun SettingsScreen(
                         },
                         icon = Icons.Default.Delete,
                         showArrow = !isDbMaintenanceBusy,
+                        isDestructive = true,
                         onClick = {
                             if (!isDbMaintenanceBusy) {
                                 showResetConfirmDialog = true
@@ -427,7 +522,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Tier 5: System, Motivation & About
+            // Tier 7: System, Motivation & About
             item(key = "tier_5_system") {
                 SettingsGroup(title = "System & Motivation") {
                     SettingsNavigationItem(
@@ -440,13 +535,24 @@ fun SettingsScreen(
                     SettingsSwitchItem(
                         title = "Notifications & Reminders",
                         subtitle = if (systemPrefs.isNotificationsEnabled) {
-                            "Bill due and recurring schedule reminders enabled"
+                            "Advance tax deadline reminders enabled"
                         } else {
                             "Notifications silenced"
                         },
                         checked = systemPrefs.isNotificationsEnabled,
                         icon = Icons.Default.Notifications,
-                        onCheckedChange = { viewModel.toggleNotifications(it) }
+                        onCheckedChange = { enabled ->
+                            if (enabled &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !PermissionManager.hasNotificationPermission(context)
+                            ) {
+                                notificationPermissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            } else {
+                                viewModel.toggleNotifications(enabled)
+                            }
+                        }
                     )
 
                     SettingsSwitchItem(
@@ -537,6 +643,23 @@ fun SettingsScreen(
         viewModel = viewModel,
         onDismiss = { activeSheet = null }
     )
+
+    if (showCloseFySheet) {
+        CloseFiscalYearSheet(
+            fiscalYearLabel = previousFy.label,
+            cutoffDateLabel = DateUtils.formatDate(previousFy.endMillis, displayPrefs.dateFormat),
+            onChooseDestinationAndClose = { pruneAfterExport ->
+                pendingFyPruneAfterExport = pruneAfterExport
+                showCloseFySheet = false
+                val safeLabel = previousFy.label.replace(" ", "_")
+                val ts = DateUtils.formatFileTimestamp()
+                launchWithAutoLockSuppression(context) {
+                    closeFyArchiveLauncher.launch("${safeLabel}_archive_${ts}.db")
+                }
+            },
+            onDismiss = { showCloseFySheet = false }
+        )
+    }
 
     if (showResetKeepAccountsSheet) {
         ResetTransactionsKeepAccountsSheet(

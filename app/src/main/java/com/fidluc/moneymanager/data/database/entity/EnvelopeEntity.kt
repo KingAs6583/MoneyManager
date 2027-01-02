@@ -15,7 +15,8 @@ import com.fidluc.moneymanager.data.database.model.RolloverMode
     tableName = "envelopes",
     indices = [
         Index(value = ["name"], unique = true, name = "index_envelopes_name"),
-        Index(value = ["order_index"], name = "index_envelopes_order")
+        Index(value = ["order_index"], name = "index_envelopes_order"),
+        Index(value = ["linked_account_id"], name = "index_envelopes_linked_account")
     ]
 )
 data class EnvelopeEntity(
@@ -37,6 +38,15 @@ data class EnvelopeEntity(
 
     @ColumnInfo(name = "cap_amount", defaultValue = "0.0")
     val capAmount: Double = 0.0,
+
+    @ColumnInfo(name = "target_date")
+    val targetDate: Long? = null,
+
+    @ColumnInfo(name = "floor_amount", defaultValue = "0.0")
+    val floorAmount: Double = 0.0,
+
+    @ColumnInfo(name = "linked_account_id")
+    val linkedAccountId: Long? = null,
 
     @ColumnInfo(name = "rollover_mode", defaultValue = "'ACCUMULATE'")
     val rolloverMode: RolloverMode = RolloverMode.ACCUMULATE,

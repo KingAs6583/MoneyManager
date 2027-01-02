@@ -1,5 +1,6 @@
-package com.fidluc.moneymanager.feature.investments.trading.components
+package com.fidluc.moneymanager.feature.investments.trading
 
+import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
@@ -20,9 +21,18 @@ internal enum class TradeFilterMode {
     OPEN_SWINGS
 }
 
+internal enum class TradeIntentFilter(val label: String) {
+    ALL("All"),
+    SWING_TRADING("Swing (Trading)"),
+    LONG_TERM_SELLS("Long-Term Sells")
+}
+
 private const val DAY_IN_MILLIS = 86_400_000L
 
-internal fun getTimeframeStartMillis(timeframe: TradingTimeframe): Long {
+internal fun getTimeframeStartMillis(
+    timeframe: TradingTimeframe,
+    fiscalYearContext: FiscalYearContext = FiscalYearContext()
+): Long {
     if (timeframe == TradingTimeframe.ALL_TIME) return Long.MIN_VALUE
     val cal = Calendar.getInstance()
     return when (timeframe) {
@@ -45,14 +55,7 @@ internal fun getTimeframeStartMillis(timeframe: TradingTimeframe): Long {
             cal.timeInMillis
         }
 
-        TradingTimeframe.THIS_FY -> {
-            val currentYear = cal.get(Calendar.YEAR)
-            val currentMonth = cal.get(Calendar.MONTH)
-            val startYear = if (currentMonth >= Calendar.APRIL) currentYear else currentYear - 1
-            cal.set(startYear, Calendar.APRIL, 1, 0, 0, 0)
-            cal.set(Calendar.MILLISECOND, 0)
-            cal.timeInMillis
-        }
+        TradingTimeframe.THIS_FY -> fiscalYearContext.getFiscalYearRange().first
     }
 }
 
@@ -60,7 +63,10 @@ internal data class TradingAnalyticsData(
     val netRealizedPnl: Double = 0.0,
     val grossRealizedPnl: Double = 0.0,
     val totalChargesPaid: Double = 0.0,
-    val chargesDragPct: Double = 0.0,
+    val realizedChargesPaid: Double = 0.0,
+    val nonRealizedChargesPaid: Double = 0.0,
+    val hasLongTermSellsInRealized: Boolean = false,
+    val chargesDragPct: Double? = 0.0,
     val winRatePct: Double = 0.0,
     val profitFactor: Double = 0.0,
     val avgWin: Double = 0.0,
@@ -69,41 +75,57 @@ internal data class TradingAnalyticsData(
     val bestTrade: InvestmentTradeEntity? = null,
     val worstTrade: InvestmentTradeEntity? = null,
     val avgHoldingDays: Double = 0.0,
+    val hasMeasuredHoldingDuration: Boolean = false,
     val closedTradesCount: Int = 0,
     val openSwingTradesCount: Int = 0,
     val winningCount: Int = 0,
-    val losingCount: Int = 0
+    val losingCount: Int = 0,
+    val breakevenCount: Int = 0
 )
 
 internal fun calculateTradingAnalytics(trades: List<InvestmentTradeEntity>): TradingAnalyticsData {
     var netRealizedPnl = 0.0
     var grossRealizedPnl = 0.0
     var totalChargesPaid = 0.0
+    var realizedChargesPaid = 0.0
+    var nonRealizedChargesPaid = 0.0
+    var hasLongTermSellsInRealized = false
     var totalGains = 0.0
     var totalLosses = 0.0
     var winningCount = 0
     var losingCount = 0
+    var breakevenCount = 0
     var closedCount = 0
     var openCount = 0
-    var holdingDaysSum = 0L
+    var holdingDaysSum = 0.0
     var holdingDaysCount = 0
     var bestTrade: InvestmentTradeEntity? = null
     var worstTrade: InvestmentTradeEntity? = null
 
     for (trade in trades) {
+        totalChargesPaid += trade.totalCharges
         val isRealizedTrade = trade.tradeStatus == TradeStatus.CLOSED &&
                 (trade.intentTag == IntentTag.TRADING || trade.tradeType == TradeType.SELL)
         if (isRealizedTrade) {
-            totalChargesPaid += trade.totalCharges
+            realizedChargesPaid += trade.totalCharges
+            if (trade.intentTag == IntentTag.LONG_TERM) {
+                hasLongTermSellsInRealized = true
+            }
             closedCount++
             netRealizedPnl += trade.netPnl
             grossRealizedPnl += trade.grossPnl
-            if (trade.netPnl > 0.0) {
-                winningCount++
-                totalGains += trade.netPnl
-            } else if (trade.netPnl < 0.0) {
-                losingCount++
-                totalLosses += abs(trade.netPnl)
+            when {
+                trade.netPnl > 0.005 -> {
+                    winningCount++
+                    totalGains += trade.netPnl
+                }
+
+                trade.netPnl < -0.005 -> {
+                    losingCount++
+                    totalLosses += abs(trade.netPnl)
+                }
+
+                else -> breakevenCount++
             }
             if (bestTrade == null || trade.netPnl > bestTrade.netPnl) {
                 bestTrade = trade
@@ -111,20 +133,27 @@ internal fun calculateTradingAnalytics(trades: List<InvestmentTradeEntity>): Tra
             if (worstTrade == null || trade.netPnl < worstTrade.netPnl) {
                 worstTrade = trade
             }
-            if (trade.exitTimestamp != null && trade.exitTimestamp > trade.tradeTimestamp) {
+            val exitTs = trade.exitTimestamp
+            if (exitTs != null && exitTs >= trade.tradeTimestamp && trade.intentTag == IntentTag.TRADING) {
                 val durationDays =
-                    maxOf(1L, (trade.exitTimestamp - trade.tradeTimestamp) / DAY_IN_MILLIS)
+                    (exitTs - trade.tradeTimestamp).toDouble() / DAY_IN_MILLIS.toDouble()
                 holdingDaysSum += durationDays
                 holdingDaysCount++
             }
-        } else if (trade.tradeStatus == TradeStatus.OPEN) {
-            openCount++
+        } else {
+            nonRealizedChargesPaid += trade.totalCharges
+            if (trade.tradeStatus == TradeStatus.OPEN) {
+                openCount++
+            }
         }
     }
 
-    val chargesDragPct =
-        if (grossRealizedPnl > 0.0) (totalChargesPaid / grossRealizedPnl) * 100.0 else 0.0
-    val totalClosed = winningCount + losingCount
+    val chargesDragPct: Double? = when {
+        grossRealizedPnl > 0.0 -> (realizedChargesPaid / grossRealizedPnl) * 100.0
+        realizedChargesPaid > 0.0 -> null
+        else -> 0.0
+    }
+    val totalClosed = winningCount + losingCount + breakevenCount
     val winRatePct = if (totalClosed > 0) (winningCount.toDouble() / totalClosed) * 100.0 else 0.0
     val profitFactor =
         if (totalLosses > 0.0) totalGains / totalLosses else if (totalGains > 0.0) Double.POSITIVE_INFINITY else 0.0
@@ -133,12 +162,15 @@ internal fun calculateTradingAnalytics(trades: List<InvestmentTradeEntity>): Tra
     val payoffRatio =
         if (avgLoss > 0.0) avgWin / avgLoss else if (avgWin > 0.0) Double.POSITIVE_INFINITY else 0.0
     val avgHoldingDays =
-        if (holdingDaysCount > 0) holdingDaysSum.toDouble() / holdingDaysCount else 0.0
+        if (holdingDaysCount > 0) holdingDaysSum / holdingDaysCount else 0.0
 
     return TradingAnalyticsData(
         netRealizedPnl = netRealizedPnl,
         grossRealizedPnl = grossRealizedPnl,
         totalChargesPaid = totalChargesPaid,
+        realizedChargesPaid = realizedChargesPaid,
+        nonRealizedChargesPaid = nonRealizedChargesPaid,
+        hasLongTermSellsInRealized = hasLongTermSellsInRealized,
         chargesDragPct = chargesDragPct,
         winRatePct = winRatePct,
         profitFactor = profitFactor,
@@ -148,9 +180,11 @@ internal fun calculateTradingAnalytics(trades: List<InvestmentTradeEntity>): Tra
         bestTrade = bestTrade,
         worstTrade = worstTrade,
         avgHoldingDays = avgHoldingDays,
+        hasMeasuredHoldingDuration = holdingDaysCount > 0,
         closedTradesCount = closedCount,
         openSwingTradesCount = openCount,
         winningCount = winningCount,
-        losingCount = losingCount
+        losingCount = losingCount,
+        breakevenCount = breakevenCount
     )
 }

@@ -19,7 +19,11 @@ object DateUtils {
         override fun initialValue(): Date = Date()
     }
 
-    private fun getFormatter(pattern: String, locale: Locale): SimpleDateFormat {
+    /**
+     * Returns a thread-local cached [SimpleDateFormat] for [pattern] and [locale],
+     * automatically synced with [TimeZone.getDefault()] to prevent stale timezone formatting.
+     */
+    fun getFormatter(pattern: String, locale: Locale = Locale.getDefault()): SimpleDateFormat {
         val map = formatters.get() ?: mutableMapOf()
         val cacheKey = "$pattern|${locale.toLanguageTag()}"
         val formatter = map.getOrPut(cacheKey) {
@@ -133,5 +137,189 @@ object DateUtils {
             val daysRemainingThisMonth = maxThisMonth - today
             daysRemainingThisMonth + targetDay
         }
+    }
+
+    /**
+     * Converts a UTC-midnight timestamp returned by Material3 DatePicker
+     * to local timezone start-of-day (00:00:00.000).
+     */
+    fun utcPickerMillisToLocalStartOfDay(utcMillis: Long): Long {
+        val utc = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+        }
+        return java.util.Calendar.getInstance().apply {
+            clear()
+            set(
+                utc.get(java.util.Calendar.YEAR),
+                utc.get(java.util.Calendar.MONTH),
+                utc.get(java.util.Calendar.DAY_OF_MONTH),
+                0, 0, 0
+            )
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    /**
+     * Converts a UTC-midnight timestamp returned by Material3 DatePicker
+     * to local timezone end-of-day (23:59:59.999).
+     */
+    fun utcPickerMillisToLocalEndOfDay(utcMillis: Long): Long {
+        val utc = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+        }
+        return java.util.Calendar.getInstance().apply {
+            clear()
+            set(
+                utc.get(java.util.Calendar.YEAR),
+                utc.get(java.util.Calendar.MONTH),
+                utc.get(java.util.Calendar.DAY_OF_MONTH),
+                23, 59, 59
+            )
+            set(java.util.Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    /**
+     * Converts a local timestamp to UTC-midnight epoch millis for Material3 DatePicker
+     * so the picker highlights the exact local calendar day in any timezone.
+     */
+    fun localMillisToUtcPickerMillis(localMillis: Long): Long {
+        val local = java.util.Calendar.getInstance().apply {
+            timeInMillis = localMillis
+        }
+        return java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(
+                local.get(java.util.Calendar.YEAR),
+                local.get(java.util.Calendar.MONTH),
+                local.get(java.util.Calendar.DAY_OF_MONTH),
+                0, 0, 0
+            )
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    /**
+     * Returns local midnight (00:00:00.000) for the current calendar day.
+     */
+    fun startOfTodayMillis(): Long {
+        return java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    /**
+     * Returns inclusive start-of-day (00:00:00.000) and end-of-day (23:59:59.999) epoch millis
+     * for the calendar day represented by [calendar] without mutating [calendar].
+     */
+    fun dayRangeBoundsMillis(calendar: java.util.Calendar): Pair<Long, Long> {
+        val cal = calendar.clone() as java.util.Calendar
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val start = cal.timeInMillis
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+        cal.set(java.util.Calendar.MINUTE, 59)
+        cal.set(java.util.Calendar.SECOND, 59)
+        cal.set(java.util.Calendar.MILLISECOND, 999)
+        return start to cal.timeInMillis
+    }
+
+    /**
+     * Returns inclusive start-of-month (day 1, 00:00:00.000) and end-of-month (last day, 23:59:59.999)
+     * epoch millis for the month represented by [calendar] without mutating [calendar].
+     */
+    fun monthRangeBoundsMillis(calendar: java.util.Calendar): Pair<Long, Long> {
+        val cal = calendar.clone() as java.util.Calendar
+        cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val start = cal.timeInMillis
+        cal.set(
+            java.util.Calendar.DAY_OF_MONTH,
+            cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        )
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+        cal.set(java.util.Calendar.MINUTE, 59)
+        cal.set(java.util.Calendar.SECOND, 59)
+        cal.set(java.util.Calendar.MILLISECOND, 999)
+        return start to cal.timeInMillis
+    }
+
+    data class DueDateStatus(
+        val label: String,
+        val isOverdue: Boolean,
+        val daysDiff: Int
+    )
+
+    /**
+     * Computes a structured due-date status relative to local calendar-day midnight
+     * (avoiding off-by-one truncation errors), falling back to [pattern] beyond 7 days.
+     */
+    fun formatDueDateStatus(
+        timestamp: Long?,
+        pattern: String = "dd MMM yyyy",
+        nowMillis: Long = System.currentTimeMillis()
+    ): DueDateStatus {
+        if (timestamp == null || timestamp == 0L) {
+            return DueDateStatus(label = "No Due Date", isOverdue = false, daysDiff = Int.MAX_VALUE)
+        }
+        val todayCal = java.util.Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val targetCal = java.util.Calendar.getInstance().apply {
+            timeInMillis = timestamp
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val diffDays = Math.round(
+            (targetCal.timeInMillis - todayCal.timeInMillis) / 86_400_000.0
+        ).toInt()
+        val label = when {
+            diffDays < 0 -> "Overdue by ${-diffDays}d"
+            diffDays == 0 -> "Due Today"
+            diffDays == 1 -> "Due Tomorrow"
+            diffDays <= 7 -> "Due in ${diffDays}d"
+            else -> "Due ${formatDate(timestamp, pattern)}"
+        }
+        return DueDateStatus(
+            label = label,
+            isOverdue = diffDays < 0,
+            daysDiff = diffDays
+        )
+    }
+
+    /**
+     * Formats a due date timestamp relative to local calendar-day midnight (avoiding off-by-one
+     * truncation errors), falling back to the user's configured [pattern] beyond 7 days.
+     */
+    fun formatDueDate(
+        timestamp: Long?,
+        pattern: String = "dd MMM yyyy",
+        nowMillis: Long = System.currentTimeMillis()
+    ): String = formatDueDateStatus(timestamp, pattern, nowMillis).label
+
+    /**
+     * Formats an epoch timestamp for safe ASCII filenames using [Locale.US].
+     * Defaults to `"yyyyMMdd_HHmm"`, or `"yyyyMMdd_HHmmss"` when [includeSeconds] is true.
+     */
+    fun formatFileTimestamp(
+        timestampMillis: Long = System.currentTimeMillis(),
+        includeSeconds: Boolean = false
+    ): String {
+        val pattern = if (includeSeconds) "yyyyMMdd_HHmmss" else "yyyyMMdd_HHmm"
+        return formatDate(timestampMillis, pattern, Locale.US)
     }
 }

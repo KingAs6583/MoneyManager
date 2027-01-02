@@ -208,4 +208,34 @@ class SwingTradeLifecycleEngineTest : BaseDatabaseTest() {
             )
             assertEquals(TradeStatus.OPEN, trades[0].tradeStatus)
         }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun closeSwingTrade_rejectsInfiniteExitPrice() = runTest(testDispatcher) {
+        val tradeId = engine.recordOpenSwingTradeWithDoubleEntry(
+            brokerAccountId = brokerAccountId,
+            symbol = "INFY",
+            companyName = "Infosys Ltd",
+            quantity = 5.0,
+            entryPrice = 1500.0
+        )
+        engine.closeSwingTradeWithDoubleEntry(
+            tradeId = tradeId,
+            exitPrice = Double.POSITIVE_INFINITY
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun recordCompletedSwingTrade_rejectsNegativeCharges() = runTest(testDispatcher) {
+        engine.recordCompletedSwingTradeWithDoubleEntry(
+            brokerAccountId = brokerAccountId,
+            symbol = "TCS",
+            companyName = "TCS Ltd",
+            quantity = 5.0,
+            entryPrice = 3000.0,
+            exitPrice = 3200.0,
+            entryTimestamp = 1_000L,
+            exitTimestamp = 2_000L,
+            totalCharges = -10.0
+        )
+    }
 }

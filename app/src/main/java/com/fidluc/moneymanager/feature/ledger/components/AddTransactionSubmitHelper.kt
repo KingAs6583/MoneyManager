@@ -35,7 +35,7 @@ internal fun submitAddTransaction(
 ) {
     if (isSubmitting) return
 
-    val finalAmount = amountText.toDoubleOrNull()
+    val finalAmount = FinancialMathUtils.parseDecimalInput(amountText)
     if (finalAmount == null || !finalAmount.isFinite() || finalAmount <= 0.0) {
         coroutineScope.launch {
             snackbarHostState.showSnackbar("Please enter a valid amount greater than 0")
@@ -253,7 +253,8 @@ internal data class AppliedTemplateResult(
     val showAdditionalDetails: Boolean,
     val tabIndex: Int,
     val fromAccountId: Long?,
-    val toAccountId: Long?
+    val toAccountId: Long?,
+    val pendingInheritedTaxProfile: Boolean = false
 )
 
 internal fun resolveAppliedTemplate(
@@ -264,7 +265,10 @@ internal fun resolveAppliedTemplate(
     activeTaxProfile: TaxProfileModel?
 ): AppliedTemplateResult {
     var updatedAmountText = currentAmountText
-    if (currentAmountText.isBlank() || currentAmountText == "0" || currentAmountText.toDoubleOrNull() == null) {
+    if (currentAmountText.isBlank() || currentAmountText == "0" || FinancialMathUtils.parseDecimalInput(
+            currentAmountText
+        ) == null
+    ) {
         if (template.amount > 0.0) {
             updatedAmountText = if (template.amount % 1.0 == 0.0) {
                 template.amount.toLong().toString()
@@ -274,11 +278,14 @@ internal fun resolveAppliedTemplate(
         }
     }
 
+    val pendingInheritedTaxProfile = template.inheritTaxFromProfile && activeTaxProfile == null
     val effectiveRate = if (template.inheritTaxFromProfile) {
-        if (template.transactionType.equals("INCOME", ignoreCase = true)) {
-            activeTaxProfile?.defaultWithholdingRate ?: 10.0
+        if (activeTaxProfile == null) {
+            0.0
+        } else if (template.transactionType.equals("INCOME", ignoreCase = true)) {
+            activeTaxProfile.defaultWithholdingRate
         } else {
-            activeTaxProfile?.defaultIndirectTaxRate ?: 18.0
+            activeTaxProfile.defaultIndirectTaxRate
         }
     } else {
         template.taxRate
@@ -292,7 +299,7 @@ internal fun resolveAppliedTemplate(
     var updatedTaxAmount = currentTaxAmount
     var updatedShowAdditionalDetails = currentShowAdditionalDetails
     if ((template.hasTax || template.inheritTaxFromProfile) && effectiveRate > 0.0) {
-        val baseAmt = updatedAmountText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+        val baseAmt = FinancialMathUtils.parseDecimalInput(updatedAmountText)?.takeIf { it > 0.0 }
             ?: template.amount
         if (baseAmt.isFinite() && baseAmt > 0.0) {
             val isIncomeTemplate = template.transactionType.equals("INCOME", ignoreCase = true)
@@ -323,6 +330,7 @@ internal fun resolveAppliedTemplate(
         showAdditionalDetails = updatedShowAdditionalDetails,
         tabIndex = tabIndex,
         fromAccountId = template.fromAccountId,
-        toAccountId = template.toAccountId
+        toAccountId = template.toAccountId,
+        pendingInheritedTaxProfile = pendingInheritedTaxProfile
     )
 }

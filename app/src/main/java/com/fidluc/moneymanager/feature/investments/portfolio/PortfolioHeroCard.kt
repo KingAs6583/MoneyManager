@@ -33,10 +33,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.feature.investments.PortfolioChip
 import com.fidluc.moneymanager.feature.investments.PortfolioMetricsUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Modern minimalist-style hero card displaying portfolio total value, invested amount, and P&L breakdown.
@@ -58,7 +59,8 @@ fun PortfolioHeroCard(
     activeTitle: String? = null,
     stockValue: Double = 0.0,
     mfValue: Double = 0.0,
-    fixedIncomeValue: Double = 0.0
+    fixedIncomeValue: Double = 0.0,
+    openSwingCapital: Double = 0.0
 ) {
     val finColors = MaterialTheme.financialColors
 
@@ -113,14 +115,28 @@ fun PortfolioHeroCard(
                     Spacer(modifier = Modifier.width(12.dp))
 
                     Column(horizontalAlignment = Alignment.End) {
-                        val isProf = displayPnl >= 0.0
+                        val isNeutral = abs(displayPnl) <= 0.005
+                        val isPositive = displayPnl > 0.005
+                        val pnlColor = when {
+                            isNeutral -> MaterialTheme.colorScheme.onSurfaceVariant
+                            isPositive -> finColors.income
+                            else -> finColors.expense
+                        }
                         val returnPct = if (displayInvested > 0.0) {
                             (displayPnl / displayInvested) * 100.0
                         } else 0.0
-                        val pnlText =
-                            (if (isProf) "+" else "") + formatter.formatOverview(displayPnl)
+                        val pnlText = when {
+                            isNeutral -> formatter.formatOverview(0.0)
+                            isPositive -> formatter.formatSignedOverview(displayPnl)
+                            else -> formatter.formatOverview(displayPnl)
+                        }
+                        val pctText = if (abs(returnPct) <= 0.005) {
+                            "0.00%"
+                        } else {
+                            "${formatFixedSigned(returnPct, 2)}%"
+                        }
                         Text(
-                            text = if (selectedChip == PortfolioChip.FIXED_INCOME) "ACCRUED INTEREST" else "OVERALL P&L",
+                            text = if (selectedChip == PortfolioChip.FIXED_INCOME) "ACCRUED INTEREST" else "UNREALIZED P&L",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -137,23 +153,21 @@ fun PortfolioHeroCard(
                                 text = pnlText,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isProf) finColors.income else finColors.expense,
+                                color = pnlColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = (if (isProf) finColors.income else finColors.expense).copy(
-                                    alpha = 0.12f
-                                )
+                                color = pnlColor.copy(alpha = 0.12f)
                             ) {
                                 Text(
-                                    text = String.format(Locale.US, "%+.1f%%", returnPct),
+                                    text = pctText,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isProf) finColors.income else finColors.expense,
+                                    color = pnlColor,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                                     maxLines = 1
                                 )
@@ -336,12 +350,21 @@ fun PortfolioHeroCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
-                        val isProf = metrics.tradingNetPnl >= 0.0
+                        val isNeutral = abs(metrics.tradingNetPnl) <= 0.005
+                        val isProf = metrics.tradingNetPnl > 0.005
                         Text(
-                            text = (if (isProf) "+" else "") + formatter.formatOverview(metrics.tradingNetPnl),
+                            text = when {
+                                isNeutral -> formatter.formatOverview(0.0)
+                                isProf -> formatter.formatSignedOverview(metrics.tradingNetPnl)
+                                else -> formatter.formatOverview(metrics.tradingNetPnl)
+                            },
                             style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
                             fontWeight = FontWeight.Bold,
-                            color = if (isProf) finColors.income else finColors.expense,
+                            color = when {
+                                isNeutral -> MaterialTheme.colorScheme.onSurfaceVariant
+                                isProf -> finColors.income
+                                else -> finColors.expense
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -350,7 +373,13 @@ fun PortfolioHeroCard(
                     Spacer(modifier = Modifier.width(12.dp))
 
                     Column(horizontalAlignment = Alignment.End) {
-                        val totalCompleted = metrics.winningTradesCount + metrics.losingTradesCount
+                        val breakevenCount =
+                            (metrics.closedSwingTradesCount - metrics.winningTradesCount - metrics.losingTradesCount).coerceAtLeast(
+                                0
+                            )
+                        val totalCompleted = metrics.closedSwingTradesCount
+                            .takeIf { it > 0 }
+                            ?: (metrics.winningTradesCount + metrics.losingTradesCount)
                         val winRate =
                             if (totalCompleted > 0) (metrics.winningTradesCount * 100 / totalCompleted) else 0
                         Text(
@@ -379,8 +408,13 @@ fun PortfolioHeroCard(
                                 shape = RoundedCornerShape(4.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
+                                val recordLabel = if (breakevenCount > 0) {
+                                    "${metrics.winningTradesCount}W / ${metrics.losingTradesCount}L / ${breakevenCount}BE"
+                                } else {
+                                    "${metrics.winningTradesCount}W / ${metrics.losingTradesCount}L"
+                                }
                                 Text(
-                                    text = "${metrics.winningTradesCount}W / ${metrics.losingTradesCount}L",
+                                    text = recordLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -397,7 +431,7 @@ fun PortfolioHeroCard(
                 HorizontalDivider(color = DividerDefaults.color.copy(alpha = 0.35f))
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Sub-metrics: Charges Paid & Open Positions
+                // Sub-metrics: Realized Charges Paid & Open Positions / Capital
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -408,12 +442,12 @@ fun PortfolioHeroCard(
                         modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Text(
-                            text = "Charges: ",
+                            text = "Realized Charges: ",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "-${formatter.formatOverview(metrics.tradingChargesPaid)}",
+                            text = formatter.formatNegativeOverview(metrics.tradingChargesPaid),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             color = finColors.expense,
@@ -424,8 +458,17 @@ fun PortfolioHeroCard(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
+                    val openLabel = if (openSwingCapital > 0.0) {
+                        "Open: ${metrics.openSwingTradesCount} (${
+                            formatter.formatOverview(
+                                openSwingCapital
+                            )
+                        })"
+                    } else {
+                        "Open: ${metrics.openSwingTradesCount} Active"
+                    }
                     Text(
-                        text = "Open: ${metrics.openSwingTradesCount} Active",
+                        text = openLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -442,7 +485,7 @@ fun PortfolioHeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "View Full P&L & Analytics ->",
+                    text = "View Full P&L & Analytics →",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = finColors.walletBlue,

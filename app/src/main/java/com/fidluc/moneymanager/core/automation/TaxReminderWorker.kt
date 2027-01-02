@@ -9,9 +9,11 @@ import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NotificationUtils
+import com.fidluc.moneymanager.core.utils.PermissionManager
 import com.fidluc.moneymanager.domain.tax.UniversalAdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
 import com.fidluc.moneymanager.feature.tax.TaxFyBoundaryHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -30,6 +32,38 @@ class TaxReminderWorker(
         const val TAG = "TaxReminderWorker"
         const val WORK_NAME = "tax_deadline_reminder_daily"
         private const val NOTIFICATION_ID = 4081
+
+        /**
+         * Returns true when tax reminders should be skipped because either the master
+         * notification toggle or the tax reminder toggle is disabled.
+         */
+        internal fun shouldSkipForToggleGates(
+            notificationsEnabled: Boolean,
+            taxRemindersEnabled: Boolean
+        ): Boolean = !notificationsEnabled || !taxRemindersEnabled
+
+        /**
+         * Evaluates whether a milestone notification should be sent and executes [onNotify] +
+         * [onMarkNotified] only when OS notification permission is granted.
+         * Returns true if a notification was dispatched.
+         */
+        internal suspend fun dispatchMilestoneIfAllowed(
+            milestoneKey: String,
+            lastNotifiedKey: String?,
+            hasPermission: Boolean,
+            onPermissionDenied: () -> Unit,
+            onNotify: suspend () -> Unit,
+            onMarkNotified: suspend (String) -> Unit
+        ): Boolean {
+            if (milestoneKey == lastNotifiedKey) return false
+            if (!hasPermission) {
+                onPermissionDenied()
+                return false
+            }
+            onNotify()
+            onMarkNotified(milestoneKey)
+            return true
+        }
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -37,7 +71,11 @@ class TaxReminderWorker(
             ?: return@withContext Result.failure()
 
         val settings = app.appSettingsDataStore
-        if (!settings.taxRemindersEnabledFlow.first()) {
+        if (shouldSkipForToggleGates(
+                notificationsEnabled = settings.notificationsFlow.first(),
+                taxRemindersEnabled = settings.taxRemindersEnabledFlow.first()
+            )
+        ) {
             return@withContext Result.success()
         }
 
@@ -80,26 +118,41 @@ class TaxReminderWorker(
 
             if (upcoming != null) {
                 val key = "${boundary.label}_${upcoming.quarterName}"
-                if (key != lastKey) {
-                    val currencySymbol = settings.currencySymbolFlow.first()
-                    val formattedShortfall = "$currencySymbol${
-                        FinancialMathUtils.roundFiat(upcoming.shortfallAmount)
-                    }"
-                    val intent = Intent(applicationContext, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                dispatchMilestoneIfAllowed(
+                    milestoneKey = key,
+                    lastNotifiedKey = lastKey,
+                    hasPermission = PermissionManager.hasNotificationPermission(applicationContext),
+                    onPermissionDenied = {
+                        AppLogger.w(
+                            TAG,
+                            "Skipping tax reminder for $key: POST_NOTIFICATIONS denied"
+                        )
+                    },
+                    onNotify = {
+                        val currencySymbol = settings.currencySymbolFlow.first()
+                        val formattedShortfall = "$currencySymbol${
+                            FinancialMathUtils.roundFiat(upcoming.shortfallAmount)
+                        }"
+                        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        }
+                        NotificationUtils.showNotification(
+                            context = applicationContext,
+                            notificationId = NOTIFICATION_ID,
+                            title = "Estimated Tax Due (${upcoming.dueDateLabel})",
+                            message = "${upcoming.quarterName} (${upcoming.cumulativePercentage.toInt()}%) shortfall: $formattedShortfall",
+                            intent = intent
+                        )
+                    },
+                    onMarkNotified = { notifiedKey ->
+                        settings.setLastNotifiedTaxMilestoneKey(notifiedKey)
+                        AppLogger.i(TAG, "Sent tax reminder for $notifiedKey")
                     }
-                    NotificationUtils.showNotification(
-                        context = applicationContext,
-                        notificationId = NOTIFICATION_ID,
-                        title = "Estimated Tax Due (${upcoming.dueDateLabel})",
-                        message = "${upcoming.quarterName} (${upcoming.cumulativePercentage.toInt()}%) shortfall: $formattedShortfall",
-                        intent = intent
-                    )
-                    settings.setLastNotifiedTaxMilestoneKey(key)
-                    AppLogger.i(TAG, "Sent tax reminder for $key")
-                }
+                )
             }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLogger.e(TAG, "Tax reminder check failed", e)
             Result.retry()

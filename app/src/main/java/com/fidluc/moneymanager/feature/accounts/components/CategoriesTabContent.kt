@@ -22,11 +22,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
@@ -47,13 +49,20 @@ fun CategoriesTabContent(
     onArchiveCategory: (categoryId: Long) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
-    var categoryFilterIndex by remember { mutableIntStateOf(0) } // 0: Expenses, 1: Income, -1: All
+    var categoryFilterIndex by rememberSaveable { mutableIntStateOf(0) } // 0: Expenses, 1: Income, -1: All
     var expandAllSignal by remember { mutableStateOf<Boolean?>(null) }
 
-    val activeNodes = when (categoryFilterIndex) {
+    val effectiveFilterIndex = if (searchQuery.isNotBlank()) -1 else categoryFilterIndex
+    val isSearching = searchQuery.isNotBlank()
+    val trimmedSearchQuery = searchQuery.trim()
+    val effectiveExpandAllSignal = if (isSearching) null else expandAllSignal
+    val allNodesCombined = remember(uiState.expenseCategoryNodes, uiState.incomeCategoryNodes) {
+        uiState.expenseCategoryNodes + uiState.incomeCategoryNodes
+    }
+    val activeNodes = when (effectiveFilterIndex) {
         0 -> uiState.expenseCategoryNodes
         1 -> uiState.incomeCategoryNodes
-        else -> uiState.expenseCategoryNodes + uiState.incomeCategoryNodes
+        else -> allNodesCombined
     }
     val hasAnySubcategories = remember(activeNodes) {
         activeNodes.any { it.children.isNotEmpty() }
@@ -70,7 +79,8 @@ fun CategoriesTabContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
-                    selected = categoryFilterIndex == 0,
+                    selected = effectiveFilterIndex == 0,
+                    enabled = !isSearching,
                     onClick = {
                         categoryFilterIndex = if (categoryFilterIndex == 0) -1 else 0
                         expandAllSignal = null
@@ -83,7 +93,9 @@ fun CategoriesTabContent(
                             Text(
                                 "Expenses (${uiState.expenseCategoryNodes.size})",
                                 fontSize = 12.sp,
-                                fontWeight = if (categoryFilterIndex == 0) FontWeight.Bold else FontWeight.Medium
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (effectiveFilterIndex == 0) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     },
@@ -95,7 +107,8 @@ fun CategoriesTabContent(
                 )
 
                 FilterChip(
-                    selected = categoryFilterIndex == 1,
+                    selected = effectiveFilterIndex == 1,
+                    enabled = !isSearching,
                     onClick = {
                         categoryFilterIndex = if (categoryFilterIndex == 1) -1 else 1
                         expandAllSignal = null
@@ -108,7 +121,9 @@ fun CategoriesTabContent(
                             Text(
                                 "Income (${uiState.incomeCategoryNodes.size})",
                                 fontSize = 12.sp,
-                                fontWeight = if (categoryFilterIndex == 1) FontWeight.Bold else FontWeight.Medium
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (effectiveFilterIndex == 1) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     },
@@ -132,21 +147,21 @@ fun CategoriesTabContent(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     SectionHeader(
-                        title = when (categoryFilterIndex) {
+                        title = when (effectiveFilterIndex) {
                             0 -> "Expense Categories"
                             1 -> "Income Categories"
                             else -> "All Categories"
                         },
-                        badgeText = if (categoryFilterIndex == -1) null else "${activeNodes.size}",
-                        badgeColor = when (categoryFilterIndex) {
+                        badgeText = if (effectiveFilterIndex == -1) null else "${activeNodes.size}",
+                        badgeColor = when (effectiveFilterIndex) {
                             0 -> finColors.expense
                             1 -> finColors.income
                             else -> MaterialTheme.colorScheme.primary
                         },
-                        actionText = if (hasAnySubcategories) {
+                        actionText = if (hasAnySubcategories && !isSearching) {
                             if (expandAllSignal == true) "Collapse" else "Expand"
                         } else null,
-                        onActionClick = if (hasAnySubcategories) {
+                        onActionClick = if (hasAnySubcategories && !isSearching) {
                             { expandAllSignal = !(expandAllSignal ?: false) }
                         } else null
                     )
@@ -195,7 +210,7 @@ fun CategoriesTabContent(
                     )
                 }
             }
-        } else if (categoryFilterIndex == -1) {
+        } else if (effectiveFilterIndex == -1) {
             if (uiState.expenseCategoryNodes.isNotEmpty()) {
                 item(key = "section_exp_header") {
                     SectionHeader(
@@ -211,8 +226,8 @@ fun CategoriesTabContent(
                 ) { node ->
                     CollapsibleCategoryCard(
                         node = node,
-                        searchQuery = searchQuery,
-                        expandAllSignal = expandAllSignal,
+                        searchQuery = trimmedSearchQuery,
+                        expandAllSignal = effectiveExpandAllSignal,
                         onAddChild = { onNavigateToCreateCategory(node.accountId) },
                         onNodeClick = { onNavigateToCategoryDetail(it) },
                         onEditCategory = { onNavigateToEditCategory(it) },
@@ -235,8 +250,8 @@ fun CategoriesTabContent(
                 ) { node ->
                     CollapsibleCategoryCard(
                         node = node,
-                        searchQuery = searchQuery,
-                        expandAllSignal = expandAllSignal,
+                        searchQuery = trimmedSearchQuery,
+                        expandAllSignal = effectiveExpandAllSignal,
                         onAddChild = { onNavigateToCreateCategory(node.accountId) },
                         onNodeClick = { onNavigateToCategoryDetail(it) },
                         onEditCategory = { onNavigateToEditCategory(it) },
@@ -253,8 +268,8 @@ fun CategoriesTabContent(
             ) { node ->
                 CollapsibleCategoryCard(
                     node = node,
-                    searchQuery = searchQuery,
-                    expandAllSignal = expandAllSignal,
+                    searchQuery = trimmedSearchQuery,
+                    expandAllSignal = effectiveExpandAllSignal,
                     onAddChild = { onNavigateToCreateCategory(node.accountId) },
                     onNodeClick = { onNavigateToCategoryDetail(it) },
                     onEditCategory = { onNavigateToEditCategory(it) },

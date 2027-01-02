@@ -49,6 +49,7 @@ import com.fidluc.moneymanager.core.ui.icons.Backup
 import com.fidluc.moneymanager.core.ui.icons.FileUpload
 import com.fidluc.moneymanager.core.ui.icons.Restore
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -170,6 +171,7 @@ fun GoogleDriveBackupCard(
 @Composable
 private fun DriveHeader(isConnected: Boolean) {
     val finColors = MaterialTheme.financialColors
+    val formatter = LocalFinancialPrivacyFormatter.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -412,6 +414,7 @@ private fun DriveBackupItemRow(
     onDeleteClick: (DriveBackupMetadata) -> Unit
 ) {
     val finColors = MaterialTheme.financialColors
+    val formatter = LocalFinancialPrivacyFormatter.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -432,14 +435,16 @@ private fun DriveBackupItemRow(
                 text = item.name,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = formatter.titleMaxLines,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "${item.formattedDate()} • ${item.formattedSize()}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                maxLines = formatter.subtitleMaxLines,
+                overflow = TextOverflow.Ellipsis
             )
         }
         IconButton(onClick = { onRestoreClick(item) }, enabled = !isBusy) {

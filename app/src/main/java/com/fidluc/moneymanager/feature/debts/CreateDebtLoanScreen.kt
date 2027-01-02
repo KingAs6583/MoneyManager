@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.debts
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,9 +37,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
@@ -80,20 +83,66 @@ fun CreateDebtLoanScreen(
 
     val isEditMode = debtLoanId != null && debtLoanId > 0L
     var isPrefillLoaded by rememberSaveable(debtLoanId) { mutableStateOf(!isEditMode) }
-    val isPrefillLoading = isEditMode && !isPrefillLoaded
-
-    var debtTypeName by rememberSaveable {
-        mutableStateOf(
-            when {
-                initialType.equals("FORMAL_LOAN", ignoreCase = true) -> DebtType.FORMAL_LOAN.name
-                initialType.equals(
-                    "BORROWED_FROM_OTHER",
-                    ignoreCase = true
-                ) -> DebtType.BORROWED_FROM_OTHER.name
-
-                else -> DebtType.LENT_TO_OTHER.name
+    var initialEditSnapshot by rememberSaveable(
+        debtLoanId,
+        stateSaver = androidx.compose.runtime.saveable.listSaver<DebtLoanFormSnapshot?, Any?>(
+            save = { snap ->
+                if (snap == null) {
+                    emptyList()
+                } else {
+                    listOf(
+                        snap.counterpartyName,
+                        snap.debtTypeName,
+                        snap.amountText,
+                        snap.startTimestamp,
+                        snap.dueTimestamp ?: -1L,
+                        snap.interestRateText,
+                        snap.interestTypeName,
+                        snap.tenureMonthsText,
+                        snap.paymentDueDayText,
+                        snap.emiText,
+                        snap.selectedAssetId ?: -1L,
+                        snap.notes
+                    )
+                }
+            },
+            restore = { saved ->
+                if (saved.isEmpty()) {
+                    null
+                } else {
+                    DebtLoanFormSnapshot(
+                        counterpartyName = saved[0] as String,
+                        debtTypeName = saved[1] as String,
+                        amountText = saved[2] as String,
+                        startTimestamp = saved[3] as Long,
+                        dueTimestamp = (saved[4] as Long).takeIf { it >= 0L },
+                        interestRateText = saved[5] as String,
+                        interestTypeName = saved[6] as String,
+                        tenureMonthsText = saved[7] as String,
+                        paymentDueDayText = saved[8] as String,
+                        emiText = saved[9] as String,
+                        selectedAssetId = (saved[10] as Long).takeIf { it >= 0L },
+                        notes = saved[11] as String
+                    )
+                }
             }
         )
+    ) { mutableStateOf(null) }
+    val isPrefillLoading = isEditMode && !isPrefillLoaded
+
+    val initialDebtTypeName = remember(initialType) {
+        when {
+            initialType.equals("FORMAL_LOAN", ignoreCase = true) -> DebtType.FORMAL_LOAN.name
+            initialType.equals(
+                "BORROWED_FROM_OTHER",
+                ignoreCase = true
+            ) -> DebtType.BORROWED_FROM_OTHER.name
+
+            else -> DebtType.LENT_TO_OTHER.name
+        }
+    }
+    var debtTypeName by rememberSaveable {
+        mutableStateOf(initialDebtTypeName)
     }
     val debtType = DebtType.valueOf(debtTypeName)
 
@@ -130,16 +179,12 @@ fun CreateDebtLoanScreen(
     val bankAccountsState by viewModel.bankAccountsUiState.collectAsStateWithLifecycle()
     var selectedBankId by rememberSaveable { mutableLongStateOf(0L) }
 
-    LaunchedEffect(bankAccountsState.bankAccounts) {
-        if (selectedBankId == 0L && bankAccountsState.bankAccounts.isNotEmpty()) {
-            selectedBankId = bankAccountsState.bankAccounts.first().id
-        }
-    }
-
     var startTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var dueTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     var lastAutoDueStartTimestamp by rememberSaveable(debtLoanId) { mutableStateOf<Long?>(null) }
     var lastAutoDueTenure by rememberSaveable(debtLoanId) { mutableStateOf<String?>(null) }
+    var initialAutoDueTimestamp by rememberSaveable(debtLoanId) { mutableStateOf<Long?>(null) }
+    var resolvedDebtId by rememberSaveable(debtLoanId) { mutableStateOf(debtLoanId) }
 
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showDueDatePicker by remember { mutableStateOf(false) }
@@ -169,11 +214,12 @@ fun CreateDebtLoanScreen(
         tenureMonthsText,
         interestType
     ) {
-        val remainingP = if (isOpeningBalance) remainingAmountText.toDoubleOrNull() else null
+        val remainingP =
+            if (isOpeningBalance) FinancialMathUtils.parseDecimalInput(remainingAmountText) else null
         val p =
-            if (remainingP != null && remainingP > 0.0) remainingP else (amountText.toDoubleOrNull()
-                ?: 0.0)
-        val r = interestRateText.toDoubleOrNull() ?: 0.0
+            if (remainingP != null && remainingP > 0.0) remainingP
+            else (FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0)
+        val r = FinancialMathUtils.parseDecimalInput(interestRateText) ?: 0.0
         val n = tenureMonthsText.toIntOrNull() ?: 0
         LoanAmortizationEngine.calculateMonthlyEmi(p, r, n, interestType)
     }
@@ -187,11 +233,12 @@ fun CreateDebtLoanScreen(
         interestType
     ) {
         if (interestType != InterestCalculationType.FLAT) return@remember 0.0
-        val remainingP = if (isOpeningBalance) remainingAmountText.toDoubleOrNull() else null
+        val remainingP =
+            if (isOpeningBalance) FinancialMathUtils.parseDecimalInput(remainingAmountText) else null
         val p =
-            if (remainingP != null && remainingP > 0.0) remainingP else (amountText.toDoubleOrNull()
-                ?: 0.0)
-        val r = interestRateText.toDoubleOrNull() ?: 0.0
+            if (remainingP != null && remainingP > 0.0) remainingP
+            else (FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0)
+        val r = FinancialMathUtils.parseDecimalInput(interestRateText) ?: 0.0
         val n = tenureMonthsText.toIntOrNull() ?: 0
         LoanAmortizationEngine.calculateEffectiveReducingApr(p, r, n)
     }
@@ -212,6 +259,7 @@ fun CreateDebtLoanScreen(
             val existing = viewModel.getDebtLoanById(debtLoanId)
                 ?: viewModel.getDebtLoanByAccountId(debtLoanId)
             if (existing != null) {
+                resolvedDebtId = existing.id
                 counterpartyName = existing.counterpartyName
                 debtTypeName = existing.debtType.name
                 amountText = if (existing.principalAmount % 1.0 == 0.0) {
@@ -224,8 +272,8 @@ fun CreateDebtLoanScreen(
                 interestRateText =
                     if (existing.interestRate > 0.0) existing.interestRate.toString() else ""
                 interestTypeName = existing.interestType.name
-                tenureMonthsText = existing.tenureMonths?.toString() ?: "36"
-                paymentDueDayText = existing.paymentDueDay?.toString() ?: "5"
+                tenureMonthsText = existing.tenureMonths?.toString() ?: ""
+                paymentDueDayText = existing.paymentDueDay?.toString() ?: ""
                 val savedEmi = existing.emiAmount
                 if (savedEmi != null && savedEmi > 0.0) {
                     emiText = if (savedEmi % 1.0 == 0.0) savedEmi.toLong()
@@ -238,7 +286,30 @@ fun CreateDebtLoanScreen(
                 selectedAssetId = existing.assetId
                 notes = existing.notes
                 lastAutoDueStartTimestamp = existing.startDate
-                lastAutoDueTenure = existing.tenureMonths?.toString() ?: "36"
+                lastAutoDueTenure = existing.tenureMonths?.toString() ?: ""
+                initialEditSnapshot = DebtLoanFormSnapshot(
+                    counterpartyName = existing.counterpartyName,
+                    debtTypeName = existing.debtType.name,
+                    amountText = if (existing.principalAmount % 1.0 == 0.0) {
+                        existing.principalAmount.toLong().toString()
+                    } else {
+                        existing.principalAmount.toString()
+                    },
+                    startTimestamp = existing.startDate,
+                    dueTimestamp = existing.dueDate,
+                    interestRateText = if (existing.interestRate > 0.0) existing.interestRate.toString() else "",
+                    interestTypeName = existing.interestType.name,
+                    tenureMonthsText = existing.tenureMonths?.toString() ?: "",
+                    paymentDueDayText = existing.paymentDueDay?.toString() ?: "",
+                    emiText = if (savedEmi != null && savedEmi > 0.0) {
+                        if (savedEmi % 1.0 == 0.0) savedEmi.toLong()
+                            .toString() else savedEmi.toString()
+                    } else {
+                        ""
+                    },
+                    selectedAssetId = existing.assetId,
+                    notes = existing.notes
+                )
                 isPrefillLoaded = true
             } else {
                 snackbarHostState.showSnackbar("Loan record not found or was deleted.")
@@ -251,6 +322,58 @@ fun CreateDebtLoanScreen(
         viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
+    }
+
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = if (isEditMode) {
+        val snap = initialEditSnapshot
+        isPrefillLoaded && snap != null && (
+                counterpartyName != snap.counterpartyName ||
+                        debtTypeName != snap.debtTypeName ||
+                        amountText != snap.amountText ||
+                        startTimestamp != snap.startTimestamp ||
+                        dueTimestamp != snap.dueTimestamp ||
+                        interestRateText != snap.interestRateText ||
+                        interestTypeName != snap.interestTypeName ||
+                        tenureMonthsText != snap.tenureMonthsText ||
+                        paymentDueDayText != snap.paymentDueDayText ||
+                        emiText != snap.emiText ||
+                        selectedAssetId != snap.selectedAssetId ||
+                        notes != snap.notes
+                )
+    } else {
+        counterpartyName != (prefilledCounterpartyName ?: "") ||
+                debtTypeName != initialDebtTypeName ||
+                interestTypeName != InterestCalculationType.REDUCING.name ||
+                amountText.isNotBlank() ||
+                interestRateText.isNotBlank() ||
+                tenureMonthsText != "36" ||
+                paymentDueDayText != "5" ||
+                dueTimestamp != initialAutoDueTimestamp ||
+                emiText.isNotBlank() ||
+                notes.isNotBlank() ||
+                selectedAssetId != null ||
+                isOpeningBalance ||
+                selectedBankId != null ||
+                isDirectToSeller
+    }
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Loan Entry",
+            message = "You have unsaved loan details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
     }
 
     AppScreenContainer(
@@ -269,7 +392,7 @@ fun CreateDebtLoanScreen(
                         else -> "Record Debt Borrowed"
                     }
                 },
-                onDismiss = onNavigateBack
+                onDismiss = handleDismiss
             )
         },
         bottomBar = {
@@ -301,7 +424,7 @@ fun CreateDebtLoanScreen(
                                 val parsedInterest = if (interestTrimmed.isEmpty()) {
                                     0.0
                                 } else {
-                                    val r = interestTrimmed.toDoubleOrNull()
+                                    val r = FinancialMathUtils.parseDecimalInput(interestTrimmed)
                                     if (r == null || !r.isFinite() || r !in 0.0..100.0) {
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar("Please enter a valid interest rate (0-100%).")
@@ -341,7 +464,7 @@ fun CreateDebtLoanScreen(
                                     if (emiTrimmed.isEmpty()) {
                                         null
                                     } else {
-                                        val e = emiTrimmed.toDoubleOrNull()
+                                        val e = FinancialMathUtils.parseDecimalInput(emiTrimmed)
                                         if (e == null || !e.isFinite() || e <= 0.0) {
                                             coroutineScope.launch {
                                                 snackbarHostState.showSnackbar("Please enter a valid positive EMI amount.")
@@ -354,14 +477,15 @@ fun CreateDebtLoanScreen(
                                     null
                                 }
                                 val emiVal = if (debtType == DebtType.FORMAL_LOAN) {
-                                    parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }
+                                    if (isEditMode) parsedEmi
+                                    else parsedEmi ?: liveCalculatedEmi.takeIf { it > 0.0 }
                                 } else {
                                     null
                                 }
 
                                 if (debtLoanId != null && debtLoanId > 0L) {
                                     viewModel.updateLoan(
-                                        debtId = debtLoanId,
+                                        debtId = resolvedDebtId ?: debtLoanId,
                                         counterpartyName = trimmedName,
                                         dueDate = dueTimestamp,
                                         interestRate = parsedInterest,
@@ -372,20 +496,25 @@ fun CreateDebtLoanScreen(
                                         assetId = selectedAssetId,
                                         interestType = interestType,
                                         clearAssetLink = selectedAssetId == null,
+                                        clearTenureMonths = debtType == DebtType.FORMAL_LOAN && parsedTenure == null,
+                                        clearPaymentDueDay = debtType == DebtType.FORMAL_LOAN && parsedDueDay == null,
+                                        clearEmiAmount = debtType == DebtType.FORMAL_LOAN && emiVal == null,
                                         onSuccess = onNavigateBack
                                     )
                                     return@Button
                                 }
 
                                 val parsedAmount =
-                                    if (amountText.isBlank()) 0.0 else amountText.toDoubleOrNull()
+                                    if (amountText.isBlank()) 0.0
+                                    else FinancialMathUtils.parseDecimalInput(amountText)
                                 if (parsedAmount == null || !parsedAmount.isFinite() || parsedAmount < 0.0) {
                                     amountError = "Please enter a valid amount (0 or greater)"
                                     return@Button
                                 }
                                 val parsedRemaining =
                                     if (isOpeningBalance && remainingAmountText.isNotBlank()) {
-                                        val rem = remainingAmountText.toDoubleOrNull()
+                                        val rem =
+                                            FinancialMathUtils.parseDecimalInput(remainingAmountText)
                                         if (rem == null || !rem.isFinite() || rem <= 0.0) {
                                             remainingAmountError =
                                                 "Please enter a valid positive remaining balance"
@@ -479,9 +608,9 @@ fun CreateDebtLoanScreen(
                 ) {
                     Text(
                         text = if (debtType == DebtType.FORMAL_LOAN) {
-                            "Type, Bank/Institution, Principal, and Disbursement Account are locked to preserve ledger integrity. You can edit Interest Rate, Tenure, EMI, EMI Due Day, Maturity Date, Collateral, and Notes."
+                            "Type, Principal, and Disbursement Account are locked to preserve ledger integrity. You can edit Lender Name, Interest Rate, Tenure, EMI, EMI Due Day, Maturity Date, Collateral, and Notes."
                         } else {
-                            "Type, Counterparty, Principal, and Account are locked to preserve ledger integrity. You can edit Due Date and Notes."
+                            "Type, Principal, and Account are locked to preserve ledger integrity. You can edit Counterparty Name, Due Date, and Notes."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -600,7 +729,13 @@ fun CreateDebtLoanScreen(
                         add(java.util.Calendar.MONTH, months)
                     }
                     dueTimestamp = cal.timeInMillis
+                    if (!isEditMode && initialAutoDueTimestamp == null) {
+                        initialAutoDueTimestamp = cal.timeInMillis
+                    }
                     lastAutoDueStartTimestamp = startTimestamp
+                    lastAutoDueTenure = tenureMonthsText
+                } else if (isEditMode && tenureMonthsText.isBlank()) {
+                    dueTimestamp = null
                     lastAutoDueTenure = tenureMonthsText
                 }
             }
@@ -624,8 +759,8 @@ fun CreateDebtLoanScreen(
                 notes = notes,
                 onNotesChange = { notes = it },
                 showDateFields = remember(isEditMode, debtType, amountText) {
-                    isEditMode || debtType == DebtType.FORMAL_LOAN || (amountText.toDoubleOrNull()
-                        ?: 0.0) > 0.0
+                    isEditMode || debtType == DebtType.FORMAL_LOAN ||
+                            (FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0) > 0.0
                 },
                 isDirectToSeller = isDirectToSeller,
                 onDirectToSellerChange = {
@@ -635,12 +770,12 @@ fun CreateDebtLoanScreen(
                 onContinueToAssetScreen = {
                     onNavigateToCreateAsset(
                         counterpartyName.trim(),
-                        amountText.toDoubleOrNull()?.takeIf { it > 0.0 },
-                        interestRateText.toDoubleOrNull()?.takeIf { it > 0.0 },
+                        FinancialMathUtils.parseDecimalInput(amountText)?.takeIf { it > 0.0 },
+                        FinancialMathUtils.parseDecimalInput(interestRateText)?.takeIf { it > 0.0 },
                         interestTypeName,
                         tenureMonthsText.toIntOrNull()?.takeIf { it > 0 },
                         paymentDueDayText.toIntOrNull()?.takeIf { it in 1..31 },
-                        emiText.toDoubleOrNull()?.takeIf { it > 0.0 }
+                        FinancialMathUtils.parseDecimalInput(emiText)?.takeIf { it > 0.0 }
                     )
                 }
             )
@@ -677,3 +812,18 @@ fun CreateDebtLoanScreen(
         )
     }
 }
+
+private data class DebtLoanFormSnapshot(
+    val counterpartyName: String,
+    val debtTypeName: String,
+    val amountText: String,
+    val startTimestamp: Long,
+    val dueTimestamp: Long?,
+    val interestRateText: String,
+    val interestTypeName: String,
+    val tenureMonthsText: String,
+    val paymentDueDayText: String,
+    val emiText: String,
+    val selectedAssetId: Long?,
+    val notes: String
+)

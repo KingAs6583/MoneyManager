@@ -34,7 +34,11 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["envelope_id", "timestamp"], name = "index_env_tx_envelope_time"),
         Index(value = ["journal_entry_id"], name = "index_env_tx_journal"),
-        Index(value = ["transfer_to_envelope_id"], name = "index_env_tx_transfer_to")
+        Index(value = ["transfer_to_envelope_id"], name = "index_env_tx_transfer_to"),
+        Index(
+            value = ["source_rule_id", "journal_entry_id"],
+            name = "index_env_tx_source_rule_journal"
+        )
     ]
 )
 data class EnvelopeTransactionEntity(
@@ -54,9 +58,24 @@ data class EnvelopeTransactionEntity(
     @ColumnInfo(name = "transfer_to_envelope_id")
     val transferToEnvelopeId: Long? = null,
 
+    @ColumnInfo(name = "source_rule_id")
+    val sourceRuleId: Long? = null,
+
     @ColumnInfo(name = "timestamp")
     val timestamp: Long,
 
     @ColumnInfo(name = "notes", defaultValue = "")
-    val notes: String = ""
-)
+    val notes: String = "",
+
+    @ColumnInfo(name = "movement_source", defaultValue = "SYSTEM")
+    val movementSource: String = SOURCE_MANUAL
+) {
+    companion object {
+        const val SOURCE_MANUAL = "MANUAL"
+        const val SOURCE_BACKFILL = "BACKFILL"
+        const val SOURCE_INCOME_RULE = "INCOME_RULE"
+        const val SOURCE_EXPENSE_LINK = "EXPENSE_LINK"
+        const val SOURCE_TRANSFER = "TRANSFER"
+        const val SOURCE_SYSTEM = "SYSTEM"
+    }
+}

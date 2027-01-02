@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import java.util.Locale
 
 /**
  * Pure read/mapping helper for [AddTransactionViewModel] handling transaction edit prefill
@@ -180,19 +179,32 @@ internal class TransactionEditPrefillLoader(
                         }
                     }
                     val splitParticipants = splitByName.map { (name, share) ->
-                        val formatted = if (share % 1.0 == 0.0) {
-                            share.toLong().toString()
-                        } else {
-                            String.format(Locale.US, "%.2f", share)
-                        }
-                        SplitParticipantUi(name = name, exactShareText = formatted)
+                        SplitParticipantUi(
+                            name = name,
+                            exactShareText = FinancialMathUtils.formatEditableAmount(share)
+                        )
                     }
                     val totalFriendShares = FinancialMathUtils.roundFiat(
                         splitByName.values.sum()
                     )
 
+                    val p2pSet = p2pDebitLegs.toSet()
+                    val expenseTaxDebitLeg = if (debitLegs.size > 1) {
+                        debitLegs.firstOrNull { leg ->
+                            leg != expenseDebitLeg && leg !in p2pSet &&
+                                    accountsById[leg.accountId]?.let { acc ->
+                                        acc.type == AccountType.EXPENSE ||
+                                                acc.type == AccountType.LIABILITY ||
+                                                acc.type == AccountType.ASSET
+                                    } == true
+                        }
+                    } else {
+                        null
+                    }
+
                     val grossAmount = expenseDebitLeg?.amount ?: paymentCreditLeg?.amount ?: 0.0
-                    val isLumpedSingleDebit = debitLegs.size <= 1
+                    val isLumpedSingleDebit =
+                        expenseTaxDebitLeg == null && (debitLegs.size - p2pDebitLegs.size) <= 1
                     val myBaseAmount = if (isLumpedSingleDebit) {
                         (grossAmount - journal.taxAmount - journal.frictionalCost).coerceAtLeast(0.0)
                     } else {
@@ -212,20 +224,6 @@ internal class TransactionEditPrefillLoader(
                             .coerceAtLeast(0.0)
                     } else {
                         myBaseAmount
-                    }
-
-                    val p2pSet = p2pDebitLegs.toSet()
-                    val expenseTaxDebitLeg = if (debitLegs.size > 1) {
-                        debitLegs.firstOrNull { leg ->
-                            leg != expenseDebitLeg && leg !in p2pSet &&
-                                    accountsById[leg.accountId]?.let { acc ->
-                                        acc.type == AccountType.EXPENSE ||
-                                                acc.type == AccountType.LIABILITY ||
-                                                acc.type == AccountType.ASSET
-                                    } == true
-                        }
-                    } else {
-                        null
                     }
 
                     TransactionEditPrefill(

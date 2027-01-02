@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,16 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,17 +44,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.QuickAmountChipsRow
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.ui.components.rememberLockedModalBottomSheetState
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.Bookmark
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.feature.templates.components.TemplateItemCard
 
@@ -80,15 +79,13 @@ fun SavedTemplatesScreen(
     val templatesUiState by viewModel.templatesUiState.collectAsStateWithLifecycle()
     val accountsMap by viewModel.accountMapState.collectAsStateWithLifecycle()
     val envelopesMap by viewModel.envelopeMapState.collectAsStateWithLifecycle()
-    val userMessage by viewModel.userMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
 
-    LaunchedEffect(userMessage) {
-        userMessage?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearUserMessage()
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
         }
     }
 
@@ -172,7 +169,8 @@ fun SavedTemplatesScreen(
             ) {
                 items(
                     items = templatesUiState.templates,
-                    key = { it.id }
+                    key = { it.id },
+                    contentType = { "template_card" }
                 ) { template ->
                     TemplateItemCard(
                         template = template,
@@ -208,7 +206,8 @@ fun SavedTemplatesScreen(
 
         // 1-Tap Booking Double-Entry Confirmation Bottom Sheet
         templatesUiState.pendingBookingTemplate?.let { template ->
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val sheetState =
+                rememberLockedModalBottomSheetState(isLocked = templatesUiState.isBooking)
             val fromAccount =
                 accountsMap[template.fromAccountId] ?: "Account #${template.fromAccountId}"
             val toAccount = accountsMap[template.toAccountId] ?: "Account #${template.toAccountId}"
@@ -220,8 +219,6 @@ fun SavedTemplatesScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .imePadding()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 24.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -314,47 +311,34 @@ fun SavedTemplatesScreen(
                     // Editable amount
                     OutlinedTextField(
                         value = templatesUiState.bookingAmountInput,
-                        onValueChange = { viewModel.onUpdateBookingAmount(it) },
+                        onValueChange = {
+                            viewModel.onUpdateBookingAmount(
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                            )
+                        },
                         label = { Text("Amount") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = rememberCurrencyVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     // Quick denomination addition chips
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val quickIncrements =
-                            if (formatter.numberScaleSystem == NumberScaleSystem.INDIAN) {
-                                listOf(100, 500, 1000, 2000)
-                            } else {
-                                listOf(5, 10, 20, 50)
-                            }
-                        quickIncrements.forEach { increment ->
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    val current =
-                                        parseBookingAmountInput(templatesUiState.bookingAmountInput)
-                                            ?: 0.0
-                                    val newAmt = current + increment
-                                    viewModel.onUpdateBookingAmount(
-                                        if (newAmt % 1.0 == 0.0) newAmt.toLong()
-                                            .toString() else newAmt.toString()
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        "+${formatter.currencySymbol}$increment",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            )
+                    val quickIncrements = remember(formatter.numberScaleSystem) {
+                        if (formatter.numberScaleSystem == NumberScaleSystem.INDIAN) {
+                            listOf(100.0, 500.0, 1000.0, 2000.0)
+                        } else {
+                            listOf(5.0, 10.0, 20.0, 50.0)
                         }
                     }
+                    QuickAmountChipsRow(
+                        increments = quickIncrements,
+                        currentAmount = parseBookingAmountInput(templatesUiState.bookingAmountInput)
+                            ?: 0.0,
+                        currencySymbol = formatter.currencySymbol,
+                        onAmountSelected = { viewModel.onUpdateBookingAmount(it) },
+                        maxAmount = null
+                    )
 
                     if (template.hasTax) {
                         val bookingAmt =
@@ -397,26 +381,15 @@ fun SavedTemplatesScreen(
                     }
 
                     // Confirm Action Button
-                    Button(
+                    LoadingActionButton(
+                        text = "Confirm Booking",
+                        isLoading = templatesUiState.isBooking,
                         onClick = { viewModel.onConfirmBooking() },
-                        enabled = !templatesUiState.isBooking,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        if (templatesUiState.isBooking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text("Confirm Booking", fontWeight = FontWeight.Bold)
-                        }
-                    }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     Spacer(modifier = Modifier.height(16.dp))
                 }

@@ -96,7 +96,7 @@ fun AccountsTabContent(
 
         // 1. Cash & Bank Accounts
         if (uiState.bankAndCashAccounts.isNotEmpty()) {
-            item {
+            item(key = "header_bank_cash") {
                 SectionHeader(
                     title = "Cash & Banks",
                     badgeText = "${uiState.bankAndCashAccounts.size} • ${
@@ -131,7 +131,7 @@ fun AccountsTabContent(
 
         // 2. Credit Cards
         if (uiState.creditCardAccounts.isNotEmpty()) {
-            item {
+            item(key = "header_credit_cards") {
                 SectionHeader(
                     title = "Credit Cards",
                     badgeText = "${uiState.creditCardAccounts.size} • ${
@@ -180,7 +180,7 @@ fun AccountsTabContent(
 
         // 3. Formal Loans & Payables
         if (uiState.loanAndDebtAccounts.isNotEmpty()) {
-            item {
+            item(key = "header_loans_payables") {
                 SectionHeader(
                     title = "Loans & Payables",
                     badgeText = "${uiState.loanAndDebtAccounts.size} • ${
@@ -214,7 +214,7 @@ fun AccountsTabContent(
 
         // 4. Money Lent (Receivables / Personal IOUs)
         if (uiState.lentAccounts.isNotEmpty()) {
-            item {
+            item(key = "header_money_lent") {
                 SectionHeader(
                     title = "Money Lent (Receivables)",
                     badgeText = "${uiState.lentAccounts.size} • ${formatter.formatOverview(lentTotal)}",
@@ -244,7 +244,7 @@ fun AccountsTabContent(
 
         // 5. Investments & Other Accounts
         if (uiState.investmentAndOtherAccounts.isNotEmpty()) {
-            item {
+            item(key = "header_investments_other") {
                 SectionHeader(
                     title = "Investments & Other Accounts",
                     badgeText = "${uiState.investmentAndOtherAccounts.size} • ${

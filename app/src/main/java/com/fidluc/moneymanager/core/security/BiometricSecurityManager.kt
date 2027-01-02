@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,7 @@ import kotlinx.coroutines.launch
  * Manages foreground/background lifecycle lock transitions via ProcessLifecycleOwner,
  * in-memory lock state, inactivity timeout grace period, and dynamic FLAG_SECURE window masking.
  *
- * Implements bank-grade security:
+ * Implements biometric lock security:
  * - Configurable inactivity timeout (Immediately, 30s, 1m, 5m).
  * - Dynamic FLAG_SECURE prevents recents switcher screen capture without blocking in-app screenshots.
  * - Opt-in default for 100% Google Play Console review crawler compliance.
@@ -170,5 +171,5 @@ class BiometricSecurityManager(
  * Convenience accessor for the application-wide BiometricSecurityManager.
  */
 val Context.securityManager: BiometricSecurityManager
-    get() = (applicationContext as com.fidluc.moneymanager.MoneyManagerApplication).biometricSecurityManager
+    get() = (applicationContext as MoneyManagerApplication).biometricSecurityManager
 

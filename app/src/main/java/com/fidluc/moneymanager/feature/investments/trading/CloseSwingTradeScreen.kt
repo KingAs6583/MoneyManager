@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.trading
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -59,17 +60,19 @@ import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.TradingChargesCalculator
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -105,10 +108,7 @@ fun CloseSwingTradeScreen(
     var exitPriceText by remember { mutableStateOf("") }
     var exitQtyText by remember(trade?.id) {
         mutableStateOf(
-            trade?.let {
-                if (it.quantity % 1.0 == 0.0) it.quantity.toLong().toString()
-                else String.format(Locale.US, "%.4f", it.quantity).trimEnd('0').trimEnd('.')
-            } ?: ""
+            trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 8) } ?: ""
         )
     }
     var destinationAccountId by remember(trade?.id) {
@@ -125,14 +125,12 @@ fun CloseSwingTradeScreen(
     var gstText by remember { mutableStateOf("0.00") }
     var dpChargesText by remember { mutableStateOf("0.00") }
 
-    val parsedExit = remember(exitPriceText, exitQtyText) {
-        Pair(
-            exitPriceText.toDoubleOrNull() ?: 0.0,
-            exitQtyText.toDoubleOrNull() ?: 0.0
-        )
+    val exitPrice = remember(exitPriceText) {
+        FinancialMathUtils.parseDecimalInput(exitPriceText) ?: 0.0
     }
-    val exitPrice = parsedExit.first
-    val exitQty = parsedExit.second
+    val exitQty = remember(exitQtyText) {
+        FinancialMathUtils.parseDecimalInput(exitQtyText) ?: 0.0
+    }
 
     LaunchedEffect(exitPrice, exitQty, isDeliverySwing) {
         if (exitPrice > 0.0 && exitQty > 0.0) {
@@ -143,24 +141,20 @@ fun CloseSwingTradeScreen(
                 tradeType = TradeType.SELL,
                 intentTag = intent
             )
-            brokerageText = String.format(Locale.US, "%.2f", exitLeg.brokerageFee)
-            sttText = String.format(Locale.US, "%.2f", exitLeg.stt)
-            exchangeText =
-                String.format(Locale.US, "%.2f", exitLeg.exchangeTurnoverFee + exitLeg.sebiFee)
-            gstText = String.format(Locale.US, "%.2f", exitLeg.gst)
-            dpChargesText = String.format(Locale.US, "%.2f", exitLeg.dpCharges)
+            brokerageText = formatFixed(exitLeg.brokerageFee, 2)
+            sttText = formatFixed(exitLeg.stt, 2)
+            exchangeText = formatFixed(exitLeg.exchangeTurnoverFee + exitLeg.sebiFee, 2)
+            gstText = formatFixed(exitLeg.gst, 2)
+            dpChargesText = formatFixed(exitLeg.dpCharges, 2)
         }
     }
 
     val parsedExitCharges = remember(brokerageText, sttText, exchangeText, gstText, dpChargesText) {
-        val parseFee: (String) -> Double = { raw ->
-            if (raw.isBlank()) 0.0 else raw.trim().toDoubleOrNull() ?: Double.NaN
-        }
-        val brok = parseFee(brokerageText)
-        val stt = parseFee(sttText)
-        val exch = parseFee(exchangeText)
-        val gst = parseFee(gstText)
-        val dp = parseFee(dpChargesText)
+        val brok = parseOptionalFee(brokerageText)
+        val stt = parseOptionalFee(sttText)
+        val exch = parseOptionalFee(exchangeText)
+        val gst = parseOptionalFee(gstText)
+        val dp = parseOptionalFee(dpChargesText)
         val allFinite =
             brok.isFinite() && stt.isFinite() && exch.isFinite() && gst.isFinite() && dp.isFinite()
         val total =
@@ -174,11 +168,48 @@ fun CloseSwingTradeScreen(
     val exitDp = parsedExitCharges[4]
     val exitChargesTotal = parsedExitCharges[5]
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val initialQtyText = remember(trade?.id) {
+        trade?.let { FinancialMathUtils.formatEditableRate(it.quantity, 8) } ?: ""
+    }
+    val initialDestAccountId = remember(trade?.id) { trade?.accountId ?: 0L }
+    val initialExitTimestamp = remember(trade?.id) { exitTimestamp }
+    val isFormDirty = exitPriceText.isNotBlank() ||
+            exitQtyText != initialQtyText ||
+            destinationAccountId != initialDestAccountId ||
+            DateUtils.localMillisToUtcPickerMillis(exitTimestamp) != DateUtils.localMillisToUtcPickerMillis(
+        initialExitTimestamp
+    ) ||
+            !isDeliverySwing ||
+            brokerageText != "0.00" ||
+            sttText != "0.00" ||
+            exchangeText != "0.00" ||
+            gstText != "0.00" ||
+            dpChargesText != "0.00"
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Exit Details",
+            message = "You have unsaved exit details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = "Close Swing Trade",
-                onDismiss = onNavigateBack
+                onDismiss = handleDismiss
             )
         },
         snackbarHostState = snackbarHostState,
@@ -205,7 +236,7 @@ fun CloseSwingTradeScreen(
                     exitGst.isFinite() && exitGst >= 0.0 &&
                     exitDp.isFinite() && exitDp >= 0.0
             val qtyValid =
-                exitQty.isFinite() && exitQty > 0.0 && exitQty <= currentTrade.quantity + 0.0001
+                exitQty.isFinite() && exitQty > 0.0 && exitQty <= currentTrade.quantity + 1e-8
             val ratio = if (currentTrade.quantity > 0.0) (exitQty / currentTrade.quantity).coerceIn(
                 0.0,
                 1.0
@@ -293,13 +324,18 @@ fun CloseSwingTradeScreen(
                 }
 
                 // 2. Exit Quantity + Quick Split Chips
+                val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     MoneyManagerTextField(
                         value = exitQtyText,
-                        onValueChange = { exitQtyText = it },
+                        onValueChange = {
+                            exitQtyText =
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 8)
+                        },
                         label = "Quantity to Exit (Max ${formatQty(currentTrade.quantity)})",
                         placeholder = formatQty(currentTrade.quantity),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -315,9 +351,9 @@ fun CloseSwingTradeScreen(
                             1.0 to "100% (Full)"
                         ).forEach { (frac, label) ->
                             val targetQty =
-                                FinancialMathUtils.roundTo(currentTrade.quantity * frac, 4)
+                                FinancialMathUtils.roundTo(currentTrade.quantity * frac, 8)
                             FilterChip(
-                                selected = abs(exitQty - targetQty) < 0.0001,
+                                selected = abs(exitQty - targetQty) < 1e-8,
                                 onClick = { exitQtyText = formatQty(targetQty) },
                                 label = { Text(label, fontSize = 11.sp, maxLines = 1) }
                             )
@@ -328,16 +364,14 @@ fun CloseSwingTradeScreen(
                 // 3. Exit Price
                 MoneyManagerTextField(
                     value = exitPriceText,
-                    onValueChange = { exitPriceText = it },
+                    onValueChange = {
+                        exitPriceText =
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                    },
                     label = "Exit Price per Share (${formatter.currencySymbol})",
-                    placeholder = "e.g. ${
-                        String.format(
-                            Locale.US,
-                            "%.2f",
-                            currentTrade.entryPrice
-                        )
-                    }",
+                    placeholder = "e.g. ${formatFixed(currentTrade.entryPrice, 2)}",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -434,7 +468,7 @@ fun CloseSwingTradeScreen(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "-${formatter.formatExact(exitChargesTotal)}",
+                                    text = formatter.formatNegative(exitChargesTotal),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = finColors.expense,
@@ -465,19 +499,32 @@ fun CloseSwingTradeScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     MoneyManagerTextField(
                                         value = brokerageText,
-                                        onValueChange = { brokerageText = it },
+                                        onValueChange = {
+                                            brokerageText =
+                                                NumericInputGrouping.sanitizeDecimalInput(
+                                                    it,
+                                                    maxDecimals = 2
+                                                )
+                                        },
                                         label = "Brokerage",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
                                         value = sttText,
-                                        onValueChange = { sttText = it },
+                                        onValueChange = {
+                                            sttText = NumericInputGrouping.sanitizeDecimalInput(
+                                                it,
+                                                maxDecimals = 2
+                                            )
+                                        },
                                         label = "STT",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -485,28 +532,48 @@ fun CloseSwingTradeScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     MoneyManagerTextField(
                                         value = exchangeText,
-                                        onValueChange = { exchangeText = it },
+                                        onValueChange = {
+                                            exchangeText =
+                                                NumericInputGrouping.sanitizeDecimalInput(
+                                                    it,
+                                                    maxDecimals = 2
+                                                )
+                                        },
                                         label = "Exch + SEBI",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
                                         value = gstText,
-                                        onValueChange = { gstText = it },
+                                        onValueChange = {
+                                            gstText = NumericInputGrouping.sanitizeDecimalInput(
+                                                it,
+                                                maxDecimals = 2
+                                            )
+                                        },
                                         label = "GST",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                     MoneyManagerTextField(
                                         value = dpChargesText,
-                                        onValueChange = { dpChargesText = it },
+                                        onValueChange = {
+                                            dpChargesText =
+                                                NumericInputGrouping.sanitizeDecimalInput(
+                                                    it,
+                                                    maxDecimals = 2
+                                                )
+                                        },
                                         label = "DP",
                                         placeholder = "0.00",
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        visualTransformation = currencyVisualTransformation,
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -536,7 +603,7 @@ fun CloseSwingTradeScreen(
                             )
                             SummaryMetricRow(
                                 "Entry + Exit Charges",
-                                "-${formatter.formatExact(totalRoundTripCharges)}",
+                                formatter.formatNegative(totalRoundTripCharges),
                                 finColors.expense
                             )
                             HorizontalDivider(
@@ -560,7 +627,12 @@ fun CloseSwingTradeScreen(
                                         formatter.formatExact(
                                             netPnl
                                         )
-                                    } (${String.format(Locale.US, "%+.2f%%", returnPct)})",
+                                    } (${if (returnPct >= 0.0) "+" else ""}${
+                                        formatFixed(
+                                            returnPct,
+                                            2
+                                        )
+                                    }%)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = pnlColor,
@@ -597,7 +669,7 @@ fun CloseSwingTradeScreen(
                 }
                 Button(
                     onClick = {
-                        val isFullExit = abs(exitQty - currentTrade.quantity) < 0.0001
+                        val isFullExit = abs(exitQty - currentTrade.quantity) < 1e-8
                         if (netPnl < 0.0 || isFullExit) {
                             showExitConfirmDialog = true
                         } else {
@@ -618,7 +690,7 @@ fun CloseSwingTradeScreen(
                 }
 
                 if (showExitConfirmDialog) {
-                    val isFullExit = abs(exitQty - currentTrade.quantity) < 0.0001
+                    val isFullExit = abs(exitQty - currentTrade.quantity) < 1e-8
                     ConfirmationDialog(
                         title = if (isFullExit) "Confirm Full Swing Exit" else "Confirm Loss Exit",
                         message = "Exit ${formatQty(exitQty)} shares of ${currentTrade.symbol} with net P&L ${if (netPnl >= 0) "+" else ""}${
@@ -640,12 +712,16 @@ fun CloseSwingTradeScreen(
     }
 
     if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = exitTimestamp)
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(exitTimestamp)
+        )
         MoneyManagerDatePickerDialog(
             state = datePickerState,
             onDismissRequest = { showDatePicker = false },
             onConfirm = {
-                datePickerState.selectedDateMillis?.let { exitTimestamp = it }
+                datePickerState.selectedDateMillis?.let {
+                    exitTimestamp = DateUtils.utcPickerMillisToLocalStartOfDay(it)
+                }
                 showDatePicker = false
             }
         )
@@ -684,5 +760,4 @@ private fun SummaryMetricRow(
 }
 
 private fun formatQty(qty: Double): String =
-    if (qty % 1.0 == 0.0) qty.toLong().toString()
-    else String.format(Locale.US, "%.4f", qty).trimEnd('0').trimEnd('.')
+    FinancialMathUtils.formatEditableRate(qty, 8)

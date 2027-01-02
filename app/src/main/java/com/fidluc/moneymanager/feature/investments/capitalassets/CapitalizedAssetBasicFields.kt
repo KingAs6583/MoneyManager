@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -25,12 +26,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.CurrencyAmountField
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AssetCategory
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -57,7 +63,13 @@ internal fun CapitalizedAssetCategorySection(
                 FilterChip(
                     selected = category == selectedCategory,
                     onClick = { onCategorySelected(category) },
-                    label = { Text(category.name.replace("_", " ")) },
+                    label = {
+                        Text(
+                            text = category.name.replace("_", " "),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = if (category == AssetCategory.GOLD) finColors.goldContainer
                         else MaterialTheme.colorScheme.primaryContainer,
@@ -70,6 +82,7 @@ internal fun CapitalizedAssetCategorySection(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CapitalizedAssetIdentityFields(
     name: String,
@@ -78,6 +91,7 @@ internal fun CapitalizedAssetIdentityFields(
     onCostChange: (String) -> Unit,
     isEditMode: Boolean,
     canEditCost: Boolean,
+    canEditPurchaseDate: Boolean = true,
     purchaseTimestamp: Long,
     onOpenDatePicker: () -> Unit
 ) {
@@ -93,13 +107,13 @@ internal fun CapitalizedAssetIdentityFields(
         modifier = Modifier.fillMaxWidth()
     )
 
-    MoneyManagerTextField(
+    CurrencyAmountField(
         value = costText,
         onValueChange = { if (!isCostReadOnly) onCostChange(it) },
         readOnly = isCostReadOnly,
+        showCalculator = !isCostReadOnly,
         label = "Purchase Cost (${formatter.currencySymbol})",
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        singleLine = true,
+        currencySymbol = formatter.currencySymbol,
         supportingText = if (isCostReadOnly) {
             {
                 Text(
@@ -112,38 +126,47 @@ internal fun CapitalizedAssetIdentityFields(
         modifier = Modifier.fillMaxWidth()
     )
 
-    if (!isEditMode) {
-        OutlinedCard(
-            onClick = onOpenDatePicker,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
+    val isDateEditable = !isEditMode || canEditPurchaseDate
+    OutlinedCard(
+        onClick = { if (isDateEditable) onOpenDatePicker() },
+        enabled = isDateEditable,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isDateEditable) "Purchase Date" else "Purchase Date (Locked)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = DateUtils.formatDate(purchaseTimestamp, LocalDateFormat.current),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDateEditable) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!isDateEditable) {
                     Text(
-                        text = "Purchase Date",
+                        text = "Locked because depreciation entries have been posted",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = DateUtils.formatDate(purchaseTimestamp, LocalDateFormat.current),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
                 }
-                Icon(
-                    imageVector = Icons.Default.DateRange,
-                    contentDescription = "Select Purchase Date",
-                    tint = MaterialTheme.colorScheme.primary
-                )
             }
+            Icon(
+                imageVector = Icons.Default.DateRange,
+                contentDescription = if (isDateEditable) "Select Purchase Date" else "Purchase Date locked",
+                tint = if (isDateEditable) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            )
         }
     }
 }
@@ -158,8 +181,8 @@ internal fun CapitalizedAssetNonDepreciatingBanner(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val valuation = remember(costText, quantityText) {
-        val c = costText.toDoubleOrNull() ?: 0.0
-        val q = quantityText.toDoubleOrNull() ?: 1.0
+        val c = FinancialMathUtils.parseDecimalInput(costText) ?: 0.0
+        val q = FinancialMathUtils.parseDecimalInput(quantityText) ?: 1.0
         InitialValuationPreview(c, q, if (q > 0) c / q else 0.0)
     }
     val isGold = selectedCategory == AssetCategory.GOLD
@@ -220,10 +243,18 @@ internal fun CapitalizedAssetQuantitySection(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MoneyManagerTextField(
                     value = quantityText,
-                    onValueChange = onQuantityChange,
+                    onValueChange = {
+                        onQuantityChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                it,
+                                maxDecimals = 4
+                            )
+                        )
+                    },
                     label = "Quantity",
                     placeholder = "1.0",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )

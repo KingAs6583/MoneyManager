@@ -57,14 +57,15 @@ fun <T> SelectionSheet(
     onAddNewClick: (() -> Unit)? = null,
     onAddNewWithQuery: ((String) -> Unit)? = null,
     addNewLabel: String? = null,
-    sheetState: SheetState = rememberModalBottomSheetState()
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     var searchQuery by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
 
-    val filteredItems = remember(items, searchQuery) {
-        if (searchQuery.isBlank()) items
-        else items.filter { itemLabel(it).contains(searchQuery, ignoreCase = true) }
+    val trimmedQuery = searchQuery.trim()
+    val filteredItems = remember(items, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) items
+        else items.filter { itemLabel(it).contains(trimmedQuery, ignoreCase = true) }
     }
 
     MoneyManagerModalBottomSheet(
@@ -136,7 +137,7 @@ fun <T> SelectionSheet(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (searchQuery.isNotBlank()) "Create \"$searchQuery\"" else addNewLabel,
+                        text = if (trimmedQuery.isNotEmpty()) "Create \"$trimmedQuery\"" else addNewLabel,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold
                     )

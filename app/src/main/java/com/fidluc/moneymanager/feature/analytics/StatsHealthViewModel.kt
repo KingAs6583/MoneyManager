@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlin.math.abs
 
 /**
  * Focused ViewModel for Stats -> Health tab.
@@ -125,7 +126,9 @@ class StatsHealthViewModel(
             ) { mtdInc, mtdExp -> mtdInc to mtdExp }
         ) { lastIncome, lastExpenses, prevIncome, prevExpenses, (mtdIncome, mtdExpenses) ->
             val useMtd =
-                lastIncome == 0.0 && lastExpenses == 0.0 && (mtdIncome > 0.0 || mtdExpenses > 0.0)
+                lastIncome == 0.0 && lastExpenses == 0.0 && (abs(mtdIncome) > 0.0001 || abs(
+                    mtdExpenses
+                ) > 0.0001)
             if (useMtd) {
                 MonthComparisonSnapshot(
                     label = currentMtd.label,
@@ -160,19 +163,18 @@ class StatsHealthViewModel(
 
     private val tradingIntelFlow: Flow<TradingIntelSnapshot> = combine(
         investmentRepository.observeSwingRealizedNetPnl(),
-        investmentRepository.observeWinningTradesCount(),
-        investmentRepository.observeLosingTradesCount(),
+        investmentRepository.observeClosedSwingTradesCount(),
         investmentRepository.observeLongTermHoldingsSummary()
-    ) { swingPnl, winningCount, losingCount, ltSummary ->
+    ) { swingPnl, closedTradeCount, ltSummary ->
         TradingIntelSnapshot(
             swingRealizedPnl = swingPnl,
-            swingClosedTradeCount = winningCount + losingCount,
+            swingClosedTradeCount = closedTradeCount,
             longTermSummary = ltSummary
         )
     }.flowOn(Dispatchers.Default)
 
     private val _trajectoryTimeframe =
-        kotlinx.coroutines.flow.MutableStateFlow(TrendsTimeframe.SIX_M)
+        MutableStateFlow(TrendsTimeframe.SIX_M)
 
     fun setTrajectoryTimeframe(timeframe: TrendsTimeframe) {
         if (timeframe == TrendsTimeframe.SIX_M || timeframe == TrendsTimeframe.TWELVE_M || timeframe == TrendsTimeframe.FY) {
@@ -206,22 +208,17 @@ class StatsHealthViewModel(
             )
             combine(
                 accountRepository.observeNetWorth(),
-                transactionRepository.observeMonthlyIncomeBetween(
-                    schedule.startTime,
-                    schedule.endTime
-                ),
-                transactionRepository.observeMonthlySpendingBetween(
+                transactionRepository.observeMonthlyNetWorthDeltaBetween(
                     schedule.startTime,
                     schedule.endTime
                 )
-            ) { currentNetWorth, incomeTuples, spendingTuples ->
+            ) { currentNetWorth, deltaTuples ->
                 TrajectoryResult(
                     timeframe = timeframe,
-                    trajectory = StatsHealthCalculator.computeNetWorthTrajectory(
+                    trajectory = StatsHealthCalculator.computeNetWorthTrajectoryFromDeltas(
                         currentNetWorth = currentNetWorth,
                         schedule = schedule,
-                        incomeTuples = incomeTuples,
-                        spendingTuples = spendingTuples
+                        deltaTuples = deltaTuples
                     )
                 )
             }
@@ -231,7 +228,7 @@ class StatsHealthViewModel(
         netWorthSnapshotFlow,
         monthComparisonFlow,
         tradingIntelFlow,
-        accountRepository.observeCreditCardUtilization(),
+        accountRepository.observeNetWorthCreditCardUtilization(),
         netWorthTrajectoryFlow
     ) { nwSnapshot, monthComp, trading, creditCards, (currentTrajectoryTimeframe, trajectory) ->
         val digestSaved =
@@ -263,10 +260,10 @@ class StatsHealthViewModel(
             0.0
         }
 
-        val hasActivity = nwSnapshot.totalAssets > 0.0 ||
-                nwSnapshot.totalLiabilities > 0.0 ||
-                monthComp.lastMonthIncome > 0.0 ||
-                monthComp.lastMonthExpenses > 0.0
+        val hasActivity = abs(nwSnapshot.totalAssets) > 0.0001 ||
+                abs(nwSnapshot.totalLiabilities) > 0.0001 ||
+                abs(monthComp.lastMonthIncome) > 0.0001 ||
+                abs(monthComp.lastMonthExpenses) > 0.0001
 
         val lt = trading.longTermSummary
         val cagrResult = StatsHealthCalculator.computeLongTermReturn(lt)
@@ -278,7 +275,7 @@ class StatsHealthViewModel(
             creditUtilizationPct = creditUtilizationPct,
             hasCreditCards = creditCards.isNotEmpty(),
             hasFinancialActivity = hasActivity,
-            hasConfiguredCreditLimit = configuredCards.isNotEmpty() && configuredCards.size == creditCards.size
+            hasConfiguredCreditLimit = configuredCards.isNotEmpty()
         )
 
         StatsOverviewUiState(

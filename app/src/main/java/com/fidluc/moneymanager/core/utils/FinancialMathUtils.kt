@@ -1,6 +1,8 @@
 package com.fidluc.moneymanager.core.utils
 
-import java.text.DecimalFormat
+import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.round
 
@@ -10,11 +12,29 @@ import kotlin.math.round
  */
 object FinancialMathUtils {
 
-    private val currencyFormatThreadLocal = object : ThreadLocal<DecimalFormat>() {
-        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.00")
-    }
-    private val cryptoOrUnitFormatThreadLocal = object : ThreadLocal<DecimalFormat>() {
-        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.0000")
+    private data class LocaleSeparators(
+        val locale: Locale,
+        val groupingSep: Char,
+        val decimalSep: Char
+    )
+
+    @Volatile
+    private var cachedSeparators: LocaleSeparators? = null
+
+    private fun currentLocaleSeparators(): LocaleSeparators {
+        val locale = Locale.getDefault(Locale.Category.FORMAT)
+        val cached = cachedSeparators
+        if (cached != null && cached.locale == locale) {
+            return cached
+        }
+        val symbols = DecimalFormatSymbols.getInstance(locale)
+        val resolved = LocaleSeparators(
+            locale = locale,
+            groupingSep = symbols.groupingSeparator,
+            decimalSep = symbols.decimalSeparator
+        )
+        cachedSeparators = resolved
+        return resolved
     }
 
     /**
@@ -32,13 +52,144 @@ object FinancialMathUtils {
     fun roundFiat(value: Double): Double = roundTo(value, 2)
 
     /**
-     * Formats a financial amount with grouping separators and 2 decimal places.
-     * Uses a thread-local DecimalFormat to eliminate lock contention on hot calculation paths.
+     * Validates that [value] is finite and strictly greater than 0.0.
      */
-    fun formatCurrency(amount: Double): String {
+    fun requireFinitePositive(value: Double, label: String) {
+        require(value.isFinite() && value > 0.0) {
+            "$label must be a finite positive number"
+        }
+    }
+
+    /**
+     * Validates that [value] is finite and greater than or equal to 0.0.
+     */
+    fun requireFiniteNonNegative(value: Double, label: String) {
+        require(value.isFinite() && value >= 0.0) {
+            "$label must be finite and non-negative"
+        }
+    }
+
+    /**
+     * Parses a user-entered numeric string handling grouping commas (e.g. "1,500", "1,00,000.50")
+     * and single European decimal commas (e.g. "300,50").
+     * Returns null for blank, malformed, or non-finite inputs (NaN / Infinity).
+     */
+    fun parseDecimalInput(input: String): Double? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return null
+        val hasComma = ',' in trimmed
+        val hasDot = '.' in trimmed
+        val decimalCommaIdx = NumericInputGrouping.detectDecimalCommaIndex(
+            input = trimmed,
+            maxDecimals = 2,
+            allowIncomplete = false
+        )
+        val cleaned = when {
+            decimalCommaIdx >= 0 -> {
+                val stripped = buildString(trimmed.length) {
+                    var seenSign = false
+                    var seenDigit = false
+                    for (c in trimmed) {
+                        when {
+                            c in '0'..'9' -> {
+                                seenDigit = true
+                                append(c)
+                            }
+
+                            (c == '-' || c == '+') && !seenSign && !seenDigit -> {
+                                seenSign = true
+                                append(c)
+                            }
+
+                            c == ',' -> append('.')
+                            c == '.' && !hasDot -> Unit
+                            // Dots in European dot-grouped values are thousands separators.
+                            c == '.' -> Unit
+                            // Ignore leading/trailing currency symbols, whitespace, and ISO codes
+                            // already validated by detectDecimalCommaIndex.
+                            else -> Unit
+                        }
+                    }
+                }
+                stripped
+            }
+
+            hasComma && hasDot -> {
+                val lastComma = trimmed.lastIndexOf(',')
+                val lastDot = trimmed.lastIndexOf('.')
+                if (lastComma > lastDot) return null
+                // US / Indian layout: e.g. "1,234.50" or "1,00,000.50"
+                if (trimmed.indexOf('.') != lastDot) return null
+                trimmed.replace(",", "")
+            }
+            else -> trimmed.replace(",", "")
+        }
+        return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
+
+    /**
+     * Parses [raw] via [parseDecimalInput] and returns the finite value only if it falls within
+     * `[min, max]` (inclusive). Returns `null` for blank, non-numeric, non-finite, or out-of-range input.
+     */
+    fun parseBoundedDecimal(
+        raw: String,
+        min: Double = 0.0,
+        max: Double? = null
+    ): Double? {
+        val value = parseDecimalInput(raw) ?: return null
+        if (!value.isFinite() || value < min || (max != null && value > max)) return null
+        return value
+    }
+
+    /**
+     * Formats a numeric value for editable text inputs without grouping separators or locale commas.
+     * Returns an integer string for whole values and up to 2 decimals otherwise.
+     */
+    fun formatEditableAmount(value: Double): String {
+        val rounded = roundFiat(value)
+        return if (rounded % 1.0 == 0.0) {
+            rounded.toLong().toString()
+        } else {
+            formatFixed(rounded, 2)
+        }
+    }
+
+    /**
+     * Formats a numeric rate for editable text inputs without grouping separators or trailing zeros.
+     */
+    fun formatEditableRate(value: Double, decimals: Int = 4): String =
+        roundTo(value, decimals).toBigDecimal().stripTrailingZeros().toPlainString()
+
+    /**
+     * Formats an editable monetary amount: omits decimals for exact whole numbers and
+     * preserves fixed trailing decimals (e.g. "10.50") otherwise.
+     */
+    fun formatEditableAmount(value: Double, decimals: Int = 2): String =
+        if (value % 1.0 == 0.0) {
+            value.toLong().toString()
+        } else {
+            formatFixed(value, decimals)
+        }
+
+    /**
+     * Formats a financial amount with grouping separators and 2 decimal places using
+     * [NumericInputGrouping]'s lock-free, stack-scoped `StringBuilder` engine.
+     */
+    fun formatCurrency(
+        amount: Double,
+        scaleSystem: NumberScaleSystem = NumberScaleSystem.INTERNATIONAL,
+        groupingSep: Char? = null,
+        decimalSep: Char? = null
+    ): String {
         val rounded = roundTo(amount, 2)
-        val formatter = currencyFormatThreadLocal.get() ?: DecimalFormat("#,##0.00")
-        return formatter.format(rounded)
+        val sep = if (groupingSep == null || decimalSep == null) currentLocaleSeparators() else null
+        return NumericInputGrouping.formatGroupedAmount(
+            amount = rounded,
+            scaleSystem = scaleSystem,
+            decimals = 2,
+            groupingSep = groupingSep ?: sep!!.groupingSep,
+            decimalSep = decimalSep ?: sep!!.decimalSep
+        )
     }
 
     /**
@@ -81,130 +232,4 @@ object FinancialMathUtils {
         )
     }
 
-    /**
-     * Evaluates financial arithmetic expressions supporting +, -, ×, ÷, and financial % additions.
-     * Examples:
-     * - "1000 + 18%" -> 1180.0
-     * - "1000 - 10%" -> 900.0
-     * - "500 + 45 * 2" -> 590.0
-     */
-    fun evaluateExpression(expression: String): Double? {
-        val sanitized = expression
-            .replace("×", "*")
-            .replace("÷", "/")
-            .replace(",", "")
-            .replace(" ", "")
-            .trim()
-        if (sanitized.isEmpty()) return null
-
-        return try {
-            val parser = FinancialExpressionParser(sanitized)
-            val result = parser.parseExpression()
-            if (parser.hasNext() || result.isInfinite() || result.isNaN()) null else roundTo(
-                result,
-                2
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private class FinancialExpressionParser(private val input: String) {
-        private var pos = 0
-        private var lastWasPercent = false
-
-        fun hasNext(): Boolean = pos < input.length
-        private fun peek(): Char? = if (hasNext()) input[pos] else null
-        private fun next(): Char = input[pos++]
-
-        fun parseExpression(): Double {
-            var value = parseTerm()
-            while (hasNext()) {
-                when (peek()) {
-                    '+' -> {
-                        next()
-                        lastWasPercent = false
-                        val term = parseTerm()
-                        value = if (lastWasPercent) {
-                            value + (value * term)
-                        } else {
-                            value + term
-                        }
-                    }
-
-                    '-' -> {
-                        next()
-                        lastWasPercent = false
-                        val term = parseTerm()
-                        value = if (lastWasPercent) {
-                            value - (value * term)
-                        } else {
-                            value - term
-                        }
-                    }
-
-                    else -> return value
-                }
-            }
-            return value
-        }
-
-        private fun parseTerm(): Double {
-            var value = parseFactor()
-            while (hasNext()) {
-                when (peek()) {
-                    '*' -> {
-                        next()
-                        lastWasPercent = false
-                        value *= parseFactor()
-                    }
-
-                    '/' -> {
-                        next()
-                        lastWasPercent = false
-                        val divisor = parseFactor()
-                        if (divisor == 0.0) throw ArithmeticException("Divide by zero")
-                        value /= divisor
-                    }
-
-                    else -> return value
-                }
-            }
-            return value
-        }
-
-        private fun parseFactor(): Double {
-            if (!hasNext()) throw IllegalArgumentException("Unexpected end")
-            if (peek() == '+') {
-                next(); return parseFactor()
-            }
-            if (peek() == '-') {
-                next(); return -parseFactor()
-            }
-            if (peek() == '(') {
-                next()
-                val value = parseExpression()
-                if (peek() == ')') next()
-                return value
-            }
-
-            val start = pos
-            while (hasNext() && (peek()!!.isDigit() || peek() == '.')) {
-                next()
-            }
-            if (start == pos) throw IllegalArgumentException("Expected number")
-            var num = input.substring(start, pos).toDouble()
-
-            // Check if followed by %
-            if (hasNext() && peek() == '%') {
-                next()
-                lastWasPercent = true
-                num /= 100.0
-            } else {
-                lastWasPercent = false
-            }
-
-            return num
-        }
-    }
 }

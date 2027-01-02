@@ -175,12 +175,12 @@ fun TaxPnlOverviewCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "Tax Provision (Liability)",
+                        text = "Tax Provision (YTD)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "-${formatter.formatOverview(state.taxProvision)}",
+                        text = formatter.formatNegativeOverview(state.taxProvision),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense

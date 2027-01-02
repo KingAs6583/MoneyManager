@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,7 +41,6 @@ import com.fidluc.moneymanager.core.ui.components.RootHubTopBar
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.ReceiptLong
-import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.analytics.components.BreakdownTabContent
 import com.fidluc.moneymanager.feature.analytics.components.CategoryTransactionSheet
 import com.fidluc.moneymanager.feature.analytics.components.StatsOverviewTabContent
@@ -86,7 +86,7 @@ fun DashboardScreen(
 
     val tabs = STATS_TABS
     val pagerState = rememberPagerState(pageCount = { tabs.size })
-    var rangeSheetTarget by remember { mutableStateOf<StatsRangeTarget?>(null) }
+    var rangeSheetTarget by rememberSaveable { mutableStateOf<StatsRangeTarget?>(null) }
     val pendingCompareRangeA by trendsViewModel.pendingCompareRangeA.collectAsStateWithLifecycle()
     val pendingCompareRangeB by trendsViewModel.pendingCompareRangeB.collectAsStateWithLifecycle()
 
@@ -293,34 +293,12 @@ fun DashboardScreen(
                             trendsViewModel.updatePendingCompareRangeA(newA.first, newA.second)
                             val rangeB = pendingCompareRangeB
                             if (rangeB != null) {
-                                val labelA =
-                                    "${
-                                        DateUtils.formatDate(
-                                            newA.first,
-                                            "d MMM",
-                                            java.util.Locale.US
-                                        )
-                                    }-${
-                                        DateUtils.formatDate(
-                                            newA.second,
-                                            "d MMM",
-                                            java.util.Locale.US
-                                        )
-                                    }"
-                                val labelB =
-                                    "${
-                                        DateUtils.formatDate(
-                                            rangeB.first,
-                                            "d MMM",
-                                            java.util.Locale.US
-                                        )
-                                    }-${
-                                        DateUtils.formatDate(
-                                            rangeB.second,
-                                            "d MMM",
-                                            java.util.Locale.US
-                                        )
-                                    }"
+                                val labelA = StatsDateHelper.formatCompareLabel(
+                                    newA.first, newA.second, rangeB.first, rangeB.second
+                                )
+                                val labelB = StatsDateHelper.formatCompareLabel(
+                                    rangeB.first, rangeB.second, newA.first, newA.second
+                                )
                                 trendsViewModel.setTrendsCustomComparison(
                                     labelA = labelA,
                                     startA = newA.first,
@@ -338,34 +316,12 @@ fun DashboardScreen(
                             trendsViewModel.updatePendingCompareRangeB(newB.first, newB.second)
                             val rangeA = pendingCompareRangeA
                             if (rangeA != null) {
-                                val labelA =
-                                    "${
-                                        DateUtils.formatDate(
-                                            rangeA.first,
-                                            "d MMM",
-                                            java.util.Locale.US
-                                        )
-                                    }-${
-                                        DateUtils.formatDate(
-                                            rangeA.second,
-                                            "d MMM",
-                                            java.util.Locale.US
-                                        )
-                                    }"
-                                val labelB =
-                                    "${
-                                        DateUtils.formatDate(
-                                            newB.first,
-                                            "d MMM",
-                                            java.util.Locale.US
-                                        )
-                                    }-${
-                                        DateUtils.formatDate(
-                                            newB.second,
-                                            "d MMM",
-                                            java.util.Locale.US
-                                        )
-                                    }"
+                                val labelA = StatsDateHelper.formatCompareLabel(
+                                    rangeA.first, rangeA.second, newB.first, newB.second
+                                )
+                                val labelB = StatsDateHelper.formatCompareLabel(
+                                    newB.first, newB.second, rangeA.first, rangeA.second
+                                )
                                 trendsViewModel.setTrendsCustomComparison(
                                     labelA = labelA,
                                     startA = rangeA.first,

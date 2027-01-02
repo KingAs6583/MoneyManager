@@ -3,6 +3,8 @@ package com.fidluc.moneymanager.feature.investments.portfolio
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,24 +21,26 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.DetailKeyValueRow
+import com.fidluc.moneymanager.core.ui.components.DetailSectionCard
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FixedIncomeCalculator
 import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -44,7 +48,7 @@ import java.util.Locale
  * Displays principal, accrued interest, earning mode (Cumulative vs Periodic Payout),
  * compounding frequency, maturity timeline, and direct liquidation entry point.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FixedIncomeDetailScreen(
     position: InvestmentPositionEntity,
@@ -53,16 +57,17 @@ fun FixedIncomeDetailScreen(
     onLiquidateClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onEditClick: (() -> Unit)? = null,
-    snackbarHostState: androidx.compose.material3.SnackbarHostState? = null
+    snackbarHostState: SnackbarHostState? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val dateFormatPattern = LocalDateFormat.current
 
     val isBond = position.assetType.equals("BOND", ignoreCase = true)
+    val isNonCumulativeFd = !isBond && !position.isCumulative
     val principal = remember(position) { position.quantity * position.averageBuyPrice }
-    val accruedInterest = remember(position) {
-        val now = System.currentTimeMillis()
+    val snapshotNow = remember(position) { System.currentTimeMillis() }
+    val accruedInterest = remember(position, snapshotNow) {
         if (isBond || !position.isCumulative) {
             val basePrincipal = if (position.faceValue > 0.0) {
                 position.faceValue * position.quantity
@@ -73,7 +78,7 @@ fun FixedIncomeDetailScreen(
                 principal = basePrincipal,
                 annualRatePercent = position.interestRate,
                 startDate = position.startDate,
-                currentDate = now
+                currentDate = snapshotNow
             )
         } else {
             val compoundingPerYear =
@@ -82,21 +87,23 @@ fun FixedIncomeDetailScreen(
                 principal = principal,
                 annualRatePercent = position.interestRate,
                 startDate = position.startDate,
-                currentDate = now,
+                currentDate = snapshotNow,
                 compoundingPerYear = compoundingPerYear
             )
         }
     }
-    val currentValue = remember(position, principal, accruedInterest) {
-        if (isBond && position.currentPrice > 0.0 && position.quantity > 0.0) {
-            position.quantity * position.currentPrice
-        } else {
-            principal + accruedInterest
+    val currentValue = remember(position, principal, accruedInterest, isBond, isNonCumulativeFd) {
+        when {
+            isBond && position.currentPrice > 0.0 && position.quantity > 0.0 ->
+                position.quantity * position.currentPrice
+
+            isBond || isNonCumulativeFd -> principal
+            else -> principal + accruedInterest
         }
     }
-    val daysToMaturity = remember(position.maturityDate) {
+    val daysToMaturity = remember(position.maturityDate, snapshotNow) {
         position.maturityDate?.let {
-            FixedIncomeCalculator.calculateDaysToMaturity(System.currentTimeMillis(), it)
+            FixedIncomeCalculator.calculateDaysToMaturity(snapshotNow, it)
         }
     }
     val earningModeLabel = when {
@@ -180,7 +187,11 @@ fun FixedIncomeDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (isBond) "Current Value" else "Principal + Accrued Interest",
+                        text = when {
+                            isBond -> "Current Value"
+                            isNonCumulativeFd -> "Principal Value"
+                            else -> "Principal + Accrued Interest"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -190,16 +201,20 @@ fun FixedIncomeDetailScreen(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = finColors.income.copy(alpha = 0.14f)
                         ) {
                             Text(
-                                text = "+${formatter.formatExact(accruedInterest)} accrued",
+                                text = if (isBond || isNonCumulativeFd) {
+                                    "Est. Periodic Interest: ${formatter.formatExact(accruedInterest)}"
+                                } else {
+                                    "${formatter.formatSigned(accruedInterest)} accrued"
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = finColors.income,
@@ -209,7 +224,7 @@ fun FixedIncomeDetailScreen(
                         if (daysToMaturity != null) {
                             val maturityMillis = position.maturityDate
                             val isMatured =
-                                maturityMillis != null && maturityMillis <= System.currentTimeMillis()
+                                maturityMillis != null && maturityMillis <= snapshotNow
                             val matBadge = when {
                                 isMatured -> "Matured"
                                 daysToMaturity > 0L -> "${daysToMaturity}d to maturity"
@@ -232,56 +247,45 @@ fun FixedIncomeDetailScreen(
                 }
             }
 
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
-                modifier = Modifier.fillMaxWidth()
+            DetailSectionCard(
+                title = "Instrument Details",
+                verticalSpacing = 10
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Instrument Details",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    DetailInfoRow("Principal Deposited", formatter.formatExact(principal))
-                    if (isBond && position.faceValue > 0.0) {
-                        DetailInfoRow(
-                            "Face Value (per unit)",
-                            formatter.formatExact(position.faceValue)
-                        )
-                        DetailInfoRow(
-                            "Units Held",
-                            formatter.formatQuantity(position.quantity)
-                        )
-                    }
+                DetailInfoRow("Principal Deposited", formatter.formatExact(principal))
+                if (isBond && position.faceValue > 0.0) {
                     DetailInfoRow(
-                        if (isBond) "Coupon Rate" else "Annual Interest Rate",
-                        if (position.interestRate > 0.0) "${position.interestRate}% p.a." else "Not set"
+                        "Face Value (per unit)",
+                        formatter.formatExact(position.faceValue)
                     )
-                    DetailInfoRow("Earning Mode", earningModeLabel)
-                    if (!isBond && position.compoundingFrequency.isNotBlank()) {
-                        DetailInfoRow(
-                            "Compounding",
-                            position.compoundingFrequency.replace("_", " ").lowercase(Locale.US)
-                                .replaceFirstChar { it.titlecase(Locale.US) }
-                        )
-                    }
-                    if (!position.isCumulative && !payoutBankName.isNullOrBlank()) {
-                        DetailInfoRow("Interest Payout Bank", payoutBankName)
-                    }
-                    DetailInfoRow("Start Date", dateFormat.format(Date(position.startDate)))
                     DetailInfoRow(
-                        "Maturity Date",
-                        position.maturityDate?.let { dateFormat.format(Date(it)) } ?: "Not set"
+                        "Units Held",
+                        formatter.formatQuantity(position.quantity)
                     )
                 }
+                DetailInfoRow(
+                    if (isBond) "Coupon Rate" else "Annual Interest Rate",
+                    if (position.interestRate > 0.0) "${position.interestRate}% p.a." else "Not set"
+                )
+                DetailInfoRow("Earning Mode", earningModeLabel)
+                if (!isBond && position.compoundingFrequency.isNotBlank()) {
+                    DetailInfoRow(
+                        "Compounding",
+                        position.compoundingFrequency.replace("_", " ").lowercase(Locale.US)
+                            .replaceFirstChar { it.titlecase(Locale.US) }
+                    )
+                }
+                if (!position.isCumulative && !payoutBankName.isNullOrBlank()) {
+                    DetailInfoRow("Interest Payout Bank", payoutBankName)
+                }
+                DetailInfoRow(
+                    "Start Date",
+                    DateUtils.formatDate(position.startDate, dateFormatPattern)
+                )
+                DetailInfoRow(
+                    "Maturity Date",
+                    position.maturityDate?.let { DateUtils.formatDate(it, dateFormatPattern) }
+                        ?: "Not set"
+                )
             }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -300,21 +304,11 @@ fun FixedIncomeDetailScreen(
 
 @Composable
 private fun DetailInfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
+    DetailKeyValueRow(
+        label = label,
+        value = value,
+        labelStyle = MaterialTheme.typography.bodySmall,
+        valueStyle = MaterialTheme.typography.bodySmall,
+        valueFontWeight = FontWeight.SemiBold
+    )
 }

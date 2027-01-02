@@ -14,7 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -25,10 +25,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
@@ -67,7 +69,6 @@ fun TestSettingsScreen(
     val stats by viewModel.statsState.collectAsStateWithLifecycle()
     val controls by viewModel.qaControlsState.collectAsStateWithLifecycle()
     val auditResults by viewModel.auditResultsListState.collectAsStateWithLifecycle()
-    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
@@ -75,17 +76,16 @@ fun TestSettingsScreen(
 
     var showSeedConfirmDialog by remember { mutableStateOf(false) }
     var pendingStressCount by remember { mutableStateOf<Int?>(null) }
-    var selectedStressPreset by remember { mutableIntStateOf(10_000) }
+    var selectedStressPreset by rememberSaveable { mutableIntStateOf(10_000) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var diagRefreshKey by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(pageCount = { TEST_SETTINGS_TABS.size })
     val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(statusMessage) {
-        statusMessage?.let { msg ->
+    LaunchedEffect(Unit) {
+        viewModel.statusMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearStatusMessage()
         }
     }
 
@@ -170,7 +170,10 @@ fun TestSettingsScreen(
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
 
-                PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
+                PrimaryScrollableTabRow(
+                    selectedTabIndex = pagerState.currentPage,
+                    edgePadding = 16.dp
+                ) {
                     TEST_SETTINGS_TABS.forEachIndexed { index, title ->
                         Tab(
                             selected = pagerState.currentPage == index,
@@ -231,6 +234,7 @@ fun TestSettingsScreen(
                                 isStrictModeEnabled = controls.isStrictModeEnabled,
                                 storageMemory = storageMemory,
                                 queryBenchmarks = benchmarks,
+                                bottomPadding = innerPadding.calculateBottomPadding(),
                                 onToggleStrictMode = { viewModel.toggleStrictMode(it) },
                                 onRefreshSnapshot = { viewModel.refreshStorageMemorySnapshot(it) },
                                 onRunQueryBenchmarks = { viewModel.runQueryBenchmarks() },
@@ -252,6 +256,7 @@ fun TestSettingsScreen(
                                 taxWorkerStatus = taxWorker,
                                 workerRunLog = workerRunLog,
                                 hasNotificationPermission = hasNotifPerm,
+                                bottomPadding = innerPadding.calculateBottomPadding(),
                                 onSimulateTimeJump = { days, runCatchUp ->
                                     viewModel.simulateTimeJump(days, runCatchUp)
                                 },
@@ -271,6 +276,7 @@ fun TestSettingsScreen(
                             val gamification by viewModel.gamificationState.collectAsStateWithLifecycle()
                             QaGamificationLaunchpadTab(
                                 gamification = gamification,
+                                bottomPadding = innerPadding.calculateBottomPadding(),
                                 onSetStreakDays = { viewModel.setStreakDays(it) },
                                 onUnlockAllBadges = { viewModel.unlockAllBadges() },
                                 onResetAllMilestones = { viewModel.resetAllMilestones() },

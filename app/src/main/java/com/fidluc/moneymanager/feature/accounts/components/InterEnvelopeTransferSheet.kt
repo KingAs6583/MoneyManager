@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,12 +47,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.QuickAmountChipsRow
 import com.fidluc.moneymanager.core.ui.icons.ChevronRight
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
 import com.fidluc.moneymanager.ui.theme.financialColors
+
+private val TRANSFER_QUICK_AMOUNTS = listOf(500.0, 1000.0, 2000.0)
 
 private enum class EnvelopePickerTarget {
     SOURCE,
@@ -78,16 +80,16 @@ fun InterEnvelopeTransferSheet(
     val defaultFrom = envelopes.firstOrNull { it.envelopeId == initialFromId }
         ?: envelopes.firstOrNull { !it.isProtected }
         ?: envelopes.first()
-    var fromEnvelope by remember { mutableStateOf(defaultFrom) }
-    var toEnvelope by remember {
-        mutableStateOf<EnvelopeBalanceTuple?>(
-            envelopes.firstOrNull { it.envelopeId == initialToId }
-        )
+    var fromEnvelopeId by remember { mutableLongStateOf(defaultFrom.envelopeId) }
+    var toEnvelopeId by remember {
+        mutableStateOf(envelopes.firstOrNull { it.envelopeId == initialToId }?.envelopeId)
     }
+    val fromEnvelope = envelopes.firstOrNull { it.envelopeId == fromEnvelopeId } ?: defaultFrom
+    val toEnvelope = toEnvelopeId?.let { id -> envelopes.firstOrNull { it.envelopeId == id } }
     var amountText by remember {
         mutableStateOf(
             if (initialAmount != null && initialAmount > 0.0) {
-                String.format(java.util.Locale.US, "%.2f", initialAmount)
+                FinancialMathUtils.formatEditableAmount(initialAmount)
             } else ""
         )
     }
@@ -96,13 +98,21 @@ fun InterEnvelopeTransferSheet(
     var pickingTarget by remember { mutableStateOf<EnvelopePickerTarget?>(null) }
     var pickerSearchQuery by remember { mutableStateOf("") }
 
-    val amount = amountText.toDoubleOrNull() ?: 0.0
+    val parsedAmount = remember(amountText) { FinancialMathUtils.parseDecimalInput(amountText) }
+    val amount = parsedAmount ?: 0.0
     val selectedTo = toEnvelope
-    val isValid = amount > 0.0 &&
+    val isExceedingBalance = parsedAmount != null &&
+            parsedAmount.isFinite() &&
+            parsedAmount > 0.0 &&
+            FinancialMathUtils.roundFiat(parsedAmount) >
+            FinancialMathUtils.roundFiat(fromEnvelope.currentBalance)
+    val isValid = parsedAmount != null &&
+            parsedAmount.isFinite() &&
+            parsedAmount > 0.0 &&
             selectedTo != null &&
             fromEnvelope.envelopeId != selectedTo.envelopeId &&
             !fromEnvelope.isProtected &&
-            amount <= fromEnvelope.currentBalance
+            !isExceedingBalance
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -130,19 +140,18 @@ fun InterEnvelopeTransferSheet(
                     } else {
                         envelopes
                     }
-                    if (pickerSearchQuery.isBlank()) candidates
+                    val trimmedPickerQuery = pickerSearchQuery.trim()
+                    if (trimmedPickerQuery.isEmpty()) candidates
                     else candidates.filter {
-                        it.envelopeName.contains(pickerSearchQuery, ignoreCase = true) ||
-                                it.envelopeType.name.contains(pickerSearchQuery, ignoreCase = true)
+                        it.envelopeName.contains(trimmedPickerQuery, ignoreCase = true) ||
+                                it.envelopeType.name.contains(trimmedPickerQuery, ignoreCase = true)
                     }
                 }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .navigationBarsPadding()
-                        .imePadding(),
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -208,7 +217,7 @@ fun InterEnvelopeTransferSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No envelopes match '$pickerSearchQuery'",
+                                text = "No envelopes match '${pickerSearchQuery.trim()}'",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -243,9 +252,9 @@ fun InterEnvelopeTransferSheet(
                                         .fillMaxWidth()
                                         .clickable(enabled = !isDisabled) {
                                             if (isSource) {
-                                                fromEnvelope = env
+                                                fromEnvelopeId = env.envelopeId
                                             } else {
-                                                toEnvelope = env
+                                                toEnvelopeId = env.envelopeId
                                             }
                                             pickingTarget = null
                                             pickerSearchQuery = ""
@@ -317,7 +326,6 @@ fun InterEnvelopeTransferSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .imePadding()
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -395,9 +403,9 @@ fun InterEnvelopeTransferSheet(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    val prevFrom = fromEnvelope
-                                    fromEnvelope = currentTo
-                                    toEnvelope = prevFrom
+                                    val prevFromId = fromEnvelope.envelopeId
+                                    fromEnvelopeId = currentTo.envelopeId
+                                    toEnvelopeId = prevFromId
                                 },
                                 shape = RoundedCornerShape(20.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
@@ -473,54 +481,32 @@ fun InterEnvelopeTransferSheet(
                             value = amountText,
                             onValueChange = { amountText = it },
                             label = { Text("Transfer Amount (${formatter.currencySymbol})") },
+                            isError = isExceedingBalance,
+                            supportingText = if (isExceedingBalance) {
+                                {
+                                    Text(
+                                        text = "Exceeds available balance (${
+                                            formatter.formatExact(fromEnvelope.currentBalance)
+                                        })",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            } else null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         if (fromEnvelope.currentBalance > 0.0) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val maxAmt = fromEnvelope.currentBalance
-                                val quickAmounts =
-                                    listOf(500.0, 1000.0, 2000.0).filter { it <= maxAmt }
-                                quickAmounts.forEach { qAmt ->
-                                    OutlinedButton(
-                                        onClick = { amountText = qAmt.toLong().toString() },
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(
-                                            horizontal = 8.dp,
-                                            vertical = 2.dp
-                                        ),
-                                        modifier = Modifier.heightIn(min = 36.dp)
-                                    ) {
-                                        Text(
-                                            "+${formatter.currencySymbol}${qAmt.toInt()}",
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        amountText = if (maxAmt % 1.0 == 0.0) maxAmt.toLong()
-                                            .toString() else "%.2f".format(maxAmt)
-                                    },
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(
-                                        horizontal = 8.dp,
-                                        vertical = 2.dp
-                                    ),
-                                    modifier = Modifier.heightIn(min = 36.dp)
-                                ) {
-                                    Text(
-                                        "Max Balance",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                            QuickAmountChipsRow(
+                                increments = TRANSFER_QUICK_AMOUNTS,
+                                currentAmount = parsedAmount?.takeIf { it.isFinite() && it > 0.0 }
+                                    ?: 0.0,
+                                currencySymbol = formatter.currencySymbol,
+                                onAmountSelected = { amountText = it },
+                                maxAmount = fromEnvelope.currentBalance,
+                                maxLabel = "Max"
+                            )
                         }
                     }
 
@@ -551,8 +537,8 @@ fun InterEnvelopeTransferSheet(
 
                         Button(
                             onClick = {
-                                val dest = toEnvelope
-                                if (isValid && dest != null) {
+                                val dest = toEnvelope ?: return@Button
+                                if (isValid) {
                                     onConfirm(
                                         fromEnvelope.envelopeId,
                                         dest.envelopeId,

@@ -92,6 +92,19 @@ class InvestmentRepository(
     fun observeCorporateActionsBySymbol(symbol: String): Flow<List<CorporateActionEntity>> =
         investmentDao.observeCorporateActionsBySymbol(symbol).distinctUntilChanged()
 
+    fun observeCorporateActionsBySymbolAndAssetType(
+        symbol: String,
+        assetType: String
+    ): Flow<List<CorporateActionEntity>> =
+        investmentDao.observeCorporateActionsBySymbolAndAssetType(symbol, assetType)
+            .distinctUntilChanged()
+
+    fun observeOrphanedDividendTotalBySymbol(
+        symbol: String,
+        assetType: String? = null
+    ): Flow<Double> =
+        investmentDao.observeOrphanedDividendTotalBySymbol(symbol, assetType).distinctUntilChanged()
+
     fun observeTradeById(tradeId: Long): Flow<InvestmentTradeEntity?> =
         (investmentTradeDao?.observeTradeById(tradeId) ?: flowOf(null)).distinctUntilChanged()
 
@@ -145,6 +158,11 @@ class InvestmentRepository(
         else investmentTradeDao?.observeLosingTradesCountByAccount(accountId) ?: flowOf(0))
             .distinctUntilChanged()
 
+    fun observeClosedSwingTradesCount(accountId: Long? = null): Flow<Int> =
+        (if (accountId == null) investmentTradeDao?.observeClosedSwingTradesCount() ?: flowOf(0)
+        else investmentTradeDao?.observeClosedSwingTradesCountByAccount(accountId) ?: flowOf(0))
+            .distinctUntilChanged()
+
     fun observeOpenSwingTradesCount(accountId: Long? = null): Flow<Int> =
         (if (accountId == null) investmentTradeDao?.observeOpenSwingTradesCount() ?: flowOf(0)
         else investmentTradeDao?.observeOpenSwingTradesCountByAccount(accountId) ?: flowOf(0))
@@ -180,8 +198,9 @@ class InvestmentRepository(
                     val totalQty = scripPositions.sumOf { it.quantity }
                     val totalCost = scripPositions.sumOf { it.quantity * it.averageBuyPrice }
                     val weightedAvg = if (totalQty > 0.0) totalCost / totalQty else 0.0
-                    val currentPrice =
-                        scripPositions.maxByOrNull { it.updatedAt }?.currentPrice ?: weightedAvg
+                    val latestPricePos = scripPositions.maxByOrNull { it.updatedAt }
+                    val currentPrice = latestPricePos?.currentPrice ?: weightedAvg
+                    val priceUpdatedAt = latestPricePos?.updatedAt ?: 0L
                     val currentMarketValue = totalQty * currentPrice
                     val unrealizedPnl = currentMarketValue - totalCost
                     val returnPct =
@@ -264,7 +283,8 @@ class InvestmentRepository(
                         isCumulative = primaryPos?.isCumulative ?: true,
                         compoundingFrequency = primaryPos?.compoundingFrequency ?: "",
                         payoutBankAccountId = primaryPos?.payoutBankAccountId,
-                        startDate = primaryPos?.startDate
+                        startDate = primaryPos?.startDate,
+                        priceUpdatedAt = priceUpdatedAt
                     )
                 }.sortedByDescending { it.currentMarketValue }
         }.distinctUntilChanged()
@@ -287,7 +307,7 @@ class InvestmentRepository(
             val now = System.currentTimeMillis()
             val siblings = investmentDao.getPositionsBySymbol(pos.symbol)
                 .filter { it.assetType.equals(pos.assetType, ignoreCase = true) }
-            val toUpdate = if (siblings.isNotEmpty()) siblings else listOf(pos)
+            val toUpdate = siblings.ifEmpty { listOf(pos) }
             investmentDao.updatePositions(
                 toUpdate.map { target ->
                     val updatedPnl =
@@ -332,6 +352,151 @@ class InvestmentRepository(
                         )
                     }
                 )
+            }
+        }
+    }
+
+    suspend fun updateFixedIncomePositionDetails(
+        positionId: Long,
+        newSymbol: String,
+        newName: String,
+        newAssetType: String,
+        interestRate: Double,
+        startDate: Long,
+        maturityDate: Long?,
+        compoundingFrequency: String,
+        isCumulative: Boolean,
+        faceValue: Double,
+        payoutBankAccountId: Long?
+    ) = withContext(ioDispatcher) {
+        positionMutationMutex.withLock {
+            runInTransaction {
+                val existing = investmentDao.getPositionById(positionId)
+                    ?: throw IllegalArgumentException("Position not found: $positionId")
+                val cleanNew = newSymbol.trim().uppercase()
+                require(cleanNew.isNotEmpty()) { "Symbol cannot be blank" }
+                require(interestRate.isFinite() && interestRate >= 0.0) {
+                    "Interest rate must be finite and non-negative."
+                }
+                require(faceValue.isFinite() && faceValue >= 0.0) {
+                    "Face value must be finite and non-negative."
+                }
+                require(maturityDate == null || maturityDate >= startDate) {
+                    "Maturity date cannot precede start date."
+                }
+                val cleanOld = existing.symbol.trim().uppercase()
+                if (cleanNew != cleanOld) {
+                    val matchingLotCount = investmentDao.countPositionsByAccountIntentSymbolAndType(
+                        accountId = existing.accountId,
+                        intentTag = existing.intentTag,
+                        symbol = cleanOld,
+                        assetType = existing.assetType
+                    )
+                    if (matchingLotCount > 1) {
+                        throw IllegalStateException(
+                            "Cannot rename symbol '$cleanOld' because multiple lots share the same broker account, intent, and asset type."
+                        )
+                    }
+                }
+                val stdName = newName.trim().ifBlank { cleanNew }.toStandardizedName()
+                val curr = existing.currentPrice
+                val pnl = FinancialMathUtils.roundFiat(
+                    (curr - existing.averageBuyPrice) * existing.quantity
+                )
+                val now = System.currentTimeMillis()
+
+                investmentDao.updatePosition(
+                    existing.copy(
+                        symbol = cleanNew,
+                        name = stdName,
+                        assetType = newAssetType,
+                        currentPrice = curr,
+                        unrealizedPnl = pnl,
+                        interestRate = interestRate,
+                        startDate = startDate,
+                        maturityDate = maturityDate,
+                        compoundingFrequency = compoundingFrequency,
+                        isCumulative = isCumulative,
+                        faceValue = faceValue,
+                        payoutBankAccountId = payoutBankAccountId,
+                        updatedAt = now
+                    )
+                )
+
+                investmentTradeDao?.updateTradeMetadataForPosition(
+                    accountId = existing.accountId,
+                    intentTag = existing.intentTag.name,
+                    oldSymbol = cleanOld,
+                    newSymbol = cleanNew,
+                    newName = stdName,
+                    newAssetType = newAssetType,
+                    originalAssetType = existing.assetType
+                )
+
+                if (cleanNew != cleanOld && accountDao != null) {
+                    val remainingOldPositions = investmentDao.getPositionsBySymbol(cleanOld)
+                    val oldAcc = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanOld",
+                        AccountType.ASSET
+                    )
+                    val existingNewAcc = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanNew",
+                        AccountType.ASSET
+                    )
+                    if (remainingOldPositions.isEmpty() && oldAcc != null && existingNewAcc == null) {
+                        accountDao.updateAccount(
+                            oldAcc.copy(
+                                name = "Portfolio: $cleanNew",
+                                updatedAt = now
+                            )
+                        )
+                    } else if (oldAcc != null && ledgerDao != null) {
+                        val positionTrades = investmentTradeDao?.getTradesForPosition(
+                            accountId = existing.accountId,
+                            intentTag = existing.intentTag.name,
+                            symbol = cleanNew,
+                            assetType = newAssetType
+                        ).orEmpty()
+                        if (positionTrades.isNotEmpty()) {
+                            val hasHistoricalOrClosedLifecycle = positionTrades.any {
+                                val isValidLongTermBuy =
+                                    it.intentTag == IntentTag.LONG_TERM &&
+                                            it.tradeType == TradeType.BUY &&
+                                            (it.tradeStatus == TradeStatus.OPEN || it.tradeStatus == TradeStatus.CLOSED)
+                                !isValidLongTermBuy && (
+                                        it.tradeStatus != TradeStatus.OPEN ||
+                                                it.tradeType != TradeType.BUY
+                                        ) || it.journalId == null
+                            }
+                            val openQuantitySum = positionTrades.sumOf { it.quantity }
+                            if (hasHistoricalOrClosedLifecycle ||
+                                kotlin.math.abs(openQuantitySum - existing.quantity) > 0.0001
+                            ) {
+                                throw IllegalStateException(
+                                    "Cannot rename symbol '$cleanOld' because historical or closed trades share this account, intent, and asset type. Ownership of individual purchase journals cannot be verified."
+                                )
+                            }
+                            val journalIds = positionTrades.mapNotNull { it.journalId }.distinct()
+                            val targetAccId = existingNewAcc?.id ?: accountDao.insertAccount(
+                                com.fidluc.moneymanager.data.database.entity.AccountEntity(
+                                    name = "Portfolio: $cleanNew",
+                                    type = AccountType.ASSET,
+                                    subType = com.fidluc.moneymanager.data.database.model.AccountSubType.SECURITY_HOLDING,
+                                    currency = oldAcc.currency,
+                                    includeInNetWorth = oldAcc.includeInNetWorth,
+                                    isActive = true,
+                                    createdAt = now,
+                                    updatedAt = now
+                                )
+                            )
+                            ledgerDao.reassignLedgerEntryAccountForJournals(
+                                oldAccountId = oldAcc.id,
+                                newAccountId = targetAccId,
+                                journalIds = journalIds
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -395,6 +560,63 @@ class InvestmentRepository(
                     )
                 }
 
+                // Capture and validate source trades before mutating symbol metadata so
+                // destination holdings/trades are never mixed into reassignment checks.
+                val preUpdateJournalIdsToReassign = mutableListOf<Long>()
+                val shouldCheckSplitReassign =
+                    cleanNew != cleanOld && accountDao != null && ledgerDao != null && positions.isNotEmpty()
+                if (shouldCheckSplitReassign) {
+                    val remainingOldPositionsBeforeUpdate =
+                        investmentDao.getPositionsBySymbol(cleanOld)
+                            .filterNot { pos -> positions.any { it.id == pos.id } }
+                    val oldAccPre = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanOld",
+                        AccountType.ASSET
+                    )
+                    val existingNewAccPre = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanNew",
+                        AccountType.ASSET
+                    )
+                    val willSplitReassign = oldAccPre != null &&
+                            !(remainingOldPositionsBeforeUpdate.isEmpty() && existingNewAccPre == null)
+                    if (willSplitReassign) {
+                        for ((key, groupPositions) in positions.groupBy { it.accountId to it.intentTag }) {
+                            val (accId, intentTag) = key
+                            val sourceAssetType = groupPositions.firstOrNull()?.assetType
+                                ?: originalAssetType
+                                ?: newAssetType
+                            val positionTrades = investmentTradeDao?.getTradesForPosition(
+                                accountId = accId,
+                                intentTag = intentTag.name,
+                                symbol = cleanOld,
+                                assetType = sourceAssetType
+                            ).orEmpty()
+                            if (positionTrades.isNotEmpty()) {
+                                val hasHistoricalOrClosedLifecycle = positionTrades.any {
+                                    val isValidLongTermBuy =
+                                        it.intentTag == IntentTag.LONG_TERM &&
+                                                it.tradeType == TradeType.BUY &&
+                                                (it.tradeStatus == TradeStatus.OPEN || it.tradeStatus == TradeStatus.CLOSED)
+                                    !isValidLongTermBuy && (
+                                            it.tradeStatus != TradeStatus.OPEN ||
+                                                    it.tradeType != TradeType.BUY
+                                            ) || it.journalId == null
+                                }
+                                val openQuantitySum = positionTrades.sumOf { it.quantity }
+                                val expectedQuantitySum = groupPositions.sumOf { it.quantity }
+                                if (hasHistoricalOrClosedLifecycle ||
+                                    kotlin.math.abs(openQuantitySum - expectedQuantitySum) > 0.0001
+                                ) {
+                                    throw IllegalStateException(
+                                        "Cannot rename symbol '$cleanOld' because historical or closed trades share this account, intent, and asset type. Ownership of individual purchase journals cannot be verified."
+                                    )
+                                }
+                                preUpdateJournalIdsToReassign.addAll(positionTrades.mapNotNull { it.journalId })
+                            }
+                        }
+                    }
+                }
+
                 investmentTradeDao?.updateTradeMetadataForSymbol(
                     oldSymbol = cleanOld,
                     newSymbol = cleanNew,
@@ -409,19 +631,39 @@ class InvestmentRepository(
                         "Portfolio: $cleanOld",
                         AccountType.ASSET
                     )
-                    // Only rename the shared Portfolio account when no holdings remain under cleanOld.
-                    if (remainingOldPositions.isEmpty() && oldAcc != null &&
-                        accountDao.getAccountByNameAndTypeIncludingArchived(
-                            "Portfolio: $cleanNew",
-                            AccountType.ASSET
-                        ) == null
-                    ) {
+                    val existingNewAcc = accountDao.getAccountByNameAndTypeIncludingArchived(
+                        "Portfolio: $cleanNew",
+                        AccountType.ASSET
+                    )
+                    // Only rename the shared Portfolio account when no holdings remain under cleanOld and no target exists.
+                    if (remainingOldPositions.isEmpty() && oldAcc != null && existingNewAcc == null) {
                         accountDao.updateAccount(
                             oldAcc.copy(
                                 name = "Portfolio: $cleanNew",
                                 updatedAt = now
                             )
                         )
+                    } else if (oldAcc != null && ledgerDao != null && positions.isNotEmpty()) {
+                        val distinctJournalIds = preUpdateJournalIdsToReassign.distinct()
+                        if (distinctJournalIds.isNotEmpty()) {
+                            val targetAccId = existingNewAcc?.id ?: accountDao.insertAccount(
+                                com.fidluc.moneymanager.data.database.entity.AccountEntity(
+                                    name = "Portfolio: $cleanNew",
+                                    type = AccountType.ASSET,
+                                    subType = com.fidluc.moneymanager.data.database.model.AccountSubType.SECURITY_HOLDING,
+                                    currency = oldAcc.currency,
+                                    includeInNetWorth = oldAcc.includeInNetWorth,
+                                    isActive = true,
+                                    createdAt = now,
+                                    updatedAt = now
+                                )
+                            )
+                            ledgerDao.reassignLedgerEntryAccountForJournals(
+                                oldAccountId = oldAcc.id,
+                                newAccountId = targetAccId,
+                                journalIds = distinctJournalIds
+                            )
+                        }
                     }
                 }
             }

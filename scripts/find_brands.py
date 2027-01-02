@@ -10,8 +10,17 @@ def find_brands(root_dir):
         "Amazon", "Starbucks", "Binance", "Kite", "Bajaj"
     ]
 
-    # Create a regex pattern: \b(Chase|HDFC|...)\b case-insensitive
-    pattern = re.compile(r'\b(' + '|'.join(brands) + r')\b', re.IGNORECASE)
+    # Create a regex pattern: \b(Chase|HDFC|...)\b case-insensitive,
+    # excluding X-Axis / Y-Axis chart terminology only on Axis.
+    non_axis_brands = [b for b in brands if b.lower() != "axis"]
+    pattern = re.compile(
+        r'\b(' + '|'.join(non_axis_brands) + r')\b|(?<![XY]-)\b(Axis)\b',
+        re.IGNORECASE
+    )
+    chart_axis_noise = re.compile(
+        r'vico\.compose\.cartesian\.axis|HorizontalAxis|VerticalAxis|\b[XY]-axis\b',
+        re.IGNORECASE
+    )
 
     results = []
 
@@ -24,7 +33,8 @@ def find_brands(root_dir):
                 try:
                     with open(filepath, 'r', encoding='utf-8') as f:
                         for line_no, line in enumerate(f, 1):
-                            matches = pattern.findall(line)
+                            searchable_line = chart_axis_noise.sub(' ', line)
+                            matches = [m[0] or m[1] for m in pattern.findall(searchable_line)]
                             if matches:
                                 # Deduplicate matches on the same line
                                 unique_matches = list(set([m.upper() for m in matches]))

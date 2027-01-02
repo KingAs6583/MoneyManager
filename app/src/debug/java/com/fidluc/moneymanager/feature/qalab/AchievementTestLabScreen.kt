@@ -386,7 +386,11 @@ fun AchievementTestLabScreen(
             }
 
             // List of all milestone celebration triggers
-            items(AchievementBadge.entries, key = { "test_item_${it.name}" }) { badge ->
+            items(
+                items = AchievementBadge.entries,
+                key = { "test_item_${it.name}" },
+                contentType = { "test_badge_row" }
+            ) { badge ->
                 TestBadgeRow(
                     badge = badge,
                     onTrigger = {

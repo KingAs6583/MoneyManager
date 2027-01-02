@@ -98,6 +98,15 @@ class AccountRepository(
             flowOf(emptyList())
         }
 
+    fun observeAccountAndChildrenIncludingArchived(accountId: Long): Flow<List<AccountEntity>> =
+        try {
+            accountDao.observeAccountAndChildrenIncludingArchived(accountId)
+                .distinctUntilChanged()
+                .catch { emit(emptyList()) }
+        } catch (_: Exception) {
+            flowOf(emptyList())
+        }
+
     fun observeAccountBalances(): Flow<List<AccountBalanceTuple>> =
         try {
             accountDao.observeAllAccountBalances()
@@ -227,16 +236,19 @@ class AccountRepository(
     }
 
     suspend fun restoreAccount(account: AccountEntity) = withContext(ioDispatcher) {
-        accountDao.updateAccount(
-            account.copy(
-                isActive = true,
-                updatedAt = System.currentTimeMillis()
-            )
+        val now = System.currentTimeMillis()
+        accountDao.restoreAccountHierarchy(
+            accountId = account.id,
+            parentId = account.parentId,
+            now = now
         )
     }
 
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =
         accountDao.observeCreditCardUtilization().distinctUntilChanged()
+
+    fun observeNetWorthCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>> =
+        accountDao.observeNetWorthCreditCardUtilization().distinctUntilChanged()
 
     fun observeCategorySpendingForPeriod(
         categoryId: Long,
@@ -260,6 +272,13 @@ class AccountRepository(
         accountDao.observeSubcategorySpendingForPeriod(parentId, startTime, endTime)
             .distinctUntilChanged()
             .flowOn(ioDispatcher)
+
+    suspend fun getAccountByNameAndTypeIncludingArchived(
+        name: String,
+        type: AccountType
+    ): AccountEntity? = withContext(ioDispatcher) {
+        accountDao.getAccountByNameAndTypeIncludingArchived(name, type)
+    }
 
     suspend fun getOrCreateAdvanceTaxAccount(currency: String = "INR"): AccountEntity =
         withContext(ioDispatcher) {

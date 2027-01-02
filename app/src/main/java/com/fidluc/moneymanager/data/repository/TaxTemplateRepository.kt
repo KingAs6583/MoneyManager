@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.data.repository
 
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
-import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.data.database.dao.TaxTemplateDao
 import com.fidluc.moneymanager.data.database.entity.TaxTemplateEntity
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
@@ -11,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /**
@@ -36,27 +37,27 @@ class TaxTemplateRepository(
      */
     val activeProfileFlow: Flow<TaxProfileModel> = combine(
         appSettingsDataStore.activeTaxTemplateIdFlow,
+        appSettingsDataStore.currencyCodeFlow,
         taxTemplateDao.observeAllTemplates()
-    ) { activeId, templates ->
+    ) { activeId, resolvedCurrency, templates ->
         val resolved = if (!activeId.isNullOrBlank()) {
             templates.find { it.id == activeId }
         } else {
             null
         } ?: run {
-            val defaultCurrency = LocaleCurrencyHelper.getDefaultCurrencyCode()
             templates.firstOrNull {
                 it.currencyCode.equals(
-                    defaultCurrency,
+                    resolvedCurrency,
                     ignoreCase = true
                 ) && it.isDefault
             }
                 ?: templates.firstOrNull {
                     it.currencyCode.equals(
-                        defaultCurrency,
+                        resolvedCurrency,
                         ignoreCase = true
                     )
                 }
-                ?: templates.firstOrNull { it.id == "in_new_2024" }
+                ?: templates.firstOrNull { it.isDefault }
                 ?: templates.firstOrNull()
         }
 
@@ -68,7 +69,7 @@ class TaxTemplateRepository(
                 id = "fallback",
                 displayName = "Standard Baseline",
                 countryCode = "GLOBAL",
-                currencyCode = LocaleCurrencyHelper.getDefaultCurrencyCode(),
+                currencyCode = resolvedCurrency,
                 isCustom = false,
                 isDefault = true,
                 fiscalYearStartMonth = 1,
@@ -92,7 +93,7 @@ class TaxTemplateRepository(
                 applyCessToCapitalGains = false
             )
         }
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     suspend fun setActiveTemplateId(id: String?) = withContext(ioDispatcher) {
         appSettingsDataStore.setActiveTaxTemplateId(id)
@@ -104,5 +105,9 @@ class TaxTemplateRepository(
 
     suspend fun deleteCustomTemplate(id: String) = withContext(ioDispatcher) {
         taxTemplateDao.deleteCustomTemplate(id)
+        val currentActiveId = appSettingsDataStore.activeTaxTemplateIdFlow.first()
+        if (currentActiveId == id) {
+            appSettingsDataStore.setActiveTaxTemplateId(null)
+        }
     }
 }

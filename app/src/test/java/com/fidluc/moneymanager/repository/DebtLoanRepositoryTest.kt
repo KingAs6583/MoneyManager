@@ -9,6 +9,7 @@ import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
@@ -530,6 +531,268 @@ class DebtLoanRepositoryTest : BaseDatabaseTest() {
                 multiLegJwl,
                 loan.accountId
             )
+        )
+    }
+
+    @Test
+    fun ensurePersonalDebtLoanForAccount_createsIdempotentP2pRows_andIgnoresNonP2p() = runTest {
+        val receivableId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Receivable: Alex",
+                type = AccountType.ASSET,
+                subType = AccountSubType.RECEIVABLE
+            )
+        )
+        val payableId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Owe: Sam",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.PAYABLE
+            )
+        )
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Checking Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+
+        val createdReceivable = debtLoanRepository.ensurePersonalDebtLoanForAccount(receivableId)
+        assertNotNull(createdReceivable)
+        assertTrue(createdReceivable!!.id > 0L)
+        assertEquals(DebtType.LENT_TO_OTHER, createdReceivable.debtType)
+        assertEquals("Alex", createdReceivable.counterpartyName)
+
+        // Idempotent on second call
+        val secondCall = debtLoanRepository.ensurePersonalDebtLoanForAccount(receivableId)
+        assertEquals(createdReceivable.id, secondCall!!.id)
+
+        val createdPayable = debtLoanRepository.ensurePersonalDebtLoanForAccount(payableId)
+        assertNotNull(createdPayable)
+        assertEquals(DebtType.BORROWED_FROM_OTHER, createdPayable!!.debtType)
+        assertEquals("Sam", createdPayable.counterpartyName)
+
+        // Non-P2P account must return null
+        assertNull(debtLoanRepository.ensurePersonalDebtLoanForAccount(bankId))
+    }
+
+    @Test
+    fun updateDebtLoanDetails_clearFlagsResetNullableFieldsToNull() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "ClearTest Bank",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 100_000.0,
+            bankAccountId = bankId,
+            interestRate = 9.5,
+            tenureMonths = 36,
+            emiAmount = 3200.0,
+            paymentDueDay = 5
+        )
+        // Default clear flags keep existing values
+        debtLoanRepository.updateDebtLoanDetails(
+            debtId = loanId,
+            counterpartyName = "ClearTest Bank",
+            dueDate = null,
+            interestRate = 9.5,
+            notes = "Keep fields"
+        )
+        val kept = debtLoanRepository.getDebtLoanById(loanId)!!
+        assertEquals(36, kept.tenureMonths)
+        assertEquals(5, kept.paymentDueDay)
+        assertEquals(3200.0, kept.emiAmount!!, 0.001)
+
+        // Explicit clear flags reset back to null
+        debtLoanRepository.updateDebtLoanDetails(
+            debtId = loanId,
+            counterpartyName = "ClearTest Bank",
+            dueDate = null,
+            interestRate = 9.5,
+            notes = "Cleared fields",
+            clearTenureMonths = true,
+            clearPaymentDueDay = true,
+            clearEmiAmount = true
+        )
+        val cleared = debtLoanRepository.getDebtLoanById(loanId)!!
+        assertNull(cleared.tenureMonths)
+        assertNull(cleared.paymentDueDay)
+        assertNull(cleared.emiAmount)
+    }
+
+    @Test
+    fun recordLoanEmiRepayment_doesNotUnarchiveArchivedFinanceCategory() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val archivedFinanceId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Finance Charges",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY,
+                isActive = false
+            )
+        )
+        val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "HDFC Auto",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 50_000.0,
+            bankAccountId = bankId
+        )
+        val loan = debtLoanRepository.getDebtLoanById(loanId)!!
+        debtLoanRepository.recordLoanEmiRepayment(
+            debtId = loanId,
+            loanAccountId = loan.accountId,
+            principalAmount = 1_000.0,
+            interestAmount = 200.0,
+            interestExpenseAccountId = null,
+            bankAccountId = bankId
+        )
+        assertEquals(false, accountDao.getAccountById(archivedFinanceId)!!.isActive)
+    }
+
+    @Test
+    fun nonFiniteAmounts_rejectedByRepaymentAndTopUp() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "Guard Bank",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 10_000.0,
+            bankAccountId = bankId
+        )
+        val loan = debtLoanRepository.getDebtLoanById(loanId)!!
+        var threwNaN = false
+        try {
+            debtLoanRepository.recordRepayment(
+                loanId,
+                loan.accountId,
+                DebtType.FORMAL_LOAN,
+                Double.NaN,
+                bankId
+            )
+        } catch (_: IllegalArgumentException) {
+            threwNaN = true
+        }
+        assertTrue(threwNaN)
+
+        var threwInf = false
+        try {
+            debtLoanRepository.recordLoanTopUp(loanId, Double.POSITIVE_INFINITY, bankId)
+        } catch (_: IllegalArgumentException) {
+            threwInf = true
+        }
+        assertTrue(threwInf)
+    }
+
+    @Test
+    fun renamedP2pCounterparty_reusesExistingDebtRecordOnRepeatLend() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val debtId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "Ravi",
+            debtType = DebtType.LENT_TO_OTHER,
+            amount = 1_000.0,
+            bankAccountId = bankId
+        )
+        debtLoanRepository.updateDebtLoanDetails(
+            debtId = debtId,
+            counterpartyName = "Ravi Kumar",
+            dueDate = null,
+            interestRate = 0.0,
+            notes = ""
+        )
+        val repeatDebtId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "Ravi Kumar",
+            debtType = DebtType.LENT_TO_OTHER,
+            amount = 500.0,
+            bankAccountId = bankId
+        )
+        assertEquals(debtId, repeatDebtId)
+        assertEquals(1_500.0, debtLoanRepository.getDebtLoanById(debtId)!!.principalAmount, 0.001)
+    }
+
+    @Test
+    fun reuseExistingFlatLoan_withZeroInterestRate_preservesFlatInterestType() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val loanId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "Flat Auto",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 100_000.0,
+            bankAccountId = bankId,
+            interestRate = 10.5,
+            interestType = InterestCalculationType.FLAT
+        )
+        val initialLoan = debtLoanRepository.getDebtLoanById(loanId)!!
+        val reusedId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "Flat Auto",
+            debtType = DebtType.FORMAL_LOAN,
+            amount = 10_000.0,
+            bankAccountId = bankId,
+            existingAccountId = initialLoan.accountId,
+            interestRate = 0.0,
+            interestType = InterestCalculationType.REDUCING
+        )
+        assertEquals(loanId, reusedId)
+        val updated = debtLoanRepository.getDebtLoanById(loanId)!!
+        assertEquals(10.5, updated.interestRate, 0.001)
+        assertEquals(InterestCalculationType.FLAT, updated.interestType)
+    }
+
+    @Test
+    fun recoverBadDebt_exceedingWriteOffErrorUsesFormattedCurrency() = runTest {
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Recovery Bank",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val debtId = debtLoanRepository.createLoanWithLedgerEntry(
+            counterpartyName = "WriteOff Contact",
+            debtType = DebtType.LENT_TO_OTHER,
+            amount = 1000.0,
+            bankAccountId = bankId
+        )
+        debtLoanRepository.writeOffBadDebt(
+            debtId = debtId,
+            amount = 400.0,
+            notes = "Partial write-off"
+        )
+
+        var err: IllegalArgumentException? = null
+        try {
+            debtLoanRepository.recoverBadDebt(
+                debtId = debtId,
+                amount = 650.50,
+                depositAccountId = bankId
+            )
+        } catch (e: IllegalArgumentException) {
+            err = e
+        }
+        assertNotNull(err)
+        val msg = err!!.message!!
+        val expectedRecovery =
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(650.50)
+        val expectedWriteOff =
+            com.fidluc.moneymanager.core.utils.FinancialMathUtils.formatCurrency(400.0)
+        assertTrue(
+            "Expected formatted recovery '$expectedRecovery' in '$msg'",
+            msg.contains(expectedRecovery)
+        )
+        assertTrue(
+            "Expected formatted write-off '$expectedWriteOff' in '$msg'",
+            msg.contains(expectedWriteOff)
         )
     }
 }

@@ -30,7 +30,7 @@ reviews:
     - "!**/*Chart*.kt"
     - "!**/*Vico*.kt"
 
-    # Test files
+    # Test files (excluded from CodeRabbit review)
     - "!**/src/test/**"
     - "!**/src/androidTest/**"
     - "!**/*Test.kt"

@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.tax
 
 import android.content.Context
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
@@ -13,8 +12,8 @@ import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -97,8 +96,7 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        regimesViewModel.viewModelScope.cancel()
-        pnlFlowsViewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(regimesViewModel, pnlFlowsViewModel)
         super.tearDown()
     }
 
@@ -145,4 +143,46 @@ class TaxAndPnlViewModelTest : BaseDatabaseTest() {
             regimesViewModel.taxProfileSummaryUiState.first { it.taxpayerType == TaxpayerType.BUSINESS }
         assertEquals(TaxpayerType.BUSINESS, updated.taxpayerType)
     }
+
+    @Test
+    fun regimeComparisonUiState_excludesCapitalGainIncomeFromComparisonProfileDeductions() =
+        runTest {
+            val now = System.currentTimeMillis()
+            val capGainCatId = accountRepository.createAccount(
+                name = com.fidluc.moneymanager.domain.investment.SystemTradingAccounts.REALIZED_CAPITAL_GAIN,
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+
+            transactionRepository.recordIncome(
+                amount = 800_000.0,
+                toAccountId = cashAccountId,
+                categoryAccountId = incomeCatId,
+                description = "Annual Salary",
+                timestamp = now
+            )
+            transactionRepository.recordIncome(
+                amount = 200_000.0,
+                toAccountId = cashAccountId,
+                categoryAccountId = capGainCatId,
+                description = "Equity LTCG",
+                timestamp = now
+            )
+
+            val comparisonState = regimesViewModel.regimeComparisonUiState.first {
+                !it.isLoading && it.comparison != null
+            }
+            val comparison = comparisonState.comparison!!
+            // Verify active and comparison profiles ran with capital gain income excluded from normal-slab deductions
+            assertEquals(
+                800_000.0,
+                comparison.oldRegime.grossIncome,
+                0.001
+            )
+            assertEquals(
+                800_000.0,
+                comparison.newRegime.grossIncome,
+                0.001
+            )
+        }
 }

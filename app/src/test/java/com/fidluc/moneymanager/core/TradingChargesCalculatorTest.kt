@@ -59,4 +59,15 @@ class TradingChargesCalculatorTest {
         assertEquals(3000.0 - roundTrip.totalCharges, roundTrip.netPnl, 0.01)
         assertTrue(roundTrip.returnPercentage > 3.5 && roundTrip.returnPercentage < 4.5)
     }
+
+    @Test
+    fun testNonFiniteInputsReturnZeroCharges() {
+        val leg = TradingChargesCalculator.calculateLegCharges(Double.NaN, 100.0, TradeType.BUY)
+        assertEquals(0.0, leg.totalCharges, 0.0)
+
+        val roundTrip =
+            TradingChargesCalculator.calculateSwingRoundTrip(10.0, Double.POSITIVE_INFINITY, 100.0)
+        assertEquals(0.0, roundTrip.totalCharges, 0.0)
+        assertEquals(0.0, roundTrip.grossPnl, 0.0)
+    }
 }

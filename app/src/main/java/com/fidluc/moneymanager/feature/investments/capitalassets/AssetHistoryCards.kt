@@ -7,18 +7,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,16 +24,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.SinkingFundBasketSummaryTuple
@@ -51,7 +58,8 @@ internal fun AssetHistoryValuationCard(
     netBookValue: Double,
     purchaseCost: Double,
     accumulatedDeprec: Double,
-    onUpdateRateClick: () -> Unit
+    onUpdateRateClick: () -> Unit,
+    helpTopic: HelpTopic? = null
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
@@ -77,22 +85,36 @@ internal fun AssetHistoryValuationCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            text = if (isRealEstateAsset) "Current Market Value" else "Current Resale Value",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (isRealEstateAsset) "Current Market Value" else "Current Resale Value",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (helpTopic != null) {
+                                InfoIconButton(topic = helpTopic, compact = true)
+                            }
+                        }
                         Text(
                             text = formatter.formatExact(marketValue),
                             style = MaterialTheme.financialTypography.large,
                             fontWeight = FontWeight.Bold,
-                            color = if (isGoldAsset) finColors.gold else MaterialTheme.colorScheme.primary
+                            color = if (isGoldAsset) finColors.gold else MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${formatter.formatQuantity(assetEntity.quantity)} ${assetEntity.unit}${if (assetEntity.purity.isNotBlank()) " • ${assetEntity.purity}" else ""}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
@@ -118,11 +140,19 @@ internal fun AssetHistoryValuationCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = "Current Net Book Value",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Current Net Book Value",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (helpTopic != null) {
+                                InfoIconButton(topic = helpTopic, compact = true)
+                            }
+                        }
                         Text(
                             text = formatter.formatOverview(netBookValue),
                             style = MaterialTheme.financialTypography.large,
@@ -143,10 +173,13 @@ internal fun AssetHistoryValuationCard(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        val amortDisplay = formatter.formatNegativeOverview(accumulatedDeprec)
                         Text(
-                            text = "Amort: -${formatter.formatOverview(accumulatedDeprec)}",
+                            text = "Amort: $amortDisplay",
                             style = MaterialTheme.typography.labelSmall,
-                            color = finColors.expense
+                            color = finColors.expense,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -193,29 +226,48 @@ internal fun AssetSinkingFundBasketCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Sinking Fund Replacement Basket",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = finColors.walletBlue
+                        color = finColors.walletBlue,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Equity hedge offsetting asset depreciation",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                val hasTargetCost = targetCost > 0.0
+                val isFullyFunded = hasTargetCost && remainingDeficit <= 0.0
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (remainingDeficit <= 0.0) finColors.income.copy(alpha = 0.2f)
-                    else finColors.walletBlue.copy(alpha = 0.2f)
+                    color = when {
+                        !hasTargetCost -> MaterialTheme.colorScheme.surfaceVariant
+                        isFullyFunded -> finColors.income.copy(alpha = 0.2f)
+                        else -> finColors.walletBlue.copy(alpha = 0.2f)
+                    }
                 ) {
                     Text(
-                        text = if (remainingDeficit <= 0.0) "100% FUNDED" else "$fundedPct% FUNDED",
+                        text = when {
+                            !hasTargetCost -> "NO TARGET COST"
+                            isFullyFunded -> "100% FUNDED"
+                            else -> "$fundedPct% FUNDED"
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (remainingDeficit <= 0.0) finColors.income else finColors.walletBlue,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = when {
+                            !hasTargetCost -> MaterialTheme.colorScheme.onSurfaceVariant
+                            isFullyFunded -> finColors.income
+                            else -> finColors.walletBlue
+                        },
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -269,6 +321,8 @@ internal fun AssetSinkingFundBasketCard(
 
             if (sinkingFundBasket.holdingCount > 0) {
                 Spacer(modifier = Modifier.height(4.dp))
+                val pnlDisplay =
+                    formatter.formatSignedOverview(sinkingFundBasket.totalUnrealizedPnl)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -277,17 +331,18 @@ internal fun AssetSinkingFundBasketCard(
                     Text(
                         text = "${sinkingFundBasket.holdingCount} earmarked position(s)",
                         fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "Gain: ${if (sinkingFundBasket.totalUnrealizedPnl >= 0.0) "+" else ""}${
-                            formatter.formatOverview(
-                                sinkingFundBasket.totalUnrealizedPnl
-                            )
-                        }",
+                        text = "Gain: $pnlDisplay",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (sinkingFundBasket.totalUnrealizedPnl >= 0.0) finColors.income else finColors.expense
+                        color = if (sinkingFundBasket.totalUnrealizedPnl >= 0.0) finColors.income else finColors.expense,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -300,25 +355,30 @@ internal fun AssetSinkingFundBasketCard(
 internal fun UpdateAssetRateBottomSheet(
     assetEntity: AssetHoldingEntity,
     isRealEstateAsset: Boolean,
+    isSaving: Boolean = false,
     onDismiss: () -> Unit,
     onSaveRate: (Double) -> Unit
 ) {
-    var rateInput by remember(assetEntity.currentMarketRate) {
+    // S6-17: Initialize once per asset so background emissions do not overwrite active typing.
+    var rateInput by rememberSaveable(assetEntity.id) {
         mutableStateOf(
             when {
-                assetEntity.currentMarketRate > 0.0 -> assetEntity.currentMarketRate.toString()
-                assetEntity.unitPrice > 0.0 -> assetEntity.unitPrice.toString()
+                assetEntity.currentMarketRate > 0.0 ->
+                    FinancialMathUtils.formatEditableRate(assetEntity.currentMarketRate)
+
+                assetEntity.unitPrice > 0.0 ->
+                    FinancialMathUtils.formatEditableRate(assetEntity.unitPrice)
                 else -> ""
             }
         )
     }
+    var errorMessage by rememberSaveable(assetEntity.id) { mutableStateOf<String?>(null) }
 
     MoneyManagerModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -337,26 +397,40 @@ internal fun UpdateAssetRateBottomSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedTextField(
+            MoneyManagerTextField(
                 value = rateInput,
-                onValueChange = { rateInput = it },
-                label = { Text("Rate per ${assetEntity.unit}") },
+                onValueChange = {
+                    rateInput = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                    errorMessage = null
+                },
+                label = "Rate per ${assetEntity.unit}",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Button(
+            errorMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            LoadingActionButton(
+                text = "Save Rate",
+                isLoading = isSaving,
                 onClick = {
-                    val parsed = rateInput.toDoubleOrNull()
-                    if (parsed != null && parsed.isFinite() && parsed > 0.0) {
+                    val parsed = FinancialMathUtils.parseDecimalInput(rateInput)
+                    if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
+                        errorMessage = "Enter a valid market rate greater than 0."
+                    } else {
+                        errorMessage = null
                         onSaveRate(parsed)
-                        onDismiss()
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Save Rate")
-            }
+            )
         }
     }
 }

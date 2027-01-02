@@ -140,7 +140,8 @@ object DatabaseSeeder {
 
         // Update default envelopes 1 & 2 budgets and caps for realistic analytics
         db.execSQL("UPDATE envelopes SET target_monthly_budget = 20000.0, cap_amount = 500000.0, rollover_mode = 'ACCUMULATE', envelope_type = 'SAVINGS_GOAL', is_protected = 1 WHERE id = 1")
-        db.execSQL("UPDATE envelopes SET target_monthly_budget = 10000.0, cap_amount = 100000.0, rollover_mode = 'ACCUMULATE', envelope_type = 'ASSET_RESERVE' WHERE id = 2")
+        db.execSQL("UPDATE asset_holdings SET reserve_envelope_id = NULL WHERE reserve_envelope_id = 2")
+        db.execSQL("UPDATE envelopes SET target_monthly_budget = 10000.0, cap_amount = 100000.0, rollover_mode = 'ACCUMULATE', envelope_type = 'RESERVE' WHERE id = 2")
     }
 
     // ==========================================
@@ -158,13 +159,15 @@ object DatabaseSeeder {
     // No foreign keys; must precede Accounts (due to default_envelope_id FK)
     // ==========================================
     private fun seedEnvelopes(db: SupportSQLiteDatabase, t: SeederTimeline) {
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (3, 'Living Essentials', '#06423B', 'Shield', 35000.0, 60000.0, 'SWEEP_TO_POOL', 'SPENDING', 0, 3, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (4, 'Groceries & Dining', '#10B981', 'Shopping', 18000.0, 25000.0, 'SWEEP_TO_POOL', 'SPENDING', 0, 4, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (5, 'Gadgets Replacement', '#F59E0B', 'Laptop', 6000.0, 60000.0, 'ACCUMULATE', 'ASSET_RESERVE', 0, 5, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (6, 'Investment Vault', '#8B5CF6', 'TrendUp', 25000.0, 0.0, 'ACCUMULATE', 'SAVINGS_GOAL', 1, 6, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (7, 'Vehicle & Sinking Reserve', '#3B82F6', 'Car', 5000.0, 50000.0, 'ACCUMULATE', 'ASSET_RESERVE', 0, 7, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (8, 'Auto Loan Debt Payoff', '#D32F2F', 'DirectionsCar', 15000.0, 500000.0, 'ACCUMULATE', 'DEBT_PAYOFF', 0, 8, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
-        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (9, '2025 Vacation Fund', '#0EA5E9', 'Flight', 10000.0, 100000.0, 'ACCUMULATE', 'SAVINGS_GOAL', 0, 9, 1, ${t.oneHundredEightyDaysAgo}, ${t.now})")
+        val oneYearLater = t.now + 365L * 24L * 60L * 60L * 1000L
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (3, 'Living Essentials', '#06423B', 'Shield', 35000.0, 60000.0, NULL, 0.0, NULL, 'SWEEP_TO_POOL', 'SPENDING', 0, 3, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (4, 'Groceries & Dining', '#10B981', 'Shopping', 18000.0, 25000.0, NULL, 0.0, NULL, 'SWEEP_TO_POOL', 'SPENDING', 0, 4, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (5, 'Gadgets Replacement', '#F59E0B', 'Laptop', 6000.0, 60000.0, NULL, 0.0, 16, 'ACCUMULATE', 'ASSET_RESERVE', 1, 5, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (6, 'Investment Vault', '#8B5CF6', 'TrendUp', 25000.0, 500000.0, $oneYearLater, 0.0, NULL, 'ACCUMULATE', 'SAVINGS_GOAL', 1, 6, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (7, 'Vehicle & Sinking Reserve', '#3B82F6', 'Car', 5000.0, 50000.0, NULL, 0.0, NULL, 'ACCUMULATE', 'ASSET_RESERVE', 1, 7, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (8, 'Auto Loan Debt Payoff', '#D32F2F', 'DirectionsCar', 15000.0, 500000.0, NULL, 0.0, 24, 'ACCUMULATE', 'DEBT_PAYOFF', 0, 8, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (9, '2025 Vacation Fund', '#0EA5E9', 'Flight', 10000.0, 100000.0, NULL, 0.0, NULL, 'ACCUMULATE', 'SAVINGS_GOAL', 0, 9, 1, ${t.oneHundredEightyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT OR REPLACE INTO envelopes (id, name, color_hex, icon_name, target_monthly_budget, cap_amount, target_date, floor_amount, linked_account_id, rollover_mode, envelope_type, is_protected, order_index, is_archived, created_at, updated_at) VALUES (10, 'Contingency Reserve', '#6366F1', 'Shield', 0.0, 0.0, NULL, 50000.0, NULL, 'ACCUMULATE', 'RESERVE', 1, 10, 0, ${t.seventyFiveDaysAgo}, ${t.now})")
     }
 
     // ==========================================
@@ -341,11 +344,11 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (10, 10, 'CREDIT', 1000.0)")
 
         // Apex Bank Statement Imported Entries (Journals 11 & 12 linked to batch 1)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (11, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 'STB-IMP-01', 'CSV_IMPORT', 0, 1, ${t.twentyTwoDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (11, ${t.twentyTwoDaysAgo}, 'Artisan Coffee House', 'STB-IMP-01', 'STATEMENT_IMPORT', 0, 1, ${t.twentyTwoDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (11, 35, 4, 'DEBIT', 420.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (11, 10, 'CREDIT', 420.0)")
 
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (12, ${t.twentyDaysAgo}, 'Metro SmartCard Auto Top-up', 'MTR-IMP-02', 'CSV_IMPORT', 0, 1, ${t.twentyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (12, ${t.twentyDaysAgo}, 'Metro SmartCard Auto Top-up', 'MTR-IMP-02', 'STATEMENT_IMPORT', 0, 1, ${t.twentyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (12, 40, 3, 'DEBIT', 1000.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (12, 10, 'CREDIT', 1000.0)")
 
@@ -469,12 +472,12 @@ object DatabaseSeeder {
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (36, 10, 'CREDIT', 5000.0)")
 
         // Alpha Broker Web Dividend Voucher (Journal 37 linked to batch 2)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (37, ${t.twentyDaysAgo}, 'Alpha Broker Web: Dividend Payout', 'BRK-DIV-01', 'CSV_IMPORT', 0, 2, ${t.twentyDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (37, ${t.twentyDaysAgo}, 'Alpha Broker Web: Dividend Payout', 'BRK-DIV-01', 'STATEMENT_IMPORT', 0, 2, ${t.twentyDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, envelope_id, entry_type, amount) VALUES (37, 13, 6, 'DEBIT', 350.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (37, 47, 'CREDIT', 350.0)")
 
         // Alpha Broker AMC Charges (Journal 38 linked to batch 2)
-        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (38, ${t.tenDaysAgo}, 'Alpha Broker Web: Quarterly AMC Charge', 'BRK-AMC-01', 'CSV_IMPORT', 0, 2, ${t.tenDaysAgo}, ${t.now})")
+        db.execSQL("INSERT INTO journal_entries (id, timestamp, description, reference_no, source_type, is_voided, import_batch_id, created_at, updated_at) VALUES (38, ${t.tenDaysAgo}, 'Alpha Broker Web: Quarterly AMC Charge', 'BRK-AMC-01', 'STATEMENT_IMPORT', 0, 2, ${t.tenDaysAgo}, ${t.now})")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (38, 44, 'DEBIT', 354.0)")
         db.execSQL("INSERT INTO ledger_entries (journal_id, account_id, entry_type, amount) VALUES (38, 13, 'CREDIT', 354.0)")
 

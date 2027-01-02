@@ -1,7 +1,9 @@
 package com.fidluc.moneymanager.feature.envelopes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,12 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -28,18 +33,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.model.RuleType
@@ -57,7 +66,9 @@ fun CreateEnvelopeRuleScreen(
 ) {
     val incomeCategories by viewModel.incomeCategories.collectAsStateWithLifecycle()
     val envelopes by viewModel.envelopes.collectAsStateWithLifecycle()
+    val allRules by viewModel.allRules.collectAsStateWithLifecycle()
     val existingRule by viewModel.existingRule.collectAsStateWithLifecycle()
+    val ruleNotFound by viewModel.ruleNotFound.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -67,8 +78,11 @@ fun CreateEnvelopeRuleScreen(
     var selectedTargetEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var selectedSpilloverEnvelope by remember { mutableStateOf<EnvelopeEntity?>(null) }
     var preservedArchivedSpilloverId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
+    var resolvedPrefillTargetId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
+    var resolvedPrefillCategoryId by remember(existingRule?.id) { mutableStateOf<Long?>(null) }
     var didPrefillScalars by remember(existingRule?.id) { mutableStateOf(false) }
-    var didPrefillExisting by remember(existingRule?.id) { mutableStateOf(false) }
+    var didPrefillCategory by remember(existingRule?.id) { mutableStateOf(false) }
+    var didPrefillEnvelopes by remember(existingRule?.id) { mutableStateOf(false) }
     var selectedRuleType by remember { mutableStateOf(RuleType.PERCENTAGE) }
     var valueText by remember { mutableStateOf("") }
     var priorityText by remember { mutableStateOf("1") }
@@ -84,34 +98,38 @@ fun CreateEnvelopeRuleScreen(
         viewModel.initialEnvelopeId
     ) {
         if (existingRule != null) {
-            if (!didPrefillExisting) {
-                val rule = existingRule!!
-                if (!didPrefillScalars) {
-                    selectedRuleType = rule.ruleType
-                    valueText = rule.allocationValue.toString()
-                    priorityText = rule.priority.toString()
-                    didPrefillScalars = true
+            val rule = existingRule!!
+            if (!didPrefillScalars) {
+                selectedRuleType = rule.ruleType
+                valueText = rule.allocationValue.toString()
+                priorityText = rule.priority.toString()
+                preservedArchivedSpilloverId =
+                    if (rule.spilloverEnvelopeId != null && envelopes.none { it.id == rule.spilloverEnvelopeId }) {
+                        rule.spilloverEnvelopeId
+                    } else {
+                        null
+                    }
+                didPrefillScalars = true
+            }
+            if (!didPrefillCategory && incomeCategories.isNotEmpty()) {
+                selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
+                resolvedPrefillCategoryId = rule.incomeCategoryId.takeIf { id ->
+                    incomeCategories.any { it.id == id }
                 }
-                if (selectedCategory == null) {
-                    selectedCategory = incomeCategories.find { it.id == rule.incomeCategoryId }
+                didPrefillCategory = true
+            }
+            if (!didPrefillEnvelopes && envelopes.isNotEmpty()) {
+                selectedTargetEnvelope = envelopes.find { it.id == rule.envelopeId }
+                val activeSpillover =
+                    rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
+                selectedSpilloverEnvelope = activeSpillover
+                if (activeSpillover != null) {
+                    preservedArchivedSpilloverId = null
                 }
-                if (selectedTargetEnvelope == null) {
-                    selectedTargetEnvelope = envelopes.find { it.id == rule.envelopeId }
+                resolvedPrefillTargetId = rule.envelopeId.takeIf { id ->
+                    envelopes.any { it.id == id }
                 }
-                if (selectedSpilloverEnvelope == null) {
-                    val activeSpillover =
-                        rule.spilloverEnvelopeId?.let { spId -> envelopes.find { it.id == spId } }
-                    selectedSpilloverEnvelope = activeSpillover
-                    preservedArchivedSpilloverId =
-                        if (rule.spilloverEnvelopeId != null && activeSpillover == null) {
-                            rule.spilloverEnvelopeId
-                        } else {
-                            null
-                        }
-                }
-                if (incomeCategories.isNotEmpty() && envelopes.isNotEmpty()) {
-                    didPrefillExisting = true
-                }
+                didPrefillEnvelopes = true
             }
         } else {
             if (selectedTargetEnvelope == null && viewModel.initialEnvelopeId != null) {
@@ -129,11 +147,59 @@ fun CreateEnvelopeRuleScreen(
         }
     }
 
+    LaunchedEffect(ruleNotFound) {
+        if (ruleNotFound) {
+            snackbarHostState.showSnackbar("Allocation rule not found. It may have been removed.")
+            onNavigateBack()
+        }
+    }
+
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = if (isEditMode) {
+        val orig = existingRule
+        orig != null && (
+                (didPrefillScalars && (
+                        selectedRuleType != orig.ruleType ||
+                                valueText != orig.allocationValue.toString() ||
+                                priorityText != orig.priority.toString() ||
+                                (selectedSpilloverEnvelope?.id
+                                    ?: preservedArchivedSpilloverId) != orig.spilloverEnvelopeId
+                        )) ||
+                        (didPrefillCategory && selectedCategory?.id != resolvedPrefillCategoryId) ||
+                        (didPrefillEnvelopes && selectedTargetEnvelope?.id != resolvedPrefillTargetId)
+                )
+    } else {
+        valueText.isNotBlank() ||
+                selectedRuleType != RuleType.PERCENTAGE ||
+                priorityText != "1" ||
+                (selectedCategory != null && selectedCategory?.id != viewModel.initialCategoryId) ||
+                (selectedTargetEnvelope != null && selectedTargetEnvelope?.id != viewModel.initialEnvelopeId) ||
+                selectedSpilloverEnvelope != null
+    }
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Allocation Rule",
+            message = "You have unsaved allocation rule details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Allocation Rule" else "Create Allocation Rule",
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.ENVELOPE_ALLOCATION_RULES,
@@ -170,6 +236,18 @@ fun CreateEnvelopeRuleScreen(
             )
 
             // Target Virtual Envelope Selector
+            val existingMatch = remember(
+                isEditMode,
+                allRules,
+                selectedCategory?.id,
+                selectedTargetEnvelope?.id
+            ) {
+                if (isEditMode) null else allRules.firstOrNull {
+                    it.isActive &&
+                            it.incomeCategoryId == selectedCategory?.id &&
+                            it.envelopeId == selectedTargetEnvelope?.id
+                }
+            }
             SearchableBottomSheetSelector(
                 label = "Target Virtual Envelope",
                 items = envelopes,
@@ -180,6 +258,13 @@ fun CreateEnvelopeRuleScreen(
                 searchPlaceholder = "Search envelope...",
                 placeholder = "Select Target Envelope"
             )
+            if (existingMatch != null) {
+                Text(
+                    text = "An active rule already exists for this category and envelope; saving will update it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
 
             // Allocation Mode Chips
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -189,7 +274,7 @@ fun CreateEnvelopeRuleScreen(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                androidx.compose.foundation.layout.FlowRow(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -216,11 +301,75 @@ fun CreateEnvelopeRuleScreen(
             }
 
             // Allocation Value Input
+            val excludeRuleId = remember(
+                existingRule?.id,
+                allRules,
+                selectedCategory?.id,
+                selectedTargetEnvelope?.id
+            ) {
+                existingRule?.id ?: allRules.firstOrNull {
+                    it.isActive &&
+                            it.incomeCategoryId == selectedCategory?.id &&
+                            it.envelopeId == selectedTargetEnvelope?.id
+                }?.id ?: 0L
+            }
+            val existingActivePctSum = remember(
+                allRules,
+                selectedCategory?.id,
+                selectedTargetEnvelope?.id,
+                excludeRuleId
+            ) {
+                val catId = selectedCategory?.id ?: return@remember 0.0
+                allRules
+                    .filter {
+                        it.isActive &&
+                                it.ruleType == RuleType.PERCENTAGE &&
+                                it.incomeCategoryId == catId &&
+                                it.id != excludeRuleId
+                    }
+                    .sumOf { it.allocationValue }
+            }
+            val remainingPct = (100.0 - existingActivePctSum).coerceAtLeast(0.0)
+            val parsedValue =
+                remember(valueText) { FinancialMathUtils.parseDecimalInput(valueText) }
+            val parsedPriority = remember(priorityText) {
+                val trimmed = priorityText.trim()
+                if (trimmed.isEmpty()) 1 else trimmed.toIntOrNull()
+            }
+            val isPriorityInvalid = parsedPriority == null || parsedPriority < 1
+            val ruleWillBeActive = existingRule?.isActive ?: true
+            val isPctOverLimit = selectedRuleType == RuleType.PERCENTAGE &&
+                    ruleWillBeActive &&
+                    selectedCategory != null &&
+                    parsedValue != null &&
+                    parsedValue.isFinite() &&
+                    (existingActivePctSum + parsedValue > 100.0 + 1e-6)
+            val formattedRemaining = formatFixed(remainingPct, 2)
+                .trimEnd('0').trimEnd('.')
+
             MoneyManagerTextField(
                 value = valueText,
                 onValueChange = { valueText = it },
                 label = if (selectedRuleType == RuleType.FIXED_AMOUNT) "Fixed Deduction Amount (${formatter.currencySymbol})" else "Allocation Percentage (%)",
                 placeholder = if (selectedRuleType == RuleType.FIXED_AMOUNT) "e.g. 5000" else "e.g. 30",
+                isError = isPctOverLimit,
+                supportingText = if (selectedRuleType == RuleType.PERCENTAGE && selectedCategory != null) {
+                    {
+                        Text(
+                            text = if (isPctOverLimit) {
+                                "Exceeds 100% total. Remaining available: $formattedRemaining%"
+                            } else {
+                                "Remaining available: $formattedRemaining%"
+                            },
+                            color = if (isPctOverLimit) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -232,6 +381,16 @@ fun CreateEnvelopeRuleScreen(
                 onValueChange = { priorityText = it },
                 label = "Rule Priority (1 = Highest / Evaluated First)",
                 placeholder = "e.g. 1",
+                isError = isPriorityInvalid,
+                supportingText = if (isPriorityInvalid) {
+                    {
+                        Text(
+                            text = "Priority must be a whole number of 1 or higher.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -263,7 +422,7 @@ fun CreateEnvelopeRuleScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "Archived spillover envelope preserved: choose a replacement or clear it.",
@@ -294,11 +453,9 @@ fun CreateEnvelopeRuleScreen(
                 onClick = {
                     val cat = selectedCategory
                     val targetEnv = selectedTargetEnvelope
-                    val value = valueText.toDoubleOrNull() ?: 0.0
-                    val priorityTrimmed = priorityText.trim()
-                    val parsedPriority =
-                        if (priorityTrimmed.isEmpty()) 1 else priorityTrimmed.toIntOrNull()
-                    if (parsedPriority == null || parsedPriority < 1) {
+                    val value = parsedValue ?: 0.0
+                    val priority = parsedPriority
+                    if (priority == null || priority < 1) {
                         return@Button
                     }
 
@@ -308,7 +465,7 @@ fun CreateEnvelopeRuleScreen(
                             envelopeId = targetEnv.id,
                             ruleType = selectedRuleType,
                             allocationValue = value,
-                            priority = parsedPriority,
+                            priority = priority,
                             spilloverEnvelopeId = selectedSpilloverEnvelope?.id
                                 ?: preservedArchivedSpilloverId,
                             onSuccess = onNavigateBack
@@ -318,15 +475,23 @@ fun CreateEnvelopeRuleScreen(
                 enabled = !isSaving &&
                         selectedCategory != null &&
                         selectedTargetEnvelope != null &&
-                        (valueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true) &&
-                        (priorityText.isBlank() || (priorityText.trim().toIntOrNull()
-                            ?.let { it >= 1 } == true)),
+                        !isPctOverLimit &&
+                        !isPriorityInvalid &&
+                        (parsedValue?.let { it.isFinite() && it > 0.0 } == true),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 50.dp)
             ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
                     text = if (isEditMode) "Save Rule Changes" else "Create Rule",
                     fontWeight = FontWeight.Bold

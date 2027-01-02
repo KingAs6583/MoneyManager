@@ -6,6 +6,7 @@ import com.fidluc.moneymanager.data.database.dao.InvestmentDao
 import com.fidluc.moneymanager.data.database.dao.LedgerDao
 import com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
+import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -41,8 +42,10 @@ class CorporateActionProcessor(
         dividendDate: Long = System.currentTimeMillis(),
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
-        require(grossAmount > 0.0) { "Gross dividend amount must be positive" }
-        require(taxWithheld in 0.0..<grossAmount) { "TDS cannot exceed gross dividend amount" }
+        FinancialMathUtils.requireFinitePositive(grossAmount, "Gross dividend amount")
+        require(taxWithheld.isFinite() && taxWithheld in 0.0..<grossAmount) {
+            "TDS cannot exceed gross dividend amount"
+        }
 
         val pos = investmentDao.getPositionById(positionId)
             ?: throw IllegalArgumentException("Position not found: $positionId")
@@ -158,7 +161,8 @@ class CorporateActionProcessor(
         notes: String = "",
         assetType: String? = null
     ): Long = withContext(ioDispatcher) {
-        require(ratioNumerator > 0.0 && ratioDenominator > 0.0) { "Split ratios must be positive" }
+        FinancialMathUtils.requireFinitePositive(ratioNumerator, "Split ratio numerator")
+        FinancialMathUtils.requireFinitePositive(ratioDenominator, "Split ratio denominator")
         val multiplier = ratioNumerator / ratioDenominator
         val rawPositions = investmentDao.getPositionsBySymbol(symbol.trim().uppercase())
         val positions = if (!assetType.isNullOrBlank()) {
@@ -173,10 +177,7 @@ class CorporateActionProcessor(
         }
         require(targetPositions.isNotEmpty()) { "No positions found for $symbol to split" }
 
-        val updatedPositions =
-            ArrayList<com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity>(
-                targetPositions.size
-            )
+        val updatedPositions = ArrayList<InvestmentPositionEntity>(targetPositions.size)
         val actions = ArrayList<CorporateActionEntity>(targetPositions.size)
         for (pos in targetPositions) {
             val newQty = FinancialMathUtils.roundTo(pos.quantity * multiplier, 4)
@@ -204,7 +205,13 @@ class CorporateActionProcessor(
                     cashAmount = 0.0,
                     quantityDelta = qtyDelta,
                     journalId = null,
-                    notes = notes.ifBlank { "Stock Split ${ratioNumerator.toInt()}:${ratioDenominator.toInt()}" }
+                    notes = notes.ifBlank {
+                        "Stock Split ${formatRatioPart(ratioNumerator)}:${
+                            formatRatioPart(
+                                ratioDenominator
+                            )
+                        }"
+                    }
                 )
             )
         }
@@ -220,7 +227,8 @@ class CorporateActionProcessor(
         notes: String = "",
         assetType: String? = null
     ): Long = withContext(ioDispatcher) {
-        require(bonusRatioNumerator > 0.0 && bonusRatioDenominator > 0.0) { "Bonus ratios must be positive" }
+        FinancialMathUtils.requireFinitePositive(bonusRatioNumerator, "Bonus ratio numerator")
+        FinancialMathUtils.requireFinitePositive(bonusRatioDenominator, "Bonus ratio denominator")
         val bonusRatio = bonusRatioNumerator / bonusRatioDenominator
         val rawPositions = investmentDao.getPositionsBySymbol(symbol.trim().uppercase())
         val positions = if (!assetType.isNullOrBlank()) {
@@ -235,10 +243,7 @@ class CorporateActionProcessor(
         }
         require(targetPositions.isNotEmpty()) { "No positions found for $symbol for bonus shares" }
 
-        val updatedPositions =
-            ArrayList<com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity>(
-                targetPositions.size
-            )
+        val updatedPositions = ArrayList<InvestmentPositionEntity>(targetPositions.size)
         val actions = ArrayList<CorporateActionEntity>(targetPositions.size)
         for (pos in targetPositions) {
             val bonusShares = FinancialMathUtils.roundTo(pos.quantity * bonusRatio, 4)
@@ -267,11 +272,27 @@ class CorporateActionProcessor(
                     cashAmount = 0.0,
                     quantityDelta = bonusShares,
                     journalId = null,
-                    notes = notes.ifBlank { "Bonus Shares ${bonusRatioNumerator.toInt()}:${bonusRatioDenominator.toInt()}" }
+                    notes = notes.ifBlank {
+                        "Bonus Shares ${formatRatioPart(bonusRatioNumerator)}:${
+                            formatRatioPart(
+                                bonusRatioDenominator
+                            )
+                        }"
+                    }
                 )
             )
         }
         investmentDao.applyPositionUpdatesAndActions(updatedPositions, actions)
+    }
+
+    private fun formatRatioPart(value: Double): String {
+        if (value % 1.0 == 0.0) return value.toLong().toString()
+        val rounded = FinancialMathUtils.roundTo(value, 4)
+        return if (rounded == 0.0) {
+            value.toString()
+        } else {
+            rounded.toString().trimEnd('0').trimEnd('.')
+        }
     }
 }
 

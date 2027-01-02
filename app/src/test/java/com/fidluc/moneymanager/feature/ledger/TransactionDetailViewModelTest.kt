@@ -13,11 +13,15 @@ import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
+import com.fidluc.moneymanager.testutil.assertNoEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,6 +32,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionDetailViewModelTest : BaseDatabaseTest() {
@@ -93,7 +99,7 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -448,7 +454,178 @@ class TransactionDetailViewModelTest : BaseDatabaseTest() {
             assertEquals(300.0, state.linkedSplits[1].amount, 0.001)
             assertFalse(state.linkedSplits[1].isNavigable)
         } finally {
-            splitVm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(splitVm)
+        }
+    }
+
+    @Test
+    fun updateImportedTransactionAndRule_returnsFalseWhenSandboxRepositoryMissing() = runTest {
+        val accepted = viewModel.updateImportedTransactionAndRule(
+            newTitle = "Renamed",
+            newCategoryId = diningId,
+            isExpense = true,
+            saveRule = false,
+            rulePattern = ""
+        )
+        assertFalse(accepted)
+    }
+
+    @Test
+    fun resolveTransactionEditTarget_statementImportP2p_routesToDebtOrLoan() {
+        val bank = AccountEntity(
+            id = 1L,
+            name = "Main Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val receivable = AccountEntity(
+            id = 42L,
+            name = "Receivable: Alex",
+            type = AccountType.ASSET,
+            subType = AccountSubType.RECEIVABLE
+        )
+        val tx = JournalWithLegs(
+            journal = JournalEntryEntity(
+                id = 55L,
+                timestamp = 1_720_000_000_000L,
+                description = "UPI Alex",
+                sourceType = com.fidluc.moneymanager.data.database.model.SourceType.STATEMENT_IMPORT
+            ),
+            legs = listOf(
+                LedgerEntryEntity(
+                    journalId = 55L,
+                    accountId = 42L,
+                    amount = 1500.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 55L,
+                    accountId = 1L,
+                    amount = 1500.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        val target = resolveTransactionEditTarget(tx, mapOf(1L to bank, 42L to receivable))
+        assertEquals(
+            TransactionEditTarget.DebtOrLoan(accountId = 42L, isOpeningBalance = false),
+            target
+        )
+    }
+
+    @Test
+    fun isLoanOriginationDescription_recognizesDirectToSellerDisbursal() {
+        assertTrue(
+            isLoanOriginationDescription("Loan disbursed to seller from Apex Bank")
+        )
+        assertTrue(
+            isLoanOriginationDescription("Loan disbursed from HDFC Bank")
+        )
+    }
+
+    @Test
+    fun voidTransaction_emitsActionSuccessEvent() = runTest {
+        viewModel.voidTransaction("Duplicate")
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("voided", ignoreCase = true))
+        val event = viewModel.actionSuccessEvent.first()
+        assertEquals(Unit, event)
+    }
+
+    @Test
+    fun deleteTransaction_emitsActionSuccessEvent() = runTest {
+        viewModel.deleteTransaction()
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("deleted", ignoreCase = true))
+        val event = viewModel.actionSuccessEvent.first()
+        assertEquals(Unit, event)
+    }
+
+    @Test
+    fun voidTransaction_doubleTap_ignoredWhileInFlight() = runTest {
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        val slowRepo = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            ioDispatcher = ioDispatcher,
+            ledgerAnalyticsDao = ledgerAnalyticsDao
+        )
+        val vm = TransactionDetailViewModel(
+            journalId = journalId,
+            transactionRepository = slowRepo,
+            accountRepository = accountRepo,
+            envelopeRepository = envelopeRepo
+        )
+        try {
+            // Queue two rapid void calls before ioDispatcher runs the first
+            vm.voidTransaction("First tap")
+            vm.voidTransaction("Second tap")
+
+            advanceUntilIdle()
+            assertEquals(Unit, vm.actionSuccessEvent.first())
+            assertTrue(vm.userMessage.first().contains("voided", ignoreCase = true))
+            vm.userMessage.assertNoEvent(
+                "Second rapid void must be rejected by guard without emitting a second message"
+            )
+            vm.actionSuccessEvent.assertNoEvent(
+                "Second rapid void must not emit a second success event"
+            )
+
+            val original = ledgerDao.getJournalEntryById(journalId)
+            assertTrue(original?.isVoided == true)
+            val allJournals = ledgerDao.getAllJournalEntries()
+            val reversals = allJournals.filter { it.reversalOfId == journalId }
+            assertEquals("Only one reversal journal should be created", 1, reversals.size)
+        } finally {
+            cancelViewModelsAndJoinSuspend(vm)
+        }
+    }
+
+    @Test
+    fun voidTransaction_cancellationException_notSwallowedAndResetsGuard() = runTest {
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        val slowRepo = TransactionRepository(
+            ledgerDao = ledgerDao,
+            accountDao = accountDao,
+            investmentTradeDao = investmentTradeDao,
+            investmentDao = investmentDao,
+            ioDispatcher = ioDispatcher,
+            ledgerAnalyticsDao = ledgerAnalyticsDao
+        )
+        val vm = TransactionDetailViewModel(
+            journalId = journalId,
+            transactionRepository = slowRepo,
+            accountRepository = accountRepo,
+            envelopeRepository = envelopeRepo
+        )
+        try {
+            vm.voidTransaction("Cancel while queued")
+            // Cancel only the in-flight child job so viewModelScope stays alive for guard-reuse verification.
+            vm.viewModelScope.coroutineContext[Job]!!.children.last().cancel()
+            advanceUntilIdle()
+
+            vm.userMessage.assertNoEvent("Cancelled void must not emit an error message")
+            vm.actionSuccessEvent.assertNoEvent("Cancelled void must not emit a success event")
+            assertFalse(
+                "Cancelled void must not void the journal",
+                ledgerDao.getJournalEntryById(journalId)?.isVoided == true
+            )
+            assertTrue(
+                "Cancelled void must not create reversal journals",
+                ledgerDao.getAllJournalEntries().none { it.reversalOfId == journalId }
+            )
+
+            // Guard must be released after cancellation so a follow-up void succeeds.
+            vm.voidTransaction("Retry after cancel")
+            advanceUntilIdle()
+            assertEquals(Unit, vm.actionSuccessEvent.first())
+            assertTrue(vm.userMessage.first().contains("voided", ignoreCase = true))
+            assertTrue(ledgerDao.getJournalEntryById(journalId)?.isVoided == true)
+        } finally {
+            cancelViewModelsAndJoinSuspend(vm)
         }
     }
 }

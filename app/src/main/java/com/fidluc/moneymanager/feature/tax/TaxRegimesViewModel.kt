@@ -5,10 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.fidluc.moneymanager.core.data.portability.ExcelWorkbookGenerator
+import com.fidluc.moneymanager.core.automation.TaxReminderScheduler
 import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.ui.util.LastExportedFile
-import com.fidluc.moneymanager.core.ui.util.resolveExportDisplayName
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FiscalYearContext
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
@@ -18,13 +17,14 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
+import com.fidluc.moneymanager.data.database.model.TopExpenseDriverTuple
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.DataPortabilityRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.domain.tax.AdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
 import com.fidluc.moneymanager.domain.tax.RegimeComparison
 import com.fidluc.moneymanager.domain.tax.TaxDeductions
 import com.fidluc.moneymanager.domain.tax.TaxHarvestingEngine
@@ -32,13 +32,13 @@ import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.domain.tax.TaxProfileParser
 import com.fidluc.moneymanager.domain.tax.TaxRegime
-import com.fidluc.moneymanager.domain.tax.UniversalAdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
 import com.fidluc.moneymanager.domain.tax.UniversalTaxAssessment
 import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
+import com.fidluc.moneymanager.domain.tax.resolveItemizedDeductions
 import com.fidluc.moneymanager.domain.tax.toPolicyConfig
 import com.fidluc.moneymanager.domain.tax.toTaxAssessmentResult
-import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -58,7 +58,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
@@ -129,10 +128,20 @@ class TaxRegimesViewModel(
     private val _userDeductions = MutableStateFlow<TaxDeductions?>(null)
     private val _annualizeYtd = MutableStateFlow(true)
     private val _taxpayerType = MutableStateFlow(TaxpayerType.SALARIED)
-    private val _lastExportedFile = MutableStateFlow<LastExportedFile?>(null)
-    private val isExporting = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val _isExporting = MutableStateFlow(false)
-    val isExportingFlow: StateFlow<Boolean> = _isExporting.asStateFlow()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage = _userMessage.receiveAsFlow()
+
+    private val exportAndAdvanceTaxDelegate = TaxExportAndAdvanceTaxDelegate(
+        scope = viewModelScope,
+        transactionRepository = transactionRepository,
+        accountRepository = accountRepository,
+        appSettingsDataStore = appSettingsDataStore,
+        taxTemplateRepository = taxTemplateRepository,
+        application = application,
+        dataPortabilityRepository = dataPortabilityRepository,
+        userMessage = _userMessage
+    )
+    val isExportingFlow: StateFlow<Boolean> = exportAndAdvanceTaxDelegate.isExportingFlow
 
     init {
         viewModelScope.launch {
@@ -146,10 +155,11 @@ class TaxRegimesViewModel(
     }
 
     val comparisonProfileId: StateFlow<String?> = _comparisonProfileId.asStateFlow()
-    val lastExportedFile: StateFlow<LastExportedFile?> = _lastExportedFile.asStateFlow()
+    val lastExportedFile: StateFlow<LastExportedFile?> =
+        exportAndAdvanceTaxDelegate.lastExportedFile
 
     fun clearLastExportedFile() {
-        _lastExportedFile.value = null
+        exportAndAdvanceTaxDelegate.clearLastExportedFile()
     }
 
     fun setComparisonProfile(profileId: String?) {
@@ -160,91 +170,17 @@ class TaxRegimesViewModel(
         uri: android.net.Uri,
         exportTaxpayerType: TaxpayerType = _taxpayerType.value
     ) {
-        if (!isExporting.compareAndSet(false, true)) {
-            _userMessage.trySend("An export is already in progress. Please wait.")
-            return
-        }
-        _isExporting.value = true
-        viewModelScope.launch {
-            try {
-                val appContext = application?.applicationContext
-                val repo = dataPortabilityRepository
-                if (appContext == null || repo == null) {
-                    _userMessage.send("Export unavailable.")
-                    return@launch
-                }
-                val boundary = fyBoundaryFlow.first()
-                val profile = activeTaxProfile.value
-                val incomeCats = activeFyIncomeCategoriesFlow.first()
-                val spendingCats = activeFySpendingCategoriesFlow.first()
-                val ytdGross = incomeCats.sumOf { it.totalAmount }
-                val deductions = _userDeductions.value ?: extractAutoTaxDeductions(
-                    spendingCats,
-                    incomeCats
-                )
-                val allowableDeductions =
-                    if (profile.allowItemizedDeductions) deductions.totalAllowable else 0.0
-                val cgSummary = sharedCapitalGainsSummaryFlow.first()
-                val prepaid = sharedPrepaidTaxesFlow.first()
-                val ytdAssessment = UniversalTaxEngine.calculateTax(
-                    grossIncome = ytdGross,
-                    allowableDeductions = allowableDeductions,
-                    capitalGainsTax = cgSummary.totalCapitalGainsTax,
-                    prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
-                    profile = profile
-                )
-                val ytdIncomeTaxOnly = if (profile.cessOrSurtaxPct > 0.0) {
-                    FinancialMathUtils.roundFiat(
-                        ytdAssessment.taxAfterRebate * (1.0 + profile.cessOrSurtaxPct / 100.0)
-                    )
-                } else {
-                    FinancialMathUtils.roundFiat(ytdAssessment.taxAfterRebate)
-                }
-                val taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
-                    taxpayerType = exportTaxpayerType,
-                    profileName = profile.displayName,
-                    estimatedIncomeTax = ytdIncomeTaxOnly,
-                    allowableDeductions = ytdAssessment.allowableDeductions,
-                    taxPolicyConfig = profile.toPolicyConfig(taxPolicyConfig.value),
-                    cessOrSurtaxPct = profile.cessOrSurtaxPct,
-                    applyCessToCapitalGains = profile.applyCessToCapitalGains
-                )
-                val rowCount = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    (appContext.contentResolver.openOutputStream(uri, "wt")
-                        ?: appContext.contentResolver.openOutputStream(uri))?.use { os ->
-                        repo.exportFiscalYearWorkbookXlsx(
-                            startTime = boundary.startTime,
-                            endTime = boundary.endTime,
-                            outputStream = os,
-                            taxContext = taxContext
-                        )
-                    } ?: 0
-                }
-                val fileName = resolveExportDisplayName(
-                    context = appContext,
-                    uri = uri,
-                    fallback = "MoneyManager_Tax_${boundary.label.replace(" ", "_")}.xlsx"
-                )
-                _lastExportedFile.value = LastExportedFile(
-                    fileName = fileName,
-                    uri = uri,
-                    mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    canOpenDirectly = true
-                )
-                _userMessage.send("Exported ${boundary.label} Excel workbook ($rowCount transactions).")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessage.send("Excel export failed: ${e.message ?: "Unknown error"}")
-            } finally {
-                isExporting.set(false)
-                _isExporting.value = false
-            }
-        }
+        exportAndAdvanceTaxDelegate.exportFiscalYearXlsx(
+            uri = uri,
+            exportTaxpayerType = exportTaxpayerType,
+            loadBoundary = { fyBoundaryFlow.first() },
+            loadIncomeCategories = { activeFyIncomeCategoriesFlow.first() },
+            loadSpendingCategories = { activeFyTaxSpendingCategoriesFlow.first() },
+            loadCapitalGainsSummary = { sharedCapitalGainsSummaryFlow.first() },
+            loadPrepaidTaxes = { sharedPrepaidTaxesFlow.first() },
+            userDeductions = _userDeductions.value
+        )
     }
-
-    private val _userMessage = Channel<String>(Channel.BUFFERED)
-    val userMessage = _userMessage.receiveAsFlow()
 
     val activeTaxProfile: StateFlow<TaxProfileModel> =
         taxTemplateRepository.activeProfileFlow.stateIn(
@@ -306,6 +242,13 @@ class TaxRegimesViewModel(
 
     private val activeFySpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
         transactionRepository.observeCategorySpendingBetween(boundary.startTime, boundary.endTime)
+    }
+
+    private val activeFyTaxSpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeCategorySpendingExcludingTradingIntentBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
     }
 
     private val sharedPrepaidTaxesFlow: StateFlow<PrepaidTaxTotalsTuple> = fyBoundaryFlow
@@ -398,7 +341,8 @@ class TaxRegimesViewModel(
         fyBoundaryFlow,
         _annualizeYtd
     ) { incomeCats, boundary, annualize ->
-        val ytdGross = incomeCats.sumOf { it.totalAmount }
+        val ytdGross = FiscalYearTaxRunner.excludeCapitalGainIncome(incomeCats)
+            .sumOf { it.totalAmount }
         if (annualize && boundary.isOngoing) {
             FinancialMathUtils.roundFiat(ytdGross * boundary.annualizationMultiplier)
         } else {
@@ -424,50 +368,135 @@ class TaxRegimesViewModel(
         val cgSummary: CapitalGainsSummary,
         val prepaid: PrepaidTaxTotalsTuple,
         val activeProfile: TaxProfileModel,
-        val deductions: TaxDeductions
+        val deductions: TaxDeductions,
+        val policyConfig: TaxPolicyConfig,
+        val taxpayerType: TaxpayerType,
+        val expenseMultiplier: Double = 1.0
     )
+
+    private fun scaleBusinessSpendingIfNeeded(
+        spendingCats: List<CategorySpendingTuple>,
+        taxpayerType: TaxpayerType,
+        expenseMultiplier: Double
+    ): List<CategorySpendingTuple> =
+        if (taxpayerType == TaxpayerType.BUSINESS && expenseMultiplier != 1.0) {
+            spendingCats.map {
+                it.copy(totalAmount = FinancialMathUtils.roundFiat(it.totalAmount * expenseMultiplier))
+            }
+        } else {
+            spendingCats
+        }
 
     private val baseTaxInputsFlow = combine(
         combine(
             projectedGrossIncomeFlow,
             activeFyIncomeCategoriesFlow,
-            activeFySpendingCategoriesFlow,
+            activeFyTaxSpendingCategoriesFlow,
             ::BaseTaxFlowTuple
         ),
         combine(sharedCapitalGainsSummaryFlow, sharedPrepaidTaxesFlow, ::BaseTaxCgPrepaidTuple),
         activeTaxProfile,
-        _userDeductions
-    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions ->
+        _userDeductions,
+        combine(
+            taxPolicyConfig,
+            _taxpayerType,
+            combine(fyBoundaryFlow, _annualizeYtd, ::Pair)
+        ) { policyConfig, taxpayerType, (boundary, annualize) ->
+            val expenseMultiplier = if (annualize && boundary.isOngoing) {
+                boundary.annualizationMultiplier
+            } else {
+                1.0
+            }
+            Triple(policyConfig, taxpayerType, expenseMultiplier)
+        }
+    ) { flowInputs, cgAndPrepaid, activeProfile, customDeductions, (policyConfig, taxpayerType, expenseMultiplier) ->
+        val normalIncomeCats = FiscalYearTaxRunner.excludeCapitalGainIncome(flowInputs.incomeCats)
+        // Realized tradingBusinessGains are intentionally kept unannualized (matching capital gains)
+        // even when annualize && boundary.isOngoing is enabled for flowInputs.grossIncome.
+        val slabGrossIncome = FinancialMathUtils.roundFiat(
+            flowInputs.grossIncome + cgAndPrepaid.cgSummary.tradingBusinessGains
+        )
+        val (_, personalSpendingCats, _) = FiscalYearTaxRunner.prepareTaxpayerInputs(
+            grossIncome = slabGrossIncome,
+            spendingCats = flowInputs.spendingCats,
+            profile = activeProfile,
+            taxpayerType = taxpayerType
+        )
+        val resolvedDeductions = resolveItemizedDeductions(
+            profile = activeProfile,
+            spendingCats = personalSpendingCats,
+            incomeCats = normalIncomeCats,
+            userDeductions = customDeductions
+        )
         BaseTaxInputs(
-            grossIncome = flowInputs.grossIncome,
-            incomeCats = flowInputs.incomeCats,
+            grossIncome = slabGrossIncome,
+            incomeCats = normalIncomeCats,
             spendingCats = flowInputs.spendingCats,
             cgSummary = cgAndPrepaid.cgSummary,
             prepaid = cgAndPrepaid.prepaid,
             activeProfile = activeProfile,
-            deductions = customDeductions ?: extractAutoTaxDeductions(
-                flowInputs.spendingCats,
-                flowInputs.incomeCats
-            )
+            deductions = resolvedDeductions,
+            policyConfig = policyConfig,
+            taxpayerType = taxpayerType,
+            expenseMultiplier = expenseMultiplier
         )
     }
 
-    private data class RegimeTemplateSelectionTuple(
-        val allTemplates: List<TaxTemplateEntity>,
-        val comparisonId: String?
-    )
+    private fun calculateUniversalTax(
+        inputs: BaseTaxInputs,
+        taxableBaseIncome: Double,
+        assessmentProfile: TaxProfileModel,
+        deductions: TaxDeductions,
+        effectivePolicyConfig: TaxPolicyConfig = inputs.policyConfig
+    ): UniversalTaxAssessment {
+        val allowableDeductions =
+            if (assessmentProfile.allowItemizedDeductions) {
+                deductions.totalAllowable(effectivePolicyConfig)
+            } else {
+                0.0
+            }
+        val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
+        return UniversalTaxEngine.calculateTax(
+            grossIncome = taxableBaseIncome,
+            allowableDeductions = allowableDeductions,
+            capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
+            prepaidCredits = totalPrepaid,
+            profile = assessmentProfile
+        )
+    }
+
+    private fun assessProfile(
+        inputs: BaseTaxInputs,
+        profile: TaxProfileModel,
+        deductions: TaxDeductions,
+        effectivePolicyConfig: TaxPolicyConfig = inputs.policyConfig
+    ): UniversalTaxAssessment {
+        val (taxableBaseIncome, _, assessmentProfile) =
+            FiscalYearTaxRunner.prepareTaxpayerInputs(
+                grossIncome = inputs.grossIncome,
+                spendingCats = scaleBusinessSpendingIfNeeded(
+                    inputs.spendingCats,
+                    inputs.taxpayerType,
+                    inputs.expenseMultiplier
+                ),
+                profile = profile,
+                taxpayerType = inputs.taxpayerType
+            )
+        return calculateUniversalTax(
+            inputs = inputs,
+            taxableBaseIncome = taxableBaseIncome,
+            assessmentProfile = assessmentProfile,
+            deductions = deductions,
+            effectivePolicyConfig = effectivePolicyConfig
+        )
+    }
 
     val universalTaxAssessmentUiState: StateFlow<UniversalTaxAssessment?> =
         baseTaxInputsFlow.map { inputs ->
-            val allowableDeductions =
-                if (inputs.activeProfile.allowItemizedDeductions) inputs.deductions.totalAllowable else 0.0
-            val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
-            UniversalTaxEngine.calculateTax(
-                grossIncome = inputs.grossIncome,
-                allowableDeductions = allowableDeductions,
-                capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
-                prepaidCredits = totalPrepaid,
-                profile = inputs.activeProfile
+            assessProfile(
+                inputs = inputs,
+                profile = inputs.activeProfile,
+                deductions = inputs.deductions
             )
         }.flowOn(Dispatchers.Default).stateIn(
             scope = viewModelScope,
@@ -477,9 +506,10 @@ class TaxRegimesViewModel(
 
     val regimeComparisonUiState: StateFlow<RegimeComparisonUiState> = combine(
         baseTaxInputsFlow,
-        combine(allTaxTemplates, _comparisonProfileId, ::RegimeTemplateSelectionTuple),
+        allTaxTemplates,
+        _comparisonProfileId,
         _selectedRegime
-    ) { inputs, (allTemplates, comparisonId), chosenRegime ->
+    ) { inputs, allTemplates, comparisonId, chosenRegime ->
         val activeProfile = inputs.activeProfile
         val totalPrepaid = inputs.prepaid.tdsWithheld + inputs.prepaid.advanceTaxPaid
         val deductions = inputs.deductions
@@ -495,27 +525,38 @@ class TaxRegimesViewModel(
         }
         val compProfile = compEntity?.let { TaxProfileParser.toDomain(it) } ?: activeProfile
 
-        val activeAllowable =
-            if (activeProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
-        val activeUniversal = UniversalTaxEngine.calculateTax(
-            grossIncome = inputs.grossIncome,
-            allowableDeductions = activeAllowable,
-            capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
-            prepaidCredits = totalPrepaid,
-            profile = activeProfile
+        val activeUniversal = assessProfile(
+            inputs = inputs,
+            profile = activeProfile,
+            deductions = deductions
         )
 
         val compUniversal = if (compProfile.id == activeProfile.id) {
             activeUniversal
         } else {
-            val compAllowable =
-                if (compProfile.allowItemizedDeductions) deductions.totalAllowable else 0.0
-            UniversalTaxEngine.calculateTax(
-                grossIncome = inputs.grossIncome,
-                allowableDeductions = compAllowable,
-                capitalGainsTax = inputs.cgSummary.totalCapitalGainsTax,
-                prepaidCredits = totalPrepaid,
-                profile = compProfile
+            val (compTaxableBaseIncome, compPersonalSpendingCats, compAssessmentProfile) =
+                FiscalYearTaxRunner.prepareTaxpayerInputs(
+                    grossIncome = inputs.grossIncome,
+                    spendingCats = scaleBusinessSpendingIfNeeded(
+                        inputs.spendingCats,
+                        inputs.taxpayerType,
+                        inputs.expenseMultiplier
+                    ),
+                    profile = compProfile,
+                    taxpayerType = inputs.taxpayerType
+                )
+            val compDeductions = resolveItemizedDeductions(
+                profile = compAssessmentProfile,
+                spendingCats = compPersonalSpendingCats,
+                incomeCats = FiscalYearTaxRunner.excludeCapitalGainIncome(inputs.incomeCats),
+                userDeductions = _userDeductions.value
+            )
+            calculateUniversalTax(
+                inputs = inputs,
+                taxableBaseIncome = compTaxableBaseIncome,
+                assessmentProfile = compAssessmentProfile,
+                deductions = compDeductions,
+                effectivePolicyConfig = compAssessmentProfile.toPolicyConfig(inputs.policyConfig)
             )
         }
 
@@ -547,6 +588,7 @@ class TaxRegimesViewModel(
                 recommendedProfileName = if (recommended == TaxRegime.NEW) activeProfile.displayName else compProfile.displayName
             ),
             deductions = deductions,
+            allowableDeductions = activeUniversal.allowableDeductions,
             isCustomComparison = compProfile.id != activeProfile.id,
             isLoading = false
         )
@@ -576,7 +618,9 @@ class TaxRegimesViewModel(
                 profile.zeroTaxRebateLimit,
                 profile.brackets.firstOrNull { it.rate == 0.0 }?.upTo ?: 0.0
             )
-            val headroom = (profile.standardDeduction + taxableZeroLimit - gross).coerceAtLeast(0.0)
+            val effectiveStdDed =
+                if (taxpayerType == TaxpayerType.BUSINESS) 0.0 else profile.standardDeduction
+            val headroom = (effectiveStdDed + taxableZeroLimit - gross).coerceAtLeast(0.0)
             TaxProfileSummaryUiState(
                 profileName = profile.displayName,
                 countryCode = profile.countryCode,
@@ -610,62 +654,14 @@ class TaxRegimesViewModel(
         taxPolicyConfig,
         _taxpayerType
     ) { scheduleInputs, regimeState, profile, config, taxpayerType ->
-        val boundary = scheduleInputs.boundary
-        val prepaid = scheduleInputs.prepaid
-        val recentPayments = scheduleInputs.recentPayments
-        val chosenAssessment = if (profile.id.startsWith("in_")) {
-            when (regimeState.selectedRegime) {
-                TaxRegime.NEW -> regimeState.comparison?.newRegime
-                TaxRegime.OLD -> regimeState.comparison?.oldRegime
-            }
-        } else {
-            regimeState.comparison?.newRegime
-        }
-
-        val liability = chosenAssessment?.totalTaxLiability ?: 0.0
-        val milestones = if (profile.id.startsWith("in_")) {
-            AdvanceTaxEngine.evaluateMilestones(
-                totalTaxLiability = liability,
-                tdsWithheld = prepaid.tdsWithheld,
-                advanceTaxPaid = prepaid.advanceTaxPaid,
-                currentTimestamp = System.currentTimeMillis()
-                    .coerceIn(boundary.startTime, boundary.endTime),
-                fyContext = boundary.fyContext,
-                config = config
-            )
-        } else {
-            UniversalAdvanceTaxEngine.computeMilestones(
-                netEstimatedTaxLiability = (liability - prepaid.tdsWithheld).coerceAtLeast(0.0),
-                cumulativeAdvanceTaxPaidSoFar = prepaid.advanceTaxPaid,
-                fiscalYearStartMillis = boundary.startTime,
-                profile = profile
-            )
-        }
-
-        val nextDue = milestones.firstOrNull { !it.isFulfilled }
-        val daysUntil =
-            if (nextDue != null && !nextDue.isPastDue && nextDue.dueDateTimestamp > 0L) {
-                TimeUnit.MILLISECONDS.toDays(
-                    (nextDue.dueDateTimestamp - System.currentTimeMillis()).coerceAtLeast(
-                        0L
-                    )
-                ).toInt()
-            } else 0
-
-        val netPayableOrRefund = chosenAssessment?.netTaxPayableOrRefund
-            ?: (liability - prepaid.tdsWithheld - prepaid.advanceTaxPaid)
-
-        AdvanceTaxUiState(
-            milestones = milestones.toImmutableList(),
-            totalTaxLiability = liability,
-            tdsWithheld = prepaid.tdsWithheld,
-            advanceTaxPaid = prepaid.advanceTaxPaid,
-            netTaxPayableOrRefund = netPayableOrRefund,
-            nextDueMilestone = nextDue,
-            daysUntilNextDue = daysUntil,
-            recentPayments = recentPayments.toImmutableList(),
-            showAdvanceTaxNotice = taxpayerType == TaxpayerType.BUSINESS || netPayableOrRefund >= profile.advanceTaxThreshold,
-            isLoading = false
+        exportAndAdvanceTaxDelegate.buildAdvanceTaxUiState(
+            boundary = scheduleInputs.boundary,
+            prepaid = scheduleInputs.prepaid,
+            recentPayments = scheduleInputs.recentPayments,
+            regimeState = regimeState,
+            profile = profile,
+            config = config,
+            taxpayerType = taxpayerType
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -690,7 +686,7 @@ class TaxRegimesViewModel(
         viewModelScope.launch {
             try {
                 appSettingsDataStore.setTaxpayerType(type.name)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _userMessage.trySend("Failed to save taxpayer type: ${e.message ?: "Unknown error"}")
@@ -719,51 +715,17 @@ class TaxRegimesViewModel(
         _userMessage.trySend("Deductions reset to auto-calculated ledger totals.")
     }
 
-    private val isAdvanceTaxInFlight = AtomicBoolean(false)
-
     fun recordAdvanceTaxPayment(
         amount: Double,
         bankAccountId: Long,
         challanRef: String = "",
         timestamp: Long = System.currentTimeMillis()
-    ): Boolean {
-        if (!amount.isFinite() || amount <= 0.0) {
-            _userMessage.trySend("Tax payment amount must be greater than zero.")
-            return false
-        }
-        val rounded = FinancialMathUtils.roundFiat(amount)
-        if (rounded <= 0.0) {
-            _userMessage.trySend("Tax payment amount must be at least 0.01.")
-            return false
-        }
-        if (!isAdvanceTaxInFlight.compareAndSet(false, true)) {
-            _userMessage.trySend("Another tax payment is in progress. Please try again.")
-            return false
-        }
-        viewModelScope.launch {
-            try {
-                val profile = taxTemplateRepository.activeProfileFlow.first()
-                val label =
-                    if (profile.id.startsWith("in_")) "Advance Tax (Challan 280)" else "Estimated Tax Payment"
-                val advanceTaxAccount =
-                    accountRepository.getOrCreateAdvanceTaxAccount(profile.currencyCode)
-                transactionRepository.recordAdvanceTaxPayment(
-                    amount = rounded,
-                    bankAccountId = bankAccountId,
-                    advanceTaxAccountId = advanceTaxAccount.id,
-                    challanRef = challanRef,
-                    labelPrefix = label,
-                    timestamp = timestamp
-                )
-                _userMessage.trySend("Tax payment of ${FinancialMathUtils.formatCurrency(rounded)} recorded.")
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to record tax payment")
-            } finally {
-                isAdvanceTaxInFlight.set(false)
-            }
-        }
-        return true
-    }
+    ): Boolean = exportAndAdvanceTaxDelegate.recordAdvanceTaxPayment(
+        amount = amount,
+        bankAccountId = bankAccountId,
+        challanRef = challanRef,
+        timestamp = timestamp
+    )
 
     fun updateTaxPolicyConfig(config: TaxPolicyConfig) {
         viewModelScope.launch {
@@ -784,9 +746,9 @@ class TaxRegimesViewModel(
             appSettingsDataStore.setTaxRemindersEnabled(enabled)
             val appContext = application?.applicationContext ?: return@launch
             if (enabled) {
-                com.fidluc.moneymanager.core.automation.TaxReminderScheduler.schedule(appContext)
+                TaxReminderScheduler.schedule(appContext)
             } else {
-                com.fidluc.moneymanager.core.automation.TaxReminderScheduler.cancel(appContext)
+                TaxReminderScheduler.cancel(appContext)
             }
         }
     }
@@ -826,7 +788,7 @@ class TaxRegimesViewModel(
     private data class AdvanceTaxScheduleInputs<B>(
         val boundary: B,
         val prepaid: PrepaidTaxTotalsTuple,
-        val recentPayments: List<com.fidluc.moneymanager.data.database.model.TopExpenseDriverTuple>
+        val recentPayments: List<TopExpenseDriverTuple>
     )
 
     companion object {
@@ -852,47 +814,4 @@ class TaxRegimesViewModel(
             }
         }
     }
-}
-
-internal fun extractAutoTaxDeductions(
-    spendingCats: List<CategorySpendingTuple>,
-    incomeCats: List<CategorySpendingTuple>
-): TaxDeductions {
-    var sec80C = 0.0
-    var sec80D = 0.0
-    var sec80CCD = 0.0
-    var sec24b = 0.0
-    var sec80TTA = 0.0
-    val licRegex = Regex("\\blic\\b")
-    for (cat in spendingCats) {
-        val name = cat.categoryName.lowercase()
-        when {
-            name.contains("nps") || name.contains("national pension") || name.contains("80ccd") -> sec80CCD += cat.totalAmount
-            name.contains("80c") || name.contains("ppf") || name.contains("epf") ||
-                    name.contains("elss") || licRegex.containsMatchIn(name) || name.contains("life insurance") ||
-                    name.contains("provident fund") -> sec80C += cat.totalAmount
-
-            name.contains("80d") || name.contains("health insurance") ||
-                    name.contains("medical insurance") || name.contains("mediclaim") -> sec80D += cat.totalAmount
-
-            name.contains("home loan interest") || name.contains("housing loan interest") ||
-                    name.contains("sec 24") || name.contains("section 24") -> sec24b += cat.totalAmount
-        }
-    }
-    for (cat in incomeCats) {
-        val name = cat.categoryName.lowercase()
-        if (name.contains("savings interest") || name.contains("bank interest") || name.contains(
-                "80tta"
-            )
-        ) {
-            sec80TTA += cat.totalAmount
-        }
-    }
-    return TaxDeductions(
-        section80C = FinancialMathUtils.roundTo(sec80C, 2),
-        section80D = FinancialMathUtils.roundTo(sec80D, 2),
-        section80CCD1B = FinancialMathUtils.roundTo(sec80CCD, 2),
-        section24b = FinancialMathUtils.roundTo(sec24b, 2),
-        section80TTA = FinancialMathUtils.roundTo(sec80TTA, 2)
-    )
 }

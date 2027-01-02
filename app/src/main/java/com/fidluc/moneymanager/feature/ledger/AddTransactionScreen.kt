@@ -42,6 +42,9 @@ import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.feature.ledger.components.AddTransactionBlueprintBar
@@ -56,6 +59,7 @@ import com.fidluc.moneymanager.feature.ledger.components.submitAddTransaction
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Screen for recording Income, Expense, or Account Transfer transactions.
@@ -70,13 +74,10 @@ fun AddTransactionScreen(
     prefilledTimestamp: Long? = null,
     prefillJournalId: Long? = null,
     prefilledToAccountId: Long? = null,
+    prefilledAmount: Double? = null,
     viewModel: AddTransactionViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
-    onNavigateToDebtLoan: (() -> Unit)? = null,
-    onNavigateToDebtHub: (() -> Unit)? = null,
-    onNavigateToAssetCreation: ((String) -> Unit)? = null,
-    onNavigateToInvestments: (() -> Unit)? = null,
     onNavigateToSavedTemplates: () -> Unit = {},
     onNavigateToMultiLegJournal: () -> Unit = {},
     calculatorResult: Double? = null,
@@ -113,11 +114,15 @@ fun AddTransactionScreen(
     // Tax & Frictional Charges State (hoisted above tab switch helper)
     var taxAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
     var frictionalCost by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var pendingInheritedTaxIsIncome by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var pendingInheritedTaxMode by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTaxAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAdditionalDetails by rememberSaveable { mutableStateOf(false) }
     var selectedEnvelopeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedLinkedAssetId by rememberSaveable { mutableStateOf(prefilledAssetId) }
     var selectedExpenseCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedToAssetAccountId by rememberSaveable { mutableStateOf(prefilledToAccountId) }
+    var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isSplitEnabled by rememberSaveable { mutableStateOf(false) }
     var splitParticipants by rememberSaveable(
         stateSaver = androidx.compose.runtime.saveable.listSaver(
@@ -135,7 +140,7 @@ fun AddTransactionScreen(
                     if (chunk.size == 3) {
                         SplitParticipantUi(
                             name = chunk[0],
-                            netBalance = chunk[1].toDoubleOrNull() ?: 0.0,
+                            netBalance = FinancialMathUtils.parseDecimalInput(chunk[1]) ?: 0.0,
                             exactShareText = chunk[2]
                         )
                     } else null
@@ -149,17 +154,17 @@ fun AddTransactionScreen(
         selectedTabTypeIndex = newIndex
         taxAmount = 0.0
         frictionalCost = 0.0
+        pendingInheritedTaxIsIncome = null
+        pendingInheritedTaxMode = null
         selectedTaxAccountId = null
         showAdditionalDetails = false
         selectedEnvelopeId = null
+        selectedToAssetAccountId = null
+        selectedIncomeCategoryId = null
+        selectedExpenseCategoryId = null
         if (newIndex != 1) {
             isSplitEnabled = false
             splitParticipants = emptyList()
-        }
-        if (newIndex == 1 && selectedExpenseCategoryId != null) {
-            selectedEnvelopeId = viewModel.getDefaultEnvelopeForExpenseCategory(
-                selectedExpenseCategoryId!!
-            )
         }
         if (newIndex != 1 && prefilledAssetId == null) {
             selectedLinkedAssetId = null
@@ -193,13 +198,25 @@ fun AddTransactionScreen(
 
     // Amount State - preserved across navigation/recomposition
     var amountText by rememberSaveable { mutableStateOf("") }
+    var hasAppliedPrefilledAmount by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(prefilledAmount) {
+        if (!isEditMode && !hasAppliedPrefilledAmount && prefilledAmount != null && prefilledAmount > 0.0 && amountText.isBlank()) {
+            amountText = if (prefilledAmount % 1.0 == 0.0) {
+                prefilledAmount.toLong().toString()
+            } else {
+                formatFixed(prefilledAmount, 2)
+            }
+            hasAppliedPrefilledAmount = true
+        }
+    }
 
     LaunchedEffect(calculatorResult) {
         if (calculatorResult != null && calculatorResult > 0.0) {
             amountText = if (calculatorResult % 1.0 == 0.0) {
                 calculatorResult.toLong().toString()
             } else {
-                String.format(java.util.Locale.US, "%.2f", calculatorResult)
+                formatFixed(calculatorResult, 2)
             }
             onClearCalculatorResult()
         }
@@ -218,8 +235,6 @@ fun AddTransactionScreen(
 
     // Account & Category selections (null by default - blank default requirement)
     var selectedAssetAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var selectedToAssetAccountId by rememberSaveable { mutableStateOf(prefilledToAccountId) }
-    var selectedIncomeCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var incomeAllocationPreview by remember { mutableStateOf<IncomeAllocationPreview?>(null) }
 
     LaunchedEffect(
@@ -231,8 +246,8 @@ fun AddTransactionScreen(
         prefillJournalId
     ) {
         if (selectedTabTypeIndex == 0 && (prefillJournalId == null || prefillJournalId <= 0L)) {
-            kotlinx.coroutines.delay(150L)
-            val parsedAmount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
+            kotlinx.coroutines.delay(150L.milliseconds)
+            val parsedAmount = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
             incomeAllocationPreview = viewModel.computeIncomeAllocationPreview(
                 amount = parsedAmount,
                 taxAmount = taxAmount,
@@ -254,53 +269,59 @@ fun AddTransactionScreen(
 
     // Prefill form for editing
     var isPrefilled by rememberSaveable { mutableStateOf(false) }
+    var initialEditSnapshot by remember { mutableStateOf<TransactionEditPrefill?>(null) }
     LaunchedEffect(prefillJournalId) {
-        if (prefillJournalId != null && prefillJournalId > 0 && !isPrefilled) {
+        if (prefillJournalId != null && prefillJournalId > 0) {
             val prefill = viewModel.loadTransactionForEdit(prefillJournalId).first()
             if (prefill != null) {
-                selectedTabTypeIndex = prefill.tabIndex
-                descriptionText = prefill.description
-                notesText = prefill.notes
-                selectedTimestamp = prefill.timestamp
-                taxAmount = prefill.taxAmount
-                frictionalCost = prefill.frictionalCost
-                selectedTaxAccountId = prefill.taxAccountId
-                selectedEnvelopeId = prefill.envelopeId
-                selectedLinkedAssetId = prefill.linkedAssetId
-
-                if (prefill.baseAmount > 0.0) {
-                    amountText = if (prefill.baseAmount % 1.0 == 0.0) {
-                        prefill.baseAmount.toLong().toString()
-                    } else {
-                        String.format(java.util.Locale.US, "%.2f", prefill.baseAmount)
-                    }
+                if (initialEditSnapshot == null) {
+                    initialEditSnapshot = prefill
                 }
+                if (!isPrefilled) {
+                    selectedTabTypeIndex = prefill.tabIndex
+                    descriptionText = prefill.description
+                    notesText = prefill.notes
+                    selectedTimestamp = prefill.timestamp
+                    taxAmount = prefill.taxAmount
+                    frictionalCost = prefill.frictionalCost
+                    selectedTaxAccountId = prefill.taxAccountId
+                    selectedEnvelopeId = prefill.envelopeId
+                    selectedLinkedAssetId = prefill.linkedAssetId
 
-                when (prefill.tabIndex) {
-                    0 -> { // Income
-                        selectedAssetAccountId = prefill.primaryAccountId
-                        selectedIncomeCategoryId = prefill.secondaryAccountId
+                    if (prefill.baseAmount > 0.0) {
+                        amountText = if (prefill.baseAmount % 1.0 == 0.0) {
+                            prefill.baseAmount.toLong().toString()
+                        } else {
+                            formatFixed(prefill.baseAmount, 2)
+                        }
                     }
 
-                    1 -> { // Expense
-                        selectedAssetAccountId = prefill.primaryAccountId
-                        selectedExpenseCategoryId = prefill.secondaryAccountId
-                        lastAutoAssetCategoryId = prefill.secondaryAccountId
-                        isSplitEnabled = prefill.isSplitEnabled
-                        splitMode = prefill.splitMode
-                        splitParticipants = prefill.splitParticipants
+                    when (prefill.tabIndex) {
+                        0 -> { // Income
+                            selectedAssetAccountId = prefill.primaryAccountId
+                            selectedIncomeCategoryId = prefill.secondaryAccountId
+                        }
+
+                        1 -> { // Expense
+                            selectedAssetAccountId = prefill.primaryAccountId
+                            selectedExpenseCategoryId = prefill.secondaryAccountId
+                            lastAutoAssetCategoryId = prefill.secondaryAccountId
+                            isSplitEnabled = prefill.isSplitEnabled
+                            splitMode = prefill.splitMode
+                            splitParticipants = prefill.splitParticipants
+                        }
+
+                        2 -> { // Transfer
+                            selectedAssetAccountId = prefill.primaryAccountId
+                            selectedToAssetAccountId = prefill.secondaryAccountId
+                        }
                     }
 
-                    2 -> { // Transfer
-                        selectedAssetAccountId = prefill.primaryAccountId
-                        selectedToAssetAccountId = prefill.secondaryAccountId
+                    if (prefill.taxAmount > 0.0 || prefill.frictionalCost > 0.0 || prefill.linkedAssetId != null || prefill.envelopeId != null) {
+                        showAdditionalDetails = true
                     }
+                    isPrefilled = true
                 }
-
-                if (prefill.taxAmount > 0.0 || prefill.frictionalCost > 0.0 || prefill.linkedAssetId != null || prefill.envelopeId != null) {
-                    showAdditionalDetails = true
-                }
-                isPrefilled = true
             }
         }
     }
@@ -343,16 +364,8 @@ fun AddTransactionScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.postIncomeAllocationEvent.collect {
-            onNavigateBack()
-        }
-    }
-
-    LaunchedEffect(Unit) {
         viewModel.saveSuccessEvent.collect {
-            if (prefillJournalId != null || selectedTabTypeIndex != 0) {
-                onNavigateBack()
-            }
+            onNavigateBack()
         }
     }
 
@@ -401,10 +414,49 @@ fun AddTransactionScreen(
     }
 
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
-    val isFormDirty =
-        amountText.isNotBlank() || descriptionText.isNotBlank() || notesText.isNotBlank()
+    val isFormDirty = if (isEditMode) {
+        val snap = initialEditSnapshot
+        if (snap == null) {
+            false
+        } else {
+            val currentAmt = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
+            val snapSecondary = when (snap.tabIndex) {
+                0 -> selectedIncomeCategoryId
+                1 -> selectedExpenseCategoryId
+                else -> selectedToAssetAccountId
+            }
+            kotlin.math.abs(currentAmt - snap.baseAmount) > 0.005 ||
+                    descriptionText != snap.description ||
+                    notesText != snap.notes ||
+                    selectedTimestamp != snap.timestamp ||
+                    selectedAssetAccountId != snap.primaryAccountId ||
+                    snapSecondary != snap.secondaryAccountId ||
+                    selectedEnvelopeId != snap.envelopeId ||
+                    selectedLinkedAssetId != snap.linkedAssetId ||
+                    selectedTaxAccountId != snap.taxAccountId ||
+                    kotlin.math.abs(taxAmount - snap.taxAmount) > 0.005 ||
+                    kotlin.math.abs(frictionalCost - snap.frictionalCost) > 0.005 ||
+                    (snap.tabIndex == 1 && (
+                            isSplitEnabled != snap.isSplitEnabled ||
+                                    splitMode != snap.splitMode ||
+                                    splitParticipants != snap.splitParticipants
+                            ))
+        }
+    } else {
+        amountText.isNotBlank() ||
+                descriptionText.isNotBlank() ||
+                notesText.isNotBlank() ||
+                selectedAssetAccountId != null ||
+                selectedToAssetAccountId != null ||
+                selectedIncomeCategoryId != null ||
+                selectedExpenseCategoryId != null ||
+                selectedEnvelopeId != null ||
+                taxAmount > 0.0 ||
+                frictionalCost > 0.0 ||
+                isSplitEnabled
+    }
     val handleDismissRequest: () -> Unit = {
-        if (isFormDirty && prefillJournalId == null) {
+        if (isFormDirty) {
             showDiscardConfirmDialog = true
         } else {
             onNavigateBack()
@@ -464,9 +516,11 @@ fun AddTransactionScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
+                    val isInheritedTaxPending =
+                        pendingInheritedTaxIsIncome != null && activeTaxProfile == null
                     Button(
                         onClick = { submitTransaction() },
-                        enabled = !isSubmitting,
+                        enabled = !isSubmitting && !isInheritedTaxPending,
                         colors = ButtonDefaults.buttonColors(containerColor = themeTabColor),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -474,7 +528,12 @@ fun AddTransactionScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = if (isSubmitting) "Saving..." else if (prefillJournalId != null) "Update ${tabs[selectedTabTypeIndex]}" else "Save ${tabs[selectedTabTypeIndex]}",
+                            text = when {
+                                isSubmitting -> "Saving..."
+                                isInheritedTaxPending -> "Loading tax profile..."
+                                prefillJournalId != null -> "Update ${tabs[selectedTabTypeIndex]}"
+                                else -> "Save ${tabs[selectedTabTypeIndex]}"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = themeTabContentColor
@@ -505,7 +564,11 @@ fun AddTransactionScreen(
                 onDatePickerClick = { showDatePickerDialog = true },
                 amountText = amountText,
                 onAmountChange = { amountText = it },
-                onCalculatorClick = { onNavigateToCalculator(amountText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(amountText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = themeTabColor
             )
@@ -533,6 +596,14 @@ fun AddTransactionScreen(
                     selectedTaxAccountId = applied.selectedTaxAccountId
                     taxAmount = applied.taxAmount
                     showAdditionalDetails = applied.showAdditionalDetails
+                    if (applied.pendingInheritedTaxProfile) {
+                        pendingInheritedTaxIsIncome =
+                            template.transactionType.equals("INCOME", ignoreCase = true)
+                        pendingInheritedTaxMode = template.taxMode
+                    } else {
+                        pendingInheritedTaxIsIncome = null
+                        pendingInheritedTaxMode = null
+                    }
                     when (applied.tabIndex) {
                         0 -> {
                             selectedIncomeCategoryId = applied.fromAccountId
@@ -553,6 +624,35 @@ fun AddTransactionScreen(
                         snackbarHostState.showSnackbar("Loaded '${template.title}'")
                     }
                 }
+            }
+
+            LaunchedEffect(activeTaxProfile, pendingInheritedTaxIsIncome, amountText) {
+                val profile = activeTaxProfile ?: return@LaunchedEffect
+                val isIncomeTemplate = pendingInheritedTaxIsIncome ?: return@LaunchedEffect
+                val effectiveRate = if (isIncomeTemplate) {
+                    profile.defaultWithholdingRate
+                } else {
+                    profile.defaultIndirectTaxRate
+                }
+                val effectiveTaxMode = profile.defaultIndirectTaxMode.ifBlank {
+                    pendingInheritedTaxMode.orEmpty()
+                }
+                val baseAmt = FinancialMathUtils.parseDecimalInput(amountText)?.takeIf { it > 0.0 }
+                if (effectiveRate > 0.0 && (baseAmt == null || !baseAmt.isFinite())) {
+                    return@LaunchedEffect
+                }
+                if (effectiveRate > 0.0 && baseAmt != null && baseAmt.isFinite()) {
+                    taxAmount = if (isIncomeTemplate) {
+                        FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))
+                    } else if (effectiveTaxMode.equals("INCLUSIVE", ignoreCase = true)) {
+                        FinancialMathUtils.extractInclusiveGst(baseAmt, effectiveRate).gstAmount
+                    } else {
+                        FinancialMathUtils.roundFiat(baseAmt * (effectiveRate / 100.0))
+                    }
+                    showAdditionalDetails = true
+                }
+                pendingInheritedTaxIsIncome = null
+                pendingInheritedTaxMode = null
             }
 
             if (!isEditMode) {
@@ -583,7 +683,23 @@ fun AddTransactionScreen(
                 selectedAssetAccountId = selectedAssetAccountId,
                 onSelectAssetAccount = { selectedAssetAccountId = it },
                 selectedToAssetAccountId = selectedToAssetAccountId,
-                onSelectToAssetAccount = { selectedToAssetAccountId = it },
+                onSelectToAssetAccount = { targetId ->
+                    selectedToAssetAccountId = targetId
+                    val target = transferAccounts.find { it.id == targetId }
+                    if (target?.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD) {
+                        val currentFrom = transferAccounts.find { it.id == selectedAssetAccountId }
+                        if (currentFrom != null &&
+                            currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.BANK &&
+                            currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.CASH
+                        ) {
+                            selectedAssetAccountId = transferAccounts.firstOrNull {
+                                it.id != targetId &&
+                                        (it.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.BANK ||
+                                                it.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CASH)
+                            }?.id
+                        }
+                    }
+                },
                 selectedIncomeCategoryId = selectedIncomeCategoryId,
                 onSelectIncomeCategory = { selectedIncomeCategoryId = it },
                 selectedExpenseCategoryId = selectedExpenseCategoryId,
@@ -601,6 +717,12 @@ fun AddTransactionScreen(
                 taxAmount = taxAmount,
                 frictionalCost = frictionalCost,
                 onChargesChanged = { calcTax, calcFrict ->
+                    val isActualTaxEdit = calcTax != taxAmount &&
+                            !(pendingInheritedTaxIsIncome != null && activeTaxProfile == null && calcTax == 0.0)
+                    if (isActualTaxEdit) {
+                        pendingInheritedTaxIsIncome = null
+                        pendingInheritedTaxMode = null
+                    }
                     taxAmount = calcTax
                     frictionalCost = calcFrict
                 },
@@ -705,9 +827,30 @@ fun AddTransactionScreen(
             coroutineScope.launch {
                 val createdId = viewModel.createInlineAccount(name, type, subType, initialBalance)
                 if (createdId != null) {
-                    if (inlineAccountTargetField == "TRANSFER_TO") selectedToAssetAccountId =
-                        createdId
-                    else selectedAssetAccountId = createdId
+                    if (inlineAccountTargetField == "TRANSFER_TO") {
+                        selectedToAssetAccountId = createdId
+                        if (subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD) {
+                            val currentFrom =
+                                transferAccounts.find { it.id == selectedAssetAccountId }
+                            if (currentFrom != null &&
+                                currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.BANK &&
+                                currentFrom.subType != com.fidluc.moneymanager.data.database.model.AccountSubType.CASH
+                            ) {
+                                selectedAssetAccountId = null
+                            }
+                        }
+                    } else {
+                        val target = transferAccounts.find { it.id == selectedToAssetAccountId }
+                        val isCardBillTarget =
+                            pagerState.currentPage == 2 &&
+                                    target?.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CREDIT_CARD
+                        val isEligibleSource =
+                            subType == com.fidluc.moneymanager.data.database.model.AccountSubType.BANK ||
+                                    subType == com.fidluc.moneymanager.data.database.model.AccountSubType.CASH
+                        if (!isCardBillTarget || isEligibleSource) {
+                            selectedAssetAccountId = createdId
+                        }
+                    }
                 }
                 showInlineAccountSheet = false
             }

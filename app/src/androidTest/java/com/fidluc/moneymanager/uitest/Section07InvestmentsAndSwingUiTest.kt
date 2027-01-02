@@ -491,12 +491,61 @@ class Section07InvestmentsAndSwingUiTest {
         composeRule.onNodeWithText("30D").performClick()
         composeRule.onNodeWithText("All", substring = true).performClick()
 
+        // Tap seeded INFY trade card -> opens full-screen Contract Note (TC-07-05 wiring)
+        composeRule.waitForText("INFY")
+        composeRule.onAllNodesWithText("INFY").onFirst().performClick()
+        composeRule.waitForText("Contract Note")
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitForText("TOTAL BROKER ASSETS")
+
         // Open overflow -> Transfer Funds
         composeRule.onNodeWithContentDescription("More Options").performClick()
         composeRule.waitForText("Transfer Funds")
         composeRule.onNodeWithText("Transfer Funds").performClick()
         composeRule.waitForText("Deposit to Zerodha")
 
+        LedgerInvariantAsserter.assertLedgerBalanced()
+    }
+
+    /**
+     * TC-07-07: Record Trade disables submission when symbol is blank even with valid qty/price.
+     */
+    @Test
+    fun tc07_07_recordTradeBlankSymbolDisablesSubmit() {
+        openWealthInvestTab()
+        expandSecurityFab()
+        composeRule.onNodeWithText("Buy / Sell Trade").performClick()
+        composeRule.waitForText("Record Buy Trade")
+
+        replaceNodeText(
+            composeRule.onAllNodes(hasText("Quantity", substring = true) and hasSetTextAction())
+                .onFirst(),
+            "10"
+        )
+        safeCloseKeyboard()
+        replaceNodeText(
+            composeRule.onAllNodes(hasText("Price", substring = true) and hasSetTextAction())
+                .onFirst(),
+            "500"
+        )
+        safeCloseKeyboard()
+
+        composeRule.onNode(hasText("Record Buy Execution") and hasClickAction())
+            .performScrollTo()
+            .assertIsNotEnabled()
+    }
+
+    /**
+     * TC-07-09: Wealth Overview tab renders net-worth hero and breakdown cleanly.
+     */
+    @Test
+    fun tc07_09_wealthOverviewTabDisplaysSummary() {
+        seedTcsHolding()
+        composeRule.onNodeWithText("Wealth").performClick()
+        composeRule.waitForText("Overview")
+        composeRule.waitForText("WEALTH DISTRIBUTION")
+        composeRule.waitForText("35.0k", substring = true)
+        composeRule.onNode(hasText("Invest ", substring = true)).assertIsDisplayed()
         LedgerInvariantAsserter.assertLedgerBalanced()
     }
 }

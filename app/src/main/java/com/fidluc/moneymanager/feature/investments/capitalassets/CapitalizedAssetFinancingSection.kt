@@ -20,14 +20,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 import kotlin.math.abs
+
+private val PAYMENT_OPTIONS = listOf(
+    "CASH" to "100% Cash / Bank",
+    "LOAN" to "100% Loan / Debt",
+    "SPLIT" to "Down Payment + Loan"
+)
 
 private data class SplitFinancingSummary(
     val total: Double,
@@ -99,38 +108,35 @@ internal fun CapitalizedAssetFinancingSection(
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
                 ) {
-                    listOf(
-                        "CASH" to "100% Cash / Bank",
-                        "LOAN" to "100% Loan / Debt",
-                        "SPLIT" to "Down Payment + Loan"
-                    ).forEach { (opt, label) ->
+                    PAYMENT_OPTIONS.forEach { (opt, label) ->
                         FilterChip(
                             selected = paymentOption == opt,
                             onClick = {
                                 onPaymentOptionChange(opt)
                                 if (opt == "SPLIT") {
-                                    val tot = (costText.toDoubleOrNull() ?: 0.0) +
-                                            (frictionalText.toDoubleOrNull() ?: 0.0)
+                                    val tot =
+                                        (FinancialMathUtils.parseDecimalInput(costText) ?: 0.0) +
+                                                (FinancialMathUtils.parseDecimalInput(frictionalText)
+                                                    ?: 0.0)
                                     if (tot > 0.0 && downPaymentText.isBlank() && financedText.isBlank()) {
                                         val defaultDp = tot * 0.20
                                         onDownPaymentChange(
-                                            String.format(
-                                                Locale.US,
-                                                "%.2f",
-                                                defaultDp
-                                            )
+                                            FinancialMathUtils.formatEditableAmount(defaultDp)
                                         )
                                         onFinancedChange(
-                                            String.format(
-                                                Locale.US,
-                                                "%.2f",
-                                                tot - defaultDp
-                                            )
+                                            FinancialMathUtils.formatEditableAmount(tot - defaultDp)
                                         )
                                     }
                                 }
                             },
-                            label = { Text(label, fontSize = 12.sp) }
+                            label = {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
                 }
@@ -147,7 +153,14 @@ internal fun CapitalizedAssetFinancingSection(
                             FilterChip(
                                 selected = selectedBankAccountId == acc.id,
                                 onClick = { onBankAccountSelect(acc.id) },
-                                label = { Text(acc.name, fontSize = 12.sp) }
+                                label = {
+                                    Text(
+                                        text = acc.name,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -155,17 +168,23 @@ internal fun CapitalizedAssetFinancingSection(
                         MoneyManagerTextField(
                             value = downPaymentText,
                             onValueChange = { newVal ->
-                                onDownPaymentChange(newVal)
-                                val dp = newVal.toDoubleOrNull()
-                                val tot = (costText.toDoubleOrNull() ?: 0.0) +
-                                        (frictionalText.toDoubleOrNull() ?: 0.0)
+                                val clean = NumericInputGrouping.sanitizeDecimalInput(
+                                    newVal,
+                                    maxDecimals = 2
+                                )
+                                onDownPaymentChange(clean)
+                                val dp = FinancialMathUtils.parseDecimalInput(clean)
+                                val tot = (FinancialMathUtils.parseDecimalInput(costText) ?: 0.0) +
+                                        (FinancialMathUtils.parseDecimalInput(frictionalText)
+                                            ?: 0.0)
                                 if (dp != null && tot >= dp) {
-                                    onFinancedChange(String.format(Locale.US, "%.2f", tot - dp))
+                                    onFinancedChange(FinancialMathUtils.formatEditableAmount(tot - dp))
                                 }
                             },
                             label = "Down Payment Amount (${formatter.currencySymbol})",
-                            placeholder = "e.g. 50000",
+                            placeholder = "e.g. 50,000",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = rememberCurrencyVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -184,7 +203,14 @@ internal fun CapitalizedAssetFinancingSection(
                                 FilterChip(
                                     selected = selectedLoanAccountId == acc.id,
                                     onClick = { onLoanAccountSelect(acc.id) },
-                                    label = { Text(acc.name, fontSize = 12.sp) }
+                                    label = {
+                                        Text(
+                                            text = acc.name,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -207,17 +233,23 @@ internal fun CapitalizedAssetFinancingSection(
                         MoneyManagerTextField(
                             value = financedText,
                             onValueChange = { newVal ->
-                                onFinancedChange(newVal)
-                                val fin = newVal.toDoubleOrNull()
-                                val tot = (costText.toDoubleOrNull() ?: 0.0) +
-                                        (frictionalText.toDoubleOrNull() ?: 0.0)
+                                val clean = NumericInputGrouping.sanitizeDecimalInput(
+                                    newVal,
+                                    maxDecimals = 2
+                                )
+                                onFinancedChange(clean)
+                                val fin = FinancialMathUtils.parseDecimalInput(clean)
+                                val tot = (FinancialMathUtils.parseDecimalInput(costText) ?: 0.0) +
+                                        (FinancialMathUtils.parseDecimalInput(frictionalText)
+                                            ?: 0.0)
                                 if (fin != null && tot >= fin) {
-                                    onDownPaymentChange(String.format(Locale.US, "%.2f", tot - fin))
+                                    onDownPaymentChange(FinancialMathUtils.formatEditableAmount(tot - fin))
                                 }
                             },
                             label = "Financed / Loan Principal (${formatter.currencySymbol})",
-                            placeholder = "e.g. 150000",
+                            placeholder = "e.g. 1,50,000",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = rememberCurrencyVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         val (tot, discrepancy) = remember(
@@ -226,10 +258,11 @@ internal fun CapitalizedAssetFinancingSection(
                             downPaymentText,
                             financedText
                         ) {
-                            val total = (costText.toDoubleOrNull() ?: 0.0) +
-                                    (frictionalText.toDoubleOrNull() ?: 0.0)
-                            val curSum = (downPaymentText.toDoubleOrNull() ?: 0.0) +
-                                    (financedText.toDoubleOrNull() ?: 0.0)
+                            val total = (FinancialMathUtils.parseDecimalInput(costText) ?: 0.0) +
+                                    (FinancialMathUtils.parseDecimalInput(frictionalText) ?: 0.0)
+                            val curSum =
+                                (FinancialMathUtils.parseDecimalInput(downPaymentText) ?: 0.0) +
+                                        (FinancialMathUtils.parseDecimalInput(financedText) ?: 0.0)
                             SplitFinancingSummary(total, total - curSum)
                         }
                         if (abs(discrepancy) > 0.01) {
@@ -248,9 +281,17 @@ internal fun CapitalizedAssetFinancingSection(
 
                 MoneyManagerTextField(
                     value = frictionalText,
-                    onValueChange = onFrictionalChange,
+                    onValueChange = {
+                        onFrictionalChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                it,
+                                maxDecimals = 2
+                            )
+                        )
+                    },
                     label = "Frictional Costs: GST / Registration / Delivery (${formatter.currencySymbol}) (Optional)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
             }

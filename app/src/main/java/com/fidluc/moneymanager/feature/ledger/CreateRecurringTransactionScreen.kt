@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,13 +16,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,16 +43,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.CurrencyAmountField
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
 import com.fidluc.moneymanager.core.ui.components.SelectionSheet
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -172,13 +172,45 @@ fun CreateRecurringTransactionScreen(
     }
 
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = if (isEditMode) {
+        val rule = uiState.existingRule
+        if (rule == null || !didPrefillExisting) {
+            false
+        } else {
+            val initialAmountText = if (rule.amount % 1.0 == 0.0) rule.amount.toLong()
+                .toString() else rule.amount.toString()
+            val initialTypeIndex = when {
+                rule.debtLoanId != null -> 3
+                uiState.incomeAccounts.any { it.id == rule.fromAccountId } -> 1
+                uiState.expenseAccounts.any { it.id == rule.toAccountId } -> 0
+                else -> 2
+            }
+            val initialFrequencyIndex = frequencyOptions
+                .indexOfFirst { it.first == rule.frequency }
+                .takeIf { it >= 0 } ?: 3
+            title != rule.title ||
+                    amountText != initialAmountText ||
+                    selectedTypeIndex != initialTypeIndex ||
+                    selectedFromAccount?.id != rule.fromAccountId ||
+                    (if (selectedTypeIndex == 3) selectedLoan?.accountId else selectedToAccount?.id) != rule.toAccountId ||
+                    selectedLoan?.id != rule.debtLoanId ||
+                    (selectedEnvelope?.id ?: missingStoredEnvelopeId) != rule.envelopeId ||
+                    selectedFrequencyIndex != initialFrequencyIndex ||
+                    nextDueDateMillis != rule.nextDueDate ||
+                    autoPost != rule.autoPost
+        }
+    } else {
+        title.isNotBlank() || amountText.isNotBlank()
+    }
     val handleDismiss: () -> Unit = {
-        if (title.isNotBlank() || amountText.isNotBlank()) {
+        if (isFormDirty) {
             showDiscardConfirmDialog = true
         } else {
             onNavigateBack()
         }
     }
+
+    BackHandler { handleDismiss() }
 
     if (showDiscardConfirmDialog) {
         com.fidluc.moneymanager.core.ui.components.ConfirmationDialog(
@@ -253,13 +285,12 @@ fun CreateRecurringTransactionScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            MoneyManagerTextField(
+            CurrencyAmountField(
                 value = amountText,
                 onValueChange = { amountText = it },
                 label = "Amount (${formatter.currencySymbol})",
-                placeholder = "e.g. 10000",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
+                placeholder = "e.g. 10,000",
+                currencySymbol = formatter.currencySymbol,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -357,8 +388,10 @@ fun CreateRecurringTransactionScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(
-                        frequencyOptions,
-                        key = { _, option -> option.first.name }) { idx, (_, label) ->
+                        items = frequencyOptions,
+                        key = { _, option -> option.first.name },
+                        contentType = { _, _ -> "frequency_chip" }
+                    ) { idx, (_, label) ->
                         FilterChip(
                             selected = selectedFrequencyIndex == idx,
                             onClick = { selectedFrequencyIndex = idx },
@@ -403,12 +436,15 @@ fun CreateRecurringTransactionScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Button(
+            LoadingActionButton(
+                text = if (isEditMode) "Save Changes" else "Save Recurring Rule",
+                isLoading = uiState.isSaving,
+                enabled = selectedTypeIndex != 0 || missingStoredEnvelopeId == null,
                 onClick = {
                     if (selectedTypeIndex == 0 && missingStoredEnvelopeId != null) {
-                        return@Button
+                        return@LoadingActionButton
                     }
-                    val amount = amountText.replace(',', '.').toDoubleOrNull() ?: 0.0
+                    val amount = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
                     val freq = frequencyOptions.getOrNull(selectedFrequencyIndex)?.first
                         ?: RecurrenceFrequency.MONTHLY
                     val fromId = selectedFromAccount?.id ?: 0L
@@ -432,34 +468,27 @@ fun CreateRecurringTransactionScreen(
                         debtLoanId = loanId
                     )
                 },
-                enabled = !uiState.isSaving && (selectedTypeIndex != 0 || missingStoredEnvelopeId == null),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 50.dp)
-            ) {
-                if (uiState.isSaving) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.height(24.dp)
-                    )
-                } else {
-                    Text(
-                        if (isEditMode) "Save Changes" else "Save Recurring Rule",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+            )
         }
     }
 
     if (showFromAccountSheet) {
-        val fromItems = when (selectedTypeIndex) {
-            0, 2 -> uiState.assetAccounts + uiState.creditCardAccounts
-            1 -> uiState.incomeAccounts
-            else -> uiState.assetAccounts
+        val fromItems = remember(
+            selectedTypeIndex,
+            uiState.assetAccounts,
+            uiState.creditCardAccounts,
+            uiState.incomeAccounts
+        ) {
+            when (selectedTypeIndex) {
+                0, 2 -> uiState.assetAccounts + uiState.creditCardAccounts
+                1 -> uiState.incomeAccounts
+                else -> uiState.assetAccounts
+            }
         }
         SelectionSheet(
             title = if (selectedTypeIndex == 1) "Select Income Category" else "Select Source Account",
@@ -479,10 +508,18 @@ fun CreateRecurringTransactionScreen(
     }
 
     if (showToAccountSheet) {
-        val toItems = when (selectedTypeIndex) {
-            1 -> uiState.assetAccounts
-            2 -> (uiState.assetAccounts + uiState.creditCardAccounts).filter { it.id != selectedFromAccount?.id }
-            else -> uiState.expenseAccounts
+        val toItems = remember(
+            selectedTypeIndex,
+            uiState.assetAccounts,
+            uiState.creditCardAccounts,
+            uiState.expenseAccounts,
+            selectedFromAccount?.id
+        ) {
+            when (selectedTypeIndex) {
+                1 -> uiState.assetAccounts
+                2 -> (uiState.assetAccounts + uiState.creditCardAccounts).filter { it.id != selectedFromAccount?.id }
+                else -> uiState.expenseAccounts
+            }
         }
         SelectionSheet(
             title = if (selectedTypeIndex == 0) "Select Expense Category" else "Select Destination Account",

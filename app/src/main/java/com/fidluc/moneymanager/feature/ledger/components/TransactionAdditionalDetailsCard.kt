@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.TaxChargesSection
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 
@@ -152,7 +153,7 @@ fun TransactionAdditionalDetailsCard(
                 }
 
                 TaxChargesSection(
-                    baseAmount = amountText.toDoubleOrNull() ?: 0.0,
+                    baseAmount = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0,
                     onChargesChanged = { calcTax, calcFrict, _ ->
                         onChargesChanged(calcTax, calcFrict)
                     },

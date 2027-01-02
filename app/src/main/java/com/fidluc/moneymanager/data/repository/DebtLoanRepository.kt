@@ -186,24 +186,45 @@ class DebtLoanRepository(
                         )
                     )
                 } else {
-                    val existingMatch = allAccounts.firstOrNull {
-                        it.type == accountType && it.name.equals(accountName, ignoreCase = true)
-                    }
-                    if (existingMatch != null) {
-                        if (!existingMatch.isActive) {
+                    val existingByCounterparty =
+                        if (debtType == DebtType.LENT_TO_OTHER || debtType == DebtType.BORROWED_FROM_OTHER) {
+                            debtLoanDao.getAllDebts().firstOrNull {
+                                it.debtType == debtType &&
+                                        it.counterpartyName.trim()
+                                            .equals(nameTrimmed, ignoreCase = true)
+                            }
+                        } else {
+                            null
+                        }
+                    if (existingByCounterparty != null) {
+                        val linkedAcc =
+                            allAccounts.firstOrNull { it.id == existingByCounterparty.accountId }
+                        if (linkedAcc != null && !linkedAcc.isActive) {
                             throw IllegalArgumentException(
-                                "An archived account named '$accountName' already exists. Restore it from Settings -> Archived Items first."
+                                "An archived account named '${linkedAcc.name}' already exists. Restore it from Settings -> Archived Items first."
                             )
                         }
-                        existingMatch.id
+                        existingByCounterparty.accountId
                     } else {
-                        accountDao.insertAccount(
-                            AccountEntity(
-                                name = accountName,
-                                type = accountType,
-                                subType = accountSubType
+                        val existingMatch = allAccounts.firstOrNull {
+                            it.type == accountType && it.name.equals(accountName, ignoreCase = true)
+                        }
+                        if (existingMatch != null) {
+                            if (!existingMatch.isActive) {
+                                throw IllegalArgumentException(
+                                    "An archived account named '$accountName' already exists. Restore it from Settings -> Archived Items first."
+                                )
+                            }
+                            existingMatch.id
+                        } else {
+                            accountDao.insertAccount(
+                                AccountEntity(
+                                    name = accountName,
+                                    type = accountType,
+                                    subType = accountSubType
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -216,6 +237,7 @@ class DebtLoanRepository(
                     status = DebtStatus.ACTIVE,
                     dueDate = dueDate ?: existingDebt.dueDate,
                     interestRate = if (interestRate > 0.0) interestRate else existingDebt.interestRate,
+                    interestType = if (interestRate > 0.0) interestType else existingDebt.interestType,
                     tenureMonths = tenureMonths ?: existingDebt.tenureMonths,
                     paymentDueDay = paymentDueDay ?: existingDebt.paymentDueDay,
                     emiAmount = emiAmount ?: existingDebt.emiAmount,
@@ -250,6 +272,9 @@ class DebtLoanRepository(
             if (roundedAmount > 0.0) {
                 if (isOpeningBalance) {
                     val openingLedgerAmount = if (openingRemainingAmount != null) {
+                        require(openingRemainingAmount.isFinite()) {
+                            "Remaining balance must be finite: $openingRemainingAmount"
+                        }
                         val roundedRemaining = FinancialMathUtils.roundFiat(openingRemainingAmount)
                         require(roundedRemaining > 0.0 && roundedRemaining <= roundedAmount) {
                             "Remaining balance must be positive and not exceed original amount"
@@ -480,6 +505,9 @@ class DebtLoanRepository(
         linkedParentJournalId: Long? = null
     ): Long = withContext(ioDispatcher) {
         runInTransactionWithResult {
+            require(repaymentAmount.isFinite() && repaymentAmount > 0.0) {
+                "Repayment amount must be finite and positive: $repaymentAmount"
+            }
             val roundedRepayment = FinancialMathUtils.roundFiat(repaymentAmount)
             require(roundedRepayment > 0.0) { "Repayment amount must be positive: $repaymentAmount" }
 
@@ -613,6 +641,47 @@ class DebtLoanRepository(
             debtLoanDao.getDebtLoanByAccountId(accountId)
         }
 
+    suspend fun ensurePersonalDebtLoanForAccount(accountId: Long): DebtLoanEntity? =
+        withContext(ioDispatcher) {
+            runInTransactionWithResult {
+                debtLoanDao.getDebtLoanByAccountId(accountId)
+                    ?.let { return@runInTransactionWithResult it }
+                val account =
+                    accountDao.getAccountById(accountId) ?: return@runInTransactionWithResult null
+                val debtType = when (account.subType) {
+                    AccountSubType.RECEIVABLE -> DebtType.LENT_TO_OTHER
+                    AccountSubType.PAYABLE -> DebtType.BORROWED_FROM_OTHER
+                    else -> return@runInTransactionWithResult null
+                }
+                val cleanCounterparty = stripDebtAccountPrefix(account.name)
+                val now = System.currentTimeMillis()
+                val principal = kotlin.math.abs(debtLoanDao.getOutstandingBalance(accountId))
+                    .takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                val initialStatus =
+                    if (principal <= 0.005) DebtStatus.SETTLED else DebtStatus.ACTIVE
+                val entity = DebtLoanEntity(
+                    accountId = accountId,
+                    counterpartyName = cleanCounterparty,
+                    debtType = debtType,
+                    principalAmount = principal,
+                    interestRate = 0.0,
+                    startDate = now,
+                    status = initialStatus,
+                    updatedAt = now
+                )
+                val newId = debtLoanDao.insertDebtLoan(entity)
+                debtLoanDao.getDebtLoanById(newId) ?: entity.copy(id = newId)
+            }
+        }
+
+    private fun stripDebtAccountPrefix(raw: String): String {
+        val trimmed = raw.trim()
+        val prefixes = listOf("lent:", "owe:", "receivable:", "payable:")
+        val matched = prefixes.firstOrNull { trimmed.startsWith(it, ignoreCase = true) }
+        val stripped = if (matched != null) trimmed.substring(matched.length).trim() else trimmed
+        return stripped.ifEmpty { trimmed }
+    }
+
     suspend fun getJournalWithLegsById(journalId: Long): JournalWithLegs? =
         withContext(ioDispatcher) {
             ledgerDao.getJournalWithLegsById(journalId)
@@ -649,7 +718,10 @@ class DebtLoanRepository(
         emiAmount: Double? = null,
         assetId: Long? = null,
         interestType: InterestCalculationType? = null,
-        clearAssetLink: Boolean = false
+        clearAssetLink: Boolean = false,
+        clearTenureMonths: Boolean = false,
+        clearPaymentDueDay: Boolean = false,
+        clearEmiAmount: Boolean = false
     ) = amendmentDelegate.updateDebtLoanDetails(
         debtId = debtId,
         counterpartyName = counterpartyName,
@@ -661,7 +733,10 @@ class DebtLoanRepository(
         emiAmount = emiAmount,
         assetId = assetId,
         interestType = interestType,
-        clearAssetLink = clearAssetLink
+        clearAssetLink = clearAssetLink,
+        clearTenureMonths = clearTenureMonths,
+        clearPaymentDueDay = clearPaymentDueDay,
+        clearEmiAmount = clearEmiAmount
     )
 
     /**
@@ -810,8 +885,10 @@ class DebtLoanRepository(
         val legs = mutableListOf<LedgerEntryEntity>()
         val cleanNotes = notes.trim()
         val allDebts = debtLoanDao.getAllDebts()
+        var cachedAccounts: List<AccountEntity>? = null
 
         for ((rawName, rawAmount) in friendShares) {
+            if (!rawAmount.isFinite()) continue
             val roundedShare = FinancialMathUtils.roundFiat(rawAmount)
             if (roundedShare <= 0.005) continue
             val normalizedName = rawName.toStandardizedName()
@@ -862,7 +939,10 @@ class DebtLoanRepository(
                     lentRecord.accountId
                 } else {
                     val accountName = "Lent: $normalizedName"
-                    val existingAccount = accountDao.getAllAccounts().firstOrNull {
+                    val allAccounts = cachedAccounts ?: accountDao.getAllAccounts().also {
+                        cachedAccounts = it
+                    }
+                    val existingAccount = allAccounts.firstOrNull {
                         it.type == AccountType.ASSET && it.name.equals(
                             accountName,
                             ignoreCase = true
@@ -879,7 +959,7 @@ class DebtLoanRepository(
                             type = AccountType.ASSET,
                             subType = AccountSubType.RECEIVABLE
                         )
-                    )
+                    ).also { cachedAccounts = null }
                     val existingDebt = debtLoanDao.getDebtLoanByAccountId(accId)
                     if (existingDebt != null) {
                         debtLoanDao.updateDebtLoan(

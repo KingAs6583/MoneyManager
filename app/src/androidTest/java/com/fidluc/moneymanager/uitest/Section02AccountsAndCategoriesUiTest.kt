@@ -24,6 +24,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.fidluc.moneymanager.MainActivity
+import com.fidluc.moneymanager.MoneyManagerApplication
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -292,6 +295,145 @@ class Section02AccountsAndCategoriesUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Month").performClick()
         composeRule.waitForIdle()
+        LedgerInvariantAsserter.assertAllInvariants()
+    }
+
+    @Test
+    fun tc02_05_incomeStealthScaling_displaysTildeAndBadgeWithoutMutatingBalance() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = context.applicationContext as MoneyManagerApplication
+        runBlocking {
+            val incomeId = app.accountRepository.createAccount(
+                name = "Monthly Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY,
+                displayPercentage = 50.0
+            )
+            val bank = app.accountRepository.getAccountByName("HDFC Test")!!
+            app.transactionRepository.recordIncome(
+                amount = 10_000.0,
+                toAccountId = bank.id,
+                categoryAccountId = incomeId,
+                description = "Salary Test"
+            )
+            app.appSettingsDataStore.setStealthModeEnabled(true)
+        }
+
+        scenario?.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeRule.waitForText("Accounts")
+        composeRule.onNodeWithText("Accounts").performClick()
+        composeRule.waitForText("Categories")
+        composeRule.onNodeWithText("Categories").performClick()
+        composeRule.onNode(hasText("Income (", substring = true)).performClick()
+        composeRule.waitForText("Monthly Salary")
+        composeRule.onNodeWithText("Stealth 50%", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("~", substring = true).assertIsDisplayed()
+
+        // Verify real DB balance stayed unscaled
+        runBlocking {
+            val income = app.accountRepository.getAccountByName("Monthly Salary")!!
+            assertTrue(income.displayPercentage == 50.0)
+            app.appSettingsDataStore.setStealthModeEnabled(false)
+        }
+        LedgerInvariantAsserter.assertAllInvariants()
+    }
+
+    @Test
+    fun tc02_09_categoryEditPrefillGuard_preservesIncomeType() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = context.applicationContext as MoneyManagerApplication
+        runBlocking {
+            app.accountRepository.createAccount(
+                name = "Consulting Income",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        }
+
+        scenario?.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeRule.waitForText("Accounts")
+        composeRule.onNodeWithText("Accounts").performClick()
+        composeRule.waitForText("Categories")
+        composeRule.onNodeWithText("Categories").performClick()
+        composeRule.onNode(hasText("Income (", substring = true)).performClick()
+        composeRule.waitForText("Consulting Income")
+
+        // Open Edit via 3-dot menu
+        composeRule.onAllNodes(hasContentDescription("Category Options"))[0].performClick()
+        composeRule.waitForText("Edit")
+        composeRule.onNodeWithText("Edit").performClick()
+        composeRule.waitForText("Edit Category")
+        composeRule.waitForText("Save Changes")
+        composeRule.onNodeWithText("Save Changes").performScrollTo().performClick()
+        composeRule.waitForText("Categories")
+
+        runBlocking {
+            val reloaded = app.accountRepository.getAccountByName("Consulting Income")!!
+            assertTrue(reloaded.type == AccountType.INCOME)
+        }
+        LedgerInvariantAsserter.assertAllInvariants()
+    }
+
+    @Test
+    fun s2_01_and_03_payableAccountDetail_showsYouOweAndDefaultsToMonth() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = context.applicationContext as MoneyManagerApplication
+        runBlocking {
+            val payableId = app.accountRepository.createAccount(
+                name = "Rahul Payable",
+                type = AccountType.LIABILITY,
+                subType = AccountSubType.PAYABLE
+            )
+            val bank = app.accountRepository.getAccountByName("HDFC Test")!!
+            app.transactionRepository.recordTransfer(
+                amount = 2_000.0,
+                fromAccountId = payableId,
+                toAccountId = bank.id,
+                description = "Borrowed from Rahul"
+            )
+            app.accountRepository.archiveAccount(app.accountRepository.getAccountById(payableId)!!)
+        }
+
+        // Open archived PAYABLE account via Archived Items -> inspects AccountDetailRoute directly
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Archived Items")
+        composeRule.onNodeWithText("Archived Items").performClick()
+        composeRule.waitForText("Rahul Payable")
+        composeRule.onNodeWithText("Rahul Payable").performClick()
+        composeRule.waitForText("YOU OWE")
+        composeRule.onNodeWithText("YOU OWE").assertIsDisplayed()
+        composeRule.onNodeWithText("Month").assertIsDisplayed()
+        composeRule.onNodeWithText("All Time").assertIsDisplayed()
+        LedgerInvariantAsserter.assertAllInvariants()
+    }
+
+    @Test
+    fun tc02_10_createAccountDirtyFormShowsDiscardDialog() {
+        // 1. Clean form: pressing back navigates immediately without discard dialog
+        openCreateAccountScreen()
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForText("Cash & Banks", ignoreCase = true)
+
+        // 2. Dirty form: pressing back shows "Discard Account" confirmation dialog
+        openCreateAccountScreen()
+        composeRule.onNodeWithText("Account Name").performScrollTo()
+            .performTextInput("Draft Savings")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForText("Discard Account")
+
+        // Dismiss keeps draft on screen
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForText("Create New Account")
+        composeRule.onNodeWithText("Draft Savings").assertIsDisplayed()
+
+        // Confirm discards and returns to Accounts hub
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForText("Discard Account")
+        composeRule.onNodeWithText("Discard").performClick()
+        composeRule.waitForText("Cash & Banks", ignoreCase = true)
         LedgerInvariantAsserter.assertAllInvariants()
     }
 }

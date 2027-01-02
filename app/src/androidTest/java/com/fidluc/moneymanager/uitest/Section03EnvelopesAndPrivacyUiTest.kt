@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
@@ -23,6 +24,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -177,12 +180,12 @@ class Section03EnvelopesAndPrivacyUiTest {
             composeRule.onAllNodesWithText("Spending / Expense").fetchSemanticsNodes().isNotEmpty()
         )
         composeRule.onNodeWithText("Savings Goal").assertIsDisplayed()
-        composeRule.onNodeWithText("Asset Reserve").assertIsDisplayed()
+        composeRule.onNodeWithText("Reserve").assertIsDisplayed()
         composeRule.onNodeWithText("Debt Payoff").assertIsDisplayed()
         composeRule.onAllNodesWithText("Spending / Expense").onLast().performClick()
 
-        // Confirm default Month-End Handling is Accumulate / Retain
-        composeRule.onNodeWithText("Accumulate / Retain").performScrollTo().assertIsSelected()
+        // Confirm selecting Spending / Expense auto-switches Month-End Handling to Sweep to Pool
+        composeRule.onNodeWithText("Sweep to Pool").performScrollTo().assertIsSelected()
 
         // Create normal envelope: QA Groceries
         composeRule.onNodeWithText("Envelope Name").performScrollTo()
@@ -191,8 +194,7 @@ class Section03EnvelopesAndPrivacyUiTest {
             .performTextInput("8000")
         composeRule.onNodeWithText("Cap Amount / Max Allocation Limit (₹) (Optional)")
             .performScrollTo().performTextInput("10000")
-        composeRule.onNodeWithText("Sweep to Pool").performScrollTo().performClick()
-        closeSoftKeyboard()
+        composeRule.safeCloseKeyboard(scenario)
         composeRule.onNodeWithText("Create Envelope").performScrollTo().performClick()
         composeRule.waitForContentDescription("Add Envelope")
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("QA Groceries"))
@@ -213,13 +215,13 @@ class Section03EnvelopesAndPrivacyUiTest {
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("QA Emergency"))
         composeRule.waitForText("PROTECTED")
         assertTrue(
-            "SINKING FUND badge should be visible",
-            composeRule.onAllNodesWithText("SINKING FUND").fetchSemanticsNodes().isNotEmpty()
+            "RETAIN badge should be visible",
+            composeRule.onAllNodesWithText("RETAIN").fetchSemanticsNodes().isNotEmpty()
         )
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("QA Groceries"))
         assertTrue(
-            "MONTHLY RESET badge should be visible",
-            composeRule.onAllNodesWithText("MONTHLY RESET").fetchSemanticsNodes().isNotEmpty()
+            "RESET badge should be visible",
+            composeRule.onAllNodesWithText("RESET").fetchSemanticsNodes().isNotEmpty()
         )
 
         LedgerInvariantAsserter.assertAllInvariants()
@@ -248,10 +250,10 @@ class Section03EnvelopesAndPrivacyUiTest {
 
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Vacation Fund"))
         composeRule.waitForText("GOAL")
-        // 10,000 / 50,000 = 20%
-        composeRule.waitForText("20%")
+        // 10,000 / 50,000 = 20% Accumulated (unified with EnvelopeHeroCard)
+        composeRule.waitForText("20% Accumulated")
 
-        // Variant: open Vacation Fund detail -> More Options -> Edit Envelope -> target 25000 -> 40%
+        // Variant: open Vacation Fund detail -> More Options -> Edit Envelope -> target 25000
         composeRule.onNodeWithText("Vacation Fund").performClick()
         composeRule.waitForContentDescription("More Options")
         composeRule.onNodeWithContentDescription("More Options").performClick()
@@ -268,7 +270,8 @@ class Section03EnvelopesAndPrivacyUiTest {
         composeRule.waitForContentDescription("Add Envelope")
 
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Vacation Fund"))
-        composeRule.waitForText("40%")
+        // Non-spending envelopes anchor progress to capAmount (50,000) when set
+        composeRule.waitForText("20% Accumulated")
 
         LedgerInvariantAsserter.assertAllInvariants()
     }
@@ -328,6 +331,21 @@ class Section03EnvelopesAndPrivacyUiTest {
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.waitForText("TOTAL LIQUID CASH")
 
+        // Case A2: Protected envelope detail overflow menu must not show "Transfer"
+        composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Emergency Fund"))
+        composeRule.onNodeWithText("Emergency Fund").performClick()
+        composeRule.waitForContentDescription("More Options")
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Edit Envelope")
+        assertTrue(
+            "Protected envelope overflow menu should not show Transfer",
+            composeRule.onAllNodesWithText("Transfer").fetchSemanticsNodes().isEmpty()
+        )
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForIdle()
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.waitForText("TOTAL LIQUID CASH")
+
         // Case B: Normal transfer Groceries -> Wants ₹1,000 using quick chip
         composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Groceries"))
         val moveBtnsAfter = composeRule.onAllNodes(hasText("Move") and hasClickAction())
@@ -355,7 +373,7 @@ class Section03EnvelopesAndPrivacyUiTest {
         composeRule.onNode(hasText("Wants") and hasAnyAncestor(isDialog())).performClick()
         composeRule.waitForText("+₹1000")
         composeRule.onNodeWithText("+₹1000").performClick()
-        closeSoftKeyboard()
+        composeRule.safeCloseKeyboard(scenario)
         composeRule.onNode(hasText("Transfer Funds") and hasClickAction()).performClick()
         composeRule.waitForText("TOTAL LIQUID CASH")
 
@@ -503,7 +521,7 @@ class Section03EnvelopesAndPrivacyUiTest {
 
         // Verify rules persisted in Room DB
         runBlocking {
-            val rules = TestStateResetter.app.database.envelopeDao().observeAllActiveRules().first()
+            val rules = TestStateResetter.app.database.envelopeDao().observeAllRules().first()
             assertEquals("Expected 3 allocation rules saved", 3, rules.size)
             val totalPct = rules.sumOf { it.allocationValue }
             assertEquals(100.0, totalPct, 0.01)
@@ -613,5 +631,275 @@ class Section03EnvelopesAndPrivacyUiTest {
         runBlocking {
             TestStateResetter.app.appSettingsDataStore.setPrivacyMode(PrivacyScalerMode.NORMAL)
         }
+    }
+
+    @Test
+    fun tc03_07_reserveEnvelopeLocksAccumulateAndShowsFloorStatus() {
+        val envId = runBlocking {
+            TestStateResetter.app.envelopeRepository.createEnvelope(
+                name = "Tax Reserve",
+                colorHex = "#6366F1",
+                iconName = "shield",
+                floorAmount = 40_000.0,
+                rolloverMode = RolloverMode.SWEEP_TO_POOL,
+                envelopeType = EnvelopeType.RESERVE,
+                isProtected = true,
+                initialBalance = 50_000.0
+            )
+        }
+        val entity =
+            runBlocking { TestStateResetter.app.envelopeRepository.getEnvelopeById(envId)!! }
+        assertEquals(RolloverMode.ACCUMULATE, entity.rolloverMode)
+
+        composeRule.waitForText("Tax Reserve")
+        composeRule.onNodeWithText("Tax Reserve").performClick()
+        composeRule.waitForText("ABOVE FLOOR")
+    }
+
+    @Test
+    fun tc03_08_backfillFromHistoryPreviewAndSkipExisting() {
+        val envId = runBlocking {
+            TestStateResetter.app.envelopeRepository.createEnvelope(
+                name = "Bonus Bucket",
+                colorHex = "#10B981",
+                iconName = "wallet",
+                envelopeType = EnvelopeType.RESERVE,
+                isProtected = false
+            )
+        }
+        val salaryAccountId = runBlocking {
+            TestStateResetter.app.database.accountDao().observeAllActiveAccounts().first()
+                .first { it.name.contains("Salary", ignoreCase = true) }.id
+        }
+        runBlocking {
+            val now = System.currentTimeMillis()
+            val bankId =
+                TestStateResetter.app.database.accountDao().observeAllActiveAccounts().first()
+                    .first { it.subType == com.fidluc.moneymanager.data.database.model.AccountSubType.BANK }.id
+            TestStateResetter.app.transactionRepository.recordIncome(
+                amount = 10_000.0,
+                toAccountId = bankId,
+                categoryAccountId = salaryAccountId,
+                description = "Backfill Salary Test",
+                timestamp = now - 86_400_000L
+            )
+        }
+
+        // Open Bonus Bucket detail screen -> More Options -> Backfill from History
+        composeRule.waitForText("Bonus Bucket")
+        composeRule.onNodeWithText("Bonus Bucket").performClick()
+        composeRule.waitForContentDescription("More Options")
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Backfill from History")
+        composeRule.onNodeWithText("Backfill from History").performClick()
+
+        // First backfill: select Salary via search, enter 2000, preview, apply
+        composeRule.waitForText("Select Category / Account")
+        composeRule.onNodeWithText("Select Category / Account").performClick()
+        composeRule.waitForText("Search account or category...")
+        composeRule.onNode(hasSetTextAction() and hasText("Search account or category..."))
+            .performTextInput("Salary")
+        composeRule.waitForText("Salary (INCOME)")
+        composeRule.onNodeWithText("Salary (INCOME)").performClick()
+        composeRule.onNode(
+            hasSetTextAction() and hasText(
+                "Fixed Amount per Match",
+                substring = true
+            )
+        )
+            .performTextInput("2000")
+        composeRule.onNodeWithText("Preview Matches").performScrollTo().performClick()
+        composeRule.waitForText("1 matching transaction", substring = true)
+        composeRule.onNodeWithText("Apply Backfill", substring = true).performScrollTo()
+            .performClick()
+        composeRule.waitForText("Backfilled 1 entry", substring = true)
+
+        // Verify balance updated to 2000.0
+        val updatedBalance = runBlocking {
+            TestStateResetter.app.envelopeRepository.observeEnvelopeBalances().first()
+                .first { it.envelopeId == envId }.currentBalance
+        }
+        assertEquals(2_000.0, updatedBalance, 0.01)
+
+        // Reopen sheet -> same query should skip already-linked entry
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Backfill from History")
+        composeRule.onNodeWithText("Backfill from History").performClick()
+        composeRule.waitForText("Select Category / Account")
+        composeRule.onNodeWithText("Select Category / Account").performClick()
+        composeRule.waitForText("Search account or category...")
+        composeRule.onNode(hasSetTextAction() and hasText("Search account or category..."))
+            .performTextInput("Salary")
+        composeRule.waitForText("Salary (INCOME)")
+        composeRule.onNodeWithText("Salary (INCOME)").performClick()
+        composeRule.onNode(
+            hasSetTextAction() and hasText(
+                "Fixed Amount per Match",
+                substring = true
+            )
+        )
+            .performTextInput("2000")
+        composeRule.onNodeWithText("Preview Matches").performScrollTo().performClick()
+        composeRule.waitForText("0 matching transactions (1 skipped)", substring = true)
+    }
+
+    @Test
+    fun tc03_09_ruleEditAndOver100PercentHardBlock() {
+        val salaryId = runBlocking {
+            TestStateResetter.app.database.accountDao().observeAllActiveAccounts().first()
+                .first { it.name.contains("Salary", ignoreCase = true) }.id
+        }
+        val billsId = seedEnvelope("Rule Bills")
+        val wantsId = seedEnvelope("Rule Wants")
+        runBlocking {
+            TestStateResetter.app.envelopeRepository.saveRule(
+                com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity(
+                    incomeCategoryId = salaryId,
+                    envelopeId = billsId,
+                    ruleType = com.fidluc.moneymanager.data.database.model.RuleType.PERCENTAGE,
+                    allocationValue = 70.0,
+                    priority = 1,
+                    spilloverEnvelopeId = null
+                )
+            )
+            TestStateResetter.app.envelopeRepository.saveRule(
+                com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity(
+                    incomeCategoryId = salaryId,
+                    envelopeId = wantsId,
+                    ruleType = com.fidluc.moneymanager.data.database.model.RuleType.PERCENTAGE,
+                    allocationValue = 20.0,
+                    priority = 2,
+                    spilloverEnvelopeId = null
+                )
+            )
+        }
+        relaunchOnEnvelopes()
+
+        composeRule.onNodeWithText("Income Rules ›").performClick()
+        composeRule.waitForText("Envelope Allocation Rules")
+        composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Rule Bills"))
+        composeRule.waitForContentDescription("Edit Rule")
+        composeRule.onAllNodesWithContentDescription("Edit Rule", useUnmergedTree = true)
+            .onFirst().performScrollTo().performClick()
+        composeRule.waitForText("Edit Allocation Rule")
+
+        composeRule.onNodeWithText("Allocation Percentage (%)").performScrollTo()
+            .performTextClearance()
+        composeRule.onNodeWithText("Allocation Percentage (%)").performTextInput("95")
+        composeRule.safeCloseKeyboard(scenario)
+        composeRule.waitForText("Remaining available:", substring = true)
+        composeRule.onNode(hasText("Save Rule Changes") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test
+    fun tc03_10_movementSourcePillAndManualLongClickDelete() {
+        val envId = seedEnvelope("Manual Test", initialBalance = 1_500.0)
+        relaunchOnEnvelopes()
+
+        composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Manual Test"))
+        composeRule.onNodeWithText("Manual Test").performClick()
+        composeRule.waitForText("Manual")
+
+        composeRule.onNodeWithText("Manual")
+            .performTouchInput { longClick() }
+        composeRule.waitForText("Delete Manual Movement?")
+        composeRule.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
+        composeRule.waitForText("Manual movement deleted")
+
+        val bal = runBlocking {
+            TestStateResetter.app.database.envelopeDao().getEnvelopeBalanceSync(envId)
+        }
+        assertEquals(0.0, bal, 0.01)
+    }
+
+    @Test
+    fun tc03_11_archivedEnvelopePermanentDelete() {
+        val envId = runBlocking {
+            val id = TestStateResetter.app.envelopeRepository.createEnvelope(
+                name = "Temp Archive Env",
+                colorHex = "#64748B",
+                iconName = "box"
+            )
+            val entity = TestStateResetter.app.envelopeRepository.getEnvelopeById(id)!!
+            TestStateResetter.app.envelopeRepository.archiveEnvelope(entity)
+            id
+        }
+
+        composeRule.openSettingsDestination("Archived Accounts & Envelopes", "Envelopes (1)")
+        composeRule.onNodeWithText("Envelopes (1)").performClick()
+        composeRule.waitForText("Temp Archive Env")
+
+        composeRule.onNodeWithContentDescription("Delete permanently").performClick()
+        composeRule.waitForText("Delete Envelope Permanently?")
+        composeRule.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
+        composeRule.waitForText("No Archived Envelopes")
+
+        val deleted = runBlocking {
+            TestStateResetter.app.envelopeRepository.getEnvelopeById(envId)
+        }
+        assertEquals(null, deleted)
+    }
+
+    @Test
+    fun tc03_12_goalHealthCardDetailTransferPrefillAndValidationErrors() {
+        val futureDate = System.currentTimeMillis() + 180L * 24L * 60L * 60L * 1000L
+        val goalId = runBlocking {
+            TestStateResetter.app.envelopeRepository.createEnvelope(
+                name = "Dream Trip",
+                colorHex = "#3B82F6",
+                iconName = "flight",
+                targetMonthlyBudget = 5_000.0,
+                capAmount = 50_000.0,
+                targetDate = futureDate,
+                envelopeType = EnvelopeType.SAVINGS_GOAL,
+                rolloverMode = RolloverMode.ACCUMULATE,
+                initialBalance = 0.0
+            )
+        }
+        val otherEnvId = seedEnvelope("Spare Bucket", initialBalance = 2_000.0)
+        relaunchOnEnvelopes()
+
+        // 1. Open Savings Goal detail -> verify target pace ETA label & reactive funding
+        composeRule.onNode(verticalLazyList).performScrollToNode(hasText("Dream Trip"))
+        composeRule.onNodeWithText("Dream Trip").performClick()
+        composeRule.waitForText("Remaining:", substring = true)
+        composeRule.waitForText("(at target pace)", substring = true)
+
+        // 2. Detail 3-dot -> Transfer pre-selects current envelope (Dream Trip) as source
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Transfer")
+        composeRule.onNodeWithText("Transfer").performClick()
+        composeRule.waitForText("Transfer Between Envelopes")
+        composeRule.waitForText("Dream Trip")
+        composeRule.onNodeWithText("Select destination envelope").performClick()
+        composeRule.waitForText("Select Destination Envelope")
+        composeRule.onNode(hasText("Spare Bucket") and hasAnyAncestor(isDialog())).performClick()
+        composeRule.onNodeWithText("Transfer Amount (₹)").performTextInput("9999")
+        composeRule.safeCloseKeyboard(scenario)
+        composeRule.waitForText("Exceeds available balance", substring = true)
+        composeRule.onNode(hasText("Transfer Funds") and hasClickAction()).assertIsNotEnabled()
+        composeRule.onNodeWithText("Cancel").performClick()
+
+        // 3. Fund Dream Trip reactively and confirm ETA updates
+        composeRule.waitForContentDescription("More Options")
+        composeRule.onNodeWithContentDescription("More Options").performClick()
+        composeRule.waitForText("Fund Envelope")
+        composeRule.onNodeWithText("Fund Envelope").performClick()
+        composeRule.waitForText("Amount to Allocate")
+        composeRule.onNodeWithText("Amount to Allocate").performTextInput("10000")
+        composeRule.safeCloseKeyboard(scenario)
+        composeRule.onNode(hasText("Allocate") and hasClickAction()).performClick()
+        composeRule.waitForText("Funded envelope successfully")
+        assertTrue(goalId > 0L && otherEnvId > 0L)
+
+        // 4. Priority = 0 inline error in Create Allocation Rule
+        composeRule.onNodeWithText("+ Add Rule").performClick()
+        composeRule.waitForText("Create Allocation Rule")
+        composeRule.onNodeWithText("Rule Priority (1 = Highest / Evaluated First)")
+            .performScrollTo().performTextClearance()
+        composeRule.onNodeWithText("Rule Priority (1 = Highest / Evaluated First)")
+            .performTextInput("0")
+        composeRule.safeCloseKeyboard(scenario)
+        composeRule.waitForText("Priority must be a whole number of 1 or higher.")
     }
 }

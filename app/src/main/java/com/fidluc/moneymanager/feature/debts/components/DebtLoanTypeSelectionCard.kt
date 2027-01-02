@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -173,7 +170,7 @@ fun DebtLoanTypeSelectionCard(
                         enabled = !isEditMode,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (debtType == DebtType.FORMAL_LOAN) finColors.walletBlue else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (debtType == DebtType.FORMAL_LOAN) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            contentColor = if (debtType == DebtType.FORMAL_LOAN) finColors.onWalletBlue else MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
@@ -248,7 +245,7 @@ fun DebtLoanTypeSelectionCard(
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = finColors.walletBlue,
-                                selectedLabelColor = Color.White
+                                selectedLabelColor = finColors.onWalletBlue
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -265,7 +262,7 @@ fun DebtLoanTypeSelectionCard(
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = finColors.walletBlue,
-                                selectedLabelColor = Color.White
+                                selectedLabelColor = finColors.onWalletBlue
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -322,7 +319,7 @@ fun DebtLoanTypeSelectionCard(
                             onClick = { showContactPickerSheet = true },
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.heightIn(min = 36.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Search,
@@ -372,7 +369,7 @@ fun DebtLoanTypeSelectionCard(
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = if (isLent) finColors.income else finColors.rose,
-                                    selectedLabelColor = Color.White
+                                    selectedLabelColor = if (isLent) finColors.onIncome else finColors.onRose
                                 )
                             )
                         }
@@ -395,8 +392,6 @@ fun DebtLoanTypeSelectionCard(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .imePadding()
                                     .padding(horizontal = 20.dp)
                                     .padding(bottom = 20.dp)
                             ) {
@@ -447,7 +442,8 @@ fun DebtLoanTypeSelectionCard(
                                     ) {
                                         items(
                                             items = filteredContacts,
-                                            key = { it.accountId }
+                                            key = { it.accountId },
+                                            contentType = { "contact_option" }
                                         ) { contact ->
                                             val isSelected =
                                                 selectedContactAccountId == contact.accountId

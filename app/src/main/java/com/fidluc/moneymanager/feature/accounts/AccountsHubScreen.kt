@@ -21,7 +21,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
@@ -51,7 +52,7 @@ import com.fidluc.moneymanager.feature.accounts.components.AccountsTabContent
 import com.fidluc.moneymanager.feature.accounts.components.AddAccountTypeSelectionSheet
 import com.fidluc.moneymanager.feature.accounts.components.CategoriesTabContent
 import com.fidluc.moneymanager.feature.accounts.components.EnvelopesTabContent
-import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesHubViewModel
 import kotlinx.coroutines.launch
 
 /**
@@ -68,6 +69,7 @@ import kotlinx.coroutines.launch
 fun AccountCategoryHubScreen(
     modifier: Modifier = Modifier,
     viewModel: AccountCategoryHubViewModel,
+    envelopesViewModel: EnvelopesHubViewModel,
     onNavigateBack: () -> Unit = {},
     onNavigateToFilteredLedger: (accountId: Long) -> Unit,
     onNavigateToAccountDetail: (accountId: Long) -> Unit = onNavigateToFilteredLedger,
@@ -96,7 +98,6 @@ fun AccountCategoryHubScreen(
     var showAddAccountSheet by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val finColors = MaterialTheme.financialColors
 
     val tabs = remember { listOf("Accounts", "Categories", "Envelopes") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
@@ -107,11 +108,24 @@ fun AccountCategoryHubScreen(
         if (isSearchActive || searchQuery.isNotEmpty()) {
             isSearchActive = false
             viewModel.setSearchQuery("")
+            envelopesViewModel.setSearchQuery("")
+        }
+    }
+
+    LaunchedEffect(searchQuery, pagerState.currentPage) {
+        if (pagerState.currentPage == 2) {
+            envelopesViewModel.setSearchQuery(searchQuery)
         }
     }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(envelopesViewModel) {
+        envelopesViewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
@@ -248,10 +262,11 @@ fun AccountCategoryHubScreen(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 // Segmented Tabs Header
-                SecondaryTabRow(
+                SecondaryScrollableTabRow(
                     selectedTabIndex = pagerState.currentPage,
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.primary,
+                    edgePadding = 12.dp,
                     divider = {},
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -270,6 +285,7 @@ fun AccountCategoryHubScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     color = if (pagerState.currentPage == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -314,19 +330,29 @@ fun AccountCategoryHubScreen(
                         }
 
                         2 -> {
-                            val envelopesState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
+                            val envelopesState by envelopesViewModel.envelopesUiState.collectAsStateWithLifecycle()
                             EnvelopesTabContent(
                                 uiState = envelopesState,
                                 searchQuery = searchQuery,
                                 onTransferFunds = { fromId, toId, amount, note ->
-                                    viewModel.transferBetweenEnvelopes(fromId, toId, amount, note)
+                                    envelopesViewModel.transferBetweenEnvelopes(
+                                        fromId,
+                                        toId,
+                                        amount,
+                                        note
+                                    )
                                 },
                                 onFundEnvelope = { envelopeId, amount, note ->
-                                    viewModel.fundEnvelope(envelopeId, amount, note)
+                                    envelopesViewModel.fundEnvelope(envelopeId, amount, note)
                                 },
                                 onNavigateToEditEnvelope = onNavigateToEditEnvelope,
                                 onNavigateToEnvelopeDetail = onNavigateToEnvelopeDetail,
-                                onNavigateToEnvelopeRules = onNavigateToEnvelopeRules
+                                onNavigateToEnvelopeRules = onNavigateToEnvelopeRules,
+                                onShowMessage = { msg ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(msg)
+                                    }
+                                }
                             )
                         }
                     }

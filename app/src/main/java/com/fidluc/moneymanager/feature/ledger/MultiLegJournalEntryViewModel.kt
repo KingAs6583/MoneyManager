@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.ledger
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -11,12 +12,14 @@ import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.MultiLegInput
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -25,6 +28,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 
+@Immutable
 data class JournalLegRowUi(
     val id: Long,
     val accountId: Long? = null,
@@ -33,10 +37,13 @@ data class JournalLegRowUi(
     val notes: String = ""
 ) {
     val parsedAmount: Double?
-        get() = amountText.trim().replace(",", "").toDoubleOrNull()
-            ?.takeIf { it.isFinite() && it > 0.0 }
+        get() = FinancialMathUtils.parseDecimalInput(amountText)
+            ?.takeIf { it > 0.0 }
 }
 
+private val AMOUNT_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
+
+@Immutable
 data class MultiLegJournalUiState(
     val editJournalId: Long? = null,
     val description: String = "",
@@ -47,7 +54,10 @@ data class MultiLegJournalUiState(
     ),
     val accounts: List<AccountEntity> = emptyList(),
     val isLoading: Boolean = false,
-    val isSaving: Boolean = false
+    val isSaving: Boolean = false,
+    val isEditBlocked: Boolean = false,
+    val editBlockedReason: String? = null,
+    val isDirty: Boolean = false
 ) {
     val totalDebits: Double
         get() {
@@ -77,11 +87,26 @@ data class MultiLegJournalUiState(
     val isBalanced: Boolean
         get() = legs.size >= 2 && totalDebits > 0.0 && abs(totalDebits - totalCredits) < 0.005
 
+    val hasMissingAccount: Boolean
+        get() = legs.any { it.accountId == null }
+
+    val hasMissingAmount: Boolean
+        get() = legs.any { it.parsedAmount == null }
+
     val hasInvalidRows: Boolean
-        get() = legs.any { it.accountId == null || it.parsedAmount == null }
+        get() = hasMissingAccount || hasMissingAmount
 
     val canSave: Boolean
-        get() = !isLoading && !isSaving && isBalanced && !hasInvalidRows
+        get() = !isLoading && !isSaving && !isEditBlocked && isBalanced && !hasInvalidRows
+
+    val validationHint: String?
+        get() = when {
+            isEditBlocked -> editBlockedReason ?: "This journal entry is read-only."
+            hasMissingAccount && hasMissingAmount -> "Select accounts and enter amounts"
+            hasMissingAccount -> "Select an account for every leg"
+            hasMissingAmount -> "Enter a valid amount for every leg"
+            else -> null
+        }
 
     val suggestedNextEntryType: EntryType
         get() = if (totalDebits > totalCredits) EntryType.CREDIT else EntryType.DEBIT
@@ -95,6 +120,10 @@ class MultiLegJournalEntryViewModel(
 
     private var nextRowId = 3L
     private var initialLegsSnapshot: List<Triple<Long, EntryType, Double>> = emptyList()
+    private var initialDescription: String = ""
+    private var initialTimestamp: Long = 0L
+    private var initialLegContents: List<Triple<Long?, EntryType, String>> = emptyList()
+    private var initialLegNotes: List<String> = emptyList()
     private var isEditBlocked: Boolean = false
 
     private val _uiState = MutableStateFlow(
@@ -120,10 +149,9 @@ class MultiLegJournalEntryViewModel(
         selectableAccountsFlow
     ) { state, accounts ->
         val existingLegAccountIds = state.legs.mapNotNull { it.accountId }.toSet()
-        val isCreateMode = state.editJournalId == null
         val filtered = accounts.filter { acc ->
             (acc.isActive || acc.id in existingLegAccountIds) &&
-                    (!isCreateMode || !isProtectedPrincipalAccount(acc))
+                    (!isProtectedPrincipalAccount(acc) || acc.id in existingLegAccountIds)
         }
         state.copy(accounts = filtered)
     }.stateIn(
@@ -138,7 +166,7 @@ class MultiLegJournalEntryViewModel(
     private val _saveSuccessEvent = Channel<Long>(Channel.BUFFERED)
     val saveSuccessEvent: Flow<Long> = _saveSuccessEvent.receiveAsFlow()
 
-    private fun isProtectedPrincipalAccount(account: AccountEntity?): Boolean {
+    internal fun isProtectedPrincipalAccount(account: AccountEntity?): Boolean {
         if (account == null) return false
         val protectedSubTypes = setOf(
             AccountSubType.LOAN,
@@ -147,20 +175,54 @@ class MultiLegJournalEntryViewModel(
             AccountSubType.PHYSICAL_ASSET
         )
         if (account.subType !in protectedSubTypes) return false
-        val isTaxReceivable = account.subType == AccountSubType.RECEIVABLE && (
-                account.id == 8L ||
-                        account.id == 9L ||
-                        account.name.contains("tax withholding", ignoreCase = true) ||
-                        account.name.contains("advance tax", ignoreCase = true) ||
-                        account.name.contains("advance / estimated tax", ignoreCase = true) ||
-                        account.name.contains("tds", ignoreCase = true)
-                )
-        return !isTaxReceivable
+        return !account.isAdvanceOrTdsTaxReceivable()
     }
 
+    private var initialLegEntryTypes: List<EntryType> = emptyList()
+
     init {
+        initialTimestamp = _uiState.value.timestamp
+        initialLegEntryTypes = _uiState.value.legs.map { it.entryType }
         if (editJournalId != null) {
             loadExistingJournal(editJournalId)
+        }
+    }
+
+    private fun isSameCalendarDay(tsA: Long, tsB: Long): Boolean {
+        val calA = java.util.Calendar.getInstance().apply { timeInMillis = tsA }
+        val calB = java.util.Calendar.getInstance().apply { timeInMillis = tsB }
+        return calA.get(java.util.Calendar.YEAR) == calB.get(java.util.Calendar.YEAR) &&
+                calA.get(java.util.Calendar.DAY_OF_YEAR) == calB.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+
+    private fun computeIsDirty(state: MultiLegJournalUiState): Boolean {
+        if (state.isEditBlocked || state.isLoading) return false
+        return if (state.editJournalId != null) {
+            state.description != initialDescription ||
+                    !isSameCalendarDay(state.timestamp, initialTimestamp) ||
+                    state.legs.map {
+                        Triple(
+                            it.accountId,
+                            it.entryType,
+                            it.amountText
+                        )
+                    } != initialLegContents ||
+                    state.legs.map { it.notes } != initialLegNotes
+        } else {
+            state.description.isNotBlank() ||
+                    !isSameCalendarDay(state.timestamp, initialTimestamp) ||
+                    state.legs.size > 2 ||
+                    state.legs.map { it.entryType } != initialLegEntryTypes ||
+                    state.legs.any { it.accountId != null || it.amountText.isNotBlank() || it.notes.isNotBlank() }
+        }
+    }
+
+    private inline fun updateFormState(
+        crossinline transform: (MultiLegJournalUiState) -> MultiLegJournalUiState
+    ) {
+        _uiState.update { current ->
+            val updated = transform(current)
+            updated.copy(isDirty = computeIsDirty(updated))
         }
     }
 
@@ -169,48 +231,106 @@ class MultiLegJournalEntryViewModel(
             try {
                 val existing = transactionRepository.getTransactionById(journalId)
                 if (existing == null) {
-                    _uiState.update { it.copy(isLoading = false) }
+                    isEditBlocked = true
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isEditBlocked = true,
+                            editBlockedReason = "Journal entry not found.",
+                            isDirty = false
+                        )
+                    }
                     _userMessage.send("Journal entry not found.")
                     return@launch
                 }
                 if (existing.journal.isVoided || existing.journal.reversalOfId != null) {
+                    val reason = "Voided or reversal journal entries cannot be edited."
                     isEditBlocked = true
-                    _uiState.update { it.copy(isLoading = false) }
-                    _userMessage.send("Voided or reversal journal entries cannot be edited.")
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isEditBlocked = true,
+                            editBlockedReason = reason,
+                            isDirty = false
+                        )
+                    }
+                    _userMessage.send(reason)
                     return@launch
                 }
                 if (existing.journal.linkedAssetId != null) {
+                    val reason =
+                        "Asset-linked journals cannot be edited here. Edit from the Asset detail screen."
                     isEditBlocked = true
-                    _uiState.update { it.copy(isLoading = false) }
-                    _userMessage.send("Asset-linked journals cannot be edited here. Edit from the Asset detail screen.")
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isEditBlocked = true,
+                            editBlockedReason = reason,
+                            isDirty = false
+                        )
+                    }
+                    _userMessage.send(reason)
+                    return@launch
+                }
+                if (transactionRepository.isTradeLinkedJournal(journalId)) {
+                    val reason =
+                        "Investment trade journals cannot be edited in the multi-leg editor."
+                    isEditBlocked = true
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isEditBlocked = true,
+                            editBlockedReason = reason,
+                            isDirty = false
+                        )
+                    }
+                    _userMessage.send(reason)
+                    return@launch
+                }
+                if (transactionRepository.isDepreciationLinkedJournal(journalId)) {
+                    val reason = "Depreciation journals cannot be edited in the multi-leg editor."
+                    isEditBlocked = true
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isEditBlocked = true,
+                            editBlockedReason = reason,
+                            isDirty = false
+                        )
+                    }
+                    _userMessage.send(reason)
                     return@launch
                 }
                 initialLegsSnapshot = existing.legs.map {
                     Triple(it.accountId, it.entryType, FinancialMathUtils.roundFiat(it.amount))
                 }
                 val mappedLegs = existing.legs.mapIndexed { index, leg ->
-                    val formattedAmount = if (leg.amount % 1.0 == 0.0) {
-                        leg.amount.toLong().toString()
-                    } else {
-                        String.format(Locale.US, "%.2f", leg.amount)
-                    }
                     JournalLegRowUi(
                         id = index + 1L,
                         accountId = leg.accountId,
                         entryType = leg.entryType,
-                        amountText = formattedAmount,
+                        amountText = FinancialMathUtils.formatEditableAmount(leg.amount),
                         notes = leg.notes
                     )
                 }
                 nextRowId = (mappedLegs.size + 1).toLong()
+                initialDescription = existing.journal.description
+                initialTimestamp = existing.journal.timestamp
+                val resolvedLegs = if (mappedLegs.size >= 2) mappedLegs else _uiState.value.legs
+                initialLegContents =
+                    resolvedLegs.map { Triple(it.accountId, it.entryType, it.amountText) }
+                initialLegNotes = resolvedLegs.map { it.notes }
                 _uiState.update { state ->
                     state.copy(
                         description = existing.journal.description,
                         timestamp = existing.journal.timestamp,
-                        legs = if (mappedLegs.size >= 2) mappedLegs else state.legs,
-                        isLoading = false
+                        legs = resolvedLegs,
+                        isLoading = false,
+                        isDirty = false
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false) }
                 _userMessage.send(e.message ?: "Failed to load journal entry.")
@@ -219,30 +339,30 @@ class MultiLegJournalEntryViewModel(
     }
 
     fun updateDescription(value: String) {
-        _uiState.update { it.copy(description = value) }
+        updateFormState { it.copy(description = value) }
     }
 
     fun updateTimestamp(value: Long) {
-        _uiState.update { it.copy(timestamp = value) }
+        updateFormState { it.copy(timestamp = value) }
     }
 
     fun addLeg(entryType: EntryType? = null) {
         val rowId = nextRowId++
-        _uiState.update { state ->
+        updateFormState { state ->
             val type = entryType ?: state.suggestedNextEntryType
             state.copy(legs = state.legs + JournalLegRowUi(id = rowId, entryType = type))
         }
     }
 
     fun removeLeg(rowId: Long) {
-        _uiState.update { state ->
+        updateFormState { state ->
             if (state.legs.size <= 2) state
             else state.copy(legs = state.legs.filterNot { it.id == rowId })
         }
     }
 
     fun updateLegAccount(rowId: Long, accountId: Long) {
-        _uiState.update { state ->
+        updateFormState { state ->
             state.copy(
                 legs = state.legs.map { row ->
                     if (row.id == rowId) row.copy(accountId = accountId) else row
@@ -252,7 +372,7 @@ class MultiLegJournalEntryViewModel(
     }
 
     fun updateLegEntryType(rowId: Long, entryType: EntryType) {
-        _uiState.update { state ->
+        updateFormState { state ->
             state.copy(
                 legs = state.legs.map { row ->
                     if (row.id == rowId) row.copy(entryType = entryType) else row
@@ -263,8 +383,8 @@ class MultiLegJournalEntryViewModel(
 
     fun updateLegAmount(rowId: Long, amountText: String) {
         val sanitized = amountText.filter { it.isDigit() || it == '.' }
-        if (sanitized.count { it == '.' } > 1) return
-        _uiState.update { state ->
+        if (sanitized.isNotEmpty() && !sanitized.matches(AMOUNT_INPUT_REGEX)) return
+        updateFormState { state ->
             state.copy(
                 legs = state.legs.map { row ->
                     if (row.id == rowId) row.copy(amountText = sanitized) else row
@@ -274,7 +394,7 @@ class MultiLegJournalEntryViewModel(
     }
 
     fun updateLegNotes(rowId: Long, notes: String) {
-        _uiState.update { state ->
+        updateFormState { state ->
             state.copy(
                 legs = state.legs.map { row ->
                     if (row.id == rowId) row.copy(notes = notes) else row
@@ -317,25 +437,32 @@ class MultiLegJournalEntryViewModel(
             return
         }
 
-        val accountMap = selectableAccountsFlow.value.associateBy { it.id }
-        val newProtectedLegs = legInputs.mapNotNull { input ->
-            if (isProtectedPrincipalAccount(accountMap[input.accountId])) {
-                Triple(input.accountId, input.entryType, FinancialMathUtils.roundFiat(input.amount))
-            } else null
-        }.sortedWith(compareBy({ it.first }, { it.second.name }, { it.third }))
-        val oldProtectedLegs = initialLegsSnapshot.filter { (accId, _, _) ->
-            isProtectedPrincipalAccount(accountMap[accId])
-        }.sortedWith(compareBy({ it.first }, { it.second.name }, { it.third }))
-        if (newProtectedLegs != oldProtectedLegs) {
-            viewModelScope.launch {
-                _userMessage.send("Loan, debt, and physical asset principal legs cannot be altered here. Use the Debt or Asset screen to keep balances synchronized.")
-            }
-            return
-        }
-
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             try {
+                val accountMap = selectableAccountsFlow.value
+                    .ifEmpty {
+                        accountRepository.observeAllAccountsIncludingArchived().first()
+                            .filterNot { it.isInternalSecurityAccount() }
+                    }
+                    .associateBy { it.id }
+                val newProtectedLegs = legInputs.mapNotNull { input ->
+                    if (isProtectedPrincipalAccount(accountMap[input.accountId])) {
+                        Triple(
+                            input.accountId,
+                            input.entryType,
+                            FinancialMathUtils.roundFiat(input.amount)
+                        )
+                    } else null
+                }.sortedWith(compareBy({ it.first }, { it.second.name }, { it.third }))
+                val oldProtectedLegs = initialLegsSnapshot.filter { (accId, _, _) ->
+                    isProtectedPrincipalAccount(accountMap[accId])
+                }.sortedWith(compareBy({ it.first }, { it.second.name }, { it.third }))
+                if (newProtectedLegs != oldProtectedLegs) {
+                    _uiState.update { it.copy(isSaving = false) }
+                    _userMessage.send("Loan, debt, and physical asset principal legs cannot be altered here. Use the Debt or Asset screen to keep balances synchronized.")
+                    return@launch
+                }
                 val journalId = if (current.editJournalId != null) {
                     transactionRepository.updateMultiLegJournal(
                         journalId = current.editJournalId,
@@ -353,6 +480,8 @@ class MultiLegJournalEntryViewModel(
                 }
                 _uiState.update { it.copy(isSaving = false) }
                 _saveSuccessEvent.send(journalId)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
                 _userMessage.send(e.message ?: "Failed to save journal entry.")

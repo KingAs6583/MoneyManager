@@ -64,6 +64,37 @@ jobs:
           disable-animations: true
           script: echo "AVD snapshot initialized"
 
+      - name: Prepare UI Test Runner Script
+        run: |
+          cat << 'EOF' > /tmp/run-ui-tests.sh
+          #!/bin/sh
+          set +e
+          MAX_ATTEMPTS=3
+          TEST_EXIT=1
+          attempt=1
+          while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
+            echo "Gradle UI test attempt ${attempt}/${MAX_ATTEMPTS}"
+            rm -f /tmp/gradle-ui-exit
+            (./gradlew connectedUitestAndroidTest "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" --no-configuration-cache 2>&1; echo $? > /tmp/gradle-ui-exit) | tee /tmp/gradle-ui-tests.log
+            TEST_EXIT=$(cat /tmp/gradle-ui-exit)
+            if [ "$TEST_EXIT" -eq 0 ]; then
+              break
+            fi
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ] && grep -Eq "Received status code (429|502|503|504)|Too Many Requests" /tmp/gradle-ui-tests.log; then
+              SLEEP_SECS=$((attempt * 20))
+              echo "Transient Maven HTTP 429/5xx detected on attempt ${attempt}; retrying in ${SLEEP_SECS}s..."
+              sleep "$SLEEP_SECS"
+              attempt=$((attempt + 1))
+              continue
+            fi
+            break
+          done
+          mkdir -p test-screenshots
+          adb pull /sdcard/Android/data/com.fidluc.moneymanager.uitest/files/uitest-screenshots test-screenshots/ || true
+          exit "$TEST_EXIT"
+          EOF
+          chmod +x /tmp/run-ui-tests.sh
+
       - name: Run Chained Compose UI & UX Tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -74,13 +105,65 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: |
-            set +e
-            ./gradlew connectedUitestAndroidTest "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true" --no-configuration-cache
-            TEST_EXIT=$?
-            mkdir -p test-screenshots
-            adb pull /sdcard/Android/data/com.fidluc.moneymanager.uitest/files/uitest-screenshots test-screenshots/ || true
-            exit $TEST_EXIT
+          script: /bin/sh /tmp/run-ui-tests.sh
+
+      - name: Publish Connected UI Test Summary
+        if: always()
+        run: |
+          python3 - << 'EOF'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          xml_files = sorted(Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"))
+
+          total = 0
+          failures = 0
+          errors = 0
+          skipped = 0
+          failed_cases = []
+
+          for xml_file in xml_files:
+              root = ET.parse(xml_file).getroot()
+              total += int(root.attrib.get("tests", 0))
+              failures += int(root.attrib.get("failures", 0))
+              errors += int(root.attrib.get("errors", 0))
+              skipped += int(root.attrib.get("skipped", 0))
+              for tc in root.findall(".//testcase"):
+                  for tag in ("failure", "error"):
+                      node = tc.find(tag)
+                      if node is not None:
+                          cls = tc.attrib.get("classname", "unknown")
+                          name = tc.attrib.get("name", "unknown")
+                          text = (node.text or node.attrib.get("message", "")).strip()
+                          snippet = "\n".join(text.splitlines()[:30])
+                          failed_cases.append((cls, name, tag, snippet))
+
+          lines = [
+              "## Connected UI & UX Test Summary (`connectedUitestAndroidTest`)",
+              "",
+              f"- **XML Report Files Found:** `{len(xml_files)}`",
+              f"- **Total:** `{total}` | **Passed:** `{max(0, total - failures - errors - skipped)}` | **Failures:** `{failures}` | **Errors:** `{errors}` | **Skipped:** `{skipped}`",
+              "",
+          ]
+
+          if failed_cases:
+              print("::error::Connected UI test failures detected:")
+              lines.append("### Failing Tests")
+              for cls, name, tag, snippet in failed_cases:
+                  print(f"\n--- {tag.upper()}: {cls}#{name} ---\n{snippet}\n")
+                  lines.append(f"<details><summary><code>{cls}#{name}</code> ({tag})</summary>\n")
+                  lines.append("```text")
+                  lines.append(snippet)
+                  lines.append("```")
+                  lines.append("</details>\n")
+          elif not xml_files:
+              lines.append("_No connected test XML results were generated (build or dependency resolution may have failed before tests executed)._")
+
+          with summary_path.open("a", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          EOF
 
       - name: Upload Failure Screenshots & Test Reports
         if: always()

@@ -13,10 +13,14 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.MerchantRuleEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
+import com.fidluc.moneymanager.data.database.model.NarrationQuality
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.domain.statements.IncomeTriageKind
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 
 @Immutable
 data class IncomeStageConfirmInput(
@@ -59,7 +63,12 @@ data class SandboxClassificationTarget(
     val currentIncludeRawInNotes: Boolean = true,
     val currentSplitLoanPrincipal: Boolean = false,
     val amount: Double = 0.0,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val rawDescription: String = "",
+    val extractedReference: String? = null,
+    val paymentRail: String? = null,
+    val narrationQuality: NarrationQuality = NarrationQuality.CLEAR,
+    val matchSource: StatementMatchSource = StatementMatchSource.NONE
 )
 
 @Immutable
@@ -110,8 +119,9 @@ data class StatementWizardUiState(
     val searchQuery: String = "",
     val activeFilter: SandboxRowFilter = SandboxRowFilter.ALL,
     val advancedOptionsEnabled: Boolean = false,
+    val showImportOptions: Boolean = false,
     val isMultiSelectMode: Boolean = false,
-    val selectedStagedIds: Set<Long> = emptySet(),
+    val selectedStagedIds: ImmutableSet<Long> = persistentSetOf(),
     val statementClosingBalanceInput: String = "",
     val targetAccountBalance: Double = 0.0,
     val isAllSandboxMode: Boolean = false,
@@ -122,12 +132,14 @@ data class StatementWizardUiState(
     val errorMessage: String? = null,
     val activeSubScreen: SandboxSubScreen = SandboxSubScreen.WIZARD,
     val sandboxPageLimit: Int = 60,
-    val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT,
+    val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,
     val readyCategoryFilterId: Long? = null,
-    val groupByCleanDescription: Boolean = false
+    val groupByCleanDescription: Boolean = true,
+    val dateRangeStartMillis: Long? = null,
+    val dateRangeEndMillis: Long? = null
 ) {
     val detectedStatementKind: StatementKind get() = columnMapping.statementKind
 }
@@ -143,6 +155,7 @@ data class StatementSandboxPreviewUiState(
     val activeSandboxTab: SandboxTab = SandboxTab.UNCATEGORIZED,
     val sandboxAccountFilterId: Long? = null,
     val sandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
+    val scopedSandboxAccountSummaries: ImmutableList<SandboxAccountSummaryTuple> = persistentListOf(),
     val pagedSandboxRows: ImmutableList<StagedSandboxRowTuple> = persistentListOf(),
     val hasMoreSandboxRows: Boolean = false,
     val readyCategoryBreakdown: ImmutableList<SandboxCategoryBreakdownTuple> = persistentListOf(),

@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -69,18 +68,13 @@ internal fun QaNotificationsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = badgeColor.copy(alpha = 0.14f)
-                ) {
-                    Text(
-                        text = if (hasNotificationPermission) "GRANTED" else "DENIED",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
+                QaStatusBadge(
+                    text = if (hasNotificationPermission) "GRANTED" else "DENIED",
+                    color = badgeColor,
+                    fontSize = 11.sp,
+                    horizontalPadding = 8.dp,
+                    verticalPadding = 3.dp
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

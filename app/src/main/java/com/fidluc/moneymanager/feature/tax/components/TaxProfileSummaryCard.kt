@@ -25,10 +25,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.feature.tax.TaxProfileSummaryUiState
 import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 @Composable
 fun TaxProfileSummaryCard(
@@ -106,13 +106,13 @@ fun TaxProfileSummaryCard(
                 )
                 MetricCol(
                     label = "Effective Rate",
-                    value = String.format(Locale.US, "%.1f%%", state.effectiveRatePct),
+                    value = "${formatFixed(state.effectiveRatePct, 1)}%",
                     valueColor = finColors.expense,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCol(
                     label = "Marginal Slab",
-                    value = String.format(Locale.US, "%.0f%%", state.marginalRatePct),
+                    value = "${formatFixed(state.marginalRatePct, 0)}%",
                     modifier = Modifier.weight(1f)
                 )
             }

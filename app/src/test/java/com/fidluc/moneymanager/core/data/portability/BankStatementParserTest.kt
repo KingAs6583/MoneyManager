@@ -412,8 +412,8 @@ class BankStatementParserTest {
     fun parseStatementSource_preservesDistinctFingerprintsForDifferentReferencesAfterTabNormalization() {
         val csv = """
             Date,Particulars,Debit,Credit
-            10/08/2024,SHOP${'\t'}PURCHASE/111111,500.00,
-            10/08/2024,SHOP PURCHASE/222222,500.00,
+            10/08/2024,UPI/SHOP${'\t'}PURCHASE/111111,500.00,
+            10/08/2024,UPI/SHOP PURCHASE/222222,500.00,
         """.trimIndent()
         val bytes = csv.toByteArray(Charsets.UTF_8)
         val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
@@ -425,8 +425,10 @@ class BankStatementParserTest {
         )
         assertEquals(2, preview.validRows.size)
         assertEquals(0, preview.duplicateCount)
-        assertEquals("SHOP PURCHASE", preview.validRows[0].description)
-        assertEquals("SHOP PURCHASE", preview.validRows[1].description)
+        assertEquals("UPI-SHOP PURCHASE", preview.validRows[0].description)
+        assertEquals("UPI-SHOP PURCHASE", preview.validRows[1].description)
+        assertEquals("111111", preview.validRows[0].extractedReference)
+        assertEquals("222222", preview.validRows[1].extractedReference)
         org.junit.Assert.assertNotEquals(
             preview.validRows[0].fingerprint,
             preview.validRows[1].fingerprint
@@ -622,5 +624,64 @@ class BankStatementParserTest {
             repeat(25) { appendLine("\nline $it") }
         }.toByteArray(Charsets.UTF_8)
         StatementFileSource.inspectFile(openStream = { ByteArrayInputStream(lines) })
+    }
+
+    @Test
+    fun detectAndParse_optionalReferenceColumn_prefersValidColAndFallsBackOnJunk() {
+        val csv = """
+            Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.
+            01/12/2026,UPI/CORNER BAKERY/998877665544,UTR202612010001,450.00,
+            02/12/2026,IMPS 554433221100 ACME FOODS,000000000000,1200.00,
+            03/12/2026,NEFT HDFCN24123456789 GREEN GROCERS,NA,850.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val (mapping, _) = BankStatementParser.detectHeaderMapping({ ByteArrayInputStream(bytes) })
+        assertEquals(2, mapping.referenceIndex)
+        assertEquals(1, mapping.descIndex)
+
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(3, preview.validRows.size)
+        assertEquals("UTR202612010001", preview.validRows[0].extractedReference)
+        assertEquals("554433221100", preview.validRows[1].extractedReference)
+        assertEquals("HDFCN24123456789", preview.validRows[2].extractedReference)
+        assertEquals("UPI", preview.validRows[0].paymentRail)
+        assertEquals("IMPS", preview.validRows[1].paymentRail)
+        assertEquals("NEFT", preview.validRows[2].paymentRail)
+    }
+
+    @Test
+    fun parseStatementSource_fallbackDatePrecedence_ignoresPriorLowerPriorityCache() {
+        val csv = """
+            Date,Narration,Debit,Credit
+            01/15/2026,PRIOR US DATE,100.00,
+            02/03/2026,AMBIGUOUS DATE,200.00,
+        """.trimIndent()
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        val mapping = StatementColumnMapping(
+            headerRowIndex = 0,
+            dateIndex = 0,
+            descIndex = 1,
+            debitIndex = 2,
+            creditIndex = 3,
+            dateFormat = "yyyy-MM-dd"
+        )
+        val preview = BankStatementParser.parseStatementSource(
+            openStream = { ByteArrayInputStream(bytes) },
+            mapping = mapping,
+            targetAccountId = 1L,
+            existingFingerprints = emptySet()
+        )
+        assertEquals(2, preview.validRows.size)
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = preview.validRows[1].timestamp
+        }
+        // dd/MM/yyyy has higher priority than MM/dd/yyyy -> 2 March 2026 (NOT 3 Feb 2026)
+        assertEquals(2, cal.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(java.util.Calendar.MARCH, cal.get(java.util.Calendar.MONTH))
     }
 }

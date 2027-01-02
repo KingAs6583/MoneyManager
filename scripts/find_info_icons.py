@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import re
 
 def find_info_icons(root_dir):
@@ -40,12 +41,13 @@ def find_info_icons(root_dir):
     return results
 
 if __name__ == '__main__':
-    project_root = r'D:\Projects\MoneyManager\app\src\main'
+    script_dir = Path(__file__).resolve().parent
+    project_root = script_dir.parent / 'app' / 'src' / 'main'
     print("Scanning for InfoIconButton usages...")
 
-    matches = find_info_icons(project_root)
+    matches = find_info_icons(str(project_root))
 
-    output_file = r'D:\Projects\MoneyManager\script\info_icon_results.txt'
+    output_file = script_dir / 'info_icon_results.txt'
     with open(output_file, 'w', encoding='utf-8') as out:
         if matches:
             out.write(f"Found {len(matches)} InfoIconButtons:\n")

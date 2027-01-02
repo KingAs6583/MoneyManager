@@ -55,6 +55,12 @@ data class JournalEntryEntity(
     @ColumnInfo(name = "source_type", defaultValue = "MANUAL")
     val sourceType: SourceType = SourceType.MANUAL,
 
+    @ColumnInfo(name = "payment_rail", defaultValue = "NULL")
+    val paymentRail: String? = null,
+
+    @ColumnInfo(name = "bank_narration", defaultValue = "NULL")
+    val bankNarration: String? = null,
+
     @ColumnInfo(name = "is_voided", defaultValue = "0")
     val isVoided: Boolean = false,
 

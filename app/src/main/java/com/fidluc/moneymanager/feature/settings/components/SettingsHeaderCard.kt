@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.preferences.AutoLockTimeout
@@ -48,25 +49,28 @@ fun SettingsHeaderSummaryCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HeaderSummaryPill(
                 icon = Icons.Default.Settings,
-                label = "Base Currency",
-                value = "Symbol: $currencySymbol"
+                label = "Currency",
+                value = currencySymbol,
+                modifier = Modifier.weight(1f)
             )
 
             HeaderSummaryPill(
                 icon = Icons.Outlined.Palette,
                 label = "Theme",
-                value = themeMode.title
+                value = themeMode.title,
+                modifier = Modifier.weight(1f)
             )
 
             HeaderSummaryPill(
                 icon = Icons.Default.Lock,
                 label = "App Lock",
-                value = if (isBiometricEnabled) "Active (${autoLockTimeout.title})" else "Disabled"
+                value = if (isBiometricEnabled) "Active (${autoLockTimeout.title})" else "Disabled",
+                modifier = Modifier.weight(1f)
             )
         }
     }
@@ -76,9 +80,13 @@ fun SettingsHeaderSummaryCard(
 private fun HeaderSummaryPill(
     icon: ImageVector,
     label: String,
-    value: String
+    value: String,
+    modifier: Modifier = Modifier
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = icon,
@@ -91,7 +99,9 @@ private fun HeaderSummaryPill(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Spacer(modifier = Modifier.height(2.dp))
@@ -99,7 +109,9 @@ private fun HeaderSummaryPill(
             text = value,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

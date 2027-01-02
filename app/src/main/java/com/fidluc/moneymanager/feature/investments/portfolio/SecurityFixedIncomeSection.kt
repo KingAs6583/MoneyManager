@@ -26,8 +26,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.FixedIncomeCalculator
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -59,17 +62,25 @@ internal fun FixedDepositFieldsSection(
     onIsCumulativeChange: (Boolean) -> Unit,
     bankAccounts: List<AccountEntity>,
     selectedPayoutBankAccountId: Long?,
-    onSelectPayoutBankAccount: (Long) -> Unit
+    onSelectPayoutBankAccount: (Long) -> Unit,
+    isEditMode: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
 
     MoneyManagerTextField(
         value = buyPriceText,
-        onValueChange = onBuyPriceChange,
+        onValueChange = {
+            if (!isEditMode) {
+                onBuyPriceChange(NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2))
+            }
+        },
+        readOnly = isEditMode,
         label = "Principal Amount (${formatter.currencySymbol})",
-        placeholder = "e.g. 100000",
+        placeholder = "e.g. 100,000",
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        visualTransformation = currencyVisualTransformation,
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
@@ -190,8 +201,8 @@ internal fun FixedDepositFieldsSection(
         tenureMonthsText,
         compoundingFrequency
     ) {
-        val p = buyPriceText.toDoubleOrNull() ?: 0.0
-        val r = interestRateText.toDoubleOrNull() ?: 0.0
+        val p = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: 0.0
+        val r = FinancialMathUtils.parseDecimalInput(interestRateText) ?: 0.0
         val tenure = tenureMonthsText.toIntOrNull() ?: 12
         val compoundingPerYear = when (compoundingFrequency) {
             "MONTHLY" -> 12
@@ -238,7 +249,7 @@ internal fun FixedDepositFieldsSection(
                 ) {
                     Text("Total Estimated Interest:", style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "+${formatter.format(interestEarned)}",
+                        formatter.formatSigned(interestEarned),
                         fontWeight = FontWeight.Bold,
                         color = finColors.income,
                         style = MaterialTheme.typography.bodySmall
@@ -276,18 +287,23 @@ internal fun BondFieldsSection(
     buyPriceText: String,
     onBuyPriceChange: (String) -> Unit,
     tenureMonthsText: String,
-    onTenureMonthsChange: (String) -> Unit
+    onTenureMonthsChange: (String) -> Unit,
+    isEditMode: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MoneyManagerTextField(
             value = faceValueText,
-            onValueChange = onFaceValueChange,
+            onValueChange = {
+                onFaceValueChange(NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2))
+            },
             label = "Face Value (${formatter.currencySymbol})",
-            placeholder = "e.g. 1000",
+            placeholder = "e.g. 1,000",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = currencyVisualTransformation,
             singleLine = true,
             modifier = Modifier.weight(1f)
         )
@@ -305,19 +321,31 @@ internal fun BondFieldsSection(
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MoneyManagerTextField(
             value = quantityText,
-            onValueChange = onQuantityChange,
+            onValueChange = {
+                if (!isEditMode) {
+                    onQuantityChange(NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4))
+                }
+            },
+            readOnly = isEditMode,
             label = "Quantity / Units",
             placeholder = "e.g. 10",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = currencyVisualTransformation,
             singleLine = true,
             modifier = Modifier.weight(1f)
         )
         MoneyManagerTextField(
             value = buyPriceText,
-            onValueChange = onBuyPriceChange,
+            onValueChange = {
+                if (!isEditMode) {
+                    onBuyPriceChange(NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4))
+                }
+            },
+            readOnly = isEditMode,
             label = "Purchase Price (${formatter.currencySymbol})",
-            placeholder = "e.g. 1000",
+            placeholder = "e.g. 1,000",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = currencyVisualTransformation,
             singleLine = true,
             modifier = Modifier.weight(1f)
         )
@@ -338,9 +366,9 @@ internal fun BondFieldsSection(
         quantityText,
         interestRateText
     ) {
-        val faceVal = faceValueText.toDoubleOrNull() ?: 1000.0
-        val bondQty = quantityText.toDoubleOrNull() ?: 1.0
-        val rate = interestRateText.toDoubleOrNull() ?: 0.0
+        val faceVal = FinancialMathUtils.parseDecimalInput(faceValueText) ?: 1000.0
+        val bondQty = FinancialMathUtils.parseDecimalInput(quantityText) ?: 1.0
+        val rate = FinancialMathUtils.parseDecimalInput(interestRateText) ?: 0.0
         val totalFace = faceVal * bondQty
         val coupon = FixedIncomeCalculator.calculateBondCoupon(totalFace, rate, 2)
         BondCouponPreview(totalFace, rate, coupon)

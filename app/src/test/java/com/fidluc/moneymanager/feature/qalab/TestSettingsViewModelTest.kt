@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.qalab
 
 import android.content.Context
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
@@ -11,7 +10,6 @@ import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -19,11 +17,11 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TestSettingsViewModelTest : BaseDatabaseTest() {
@@ -84,59 +82,45 @@ class TestSettingsViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
     @Test
-    fun toggleLoggingAndClearStatusMessage_updateControlsState() = runTest {
+    fun toggleLoggingAndStatusMessage_updateControlsState() = runTest {
         viewModel.toggleLogging(false)
         assertFalse(viewModel.qaControlsState.first().isLoggingEnabled)
-        assertTrue(viewModel.statusMessage.value!!.contains("silenced", ignoreCase = true))
+        assertTrue(viewModel.statusMessage.first().contains("silenced", ignoreCase = true))
 
         viewModel.toggleLogging(true)
         assertTrue(viewModel.qaControlsState.first().isLoggingEnabled)
-
-        viewModel.clearStatusMessage()
-        assertNull(viewModel.statusMessage.value)
+        assertTrue(viewModel.statusMessage.first().contains("enabled", ignoreCase = true))
     }
 
     @Test
     fun runLedgerParityAndEnvelopePoolAudits_passOnCleanDb() = runTest {
         viewModel.runLedgerParityAudit()
-        val ledgerAudit = viewModel.auditResultState.first { it != null }
-        assertNotNull(ledgerAudit)
-        assertTrue(ledgerAudit!!.passed)
+        val ledgerAudits = viewModel.auditResultsListState.first { it.isNotEmpty() }
+        assertTrue(ledgerAudits.last().passed)
         viewModel.qaControlsState.first { !it.isBusy }
+        assertNotNull(viewModel.statusMessage.first())
 
-        viewModel.clearStatusMessage()
         viewModel.runEnvelopePoolAudit()
-        val status = viewModel.statusMessage.first { it != null }
+        val status = viewModel.statusMessage.first()
         assertNotNull(status)
-        assertTrue(viewModel.auditResultState.value!!.passed)
+        assertTrue(viewModel.auditResultsListState.value.last().passed)
     }
 
     @Test
     fun setStreakAndOnboarding_updateGamificationState() = runTest {
         viewModel.setStreakDays(7)
         assertTrue(
-            viewModel.statusMessage.first {
-                it != null && it.contains(
-                    "7",
-                    ignoreCase = true
-                )
-            } != null
+            viewModel.statusMessage.first().contains("7", ignoreCase = true)
         )
 
-        viewModel.clearStatusMessage()
         viewModel.setOnboardingCompleted(false)
         assertTrue(
-            viewModel.statusMessage.first {
-                it != null && it.contains(
-                    "reset",
-                    ignoreCase = true
-                )
-            } != null
+            viewModel.statusMessage.first().contains("reset", ignoreCase = true)
         )
 
         val gamification =
@@ -144,15 +128,9 @@ class TestSettingsViewModelTest : BaseDatabaseTest() {
         assertEquals(7, gamification.currentStreakDays)
         assertFalse(gamification.isOnboardingCompleted)
 
-        viewModel.clearStatusMessage()
         viewModel.resetAllMilestones()
         assertTrue(
-            viewModel.statusMessage.first {
-                it != null && it.contains(
-                    "reset",
-                    ignoreCase = true
-                )
-            } != null
+            viewModel.statusMessage.first().contains("reset", ignoreCase = true)
         )
     }
 

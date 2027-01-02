@@ -1,13 +1,16 @@
 package com.fidluc.moneymanager.feature.analytics
 
 import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
+import com.fidluc.moneymanager.data.database.model.DailyCashFlowTuple
 import com.fidluc.moneymanager.data.database.model.LongTermSummaryTuple
+import com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
+import java.util.TimeZone
 
 class StatsHealthCalculatorTest {
 
@@ -256,5 +259,77 @@ class StatsHealthCalculatorTest {
         )
         assertTrue(incomeChargebackState.hasData)
         assertEquals(-120.0, incomeChargebackState.netSixMonthSurplus, 0.001)
+    }
+
+    @Test
+    fun computeNetWorthTrajectoryFromDeltas_openingBalanceDoesNotLeakBackwards() {
+        val nov15 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.NOVEMBER, 15, 12, 0, 0)
+        }.timeInMillis
+        val schedule = StatsDateHelper.computeTrendsSchedule(
+            timeframe = TrendsTimeframe.SIX_M,
+            nowMillis = nov15
+        )
+        val latestKey = schedule.windows.last().key
+        val trajectory = StatsHealthCalculator.computeNetWorthTrajectoryFromDeltas(
+            currentNetWorth = 50_000.0,
+            schedule = schedule,
+            deltaTuples = listOf(
+                com.fidluc.moneymanager.data.database.model.MonthlyAggregationTuple(
+                    monthKey = latestKey,
+                    total = 50_000.0
+                )
+            )
+        )
+
+        assertEquals(6, trajectory.values.size)
+        assertEquals(0.0, trajectory.values[0], 0.001)
+        assertEquals(0.0, trajectory.values[4], 0.001)
+        assertEquals(50_000.0, trajectory.values[5], 0.001)
+        assertEquals(50_000.0, trajectory.delta6M, 0.001)
+    }
+
+    @Test
+    fun buildWeeklyTrendsUiState_runtimeTimeZoneChange_syncsDayKeyFormat() {
+        val original = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
+            val istDay = Calendar.getInstance().apply {
+                clear()
+                set(2026, Calendar.NOVEMBER, 10, 12, 0, 0)
+            }.timeInMillis
+            val istSchedule = StatsDateHelper.computeTrendsSchedule(
+                timeframe = TrendsTimeframe.CUSTOM,
+                customStart = istDay - 2 * 86_400_000L,
+                customEnd = istDay + 2 * 86_400_000L,
+                nowMillis = istDay + 86_400_000L
+            )
+            val firstIst = StatsHealthCalculator.buildWeeklyTrendsUiState(
+                schedule = istSchedule,
+                dailyFlows = listOf(DailyCashFlowTuple("2026-11-10", 0.0, 100.0))
+            )
+            assertEquals(100.0, firstIst.trendPoints.sumOf { it.expenses }, 0.001)
+
+            // Switch runtime TZ to UTC-5 and verify cached ThreadLocal SimpleDateFormat re-syncs
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            val nyDay = Calendar.getInstance().apply {
+                clear()
+                set(2026, Calendar.NOVEMBER, 10, 0, 0, 0)
+            }.timeInMillis
+            val nySchedule = StatsDateHelper.computeTrendsSchedule(
+                timeframe = TrendsTimeframe.CUSTOM,
+                customStart = nyDay,
+                customEnd = nyDay + 86_400_000L - 1L,
+                nowMillis = nyDay + 2 * 86_400_000L
+            )
+            val afterTzSwitch = StatsHealthCalculator.buildWeeklyTrendsUiState(
+                schedule = nySchedule,
+                dailyFlows = listOf(DailyCashFlowTuple("2026-11-10", 0.0, 250.0))
+            )
+            assertEquals(250.0, afterTzSwitch.trendPoints.sumOf { it.expenses }, 0.001)
+        } finally {
+            TimeZone.setDefault(original)
+        }
     }
 }

@@ -13,12 +13,10 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -346,7 +344,9 @@ class Section08NavStatsTaxReportsUiTest {
 
         composeRule.onNodeWithText("Stats").performClick()
         composeRule.waitForText("Stats")
-        scrollToTextInMainList("FINANCIAL HEALTH SCORECARD", ignoreCase = true)
+        scrollToTextInMainList("Savings Rate", ignoreCase = true)
+        composeRule.onNodeWithText("Savings Rate", substring = true, ignoreCase = true)
+            .assertIsDisplayed()
 
         // Verify Stats top-bar Reports icon button
         composeRule.waitForContentDescription("Financial Reports & Tax Statements")
@@ -627,9 +627,11 @@ class Section08NavStatsTaxReportsUiTest {
         runBlocking {
             TestStateResetter.app.appSettingsDataStore.setBiometricLockEnabled(true)
         }
-        composeRule.waitForText("Inactivity Lock Timeout")
+        scrollToTextInMainList("Inactivity Lock Timeout")
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Inactivity Lock Timeout").performClick()
-        composeRule.waitForText("Immediately")
+        // Wait for an option unique to the sheet ("Immediately" already appears as the row subtitle)
+        composeRule.waitForText("30 seconds")
         listOf("Immediately", "30 seconds", "1 minute", "5 minutes").forEach { label ->
             assertTrue(
                 "Expected '$label' timeout option",
@@ -671,10 +673,11 @@ class Section08NavStatsTaxReportsUiTest {
         qaRow.performClick()
         composeRule.waitForText("Testing & QA Lab")
 
-        // Verify 3 tabs
-        composeRule.onNodeWithText("Overview & DB").assertIsDisplayed()
-        composeRule.onNodeWithText("Automation & Workers").assertIsDisplayed()
-        composeRule.onNodeWithText("Gamification & Labs").assertIsDisplayed()
+        // Verify 4 tabs
+        composeRule.onNodeWithText("DB & Audits").assertIsDisplayed()
+        composeRule.onNodeWithText("Perf & Plans").assertIsDisplayed()
+        composeRule.onNodeWithText("Workers").assertIsDisplayed()
+        composeRule.onNodeWithText("Labs").assertIsDisplayed()
 
         // Toggle Verbose App Console Logging switch ON then OFF
         val loggingSwitch = composeRule.onAllNodes(isToggleable()).onFirst()
@@ -698,10 +701,12 @@ class Section08NavStatsTaxReportsUiTest {
         composeRule.onNodeWithText("Run updated_at Timestamp Audit").performClick()
         composeRule.waitForText("PASS: All 12 audited tables", substring = true)
 
-        // Visit remaining 2 tabs briefly to confirm clean rendering
-        composeRule.onNodeWithText("Automation & Workers").performClick()
+        // Visit remaining 3 tabs briefly to confirm clean rendering
+        composeRule.onNodeWithText("Perf & Plans").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Gamification & Labs").performClick()
+        composeRule.onNodeWithText("Workers").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Labs").performClick()
         composeRule.waitForIdle()
     }
 
@@ -754,7 +759,7 @@ class Section08NavStatsTaxReportsUiTest {
         composeRule.onNodeWithText("Profile:", substring = true).performClick()
         composeRule.waitForText("Select Tax Profile")
         composeRule.onNodeWithText("New").performClick()
-        composeRule.waitForText("Build Tax Profile")
+        composeRule.waitForText("Create Tax Profile")
 
         // Verify Multi-Row Builder adaptive rules chips
         composeRule.onNodeWithText("Multi-Row Builder").assertIsDisplayed()
@@ -962,7 +967,7 @@ class Section08NavStatsTaxReportsUiTest {
             )
             assertEquals("India C11 formula", "SUM(C9:C10)", indiaCells["C11"]?.formula)
             assertEquals("India C12 formula", "C5+C8-C11", indiaCells["C12"]?.formula)
-            assertEquals("India C14 formula", "C2-C13-C5-C8", indiaCells["C14"]?.formula)
+            assertEquals("India C15 formula", "C14-C13-C5-C8", indiaCells["C15"]?.formula)
 
             // Verify Test B (Australia): C5=1020, C8=300 (= 1000 * 0.30, NO 2% Medicare), formulas intact
             val auCells = readXlsxSheetCells(fileAu, "Tax_and_Annual_PnL")
@@ -975,7 +980,7 @@ class Section08NavStatsTaxReportsUiTest {
             )
             assertEquals("AU C11 formula", "SUM(C9:C10)", auCells["C11"]?.formula)
             assertEquals("AU C12 formula", "C5+C8-C11", auCells["C12"]?.formula)
-            assertEquals("AU C14 formula", "C2-C13-C5-C8", auCells["C14"]?.formula)
+            assertEquals("AU C15 formula", "C14-C13-C5-C8", auCells["C15"]?.formula)
         } finally {
             fileIndia.delete()
             fileAu.delete()

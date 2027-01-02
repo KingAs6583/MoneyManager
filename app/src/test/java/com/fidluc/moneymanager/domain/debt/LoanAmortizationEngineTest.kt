@@ -86,4 +86,113 @@ class LoanAmortizationEngineTest {
         )
         assertEquals(17.97, effectiveApr, 0.15)
     }
+
+    @Test
+    fun testNonFiniteAndExtremeInputs_returnZeroSafely() {
+        assertEquals(0.0, LoanAmortizationEngine.calculateMonthlyEmi(Double.NaN, 10.0, 12), 0.0)
+        assertEquals(
+            0.0,
+            LoanAmortizationEngine.calculateMonthlyEmi(Double.POSITIVE_INFINITY, 10.0, 12),
+            0.0
+        )
+        assertEquals(0.0, LoanAmortizationEngine.calculateMonthlyEmi(10000.0, Double.NaN, 12), 0.0)
+        assertEquals(0.0, LoanAmortizationEngine.calculateMonthlyEmi(-5000.0, 10.0, 12), 0.0)
+        assertEquals(
+            0.0,
+            LoanAmortizationEngine.calculateEffectiveReducingApr(
+                Double.POSITIVE_INFINITY,
+                10.0,
+                12
+            ),
+            0.0
+        )
+        assertEquals(0.0, LoanAmortizationEngine.estimatePeriodInterest(Double.NaN, 10.0), 0.0)
+        val (p, i) = LoanAmortizationEngine.calculateSmartSplit(
+            Double.POSITIVE_INFINITY,
+            10000.0,
+            10.0
+        )
+        assertEquals(0.0, p, 0.0)
+        assertEquals(0.0, i, 0.0)
+        // Extreme tenure/rate where (1 + r)^n overflows: overflow-safe form approaches P * r
+        val overflowEmi = LoanAmortizationEngine.calculateMonthlyEmi(12000.0, 10000.0, 1200)
+        assertEquals(100000.0, overflowEmi, 0.01)
+        val highRateEmi = LoanAmortizationEngine.calculateMonthlyEmi(1_000_000.0, 100.0, 10_000)
+        assertEquals(83333.33, highRateEmi, 0.01)
+    }
+
+    @Test
+    fun testEstimateRemainingMonths_edgeCasesAndAmortization() {
+        // Zero balance -> 0
+        assertEquals(0, LoanAmortizationEngine.estimateRemainingMonths(0.0, 10.0, 500.0))
+        // Non-finite or non-positive EMI -> null
+        assertEquals(null, LoanAmortizationEngine.estimateRemainingMonths(10000.0, 10.0, 0.0))
+        assertEquals(null, LoanAmortizationEngine.estimateRemainingMonths(10000.0, 10.0, -100.0))
+        assertEquals(null, LoanAmortizationEngine.estimateRemainingMonths(Double.NaN, 10.0, 500.0))
+        // 0% loan -> ceil(10000 / 3000) = 4
+        assertEquals(4, LoanAmortizationEngine.estimateRemainingMonths(10000.0, 0.0, 3000.0))
+        // Very small positive rate stays numerically stable via ln1p
+        assertEquals(
+            21,
+            LoanAmortizationEngine.estimateRemainingMonths(10000.0, 0.00000000000001, 500.0)
+        )
+        // EMI <= monthly interest on REDUCING loan -> -1 ("Won't amortize")
+        assertEquals(
+            -1,
+            LoanAmortizationEngine.estimateRemainingMonths(
+                100000.0,
+                12.0,
+                1000.0,
+                InterestCalculationType.REDUCING
+            )
+        )
+        assertEquals(
+            -1,
+            LoanAmortizationEngine.estimateRemainingMonths(
+                100000.0,
+                12.0,
+                500.0,
+                InterestCalculationType.REDUCING
+            )
+        )
+        // Standard 24-month REDUCING loan: $10,000 at 10% with $461.45 EMI -> 24 months
+        assertEquals(
+            24,
+            LoanAmortizationEngine.estimateRemainingMonths(
+                10000.0,
+                10.0,
+                461.45,
+                InterestCalculationType.REDUCING
+            )
+        )
+        // FLAT loan ignores compounding -> ceil(10000 / 2500) = 4
+        assertEquals(
+            4,
+            LoanAmortizationEngine.estimateRemainingMonths(
+                10000.0,
+                12.0,
+                2500.0,
+                InterestCalculationType.FLAT
+            )
+        )
+        // Exact one-month payoff boundary: $1,200 at 11% APR -> $11.00 monthly interest, $1,211.00 total due
+        assertEquals(
+            2,
+            LoanAmortizationEngine.estimateRemainingMonths(
+                1200.0,
+                11.0,
+                1210.99,
+                InterestCalculationType.REDUCING
+            )
+        )
+        assertEquals(
+            1,
+            LoanAmortizationEngine.estimateRemainingMonths(
+                1200.0,
+                11.0,
+                1211.0,
+                InterestCalculationType.REDUCING
+            )
+        )
+    }
 }

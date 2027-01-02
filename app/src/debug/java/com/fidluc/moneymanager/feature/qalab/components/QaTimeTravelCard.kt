@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.SettingsGroup
 import com.fidluc.moneymanager.core.ui.components.SettingsNavigationItem
 
+private val TIME_JUMP_PRESETS = listOf(1, 7, 31)
+
 @Composable
 internal fun QaTimeTravelCard(
     isBusy: Boolean,
@@ -33,7 +35,7 @@ internal fun QaTimeTravelCard(
     onOpenDatePicker: () -> Unit,
     onRunCatchUp: () -> Unit
 ) {
-    SettingsGroup(title = "Time-Travel (Recurring & Depreciation)") {
+    SettingsGroup(title = "Time-Travel (Recurring, Depreciation, Envelopes & Goals)") {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -72,7 +74,7 @@ internal fun QaTimeTravelCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(1, 7, 31).forEach { days ->
+                TIME_JUMP_PRESETS.forEach { days ->
                     OutlinedButton(
                         onClick = { onSimulateTimeJump(days) },
                         enabled = !isBusy,

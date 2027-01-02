@@ -22,15 +22,38 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.core.utils.SinkingFundCalculator
 import com.fidluc.moneymanager.data.database.model.DepreciationMethod
 import com.fidluc.moneymanager.ui.theme.financialColors
+
+private val PRESET_LIFESPANS = listOf(
+    "6 Mos" to (0 to 6),
+    "1 Yr" to (1 to 0),
+    "2 Yrs" to (2 to 0),
+    "3 Yrs" to (3 to 0),
+    "5 Yrs" to (5 to 0),
+    "7 Yrs" to (7 to 0),
+    "10 Yrs" to (10 to 0),
+    "15 Yrs" to (15 to 0),
+    "20 Yrs" to (20 to 0)
+)
+
+private val DEPRECIATION_METHOD_OPTIONS = listOf(
+    DepreciationMethod.STRAIGHT_LINE to "Straight Line (SLM)",
+    DepreciationMethod.SINKING_FUND to "Sinking Fund (SIP Hedge)",
+    DepreciationMethod.REDUCING_BALANCE to "Reducing Balance",
+    DepreciationMethod.ANNUITY to "Annuity Method (TCO)"
+)
 
 private data class SinkingFundPreview(
     val slmDeposit: Double,
@@ -86,24 +109,11 @@ internal fun CapitalizedAssetDepreciationSection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val presetLifespans = remember {
-                listOf(
-                    "6 Mos" to (0 to 6),
-                    "1 Yr" to (1 to 0),
-                    "2 Yrs" to (2 to 0),
-                    "3 Yrs" to (3 to 0),
-                    "5 Yrs" to (5 to 0),
-                    "7 Yrs" to (7 to 0),
-                    "10 Yrs" to (10 to 0),
-                    "15 Yrs" to (15 to 0),
-                    "20 Yrs" to (20 to 0)
-                )
-            }
             val currentY = remember(yearsText) { yearsText.toIntOrNull() ?: 0 }
             val currentM = remember(monthsText) { monthsText.toIntOrNull() ?: 0 }
             val currentTotal = (currentY * 12) + currentM
 
-            presetLifespans.forEach { (label, span) ->
+            PRESET_LIFESPANS.forEach { (label, span) ->
                 val (presetY, presetM) = span
                 val presetTotal = (presetY * 12) + presetM
                 FilterChip(
@@ -112,7 +122,14 @@ internal fun CapitalizedAssetDepreciationSection(
                         onYearsChange(if (presetY > 0) presetY.toString() else "")
                         onMonthsChange(if (presetM > 0) presetM.toString() else "")
                     },
-                    label = { Text(label, fontSize = 11.sp) },
+                    label = {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -169,10 +186,13 @@ internal fun CapitalizedAssetDepreciationSection(
 
     MoneyManagerTextField(
         value = salvageText,
-        onValueChange = onSalvageChange,
+        onValueChange = {
+            onSalvageChange(NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2))
+        },
         label = "Salvage / Scrap Value (${formatter.currencySymbol}) (Optional)",
         placeholder = "e.g. 0",
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        visualTransformation = rememberCurrencyVisualTransformation(),
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
@@ -189,16 +209,18 @@ internal fun CapitalizedAssetDepreciationSection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf(
-                DepreciationMethod.STRAIGHT_LINE to "Straight Line (SLM)",
-                DepreciationMethod.SINKING_FUND to "Sinking Fund (SIP Hedge)",
-                DepreciationMethod.REDUCING_BALANCE to "Reducing Balance",
-                DepreciationMethod.ANNUITY to "Annuity Method (TCO)"
-            ).forEach { (method, label) ->
+            DEPRECIATION_METHOD_OPTIONS.forEach { (method, label) ->
                 FilterChip(
                     selected = selectedDepreciationMethod == method,
                     onClick = { onDepreciationMethodChange(method) },
-                    label = { Text(label, fontSize = 11.sp) },
+                    label = {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -215,9 +237,9 @@ internal fun CapitalizedAssetDepreciationSection(
             effectiveUsefulLifeMonths,
             expectedReturnRateText
         ) {
-            val cost = costText.toDoubleOrNull() ?: 0.0
-            val salvage = salvageText.toDoubleOrNull() ?: 0.0
-            val returnRate = expectedReturnRateText.toDoubleOrNull() ?: 12.0
+            val cost = FinancialMathUtils.parseDecimalInput(costText) ?: 0.0
+            val salvage = FinancialMathUtils.parseDecimalInput(salvageText) ?: 0.0
+            val returnRate = FinancialMathUtils.parseDecimalInput(expectedReturnRateText) ?: 12.0
             val slm =
                 if (effectiveUsefulLifeMonths > 0) (cost - salvage) / effectiveUsefulLifeMonths else 0.0
             val sfm = SinkingFundCalculator.calculateMonthlySinkingDeposit(
@@ -233,7 +255,11 @@ internal fun CapitalizedAssetDepreciationSection(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MoneyManagerTextField(
                 value = expectedReturnRateText,
-                onValueChange = onExpectedReturnRateChange,
+                onValueChange = {
+                    onExpectedReturnRateChange(
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    )
+                },
                 label = "Expected SIP Return Rate (% p.a.)",
                 placeholder = "e.g. 12.0",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -274,6 +300,12 @@ internal fun CapitalizedAssetDepreciationSection(
                         fontWeight = FontWeight.SemiBold,
                         color = finColors.income
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Note: Ledger depreciation posts equal monthly straight-line entries; the SIP figure above is replacement guidance.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -286,9 +318,9 @@ internal fun CapitalizedAssetDepreciationSection(
             effectiveUsefulLifeMonths,
             opportunityCostRateText
         ) {
-            val cost = costText.toDoubleOrNull() ?: 0.0
-            val salvage = salvageText.toDoubleOrNull() ?: 0.0
-            val oppRate = opportunityCostRateText.toDoubleOrNull() ?: 6.0
+            val cost = FinancialMathUtils.parseDecimalInput(costText) ?: 0.0
+            val salvage = FinancialMathUtils.parseDecimalInput(salvageText) ?: 0.0
+            val oppRate = FinancialMathUtils.parseDecimalInput(opportunityCostRateText) ?: 6.0
             val dep =
                 if (effectiveUsefulLifeMonths > 0) (cost - salvage) / effectiveUsefulLifeMonths else 0.0
             val (opp, total) = SinkingFundCalculator.calculateTrueCostOfOwnership(
@@ -302,7 +334,11 @@ internal fun CapitalizedAssetDepreciationSection(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MoneyManagerTextField(
                 value = opportunityCostRateText,
-                onValueChange = onOpportunityCostRateChange,
+                onValueChange = {
+                    onOpportunityCostRateChange(
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    )
+                },
                 label = "Capital Opportunity Rate (% p.a.)",
                 placeholder = "e.g. 6.0",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -338,6 +374,12 @@ internal fun CapitalizedAssetDepreciationSection(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Note: Ledger depreciation posts equal monthly straight-line entries; opportunity cost is TCO guidance.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

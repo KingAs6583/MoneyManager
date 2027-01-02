@@ -66,17 +66,15 @@ class InvestmentDaoTest : BaseDatabaseTest() {
         assertEquals(1, tradingPositions.size)
         assertEquals("TATASTEEL", tradingPositions[0].symbol)
 
-        // Native SQLite Portfolio Valuation:
-        // (500 * 280 = 140,000) + (1000 * 160 = 160,000) = 300,000
+        // Native SQLite Portfolio Valuation (LONG_TERM active accounts only):
+        // NIFTYBEES: 500 * 280 = 140,000 (TATASTEEL TRADING position is excluded)
         val totalValuation = investmentDao.observeTotalPortfolioValue().first()
-        assertEquals(300000.0, totalValuation, 0.001)
+        assertEquals(140000.0, totalValuation, 0.001)
 
-        // Native SQLite Unrealized PnL:
-        // (280 - 250) * 500 = 15,000
-        // (160 - 140) * 1000 = 20,000
-        // Total Unrealized Gain = 35,000
+        // Native SQLite Unrealized PnL (LONG_TERM active accounts only):
+        // NIFTYBEES: (280 - 250) * 500 = 15,000
         val totalUnrealizedPnl = investmentDao.observeTotalUnrealizedPnl().first()
-        assertEquals(35000.0, totalUnrealizedPnl, 0.001)
+        assertEquals(15000.0, totalUnrealizedPnl, 0.001)
     }
 
     @Test
@@ -292,5 +290,100 @@ class InvestmentDaoTest : BaseDatabaseTest() {
         val bond = fixedIncomeList.first { it.symbol == "SGBNOV30" }
         assertEquals(2.5, bond.interestRate, 0.001)
         assertEquals(1000.0, bond.faceValue, 0.001)
+    }
+
+    @Test
+    fun investmentIntelQueries_excludeArchivedBrokers_andCountBreakevenSwingTrades() = runTest {
+        val activeBroker = accountDao.insertAccount(
+            AccountEntity(
+                name = "Active Broker",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE,
+                isActive = true
+            )
+        )
+        val archivedBroker = accountDao.insertAccount(
+            AccountEntity(
+                name = "Archived Broker",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BROKERAGE,
+                isActive = false
+            )
+        )
+        val now = System.currentTimeMillis()
+        investmentDao.insertPosition(
+            InvestmentPositionEntity(
+                accountId = activeBroker,
+                symbol = "TCS",
+                name = "TCS",
+                assetType = "EQUITY",
+                intentTag = IntentTag.LONG_TERM,
+                quantity = 2.0,
+                averageBuyPrice = 3000.0,
+                currentPrice = 3500.0
+            )
+        )
+        investmentDao.insertPosition(
+            InvestmentPositionEntity(
+                accountId = archivedBroker,
+                symbol = "OLDCO",
+                name = "Old Co",
+                assetType = "EQUITY",
+                intentTag = IntentTag.LONG_TERM,
+                quantity = 5.0,
+                averageBuyPrice = 100.0,
+                currentPrice = 200.0
+            )
+        )
+
+        val ltSummary = investmentDao.observeLongTermHoldingsSummary().first()
+        assertEquals(1, ltSummary.holdingCount)
+        assertEquals(6000.0, ltSummary.totalCostBasis, 0.001)
+        assertEquals(7000.0, ltSummary.totalCurrentValue, 0.001)
+        assertEquals(7000.0, investmentDao.observeTotalPortfolioValue().first(), 0.001)
+        assertEquals(6000.0, investmentDao.observeTotalInvestedAmount().first(), 0.001)
+        assertEquals(1000.0, investmentDao.observeTotalUnrealizedPnl().first(), 0.001)
+
+        // Closed breakeven swing trade on active broker (netPnl = 0.0)
+        investmentTradeDao.insertTrade(
+            com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity(
+                accountId = activeBroker,
+                symbol = "SBIN",
+                companyName = "SBI",
+                assetType = "EQUITY",
+                intentTag = IntentTag.TRADING,
+                tradeStatus = com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED,
+                tradeType = com.fidluc.moneymanager.data.database.model.TradeType.BUY,
+                quantity = 10.0,
+                entryPrice = 500.0,
+                exitPrice = 500.0,
+                tradeTimestamp = now - 86_400_000L,
+                exitTimestamp = now,
+                netPnl = 0.0
+            )
+        )
+        // Closed winning swing trade on archived broker (must be excluded)
+        investmentTradeDao.insertTrade(
+            com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity(
+                accountId = archivedBroker,
+                symbol = "OLD",
+                companyName = "Old",
+                assetType = "EQUITY",
+                intentTag = IntentTag.TRADING,
+                tradeStatus = com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED,
+                tradeType = com.fidluc.moneymanager.data.database.model.TradeType.BUY,
+                quantity = 10.0,
+                entryPrice = 100.0,
+                exitPrice = 200.0,
+                tradeTimestamp = now - 86_400_000L,
+                exitTimestamp = now,
+                netPnl = 1000.0,
+                totalCharges = 75.0
+            )
+        )
+
+        assertEquals(1, investmentTradeDao.observeClosedSwingTradesCount().first())
+        assertEquals(0.0, investmentTradeDao.observeTotalRealizedNetPnl().first(), 0.001)
+        assertEquals(0.0, investmentTradeDao.observeTradingChargesPaid().first(), 0.001)
     }
 }

@@ -199,6 +199,7 @@ class MoneyManagerApplication : Application(), AppContainer {
             StrictModeConfig.enableStrictMode(BuildConfig.DEBUG)
             CoroutineScope(Dispatchers.Default).launch {
                 runCatching {
+                    appConfigDataStore.reconcileOnboardingFlagFromSyncPrefs()
                     SystemCategoryProvisioner.normalizeExistingSystemCategories(database.accountDao())
                     startupCatchUpEngine.catchUpIfNecessary()
                     kotlinx.coroutines.delay(1200L.milliseconds)

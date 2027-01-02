@@ -113,6 +113,48 @@ fun TaxProfileModel.toPolicyConfig(base: TaxPolicyConfig = TaxPolicyConfig()): T
     )
 
 /**
+ * Builds a consistent fallback [TaxProfileModel] from a [TaxPolicyConfig] for export/report/test
+ * flows where no persisted user profile is available.
+ */
+fun TaxPolicyConfig.toFallbackProfile(
+    id: String = "export_fallback",
+    displayName: String = "Export Baseline",
+    countryCode: String = "IN",
+    currencyCode: String = "INR",
+    fiscalYearStartMonth: Int = 4,
+    standardDeduction: Double? = null,
+    cessOrSurtaxPct: Double? = null,
+    applyCessToCapitalGains: Boolean? = null
+): TaxProfileModel = TaxProfileModel(
+    id = id,
+    displayName = displayName.ifBlank { "Export Baseline" },
+    countryCode = countryCode,
+    currencyCode = currencyCode,
+    isCustom = false,
+    isDefault = false,
+    fiscalYearStartMonth = fiscalYearStartMonth,
+    standardDeduction = standardDeduction ?: newRegimeStandardDeduction,
+    brackets = emptyList(),
+    zeroTaxRebateLimit = newRegimeRebate87AIncomeLimit,
+    cessOrSurtaxPct = cessOrSurtaxPct ?: this.cessOrSurtaxPct,
+    equityHoldingPeriodDays = equityHoldingPeriodDays,
+    otherAssetHoldingPeriodDays = otherAssetHoldingPeriodDays,
+    stcgRate = stcgRate,
+    ltcgRate = ltcgRate,
+    otherLtcgRate = otherLtcgRate,
+    ltcgAnnualExemption = ltcgExemptionLimit,
+    advanceTaxThreshold = advanceTaxThreshold,
+    advanceTaxSchedule = emptyList(),
+    defaultIndirectTaxRate = 0.0,
+    defaultIndirectTaxMode = "EXCLUSIVE",
+    indirectTaxName = "Tax",
+    defaultWithholdingRate = 0.0,
+    withholdingTaxName = "Tax Withholding",
+    allowStclAgainstLtcg = allowStclAgainstLtcg,
+    applyCessToCapitalGains = applyCessToCapitalGains ?: this.applyCessToCapitalGains
+)
+
+/**
  * Statutory Advance Tax installment milestone progress.
  */
 @Immutable

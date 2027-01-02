@@ -38,11 +38,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.fidluc.moneymanager.core.ui.components.AccountAvatar
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.components.ObligationAlertData
@@ -69,7 +74,8 @@ import com.fidluc.moneymanager.feature.investments.DebtsTabUiState
 import com.fidluc.moneymanager.feature.investments.UrgentObligationType
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
+import java.util.Calendar
 import kotlin.math.abs
 
 @Composable
@@ -83,8 +89,12 @@ fun InvestmentsDebtsTab(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    var selectedSegment by remember { mutableIntStateOf(0) } // 0: Institutional, 1: Personal IOUs
-    var showSettledPersonal by remember { mutableStateOf(false) }
+    var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0: Institutional, 1: Personal IOUs
+    var showSettledPersonal by rememberSaveable { mutableStateOf(false) }
+
+    val isSearching = searchQuery.isNotBlank()
+    val showInstitutional = isSearching || selectedSegment == 0
+    val showPersonal = isSearching || selectedSegment == 1
 
     val hasAnyDebtOrAccount = state.creditCards.isNotEmpty() ||
             state.borrowedDebts.isNotEmpty() ||
@@ -92,14 +102,38 @@ fun InvestmentsDebtsTab(
             state.settledDebts.isNotEmpty() ||
             state.liabilityAccounts.isNotEmpty()
 
-    val totalBankLoans by remember(state.liabilityAccounts) {
-        derivedStateOf { state.liabilityAccounts.sumOf { it.directBalance } }
+    val totalBankLoans = remember(state.liabilityAccounts) {
+        state.liabilityAccounts.sumOf { it.directBalance }
     }
-    val totalBorrowed by remember(state.borrowedDebts) {
-        derivedStateOf { state.borrowedDebts.sumOf { it.currentBalance } }
+    val totalBorrowed = remember(state.borrowedDebts) {
+        state.borrowedDebts.sumOf { it.currentBalance }
     }
-    val totalLent by remember(state.lentDebts) {
-        derivedStateOf { state.lentDebts.sumOf { it.currentBalance } }
+    val totalLent = remember(state.lentDebts) {
+        state.lentDebts.sumOf { it.currentBalance }
+    }
+    val hasActiveDueDates = remember(state.borrowedDebts, state.lentDebts) {
+        state.borrowedDebts.any { it.hasActiveDueDate() } ||
+                state.lentDebts.any { it.hasActiveDueDate() }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycleOwner, hasActiveDueDates) {
+        if (!hasActiveDueDates) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                nowMillis = now
+                val nextMidnight = Calendar.getInstance().apply {
+                    timeInMillis = now
+                    add(Calendar.DAY_OF_YEAR, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 50)
+                }.timeInMillis
+                delay((nextMidnight - now).coerceAtLeast(1_000L))
+            }
+        }
     }
 
     LazyColumn(
@@ -137,7 +171,8 @@ fun InvestmentsDebtsTab(
                         val item = state.urgentObligations.firstOrNull { it.id == id }
                         if (item != null) {
                             when (item.type) {
-                                UrgentObligationType.CREDIT_CARD -> onNavigateToAccountDetail(item.targetId)
+                                UrgentObligationType.CREDIT_CARD,
+                                UrgentObligationType.FORMAL_LOAN -> onNavigateToAccountDetail(item.targetId)
                                 UrgentObligationType.BORROWED_DEBT,
                                 UrgentObligationType.LENT_DEBT -> onNavigateToDebtDetail(item.targetId)
                             }
@@ -206,7 +241,7 @@ fun InvestmentsDebtsTab(
         }
 
         // Segment 0: Institutional (Credit Cards & Bank Loans)
-        if (selectedSegment == 0) {
+        if (showInstitutional) {
             if (state.creditCards.isNotEmpty()) {
                 item {
                     CreditUtilizationCard(
@@ -239,7 +274,7 @@ fun InvestmentsDebtsTab(
                         onClick = { onNavigateToAccountDetail(account.accountId) }
                     )
                 }
-            } else if (hasAnyDebtOrAccount && state.creditCards.isEmpty()) {
+            } else if (!isSearching && hasAnyDebtOrAccount && state.creditCards.isEmpty()) {
                 item {
                     FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -253,8 +288,8 @@ fun InvestmentsDebtsTab(
         }
 
         // Segment 1: Personal IOUs (Money Borrowed & Money Lent / Settled)
-        if (selectedSegment == 1) {
-            if (state.settledDebts.isNotEmpty() || showSettledPersonal) {
+        if (showPersonal) {
+            if (!isSearching && (state.settledDebts.isNotEmpty() || showSettledPersonal)) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -279,8 +314,8 @@ fun InvestmentsDebtsTab(
                 }
             }
 
-            if (showSettledPersonal) {
-                if (state.settledDebts.isEmpty()) {
+            if (isSearching || showSettledPersonal) {
+                if (!isSearching && state.settledDebts.isEmpty()) {
                     item {
                         FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -290,7 +325,7 @@ fun InvestmentsDebtsTab(
                             )
                         }
                     }
-                } else {
+                } else if (state.settledDebts.isNotEmpty()) {
                     item {
                         SectionHeader(
                             title = "Settled IOUs",
@@ -306,11 +341,13 @@ fun InvestmentsDebtsTab(
                     ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
+                            nowMillis = nowMillis,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
                         )
                     }
                 }
-            } else {
+            }
+            if (isSearching || !showSettledPersonal) {
                 if (state.borrowedDebts.isNotEmpty()) {
                     item(key = "borrowed_header") {
                         SectionHeader(
@@ -330,6 +367,7 @@ fun InvestmentsDebtsTab(
                     ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
+                            nowMillis = nowMillis,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
                         )
                     }
@@ -356,12 +394,13 @@ fun InvestmentsDebtsTab(
                     ) { debt ->
                         PersonalDebtObligationCard(
                             debt = debt,
+                            nowMillis = nowMillis,
                             onDrilldown = { onNavigateToDebtDetail(debt.id) }
                         )
                     }
                 }
 
-                if (hasAnyDebtOrAccount && state.borrowedDebts.isEmpty() && state.lentDebts.isEmpty()) {
+                if (!isSearching && hasAnyDebtOrAccount && state.borrowedDebts.isEmpty() && state.lentDebts.isEmpty()) {
                     item {
                         FinanceCard(contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -540,12 +579,13 @@ fun DebtAndLeverageHeroCard(
 @Composable
 private fun PersonalDebtObligationCard(
     debt: DebtLoanSummaryTuple,
+    nowMillis: Long,
     onDrilldown: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val isLent = debt.debtType == DebtType.LENT_TO_OTHER
-    val isSettled = debt.status == DebtStatus.SETTLED || debt.currentBalance <= 0.001
+    val isSettled = debt.isEffectivelySettled()
     val repaid = (debt.principalAmount - debt.currentBalance).coerceAtLeast(0.0)
     val progress = if (debt.principalAmount > 0.0) (repaid / debt.principalAmount).toFloat()
         .coerceIn(0f, 1f) else 1f
@@ -597,25 +637,26 @@ private fun PersonalDebtObligationCard(
                                 )
                             }
                             if (debt.dueDate != null && !isSettled) {
-                                val now = System.currentTimeMillis()
-                                val isOverdue = debt.dueDate < now
-                                val overdueDays = if (isOverdue) {
-                                    TimeUnit.MILLISECONDS.toDays(now - debt.dueDate)
-                                        .coerceAtLeast(1L)
-                                } else 0L
+                                val dateFormatPattern = LocalDateFormat.current
+                                val dueStatus =
+                                    remember(debt.dueDate, dateFormatPattern, nowMillis) {
+                                    DateUtils.formatDueDateStatus(
+                                        debt.dueDate,
+                                        dateFormatPattern,
+                                        nowMillis
+                                    )
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = if (isOverdue) finColors.rose.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
+                                    color = if (dueStatus.isOverdue) finColors.rose.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
-                                    val dateFormatPattern = LocalDateFormat.current
                                     Text(
-                                        text = if (isOverdue) "Overdue by ${overdueDays}d" else DateUtils.formatDate(
-                                            debt.dueDate,
-                                            dateFormatPattern
-                                        ),
+                                        text = dueStatus.label,
                                         fontSize = 11.sp,
-                                        fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isOverdue) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (dueStatus.isOverdue) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (dueStatus.isOverdue) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(
                                             horizontal = 5.dp,
                                             vertical = 2.dp
@@ -673,3 +714,9 @@ private fun PersonalDebtObligationCard(
         }
     }
 }
+
+private fun DebtLoanSummaryTuple.isEffectivelySettled(): Boolean =
+    status == DebtStatus.SETTLED || currentBalance <= 0.001
+
+private fun DebtLoanSummaryTuple.hasActiveDueDate(): Boolean =
+    dueDate != null && !isEffectivelySettled()

@@ -1,6 +1,8 @@
 package com.fidluc.moneymanager
 
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricPrompt
@@ -27,6 +29,7 @@ class MainActivity : FragmentActivity() {
     private var lockErrorMessage by mutableStateOf<String?>(null)
     private var canDisableLockToRecover by mutableStateOf(false)
     private var canUseDevicePinToRecover by mutableStateOf(false)
+    private var canOpenSecuritySettings by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +40,7 @@ class MainActivity : FragmentActivity() {
                 lockErrorMessage = null
                 canDisableLockToRecover = false
                 canUseDevicePinToRecover = false
+                canOpenSecuritySettings = false
                 securityManager.unlock()
                 securityManager.updateWindowSecurity(this, isForeground = true)
                 triggerMilestoneEvaluationSafe()
@@ -54,7 +58,9 @@ class MainActivity : FragmentActivity() {
                 canDisableLockToRecover = canDisableLockToRecover,
                 onDisableLockAndRecover = { disableLockAndRecover() },
                 canUseDevicePinToRecover = canUseDevicePinToRecover,
-                onUseDevicePinRequested = { promptLegacyDevicePinUnlock() }
+                onUseDevicePinRequested = { promptLegacyDevicePinUnlock() },
+                canOpenSecuritySettings = canOpenSecuritySettings,
+                onOpenSecuritySettings = { openSecuritySettings() }
             )
         }
     }
@@ -81,17 +87,31 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun openSecuritySettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
+    }
+
     private fun disableLockAndRecover() {
         lifecycleScope.launch {
             app.appSettingsDataStore.setBiometricLockEnabled(false)
             lockErrorMessage = null
             canDisableLockToRecover = false
             canUseDevicePinToRecover = false
+            canOpenSecuritySettings = false
             securityManager.unlock()
             securityManager.updateWindowSecurity(this@MainActivity, isForeground = true)
             triggerMilestoneEvaluationSafe()
         }
     }
+
+    private fun shouldOfferDisableLockRecovery(errorCode: Int): Boolean =
+        errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL ||
+                (errorCode == BiometricPrompt.ERROR_NO_BIOMETRICS &&
+                        !authManager.canFallbackToLegacyDeviceCredential())
 
     private fun promptLegacyDevicePinUnlock() {
         lockErrorMessage = null
@@ -104,6 +124,7 @@ class MainActivity : FragmentActivity() {
                 lockErrorMessage = null
                 canDisableLockToRecover = false
                 canUseDevicePinToRecover = false
+                canOpenSecuritySettings = false
                 securityManager.unlock()
                 securityManager.updateWindowSecurity(this, isForeground = true)
                 triggerMilestoneEvaluationSafe()
@@ -111,8 +132,8 @@ class MainActivity : FragmentActivity() {
             onError = { errorCode, errString ->
                 lockErrorMessage = errString.toString()
                     .ifBlank { "Unable to verify your device credential. Please try again." }
-                canDisableLockToRecover =
-                    errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL
+                canDisableLockToRecover = shouldOfferDisableLockRecovery(errorCode)
+                canOpenSecuritySettings = errorCode == BiometricPrompt.ERROR_UNABLE_TO_PROCESS
             },
             onCancel = {
                 canUseDevicePinToRecover = authManager.canFallbackToLegacyDeviceCredential()
@@ -124,6 +145,7 @@ class MainActivity : FragmentActivity() {
         lockErrorMessage = null
         canDisableLockToRecover = false
         canUseDevicePinToRecover = false
+        canOpenSecuritySettings = false
         authManager.authenticate(
             activity = this,
             title = "Unlock Money Manager",
@@ -132,6 +154,7 @@ class MainActivity : FragmentActivity() {
                 lockErrorMessage = null
                 canDisableLockToRecover = false
                 canUseDevicePinToRecover = false
+                canOpenSecuritySettings = false
                 securityManager.unlock()
                 securityManager.updateWindowSecurity(this, isForeground = true)
                 triggerMilestoneEvaluationSafe()
@@ -139,8 +162,8 @@ class MainActivity : FragmentActivity() {
             onError = { errorCode, errString ->
                 lockErrorMessage = errString.toString()
                     .ifBlank { "Unable to verify your identity. Please try again." }
-                canDisableLockToRecover =
-                    errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL
+                canDisableLockToRecover = shouldOfferDisableLockRecovery(errorCode)
+                canOpenSecuritySettings = errorCode == BiometricPrompt.ERROR_UNABLE_TO_PROCESS
                 canUseDevicePinToRecover =
                     (errorCode == BiometricPrompt.ERROR_LOCKOUT ||
                             errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT) &&

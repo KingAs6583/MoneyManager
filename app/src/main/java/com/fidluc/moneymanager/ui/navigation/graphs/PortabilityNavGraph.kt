@@ -52,7 +52,8 @@ fun NavGraphBuilder.portabilityNavGraph(
                     FinancialReportsViewModel(
                         application = app,
                         dataPortabilityRepository = app.dataPortabilityRepository,
-                        appSettingsDataStore = app.appSettingsDataStore
+                        appSettingsDataStore = app.appSettingsDataStore,
+                        taxTemplateRepository = app.taxTemplateRepository
                     )
                 }
             }

@@ -40,20 +40,15 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.utils.LocalFiscalYearContext
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
-import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.data.database.model.TradeStatus
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
-import com.fidluc.moneymanager.feature.investments.trading.components.TradeFilterMode
-import com.fidluc.moneymanager.feature.investments.trading.components.TradingAnalyticsData
 import com.fidluc.moneymanager.feature.investments.trading.components.TradingEdgeCard
 import com.fidluc.moneymanager.feature.investments.trading.components.TradingHeroCard
 import com.fidluc.moneymanager.feature.investments.trading.components.TradingHistoryTradeCard
-import com.fidluc.moneymanager.feature.investments.trading.components.TradingTimeframe
-import com.fidluc.moneymanager.feature.investments.trading.components.calculateTradingAnalytics
-import com.fidluc.moneymanager.feature.investments.trading.components.getTimeframeStartMillis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -73,31 +68,38 @@ fun TradingHistoryScreen(
     onNavigateToContractNote: (tradeId: Long) -> Unit = {}
 ) {
     val orderBookTrades by viewModel.orderBookState.collectAsStateWithLifecycle()
-    val swingTrades by viewModel.swingTradesState.collectAsStateWithLifecycle()
     val auxiliaryState by viewModel.auxiliaryUiState.collectAsStateWithLifecycle()
 
+    val fiscalYearContext = LocalFiscalYearContext.current
     var selectedTimeframe by remember { mutableStateOf(TradingTimeframe.ALL_TIME) }
+    var selectedIntentFilter by remember { mutableStateOf(TradeIntentFilter.ALL) }
     var selectedFilter by remember { mutableStateOf(TradeFilterMode.ALL) }
     var selectedBrokerId by remember { mutableStateOf<Long?>(null) }
 
-    val allTrades = remember(orderBookTrades, swingTrades) {
-        val tradeMap = mutableMapOf<Long, InvestmentTradeEntity>()
-        orderBookTrades.forEach { tradeMap[it.id] = it }
-        swingTrades.forEach { tradeMap[it.id] = it }
-        tradeMap.values.sortedByDescending { it.exitTimestamp ?: it.tradeTimestamp }
+    val allTrades = remember(orderBookTrades) {
+        orderBookTrades.sortedByDescending { it.exitTimestamp ?: it.tradeTimestamp }
     }
 
     val timeframeTrades by produceState(
         initialValue = emptyList(),
         allTrades,
         selectedTimeframe,
-        selectedBrokerId
+        selectedIntentFilter,
+        selectedBrokerId,
+        fiscalYearContext
     ) {
         value = withContext(Dispatchers.Default) {
-            val startMillis = getTimeframeStartMillis(selectedTimeframe)
+            val startMillis = getTimeframeStartMillis(selectedTimeframe, fiscalYearContext)
             allTrades.filter { trade ->
                 val tradeTime = trade.exitTimestamp ?: trade.tradeTimestamp
-                tradeTime >= startMillis && (selectedBrokerId == null || trade.accountId == selectedBrokerId)
+                val matchesIntent = when (selectedIntentFilter) {
+                    TradeIntentFilter.ALL -> true
+                    TradeIntentFilter.SWING_TRADING -> trade.intentTag == IntentTag.TRADING
+                    TradeIntentFilter.LONG_TERM_SELLS -> trade.intentTag == IntentTag.LONG_TERM && trade.tradeType == TradeType.SELL
+                }
+                tradeTime >= startMillis &&
+                        matchesIntent &&
+                        (selectedBrokerId == null || trade.accountId == selectedBrokerId)
             }
         }
     }
@@ -132,7 +134,7 @@ fun TradingHistoryScreen(
         isStandalone = true,
         topBar = {
             DrilldownTopBar(
-                title = "Trading Journal & P&L",
+                title = "Trading History & P&L",
                 onNavigateBack = onNavigateBack,
                 showPrivacyToggle = true,
                 actions = {
@@ -207,7 +209,8 @@ fun TradingHistoryScreen(
                         }
                         items(
                             items = auxiliaryState.brokerageAccounts,
-                            key = { "broker_${it.id}" }
+                            key = { "broker_${it.id}" },
+                            contentType = { "broker_filter_chip" }
                         ) { broker ->
                             FilterChip(
                                 selected = selectedBrokerId == broker.id,
@@ -228,6 +231,27 @@ fun TradingHistoryScreen(
                                 )
                             )
                         }
+                    }
+                }
+            }
+
+            item(key = "intent_filter_chips") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    TradeIntentFilter.entries.forEach { intentFilter ->
+                        FilterChip(
+                            selected = selectedIntentFilter == intentFilter,
+                            onClick = { selectedIntentFilter = intentFilter },
+                            label = { Text(intentFilter.label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        )
                     }
                 }
             }
@@ -284,7 +308,11 @@ fun TradingHistoryScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "No trades match the selected timeframe and filters",
+                                text = if (allTrades.isEmpty()) {
+                                    "No trades recorded yet."
+                                } else {
+                                    "No trades match the selected timeframe and filters"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,

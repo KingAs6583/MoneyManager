@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.trading
 
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.data.database.model.IntentTag
@@ -7,6 +8,7 @@ import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.feature.investments.PortfolioChip
 import com.fidluc.moneymanager.feature.investments.PortfolioMetricsUiState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,7 +21,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Domain delegate managing market securities, multi-broker aggregation, swing trading,
@@ -38,7 +39,7 @@ class PortfolioTradingDelegate(
     private val _selectedPortfolioChip = MutableStateFlow(PortfolioChip.HOLDINGS)
     val selectedPortfolioChip: StateFlow<PortfolioChip> = _selectedPortfolioChip.asStateFlow()
 
-    private val isTradeSubmissionInFlight = AtomicBoolean(false)
+    private val tradeSubmissionGuard = SingleFlightGuard()
 
     fun selectBrokerFilter(brokerId: Long?) {
         _selectedBrokerId.value = brokerId
@@ -120,11 +121,19 @@ class PortfolioTradingDelegate(
         val totalUnrealized: Double
     )
 
+    private data class SwingCountsTuple(
+        val wins: Int,
+        val losses: Int,
+        val closedSwings: Int,
+        val openSwings: Int
+    )
+
     private data class SwingStatsTuple(
         val swingNetPnl: Double,
         val feesPaid: Double,
         val wins: Int,
         val losses: Int,
+        val closedSwings: Int,
         val openSwings: Int
     )
 
@@ -139,14 +148,28 @@ class PortfolioTradingDelegate(
                 ValuationTuple(totalVal, totalInvested, totalUnrealized)
             }
 
+            val swingCountFlow = combine(
+                investmentRepository.observeWinningTradesCount(brokerId),
+                investmentRepository.observeLosingTradesCount(brokerId),
+                investmentRepository.observeClosedSwingTradesCount(brokerId),
+                investmentRepository.observeOpenSwingTradesCount(brokerId)
+            ) { wins, losses, closedCount, openCount ->
+                SwingCountsTuple(wins, losses, closedCount, openCount)
+            }
+
             val swingStatsFlow = combine(
                 investmentRepository.observeSwingRealizedNetPnl(brokerId),
                 investmentRepository.observeTradingChargesPaid(brokerId),
-                investmentRepository.observeWinningTradesCount(brokerId),
-                investmentRepository.observeLosingTradesCount(brokerId),
-                investmentRepository.observeOpenSwingTradesCount(brokerId)
-            ) { swingNet, fees, wins, losses, openCount ->
-                SwingStatsTuple(swingNet, fees, wins, losses, openCount)
+                swingCountFlow
+            ) { swingNet, fees, counts ->
+                SwingStatsTuple(
+                    swingNetPnl = swingNet,
+                    feesPaid = fees,
+                    wins = counts.wins,
+                    losses = counts.losses,
+                    closedSwings = counts.closedSwings,
+                    openSwings = counts.openSwings
+                )
             }
 
             combine(valuationFlow, swingStatsFlow) { valTuple, statsTuple ->
@@ -158,6 +181,7 @@ class PortfolioTradingDelegate(
                     tradingChargesPaid = statsTuple.feesPaid,
                     winningTradesCount = statsTuple.wins,
                     losingTradesCount = statsTuple.losses,
+                    closedSwingTradesCount = statsTuple.closedSwings,
                     openSwingTradesCount = statsTuple.openSwings,
                     isLoading = false
                 )
@@ -190,7 +214,7 @@ class PortfolioTradingDelegate(
         sinkingFundAssetId: Long? = null,
         onSuccess: () -> Unit = {}
     ) {
-        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
+        if (!tradeSubmissionGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordTradeWithDoubleEntry(
@@ -214,10 +238,12 @@ class PortfolioTradingDelegate(
                 )
                 onMessage("${tradeType.name} order executed for $symbol ($quantity units)")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to execute trade")
             } finally {
-                isTradeSubmissionInFlight.set(false)
+                tradeSubmissionGuard.release()
             }
         }
     }
@@ -237,7 +263,7 @@ class PortfolioTradingDelegate(
         notes: String = "",
         onSuccess: () -> Unit = {}
     ) {
-        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
+        if (!tradeSubmissionGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordOpenSwingTradeWithDoubleEntry(
@@ -256,10 +282,12 @@ class PortfolioTradingDelegate(
                 )
                 onMessage("Active Swing position entered for $symbol ($quantity units)")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record swing trade")
             } finally {
-                isTradeSubmissionInFlight.set(false)
+                tradeSubmissionGuard.release()
             }
         }
     }
@@ -278,7 +306,7 @@ class PortfolioTradingDelegate(
         exitDpCharges: Double = 0.0,
         onSuccess: () -> Unit = {}
     ) {
-        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
+        if (!tradeSubmissionGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 investmentRepository.closeSwingTradeWithDoubleEntry(
@@ -296,10 +324,12 @@ class PortfolioTradingDelegate(
                 )
                 onMessage("Swing trade closed at price $exitPrice")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to close swing trade")
             } finally {
-                isTradeSubmissionInFlight.set(false)
+                tradeSubmissionGuard.release()
             }
         }
     }
@@ -317,7 +347,7 @@ class PortfolioTradingDelegate(
         notes: String = "",
         onSuccess: () -> Unit = {}
     ) {
-        if (!isTradeSubmissionInFlight.compareAndSet(false, true)) return
+        if (!tradeSubmissionGuard.tryAcquire()) return
         coroutineScope.launch {
             try {
                 investmentRepository.recordCompletedSwingTradeWithDoubleEntry(
@@ -334,10 +364,12 @@ class PortfolioTradingDelegate(
                 )
                 onMessage("Completed swing trade recorded with balanced double-entry.")
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onMessage(e.message ?: "Failed to record completed trade")
             } finally {
-                isTradeSubmissionInFlight.set(false)
+                tradeSubmissionGuard.release()
             }
         }
     }

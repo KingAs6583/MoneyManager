@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.data.database.entity.CorporateActionEntity
 import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
@@ -39,7 +40,7 @@ import com.fidluc.moneymanager.data.database.model.BrokerLotBadge
 import com.fidluc.moneymanager.data.database.model.CorporateActionType
 import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 internal fun StockHeroCard(
@@ -47,10 +48,26 @@ internal fun StockHeroCard(
     isPositive: Boolean,
     returnPctStr: String,
     qtyStr: String,
+    realizedPnl: Double = 0.0,
+    totalDividends: Double = 0.0,
+    totalReturn: Double = holding?.unrealizedPnl ?: 0.0,
+    dateFormatPattern: String = "dd MMM yyyy",
     onEditLtpClick: () -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val pnl = holding?.unrealizedPnl ?: 0.0
+    val isNeutral = abs(pnl) <= 0.005
+    val pnlColor = when {
+        isNeutral -> MaterialTheme.colorScheme.onSurfaceVariant
+        isPositive -> finColors.income
+        else -> finColors.expense
+    }
+    val pnlText = when {
+        isNeutral -> formatter.formatOverview(0.0)
+        isPositive -> formatter.formatSignedOverview(pnl)
+        else -> formatter.formatOverview(pnl)
+    }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -91,34 +108,55 @@ internal fun StockHeroCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "TOTAL P&L",
+                        text = "UNREALIZED P&L",
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 0.5.sp
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    val pnl = holding?.unrealizedPnl ?: 0.0
                     Text(
-                        text = (if (isPositive) "+" else "") + formatter.formatOverview(pnl),
+                        text = pnlText,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (isPositive) finColors.income else finColors.expense
+                        color = pnlColor
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = (if (isPositive) finColors.income else finColors.expense).copy(alpha = 0.12f)
+                        color = pnlColor.copy(alpha = 0.12f)
                     ) {
                         Text(
                             text = returnPctStr,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isPositive) finColors.income else finColors.expense,
+                            color = pnlColor,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
+            }
+
+            if (abs(realizedPnl) > 0.005 || totalDividends > 0.005) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val parts = buildList {
+                    if (abs(realizedPnl) > 0.005) {
+                        add("Realized: ${formatter.formatSignedOverview(realizedPnl)}")
+                    }
+                    if (totalDividends > 0.005) {
+                        add("Dividends: ${formatter.formatSignedOverview(totalDividends)}")
+                    }
+                    val totalVal = if (abs(totalReturn) <= 0.005) 0.0 else totalReturn
+                    add("Total Return: ${formatter.formatSignedOverview(totalVal)}")
+                }
+                Text(
+                    text = parts.joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -130,25 +168,38 @@ internal fun StockHeroCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "LTP: ",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = formatter.format(holding?.currentPrice ?: 0.0),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "(Avg: ${formatter.format(holding?.weightedAveragePrice ?: 0.0)})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "LTP: ",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatter.format(holding?.currentPrice ?: 0.0),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "(Avg: ${formatter.format(holding?.weightedAveragePrice ?: 0.0)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    val updatedAt = holding?.priceUpdatedAt ?: 0L
+                    if (updatedAt > 0L) {
+                        Text(
+                            text = "Updated ${DateUtils.formatDate(updatedAt, dateFormatPattern)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 OutlinedButton(
                     onClick = onEditLtpClick,
@@ -205,7 +256,7 @@ internal fun BrokerBadgeCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = (if (lotPnlPositive) "+" else "") + formatter.formatOverview(lotPnl) +
-                            String.format(Locale.US, " (%+.1f%%)", lotReturnPct),
+                            " (${formatFixedSigned(lotReturnPct, 1)}%)",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
                     color = if (lotPnlPositive) finColors.income else finColors.expense,
@@ -309,7 +360,7 @@ internal fun CorporateActionCard(
             if (isDividend && action.cashAmount > 0.0) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "+${formatter.formatOverview(action.cashAmount)}",
+                    text = formatter.formatSignedOverview(action.cashAmount),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = finColors.income,

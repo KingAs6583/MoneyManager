@@ -12,13 +12,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,7 +28,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,11 +45,14 @@ import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
-import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.icons.CalendarMonth
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtType
@@ -86,39 +86,32 @@ fun PersonalDebtTransactionScreen(
     initialMode: String = "LENT_TO_OTHER",
     initialDebtId: Long? = null,
     editingJournal: JournalWithLegs? = null,
+    isEditDataReady: Boolean = true,
+    isSaving: Boolean = false,
     personalSummaries: List<DebtLoanSummaryTuple>,
     bankAccounts: List<AccountEntity>,
     bankAccountBalances: Map<Long, Double> = emptyMap(),
-    onRecordPersonalIou: suspend (
+    onSavePersonalIou: (
         counterpartyName: String,
         action: PersonalIouAction,
         amount: Double,
         bankAccountId: Long,
         notes: String,
         timestamp: Long,
-        dueDate: Long?
+        dueDate: Long?,
+        onSuccess: () -> Unit
     ) -> Unit,
-    onUpdatePersonalIou: (suspend (
-        journalId: Long,
-        counterpartyName: String,
-        action: PersonalIouAction,
-        amount: Double,
-        bankAccountId: Long,
-        notes: String,
-        timestamp: Long,
-        dueDate: Long?
-    ) -> Unit)? = null,
     onCreateNewContactDebt: (debtType: String) -> Unit,
     onNavigateToCalculator: (initialAmount: String) -> Unit = {},
     calculatorResult: Double? = null,
     onClearCalculatorResult: () -> Unit = {},
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    userMessageFlow: kotlinx.coroutines.flow.Flow<String>? = null
 ) {
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showInfoSheet by rememberSaveable { mutableStateOf(false) }
 
     val tabs = P2P_TX_TABS
     var selectedTab by rememberSaveable {
@@ -213,12 +206,14 @@ fun PersonalDebtTransactionScreen(
 
     LaunchedEffect(calculatorResult) {
         if (calculatorResult != null && calculatorResult > 0.0) {
-            amountText = if (calculatorResult % 1.0 == 0.0) {
-                calculatorResult.toLong().toString()
-            } else {
-                String.format(java.util.Locale.US, "%.2f", calculatorResult)
-            }
+            amountText = FinancialMathUtils.formatEditableAmount(calculatorResult)
             onClearCalculatorResult()
+        }
+    }
+
+    LaunchedEffect(userMessageFlow) {
+        userMessageFlow?.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
         }
     }
 
@@ -234,12 +229,10 @@ fun PersonalDebtTransactionScreen(
                 title = if (editingJournal != null) "Edit Personal IOU" else "Friend / Personal IOU",
                 onDismiss = onNavigateBack,
                 actions = {
-                    IconButton(onClick = { showInfoSheet = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "Personal IOU Guide"
-                        )
-                    }
+                    InfoIconButton(
+                        topic = HelpTopic.PERSON_IOU_GUIDE,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             )
         },
@@ -260,7 +253,7 @@ fun PersonalDebtTransactionScreen(
                 ) {
                     Button(
                         onClick = {
-                            if (isSubmitting) return@Button
+                            if (!isEditDataReady || isSaving || isSubmitting) return@Button
                             if (selectedPerson == null) {
                                 scope.launch { snackbarHostState.showSnackbar("Please select a person first") }
                                 return@Button
@@ -270,54 +263,27 @@ fun PersonalDebtTransactionScreen(
                                 scope.launch { snackbarHostState.showSnackbar("Please select a bank or cash account") }
                                 return@Button
                             }
-                            val amount = amountText.toDoubleOrNull() ?: 0.0
+                            val amount = FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
                             if (!amount.isFinite() || amount <= 0.0) {
                                 scope.launch { snackbarHostState.showSnackbar("Please enter an amount greater than 0") }
                                 return@Button
                             }
-                            isSubmitting = true
-                            scope.launch {
-                                try {
-                                    if (editingJournal != null && onUpdatePersonalIou != null) {
-                                        onUpdatePersonalIou(
-                                            editingJournal.journal.id,
-                                            selectedPerson.name,
-                                            currentAction,
-                                            amount,
-                                            bankId,
-                                            notesText,
-                                            selectedTimestamp,
-                                            if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
-                                                dueTimestamp
-                                            } else {
-                                                null
-                                            }
-                                        )
-                                    } else {
-                                        onRecordPersonalIou(
-                                            selectedPerson.name,
-                                            currentAction,
-                                            amount,
-                                            bankId,
-                                            notesText,
-                                            selectedTimestamp,
-                                            if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
-                                                dueTimestamp
-                                            } else {
-                                                null
-                                            }
-                                        )
-                                    }
-                                    onNavigateBack()
-                                } catch (e: Exception) {
-                                    isSubmitting = false
-                                    snackbarHostState.showSnackbar(
-                                        e.message ?: "Failed to save transaction"
-                                    )
-                                }
-                            }
+                            onSavePersonalIou(
+                                selectedPerson.name,
+                                currentAction,
+                                amount,
+                                bankId,
+                                notesText,
+                                selectedTimestamp,
+                                if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
+                                    dueTimestamp
+                                } else {
+                                    null
+                                },
+                                onNavigateBack
+                            )
                         },
-                        enabled = !isSubmitting,
+                        enabled = isEditDataReady && !isSaving && !isSubmitting,
                         colors = ButtonDefaults.buttonColors(containerColor = accentColor),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -325,7 +291,7 @@ fun PersonalDebtTransactionScreen(
                             .heightIn(min = 52.dp)
                     ) {
                         Text(
-                            text = if (isSubmitting) "Saving..." else "Save ${tabs[selectedTab]}",
+                            text = if (isSaving || isSubmitting) "Saving..." else "Save ${tabs[selectedTab]}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = accentContentColor
@@ -353,7 +319,11 @@ fun PersonalDebtTransactionScreen(
                 onDatePickerClick = { showDatePicker = true },
                 amountText = amountText,
                 onAmountChange = { amountText = it },
-                onCalculatorClick = { onNavigateToCalculator(amountText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(amountText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = accentColor
             )
@@ -400,7 +370,9 @@ fun PersonalDebtTransactionScreen(
                 }
             }
 
-            val previewAmount = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
+            val previewAmount = remember(amountText) {
+                FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0
+            }
             if (selectedPerson != null && previewAmount > 0.0) {
                 val delta = when (currentAction) {
                     PersonalIouAction.LEND -> previewAmount
@@ -469,48 +441,56 @@ fun PersonalDebtTransactionScreen(
                 },
                 searchPlaceholder = "Search bank or cash account..."
             )
+            Text(
+                text = if (isMoneyIn) {
+                    "Incoming cash will be deposited into this account."
+                } else {
+                    "Outgoing cash will be paid from this account."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             if (currentAction == PersonalIouAction.LEND || currentAction == PersonalIouAction.BORROW) {
-                Surface(
+                androidx.compose.material3.OutlinedCard(
                     onClick = { showDueDatePicker = true },
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CalendarMonth,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
                             Text(
                                 text = "Due Date (Optional)",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = dueTimestamp?.let {
+                                    DateUtils.formatDate(
+                                        it,
+                                        com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat.current
+                                    )
+                                } ?: "Not set",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (dueTimestamp != null) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = dueTimestamp?.let { DateUtils.formatDate(it) } ?: "Not set",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
                             if (dueTimestamp != null) {
-                                Spacer(modifier = Modifier.width(4.dp))
                                 IconButton(
                                     onClick = { dueTimestamp = null },
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
@@ -520,6 +500,11 @@ fun PersonalDebtTransactionScreen(
                                     )
                                 }
                             }
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarMonth,
+                                contentDescription = "Select Due Date",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
@@ -564,44 +549,5 @@ fun PersonalDebtTransactionScreen(
                 showDueDatePicker = false
             }
         )
-    }
-
-    if (showInfoSheet) {
-        MoneyManagerModalBottomSheet(
-            onDismissRequest = { showInfoSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Personal IOU & Debt Guide",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                HorizontalDivider()
-                Text(
-                    text = "Receivable - They Owe You\nMoney you lent out. Increases what this person owes you.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Payable - You Owe Them\nMoney you borrowed. Increases what you owe this person.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Same Person Lent & Borrowed (Auto-Netting)\nYou can both lend to and borrow from the same friend. The app automatically nets both sides into one net balance (e.g. Lent 1,000 - Borrowed 400 = Net Owes You 600).",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Good Debt vs. Bad Debt\nGood Debt is active, recoverable money. If someone cannot pay you back, open their detail screen and tap Write Off as Bad Debt. This logs a Bad Debt Expense without changing your bank/cash balance. If they ever pay later, use Recover Bad Debt to log it as Income.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
     }
 }

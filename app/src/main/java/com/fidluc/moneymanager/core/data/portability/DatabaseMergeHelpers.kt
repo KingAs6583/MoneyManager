@@ -212,10 +212,33 @@ internal object DatabaseMergeHelpers {
         return ids
     }
 
+    fun readLiveEnvelopeRuleIds(liveReader: MergeDbReader): Set<Long> {
+        if (!tableExists(liveReader, "envelope_rules")) return emptySet()
+        val ids = HashSet<Long>()
+        liveReader.query("SELECT id FROM envelope_rules;").use { cursor ->
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getLong(0))
+            }
+        }
+        return ids
+    }
+
+    private fun hasColumn(reader: MergeDbReader, tableName: String, columnName: String): Boolean {
+        reader.query("PRAGMA table_info($tableName);").use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            if (nameIdx < 0) return false
+            while (c.moveToNext()) {
+                if (c.getString(nameIdx) == columnName) return true
+            }
+        }
+        return false
+    }
+
     fun readBackupEnvelopeTransactions(
         backupReader: MergeDbReader,
         journalIds: List<Long>,
-        liveEnvelopeIds: Set<Long>
+        liveEnvelopeIds: Set<Long>,
+        liveEnvelopeRuleIds: Set<Long> = emptySet()
     ): Map<Long, MutableList<EnvelopeTransactionEntity>> {
         if (journalIds.isEmpty() || liveEnvelopeIds.isEmpty()) return emptyMap()
         if (!tableExists(backupReader, "envelope_transactions")) return emptyMap()
@@ -223,8 +246,15 @@ internal object DatabaseMergeHelpers {
         val placeholders = journalIds.joinToString(",") { "?" }
         val args = journalIds.map { it.toString() }.toTypedArray()
         val result = mutableMapOf<Long, MutableList<EnvelopeTransactionEntity>>()
+        val hasMovementSource = hasColumn(backupReader, "envelope_transactions", "movement_source")
+        val hasSourceRuleId = hasColumn(backupReader, "envelope_transactions", "source_rule_id")
+        val selectCols = buildString {
+            append("envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes")
+            if (hasSourceRuleId) append(", source_rule_id")
+            if (hasMovementSource) append(", movement_source")
+        }
         backupReader.query(
-            "SELECT envelope_id, journal_entry_id, amount, transfer_to_envelope_id, timestamp, notes FROM envelope_transactions WHERE journal_entry_id IN ($placeholders);",
+            "SELECT $selectCols FROM envelope_transactions WHERE journal_entry_id IN ($placeholders);",
             args
         ).use { cursor ->
             val envIdx = cursor.getColumnIndexOrThrow("envelope_id")
@@ -233,6 +263,8 @@ internal object DatabaseMergeHelpers {
             val transferIdx = cursor.getColumnIndexOrThrow("transfer_to_envelope_id")
             val tsIdx = cursor.getColumnIndexOrThrow("timestamp")
             val notesIdx = cursor.getColumnIndexOrThrow("notes")
+            val sourceRuleIdx = if (hasSourceRuleId) cursor.getColumnIndex("source_rule_id") else -1
+            val sourceIdx = if (hasMovementSource) cursor.getColumnIndex("movement_source") else -1
 
             while (cursor.moveToNext()) {
                 if (cursor.isNull(jIdIdx)) continue
@@ -243,6 +275,13 @@ internal object DatabaseMergeHelpers {
                 val rawTransferTo =
                     if (!cursor.isNull(transferIdx)) cursor.getLong(transferIdx) else null
                 val transferToId = rawTransferTo?.takeIf { it in liveEnvelopeIds }
+                val rawSourceRuleId =
+                    if (sourceRuleIdx >= 0 && !cursor.isNull(sourceRuleIdx)) {
+                        cursor.getLong(sourceRuleIdx)
+                    } else {
+                        null
+                    }
+                val resolvedSourceRuleId = rawSourceRuleId?.takeIf { it in liveEnvelopeRuleIds }
 
                 result.getOrPut(jId) { mutableListOf() }.add(
                     EnvelopeTransactionEntity(
@@ -251,8 +290,14 @@ internal object DatabaseMergeHelpers {
                         journalEntryId = null,
                         amount = cursor.getDouble(amtIdx),
                         transferToEnvelopeId = transferToId,
+                        sourceRuleId = resolvedSourceRuleId,
                         timestamp = cursor.getLong(tsIdx),
-                        notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else ""
+                        notes = if (!cursor.isNull(notesIdx)) cursor.getString(notesIdx) else "",
+                        movementSource = if (sourceIdx >= 0 && !cursor.isNull(sourceIdx)) {
+                            cursor.getString(sourceIdx) ?: EnvelopeTransactionEntity.SOURCE_SYSTEM
+                        } else {
+                            EnvelopeTransactionEntity.SOURCE_SYSTEM
+                        }
                     )
                 )
             }
@@ -530,23 +575,24 @@ internal object DatabaseMergeHelpers {
 
         var newAccountsCount = 0
         var updatedAccountsCount = 0
+        val accountRenameCollisions = mutableListOf<String>()
         for (b in backupAccounts) {
             val key = b.normalizedName to b.type
-            val matches = if (isSameDevice) {
-                buildList {
-                    liveAccById[b.id]?.let { add(it) }
-                    liveAccByNameType[key]?.forEach { candidate ->
-                        if (candidate.id != b.id) add(candidate)
-                    }
-                }
-            } else {
-                liveAccByNameType[key].orEmpty()
-            }
-            if (matches.isEmpty()) {
+            val matchedById =
+                if (isSameDevice) liveAccById[b.id]?.takeIf { it.type == b.type } else null
+            val collisionCandidates = liveAccByNameType[key].orEmpty()
+            val existingLive = matchedById ?: collisionCandidates.firstOrNull()
+            if (existingLive == null) {
                 newAccountsCount++
-            } else {
-                // Match legacy SQL INNER JOIN semantics: count every matched pair where backup is newer.
-                updatedAccountsCount += matches.count { b.updatedAt > it.updatedAt }
+            } else if (b.updatedAt > existingLive.updatedAt) {
+                val collision = collisionCandidates.firstOrNull { it.id != existingLive.id }
+                if (matchedById != null && collision != null) {
+                    accountRenameCollisions.add(
+                        "Backup account '${b.normalizedName}' (ID ${b.id}) collides with live account ID ${collision.id} of type ${b.type}"
+                    )
+                } else {
+                    updatedAccountsCount++
+                }
             }
         }
 
@@ -630,7 +676,8 @@ internal object DatabaseMergeHelpers {
             newTransactionsCount = newTxCount,
             updatedTransactionsCount = updatedTxCount,
             duplicateTransactionsCount = duplicateTxCount,
-            blockingLinkedAssetCount = blockingLinkedAssetCount
+            blockingLinkedAssetCount = blockingLinkedAssetCount,
+            accountRenameCollisions = accountRenameCollisions
         )
     }
 

@@ -43,6 +43,7 @@ import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.help.HelpCategory
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,15 +55,19 @@ fun HelpGlossaryScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<HelpCategory?>(null) }
     var activeTopic by remember { mutableStateOf<HelpTopic?>(null) }
+    val formatter = LocalFinancialPrivacyFormatter.current
 
     val filteredTopics = remember(searchQuery, selectedCategory) {
-        val q = searchQuery.trim().lowercase()
+        fun normalizeDashes(value: String): String =
+            value.replace('–', '-').replace('—', '-').lowercase()
+
+        val q = normalizeDashes(searchQuery.trim())
         HelpTopic.entries.filter { topic ->
             val matchesCategory = selectedCategory == null || topic.category == selectedCategory
             val matchesQuery = q.isEmpty() ||
-                    topic.title.lowercase().contains(q) ||
-                    topic.summary.lowercase().contains(q) ||
-                    topic.bullets.any { it.lowercase().contains(q) }
+                    normalizeDashes(topic.title).contains(q) ||
+                    normalizeDashes(topic.summary).contains(q) ||
+                    topic.bullets.any { normalizeDashes(it).contains(q) }
             matchesCategory && matchesQuery
         }
     }
@@ -93,7 +98,13 @@ fun HelpGlossaryScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search terms (e.g. Contra, STCG, Buffer)...") },
+                placeholder = {
+                    Text(
+                        text = "Search terms (e.g. Contra, STCG, Buffer)...",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
@@ -126,19 +137,32 @@ fun HelpGlossaryScreen(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text("All") }
+                        label = {
+                            Text(
+                                text = "All",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
                 items(
                     items = HelpCategory.entries,
-                    key = { it.name }
+                    key = { it.name },
+                    contentType = { "help_category_chip" }
                 ) { category ->
                     FilterChip(
                         selected = selectedCategory == category,
                         onClick = {
                             selectedCategory = if (selectedCategory == category) null else category
                         },
-                        label = { Text(category.label) }
+                        label = {
+                            Text(
+                                text = category.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
             }
@@ -160,7 +184,11 @@ fun HelpGlossaryScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filteredTopics, key = { it.name }) { topic ->
+                    items(
+                        items = filteredTopics,
+                        key = { it.name },
+                        contentType = { "help_topic" }
+                    ) { topic ->
                         FinanceCard(
                             onClick = { activeTopic = topic },
                             contentPadding = 14.dp,
@@ -198,7 +226,7 @@ fun HelpGlossaryScreen(
                                         text = topic.summary,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
+                                        maxLines = formatter.subtitleMaxLines,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }

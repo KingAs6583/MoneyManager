@@ -1,7 +1,7 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
-import androidx.room.Room
+import com.fidluc.moneymanager.testutil.WorkerTestFixtures
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -44,13 +44,10 @@ class FiscalYearArchiveEngineTest {
         context = ApplicationProvider.getApplicationContext()
         context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME).delete()
         File(context.filesDir, "backups").deleteRecursively()
-        fileDb = Room.databaseBuilder(
-            context,
-            MoneyManagerDatabase::class.java,
-            MoneyManagerDatabase.DATABASE_NAME
+        fileDb = WorkerTestFixtures.buildFileDatabase(
+            context = context,
+            nameOrPath = MoneyManagerDatabase.DATABASE_NAME
         )
-            .allowMainThreadQueries()
-            .build()
     }
 
     @After
@@ -336,11 +333,10 @@ class FiscalYearArchiveEngineTest {
             val context = ApplicationProvider.getApplicationContext<Context>()
             val dbName = "test_contra_fy_archive.db"
             context.deleteDatabase(dbName)
-            val archiveDb = Room.databaseBuilder(
-                context,
-                MoneyManagerDatabase::class.java,
-                dbName
-            ).allowMainThreadQueries().build()
+            val archiveDb = WorkerTestFixtures.buildFileDatabase(
+                context = context,
+                nameOrPath = dbName
+            )
 
             try {
                 val accountDao = archiveDb.accountDao()
@@ -766,5 +762,315 @@ class FiscalYearArchiveEngineTest {
                     .observeAccountSignedBalanceBefore(receivableId, Long.MAX_VALUE).first()
             assertEquals(-4200.0, bankBalAfter, 0.01) // -5000 - 400 + 1200
             assertEquals(2000.0, receivableBalAfter, 0.01) // +5000 - 3000
+        }
+
+    @Test
+    fun closeFyArchive_deletesOrphanedEnvelopeTransactionsForPrunedJournals() = runTest {
+        val bankId = fileDb.accountDao().insertAccount(
+            AccountEntity(name = "Bank", type = AccountType.ASSET, subType = AccountSubType.BANK)
+        )
+        val expId = fileDb.accountDao().insertAccount(
+            AccountEntity(
+                name = "Groceries",
+                type = AccountType.EXPENSE,
+                subType = AccountSubType.EXPENSE_CATEGORY
+            )
+        )
+        val envId = fileDb.envelopeDao().insertEnvelope(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeEntity(
+                name = "Food",
+                targetMonthlyBudget = 5000.0
+            )
+        )
+        val fyStart = 1_700_000_000_000L
+        val fyEnd = fyStart + 10_000L
+
+        val oldJournalId = fileDb.ledgerDao().insertBalancedTransaction(
+            JournalEntryEntity(timestamp = fyStart - 500L, description = "Old year grocery"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expId,
+                    amount = 100.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 100.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        fileDb.ledgerDao().insertEnvelopeTransactions(
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                    envelopeId = envId,
+                    journalEntryId = oldJournalId,
+                    amount = -100.0,
+                    timestamp = fyStart - 500L,
+                    notes = "Old grocery",
+                    movementSource = com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
+                )
+            )
+        )
+
+        val inYearJournalId = fileDb.ledgerDao().insertBalancedTransaction(
+            JournalEntryEntity(timestamp = fyStart + 500L, description = "In-year grocery"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = expId,
+                    amount = 200.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 200.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+        fileDb.ledgerDao().insertEnvelopeTransactions(
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                    envelopeId = envId,
+                    journalEntryId = inYearJournalId,
+                    amount = -200.0,
+                    timestamp = fyStart + 500L,
+                    notes = "In-year grocery",
+                    movementSource = com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
+                )
+            )
+        )
+
+        val outBytes = ByteArrayOutputStream()
+        FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+            context = context,
+            database = fileDb,
+            fiscalYearLabel = "2024-25",
+            fyStartMillis = fyStart,
+            fyEndMillis = fyEnd,
+            exportOutputStream = outBytes,
+            password = null,
+            pruneAfterExport = false
+        )
+
+        val archiveFile = File.createTempFile("fy_orphan_check_", ".db", context.cacheDir)
+        try {
+            archiveFile.writeBytes(outBytes.toByteArray())
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                archiveFile.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+            ).use { sqlite ->
+                val orphanCount = sqlite.rawQuery(
+                    """
+                    SELECT COUNT(*) FROM envelope_transactions
+                    WHERE journal_entry_id IS NOT NULL
+                      AND journal_entry_id NOT IN (SELECT id FROM journal_entries)
+                    """.trimIndent(),
+                    null
+                ).use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertEquals(
+                    "Expected zero orphaned envelope_transactions in FY archive",
+                    0,
+                    orphanCount
+                )
+
+                val keptCount = sqlite.rawQuery(
+                    "SELECT COUNT(*) FROM envelope_transactions WHERE journal_entry_id = ?",
+                    arrayOf(inYearJournalId.toString())
+                ).use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+                assertEquals("Expected in-year envelope_transaction to remain", 1, keptCount)
+            }
+        } finally {
+            archiveFile.delete()
+        }
+    }
+
+    @Test
+    fun exportWithoutPrune_allowsSubsequentPrune_andBlocksSecondPrune() = runTest {
+        val accountDao = fileDb.accountDao()
+        val ledgerDao = fileDb.ledgerDao()
+        val bankId = accountDao.insertAccount(
+            AccountEntity(
+                name = "HDFC",
+                type = AccountType.ASSET,
+                subType = AccountSubType.BANK
+            )
+        )
+        val salaryId = accountDao.insertAccount(
+            AccountEntity(
+                name = "Salary",
+                type = AccountType.INCOME,
+                subType = AccountSubType.INCOME_CATEGORY
+            )
+        )
+        val fyStart = 1_711_929_600_000L // 2024-04-01 UTC
+        val fyEnd = 1_743_465_599_000L // 2025-03-31 UTC
+        ledgerDao.insertBalancedTransaction(
+            JournalEntryEntity(timestamp = fyStart + 10_000L, description = "FY Salary"),
+            listOf(
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 5000.0,
+                    entryType = EntryType.DEBIT
+                ),
+                LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = salaryId,
+                    amount = 5000.0,
+                    entryType = EntryType.CREDIT
+                )
+            )
+        )
+
+        // 1. Export without pruning -> isPruned must be false
+        FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+            context = context,
+            database = fileDb,
+            fiscalYearLabel = "2024-25",
+            fyStartMillis = fyStart,
+            fyEndMillis = fyEnd,
+            exportOutputStream = ByteArrayOutputStream(),
+            password = null,
+            pruneAfterExport = false
+        )
+        assertEquals(
+            0,
+            fileDb.accountFiscalSnapshotDao().getPrunedSnapshotCountForFiscalYear("2024-25")
+        )
+
+        // 2. Subsequent archive with pruning MUST succeed and mark isPruned = true
+        FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+            context = context,
+            database = fileDb,
+            fiscalYearLabel = "2024-25",
+            fyStartMillis = fyStart,
+            fyEndMillis = fyEnd,
+            exportOutputStream = ByteArrayOutputStream(),
+            password = null,
+            pruneAfterExport = true
+        )
+        assertTrue(
+            fileDb.accountFiscalSnapshotDao().getPrunedSnapshotCountForFiscalYear("2024-25") > 0
+        )
+
+        // 3. Second prune attempt MUST be rejected
+        var secondPruneRejected = false
+        try {
+            FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                context = context,
+                database = fileDb,
+                fiscalYearLabel = "2024-25",
+                fyStartMillis = fyStart,
+                fyEndMillis = fyEnd,
+                exportOutputStream = ByteArrayOutputStream(),
+                password = null,
+                pruneAfterExport = true
+            )
+        } catch (e: IllegalStateException) {
+            secondPruneRejected =
+                e.message?.contains("already been closed", ignoreCase = true) == true
+        }
+        assertTrue("Second prune attempt must be rejected", secondPruneRejected)
+    }
+
+    @Test
+    fun closeFiscalYearAndArchive_exportOnlyOnPrunedFy_throwsAndPreservesIsPruned() =
+        kotlinx.coroutines.runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val accountDao = fileDb.accountDao()
+            val ledgerDao = fileDb.ledgerDao()
+            val snapshotDao = fileDb.accountFiscalSnapshotDao()
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Archive ExportOnly Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val salaryId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Archive ExportOnly Salary",
+                    type = AccountType.INCOME,
+                    subType = AccountSubType.INCOME_CATEGORY
+                )
+            )
+            val fyStart = 1_711_929_600_000L // 2024-04-01 UTC
+            val fyEnd = 1_743_465_599_000L // 2025-03-31 UTC
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(timestamp = fyStart + 10_000L, description = "FY Salary"),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 5000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = salaryId,
+                        amount = 5000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            // 1. Export without pruning twice succeeds (unpruned closed FY can be re-exported).
+            repeat(2) {
+                FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                    context = context,
+                    database = fileDb,
+                    fiscalYearLabel = "2024-25",
+                    fyStartMillis = fyStart,
+                    fyEndMillis = fyEnd,
+                    exportOutputStream = ByteArrayOutputStream(),
+                    password = null,
+                    pruneAfterExport = false
+                )
+            }
+            assertEquals(0, snapshotDao.getPrunedSnapshotCountForFiscalYear("2024-25"))
+
+            // 2. Prune the FY.
+            FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                context = context,
+                database = fileDb,
+                fiscalYearLabel = "2024-25",
+                fyStartMillis = fyStart,
+                fyEndMillis = fyEnd,
+                exportOutputStream = ByteArrayOutputStream(),
+                password = null,
+                pruneAfterExport = true
+            )
+            val prunedSnapshotBefore = snapshotDao.getSnapshot(bankId, "2024-25")
+            assertNotNull(prunedSnapshotBefore)
+            assertTrue(prunedSnapshotBefore!!.isPruned)
+            assertEquals(5000.0, prunedSnapshotBefore.closingBalance, 0.01)
+
+            // 3. Export-only close on an already-pruned FY MUST be rejected without overwriting snapshots.
+            var rejected = false
+            try {
+                FiscalYearArchiveEngine.closeFiscalYearAndArchive(
+                    context = context,
+                    database = fileDb,
+                    fiscalYearLabel = "2024-25",
+                    fyStartMillis = fyStart,
+                    fyEndMillis = fyEnd,
+                    exportOutputStream = ByteArrayOutputStream(),
+                    password = null,
+                    pruneAfterExport = false
+                )
+            } catch (e: IllegalStateException) {
+                rejected = e.message?.contains("already been closed", ignoreCase = true) == true
+            }
+            assertTrue("Export-only close on pruned FY must be rejected", rejected)
+            val prunedSnapshotAfter = snapshotDao.getSnapshot(bankId, "2024-25")
+            assertNotNull(prunedSnapshotAfter)
+            assertTrue(prunedSnapshotAfter!!.isPruned)
+            assertEquals(5000.0, prunedSnapshotAfter.closingBalance, 0.01)
         }
 }

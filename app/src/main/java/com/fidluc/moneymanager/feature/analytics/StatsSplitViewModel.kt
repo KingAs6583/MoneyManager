@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.utils.FiscalYearStartMonth
 import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import kotlinx.collections.immutable.toImmutableList
@@ -24,7 +25,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.util.Locale
 
 /**
  * Focused ViewModel for Stats -> Split tab (category breakdown, custom period comparison,
@@ -121,7 +121,8 @@ class StatsSplitViewModel(
         .flatMapLatest { (boundary, domain, sp, fyCalMonth) ->
             val sparklineSchedule = StatsDateHelper.computeTrendsSchedule(
                 timeframe = TrendsTimeframe.SIX_M,
-                fyStartMonth = fyCalMonth
+                fyStartMonth = fyCalMonth,
+                nowMillis = boundary.endTime
             )
             val isExpense = domain == BreakdownDomain.EXPENSES
             val activeCurrentFlow = if (isExpense) {
@@ -193,6 +194,17 @@ class StatsSplitViewModel(
                     boundary.endTime
                 )
             }
+            val prevTotalFlow = if (isExpense) {
+                transactionRepository.observeTotalExpenseBetween(
+                    boundary.prevStartTime,
+                    boundary.prevEndTime
+                )
+            } else {
+                transactionRepository.observeTotalIncomeBetween(
+                    boundary.prevStartTime,
+                    boundary.prevEndTime
+                )
+            }
             val baseStreamsFlow = combine(
                 activeCurrentFlow,
                 activePrevFlow,
@@ -201,15 +213,27 @@ class StatsSplitViewModel(
             ) { currentList, prevList, inactiveTotal, sparklineRows ->
                 QuadrupleSplit(currentList, prevList, inactiveTotal, sparklineRows)
             }
+            val periodTotalsFlow = combine(
+                dispositionFlow,
+                sameDayPrevTotalFlow,
+                activeTotalFlow,
+                prevTotalFlow
+            ) { disposition, sameDayPrevTotal, periodNetActiveTotal, periodNetPrevTotal ->
+                QuadrupleSplit(
+                    disposition,
+                    sameDayPrevTotal,
+                    periodNetActiveTotal,
+                    periodNetPrevTotal
+                )
+            }
 
             combine(
                 baseStreamsFlow,
-                dispositionFlow,
-                sameDayPrevTotalFlow,
-                activeTotalFlow
-            ) { (currentList, prevList, inactiveTotal, sparklineRows), disposition, sameDayPrevTotal, periodNetActiveTotal ->
-                val activeTotal = currentList.sumOf { it.totalAmount }
-                val prevTotal = prevList.sumOf { it.totalAmount }
+                periodTotalsFlow
+            ) { (currentList, prevList, inactiveTotal, sparklineRows),
+                (disposition, sameDayPrevTotal, periodNetActiveTotal, periodNetPrevTotal) ->
+                val activeTotal = periodNetActiveTotal
+                val prevTotal = periodNetPrevTotal
                 val monthlyExpenses = if (isExpense) periodNetActiveTotal else inactiveTotal
                 val monthlyIncome = if (isExpense) inactiveTotal else periodNetActiveTotal
 
@@ -218,7 +242,7 @@ class StatsSplitViewModel(
                 } else null
                 val formattedTotalDelta = totalDeltaPct?.let { pct ->
                     val sign = if (pct > 0.0) "+" else ""
-                    "$sign${String.format(Locale.US, "%.1f%%", pct)} ${boundary.prevLabel}"
+                    "$sign${formatFixed(pct, 1)}% ${boundary.prevLabel}"
                 } ?: ""
 
                 val (projectedTotal, paceDeltaPct) = if (boundary.isOngoing && activeTotal > 0.0) {

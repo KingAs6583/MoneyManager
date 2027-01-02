@@ -42,6 +42,7 @@ import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
@@ -120,7 +121,7 @@ fun StatementGuidedTriageStep(
                 )
             }
             TextButton(onClick = onSkipAllToSandbox) {
-                Text("Skip to Sandbox ->", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text("Skip to Sandbox →", fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
 
@@ -228,14 +229,11 @@ fun StatementGuidedTriageStep(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedButton(onClick = onBackToMapping) {
                 Text("Back", maxLines = 1)
-            }
-            TextButton(onClick = onSkipAllToSandbox) {
-                Text("Continue in Final Sandbox", maxLines = 1)
             }
         }
     }
@@ -331,9 +329,10 @@ private fun BankChargesTriageCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    val selectedCategory = customSelectedCategory
                     Text(
-                        text = if (customSelectedCategory != null) {
-                            customSelectedCategory!!.name
+                        text = if (selectedCategory != null) {
+                            selectedCategory.name
                         } else {
                             "${SystemCategoryProvisioner.PARENT_BANK_CARD_CHARGES} → $suggestedCategoryName (Auto-created under ${targetAccountName})"
                         },
@@ -341,7 +340,7 @@ private fun BankChargesTriageCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     SearchableBottomSheetSelector(
-                        label = "Override category (optional)",
+                        label = "Category",
                         items = expenseCategories,
                         selectedItem = customSelectedCategory,
                         onSelect = { customSelectedCategory = it },
@@ -349,8 +348,37 @@ private fun BankChargesTriageCard(
                         itemSecondaryLabel = { "Expense Category" },
                         itemKey = { it.id },
                         searchPlaceholder = "Search expense category...",
-                        placeholder = "Use Auto: $suggestedCategoryName"
+                        placeholder = "Auto: $suggestedCategoryName"
                     )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Rows (${rows.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { rows.forEach { checkedMap[it.stagedId] = true } }) {
+                        Text(
+                            "All",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    TextButton(onClick = { rows.forEach { checkedMap[it.stagedId] = false } }) {
+                        Text(
+                            "None",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -371,9 +399,10 @@ private fun BankChargesTriageCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = onSkipStage) {
                     Text("Send to Sandbox", maxLines = 1)
                 }
                 Button(
@@ -387,7 +416,7 @@ private fun BankChargesTriageCard(
                         )
                     },
                     enabled = selectedRows.isNotEmpty(),
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         "Confirm (${selectedRows.size})",
@@ -399,6 +428,13 @@ private fun BankChargesTriageCard(
         }
     }
 }
+
+private data class ActiveLoanOption(
+    val accountId: Long,
+    val name: String,
+    val interestRate: Double,
+    val currentBalance: Double
+)
 
 @Composable
 private fun EmiLoansTriageCard(
@@ -429,14 +465,24 @@ private fun EmiLoansTriageCard(
         val base =
             formalLoanSummaries.filter { it.debtType == DebtType.FORMAL_LOAN && it.status == DebtStatus.ACTIVE }
         base.map {
-            it.accountId to Triple(it.counterpartyName, it.interestRate, it.currentBalance)
+            ActiveLoanOption(
+                accountId = it.accountId,
+                name = it.counterpartyName,
+                interestRate = it.interestRate,
+                currentBalance = it.currentBalance
+            )
         } + extraLoanAccs.map {
-            it.id to Triple(it.name, 0.0, 0.0)
+            ActiveLoanOption(
+                accountId = it.id,
+                name = it.name,
+                interestRate = 0.0,
+                currentBalance = 0.0
+            )
         }
     }
 
     var selectedLoanAccountId by remember(suggestedLoan, activeLoans) {
-        mutableStateOf(suggestedLoan?.accountId ?: activeLoans.firstOrNull()?.first)
+        mutableStateOf(suggestedLoan?.accountId ?: activeLoans.firstOrNull()?.accountId)
     }
     var splitLoanPrincipal by remember(suggestedLoan) {
         mutableStateOf((suggestedLoan?.interestRate ?: 0.0) > 0.0)
@@ -457,7 +503,7 @@ private fun EmiLoansTriageCard(
     val totalAmount by remember(rows) {
         derivedStateOf { selectedRows.sumOf { it.debitAmount } }
     }
-    val chosenLoanInfo = activeLoans.firstOrNull { it.first == selectedLoanAccountId }
+    val chosenLoanInfo = activeLoans.firstOrNull { it.accountId == selectedLoanAccountId }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -525,12 +571,12 @@ private fun EmiLoansTriageCard(
                 }
             } else {
                 val loanItems = remember(loanAccounts, activeLoans) {
-                    activeLoans.map { (accId, triple) ->
-                        val acc = loanAccounts.firstOrNull { it.id == accId }
+                    activeLoans.map { option ->
+                        val acc = loanAccounts.firstOrNull { it.id == option.accountId }
                         acc ?: AccountEntity(
-                            id = accId,
-                            name = triple.first,
-                            type = com.fidluc.moneymanager.data.database.model.AccountType.LIABILITY,
+                            id = option.accountId,
+                            name = option.name,
+                            type = AccountType.LIABILITY,
                             subType = AccountSubType.LOAN
                         )
                     }
@@ -542,13 +588,14 @@ private fun EmiLoansTriageCard(
                     selectedItem = selectedItem,
                     onSelect = { acc ->
                         selectedLoanAccountId = acc.id
-                        val matchedMeta = activeLoans.firstOrNull { it.first == acc.id }?.second
-                        splitLoanPrincipal = (matchedMeta?.second ?: 0.0) > 0.0
+                        val matchedMeta = activeLoans.firstOrNull { it.accountId == acc.id }
+                        splitLoanPrincipal = (matchedMeta?.interestRate ?: 0.0) > 0.0
                     },
                     itemLabel = { it.name },
                     itemSecondaryLabel = { acc ->
                         val bal =
-                            activeLoans.firstOrNull { it.first == acc.id }?.second?.third ?: 0.0
+                            activeLoans.firstOrNull { it.accountId == acc.id }?.currentBalance
+                                ?: 0.0
                         if (bal > 0.0) "Outstanding: ${privacy.formatExact(bal)}" else "Loan Liability"
                     },
                     itemKey = { it.id },
@@ -556,7 +603,7 @@ private fun EmiLoansTriageCard(
                     placeholder = "Select Loan Account"
                 )
 
-                val interestRate = chosenLoanInfo?.second?.second ?: 0.0
+                val interestRate = chosenLoanInfo?.interestRate ?: 0.0
                 if (interestRate > 0.0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -580,6 +627,41 @@ private fun EmiLoansTriageCard(
                             onCheckedChange = { splitLoanPrincipal = it }
                         )
                     }
+                } else if (chosenLoanInfo != null) {
+                    Text(
+                        text = "0% interest configured — EMI will post as 100% principal. Update the loan terms if it carries interest.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Rows (${rows.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { rows.forEach { checkedMap[it.stagedId] = true } }) {
+                        Text(
+                            "All",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    TextButton(onClick = { rows.forEach { checkedMap[it.stagedId] = false } }) {
+                        Text(
+                            "None",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -600,15 +682,16 @@ private fun EmiLoansTriageCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = onSkipStage) {
                     Text("Send to Sandbox", maxLines = 1)
                 }
                 Button(
                     onClick = {
                         val id = selectedLoanAccountId ?: return@Button
-                        val name = chosenLoanInfo?.second?.first ?: "Loan"
+                        val name = chosenLoanInfo?.name ?: "Loan"
                         onConfirm(
                             selectedRows,
                             unselectedRows,
@@ -619,7 +702,7 @@ private fun EmiLoansTriageCard(
                         )
                     },
                     enabled = selectedRows.isNotEmpty() && selectedLoanAccountId != null,
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         "Link Loan (${selectedRows.size})",

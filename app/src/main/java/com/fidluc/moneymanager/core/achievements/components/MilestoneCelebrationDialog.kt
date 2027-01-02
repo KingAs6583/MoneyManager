@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.BadgeTier
+import com.fidluc.moneymanager.ui.theme.isAppInDarkTheme
 import kotlinx.coroutines.launch
 
 /**
@@ -67,7 +67,7 @@ fun MilestoneCelebrationDialog(
     onViewTrophy: (() -> Unit)? = null
 ) {
     val tier = badge.tier
-    val isDarkTheme = isSystemInDarkTheme()
+    val isDarkTheme = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
 
     val scrimAlpha = remember(badge) { Animatable(0f) }
@@ -193,7 +193,7 @@ fun MilestoneCelebrationDialog(
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = tier.borderGradientColors[0],
+                            color = tier.accentTextColor(isDarkTheme),
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             letterSpacing = 0.8.sp,
                             maxLines = 1

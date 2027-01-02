@@ -64,7 +64,7 @@ interface DebtLoanDao {
         SELECT COALESCE(
             SUM(
                 CASE 
-                    WHEN j.id IS NOT NULL AND a.type = 'ASSET' THEN 
+                    WHEN j.id IS NOT NULL AND a.type IN ('ASSET', 'EXPENSE') THEN 
                         CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
                     WHEN j.id IS NOT NULL THEN 
                         CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
@@ -86,7 +86,7 @@ interface DebtLoanDao {
         SELECT COALESCE(
             SUM(
                 CASE 
-                    WHEN j.id IS NOT NULL AND a.type = 'ASSET' THEN 
+                    WHEN j.id IS NOT NULL AND a.type IN ('ASSET', 'EXPENSE') THEN 
                         CASE WHEN l.entry_type = 'DEBIT' THEN l.amount ELSE -l.amount END
                     WHEN j.id IS NOT NULL THEN 
                         CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
@@ -116,6 +116,7 @@ interface DebtLoanDao {
             d.debt_type,
             d.principal_amount,
             d.interest_rate,
+            d.interest_type,
             d.tenure_months,
             d.payment_due_day,
             d.emi_amount,
@@ -134,7 +135,14 @@ interface DebtLoanDao {
                         ELSE 0.0
                     END
                 ), 0.0
-            ) AS current_balance
+            ) AS current_balance,
+            MAX(
+                CASE
+                    WHEN j.id IS NOT NULL AND a.type IN ('ASSET', 'EXPENSE') AND l.entry_type = 'CREDIT' THEN j.timestamp
+                    WHEN j.id IS NOT NULL AND a.type NOT IN ('ASSET', 'EXPENSE') AND l.entry_type = 'DEBIT' THEN j.timestamp
+                    ELSE NULL
+                END
+            ) AS last_payment_timestamp
         FROM debt_loans d
         INNER JOIN accounts a ON d.account_id = a.id
         LEFT JOIN asset_holdings ast ON d.asset_id = ast.id
@@ -215,6 +223,10 @@ interface DebtLoanDao {
                     INNER JOIN journal_entries j ON le.journal_id = j.id
                     INNER JOIN accounts a ON le.account_id = a.id
                     WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+                      AND EXISTS (
+                          SELECT 1 FROM ledger_entries le2
+                          WHERE le2.journal_id = j.id AND le2.account_id = :accountId
+                      )
                     GROUP BY j.id
                     HAVING acct_credit > 0.0 AND wo_debit > 0.0
                 )
@@ -267,6 +279,10 @@ interface DebtLoanDao {
                     INNER JOIN journal_entries j ON le.journal_id = j.id
                     INNER JOIN accounts a ON le.account_id = a.id
                     WHERE j.is_voided = 0 AND j.reversal_of_id IS NULL
+                      AND EXISTS (
+                          SELECT 1 FROM ledger_entries le2
+                          WHERE le2.journal_id = j.id AND le2.account_id = :accountId
+                      )
                     GROUP BY j.id
                     HAVING acct_credit > 0.0 AND wo_debit > 0.0
                 )

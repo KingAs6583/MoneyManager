@@ -26,9 +26,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.FixedIncomeCalculator
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Minimalist, high-performance holding card for modern portfolio tracking.
@@ -46,10 +47,20 @@ fun AggregatedHoldingCard(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val isPositive = holding.unrealizedPnl >= 0.0
+    val isNeutral = abs(holding.unrealizedPnl) <= 0.005
+    val isPositive = holding.unrealizedPnl > 0.005
+    val pnlColor = when {
+        isNeutral -> MaterialTheme.colorScheme.onSurfaceVariant
+        isPositive -> finColors.income
+        else -> finColors.expense
+    }
 
     val qtyStr = formatter.formatQuantity(holding.totalQuantity)
-    val returnPctStr = String.format(Locale.US, "%+.1f%%", holding.returnPercentage)
+    val returnPctStr = if (abs(holding.returnPercentage) <= 0.005) {
+        "0.00%"
+    } else {
+        "${formatFixedSigned(holding.returnPercentage, 2)}%"
+    }
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -208,18 +219,23 @@ fun AggregatedHoldingCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                val pnlSign = if (isPositive) "+" else ""
                 val rightSubtitle = if (holding.isFixedIncome) {
-                    "+${formatter.formatOverview(holding.accruedInterest)} ($returnPctStr)"
+                    val fiPrefix = if (holding.accruedInterest > 0.005) "+" else ""
+                    "$fiPrefix${formatter.formatOverview(holding.accruedInterest)} ($returnPctStr)"
                 } else {
-                    "$pnlSign${formatter.formatOverview(holding.unrealizedPnl)} ($returnPctStr)"
+                    val formattedPnl = when {
+                        isNeutral -> formatter.formatOverview(0.0)
+                        isPositive -> formatter.formatSignedOverview(holding.unrealizedPnl)
+                        else -> formatter.formatOverview(holding.unrealizedPnl)
+                    }
+                    "$formattedPnl ($returnPctStr)"
                 }
 
                 Text(
                     text = rightSubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isPositive) finColors.income else finColors.expense,
+                    color = pnlColor,
                     textAlign = TextAlign.End,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -7,8 +7,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.achievements.AchievementEngine
-import com.fidluc.moneymanager.core.utils.FinancialMathUtils
-import com.fidluc.moneymanager.core.utils.toStandardizedName
+import com.fidluc.moneymanager.core.achievements.AchievementEvent
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
@@ -18,7 +19,6 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtStatus
 import com.fidluc.moneymanager.data.database.model.DebtType
-import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
@@ -26,7 +26,6 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionBookmarkRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.domain.envelope.EnvelopeAllocationEngine
 import com.fidluc.moneymanager.domain.envelope.IncomeAllocationResult
 import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.feature.ledger.components.CategoryDisplayItem
@@ -34,29 +33,17 @@ import com.fidluc.moneymanager.feature.ledger.components.PersonalDebtContactOpti
 import com.fidluc.moneymanager.feature.ledger.components.SplitMode
 import com.fidluc.moneymanager.feature.ledger.components.SplitParticipantUi
 import com.fidluc.moneymanager.feature.ledger.components.buildCategoryDisplayItems
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-
-@Immutable
-data class IncomeAllocationPostSaveSummary(
-    val journalId: Long,
-    val categoryName: String,
-    val totalAmount: Double,
-    val allocationResult: IncomeAllocationResult?
-)
 
 @Immutable
 data class IncomeAllocationPreview(
@@ -85,14 +72,14 @@ data class TransactionEditPrefill(
 )
 
 class AddTransactionViewModel(
-    private val transactionRepository: TransactionRepository,
-    private val accountRepository: AccountRepository,
-    private val envelopeRepository: EnvelopeRepository,
+    transactionRepository: TransactionRepository,
+    accountRepository: AccountRepository,
+    envelopeRepository: EnvelopeRepository,
     assetRepository: AssetRepository,
     bookmarkRepository: TransactionBookmarkRepository,
     private val achievementEngine: AchievementEngine? = null,
     taxTemplateRepository: TaxTemplateRepository? = null,
-    private val debtLoanRepository: DebtLoanRepository? = null
+    debtLoanRepository: DebtLoanRepository? = null
 ) : ViewModel() {
 
     private val prefillLoader = TransactionEditPrefillLoader(
@@ -101,10 +88,27 @@ class AddTransactionViewModel(
         envelopeRepository = envelopeRepository
     )
 
+    private val persistence = AddTransactionPersistenceDelegate(
+        transactionRepository = transactionRepository,
+        accountRepository = accountRepository,
+        envelopeRepository = envelopeRepository,
+        debtLoanRepository = debtLoanRepository
+    )
+
+    private val inlineHelper = AddTransactionInlineHelper(
+        transactionRepository = transactionRepository,
+        accountRepository = accountRepository
+    )
+
+    private class ContactAccumulator(
+        val displayName: String,
+        var netBalance: Double
+    )
+
     val personalDebtContacts: StateFlow<List<PersonalDebtContactOption>> =
         (debtLoanRepository?.observeDebtLoanSummaries() ?: flowOf(emptyList()))
             .map { summaries ->
-                val byName = linkedMapOf<String, Pair<String, Double>>()
+                val byName = linkedMapOf<String, ContactAccumulator>()
                 for (row in summaries) {
                     if (row.debtType == DebtType.FORMAL_LOAN || row.debtType == DebtType.CREDIT_CARD) continue
                     val displayName = row.counterpartyName.trim()
@@ -123,14 +127,19 @@ class AddTransactionViewModel(
                         else -> 0.0
                     }
                     val existing = byName[key]
-                    byName[key] = if (existing == null) {
-                        displayName to signedBalance
+                    if (existing == null) {
+                        byName[key] = ContactAccumulator(displayName, signedBalance)
                     } else {
-                        existing.first to (existing.second + signedBalance)
+                        existing.netBalance += signedBalance
                     }
                 }
                 byName.values
-                    .map { (name, net) -> PersonalDebtContactOption(name = name, netBalance = net) }
+                    .map { acc ->
+                        PersonalDebtContactOption(
+                            name = acc.displayName,
+                            netBalance = acc.netBalance
+                        )
+                    }
                     .sortedBy { it.name.lowercase() }
             }
             .flowOn(Dispatchers.Default)
@@ -249,23 +258,38 @@ class AddTransactionViewModel(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    private val _saveSuccessEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val saveSuccessEvent: SharedFlow<Unit> = _saveSuccessEvent.asSharedFlow()
+    private val mutationGuard = SingleFlightGuard()
 
-    private val _postIncomeAllocationEvent =
-        MutableSharedFlow<IncomeAllocationPostSaveSummary>(extraBufferCapacity = 1)
-    val postIncomeAllocationEvent: SharedFlow<IncomeAllocationPostSaveSummary> =
-        _postIncomeAllocationEvent.asSharedFlow()
+    private val _saveSuccessChannel = Channel<Unit>(Channel.BUFFERED)
+    val saveSuccessEvent: Flow<Unit> = _saveSuccessChannel.receiveAsFlow()
 
     private val _errorChannel = Channel<String>(Channel.BUFFERED)
     val errorMessage: Flow<String> = _errorChannel.receiveAsFlow()
 
     private fun triggerAchievementCheck(hasEnvelope: Boolean = false) {
         achievementEngine?.emitEvent(
-            com.fidluc.moneymanager.core.achievements.AchievementEvent.TransactionSaved(
-                hasEnvelope = hasEnvelope
-            )
+            AchievementEvent.TransactionSaved(hasEnvelope = hasEnvelope)
         )
+    }
+
+    private fun runGuardedMutation(
+        fallbackError: String,
+        block: suspend () -> Boolean
+    ) {
+        var savedHasEnvelope = false
+        launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _errorChannel,
+            errorMessage = fallbackError,
+            dispatcher = Dispatchers.Default,
+            onSuccess = {
+                _saveSuccessChannel.trySend(Unit)
+                triggerAchievementCheck(hasEnvelope = savedHasEnvelope)
+            }
+        ) {
+            savedHasEnvelope = block()
+            null
+        }
     }
 
     fun getDefaultEnvelopeForExpenseCategory(categoryId: Long): Long? {
@@ -284,28 +308,21 @@ class AddTransactionViewModel(
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
-    ) {
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                transactionRepository.recordExpense(
-                    amount = amount,
-                    fromAccountId = fromAccountId,
-                    categoryAccountId = categoryAccountId,
-                    envelopeId = envelopeId,
-                    description = description.ifBlank { "Expense" },
-                    notes = notes,
-                    linkedAssetId = linkedAssetId,
-                    taxAmount = taxAmount,
-                    frictionalCost = frictionalCost,
-                    taxAccountId = taxAccountId,
-                    timestamp = timestamp
-                )
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to save transaction")
-            }
-        }
+    ) = runGuardedMutation("Failed to save transaction") {
+        persistence.saveExpense(
+            amount = amount,
+            fromAccountId = fromAccountId,
+            categoryAccountId = categoryAccountId,
+            envelopeId = envelopeId,
+            description = description,
+            notes = notes,
+            linkedAssetId = linkedAssetId,
+            taxAmount = taxAmount,
+            frictionalCost = frictionalCost,
+            taxAccountId = taxAccountId,
+            timestamp = timestamp
+        )
+        envelopeId != null
     }
 
     fun saveSplitExpense(
@@ -323,52 +340,24 @@ class AddTransactionViewModel(
         timestamp: Long = System.currentTimeMillis(),
         grossTaxAmount: Double? = null,
         grossFrictionalCost: Double? = null
-    ) {
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                val debtRepo = debtLoanRepository
-                    ?: throw IllegalStateException("DebtLoanRepository is required to split expenses")
-                val cleanDesc = description.ifBlank { "Split Expense" }
-                val splitNote = buildString {
-                    append("Split: ")
-                    append(cleanDesc)
-                    if (notes.isNotBlank()) {
-                        append(" - ")
-                        append(notes.trim())
-                    }
-                }
-                debtRepo.runInTransaction {
-                    val p2pDebitLegs = debtRepo.resolveSplitExpenseDebitLegs(
-                        friendShares = friendShares,
-                        notes = splitNote,
-                        timestamp = timestamp
-                    )
-                    transactionRepository.recordSplitExpense(
-                        myShare = myShare,
-                        additionalDebitLegs = p2pDebitLegs,
-                        fromAccountId = fromAccountId,
-                        categoryAccountId = categoryAccountId,
-                        envelopeId = envelopeId,
-                        description = cleanDesc,
-                        notes = notes,
-                        linkedAssetId = linkedAssetId,
-                        taxAmount = taxAmount,
-                        frictionalCost = frictionalCost,
-                        taxAccountId = taxAccountId,
-                        timestamp = timestamp,
-                        grossTaxAmount = grossTaxAmount,
-                        grossFrictionalCost = grossFrictionalCost
-                    )
-                    debtRepo.syncDebtStatusesForAccounts(
-                        p2pDebitLegs.map { it.accountId }.toSet()
-                    )
-                }
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to save split expense")
-            }
-        }
+    ) = runGuardedMutation("Failed to save split expense") {
+        persistence.saveSplitExpense(
+            myShare = myShare,
+            friendShares = friendShares,
+            fromAccountId = fromAccountId,
+            categoryAccountId = categoryAccountId,
+            envelopeId = envelopeId,
+            description = description,
+            notes = notes,
+            linkedAssetId = linkedAssetId,
+            taxAmount = taxAmount,
+            frictionalCost = frictionalCost,
+            taxAccountId = taxAccountId,
+            timestamp = timestamp,
+            grossTaxAmount = grossTaxAmount,
+            grossFrictionalCost = grossFrictionalCost
+        )
+        envelopeId != null
     }
 
     fun updateSplitExpense(
@@ -387,68 +376,25 @@ class AddTransactionViewModel(
         timestamp: Long = System.currentTimeMillis(),
         grossTaxAmount: Double? = null,
         grossFrictionalCost: Double? = null
-    ) {
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                val debtRepo = debtLoanRepository
-                    ?: throw IllegalStateException("DebtLoanRepository is required to split expenses")
-                val cleanDesc = description.ifBlank { "Split Expense" }
-                val splitNote = buildString {
-                    append("Split: ")
-                    append(cleanDesc)
-                    if (notes.isNotBlank()) {
-                        append(" - ")
-                        append(notes.trim())
-                    }
-                }
-                debtRepo.runInTransaction {
-                    val existing = transactionRepository.observeTransactionById(journalId).first()
-                    val oldDebitLegs = existing?.legs?.filter { it.entryType == EntryType.DEBIT }
-                        ?: emptyList()
-                    val oldAccountIds = oldDebitLegs.map { it.accountId }.toSet()
-
-                    if (existing != null && transactionRepository.isSplitExpenseJournal(existing.journal)) {
-                        debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
-                    }
-
-                    val excludedPayableOffsets = oldDebitLegs
-                        .groupBy { it.accountId }
-                        .mapValues { (_, legsForAcc) ->
-                            FinancialMathUtils.roundFiat(legsForAcc.sumOf { it.amount })
-                        }
-
-                    val p2pDebitLegs = debtRepo.resolveSplitExpenseDebitLegs(
-                        friendShares = friendShares,
-                        notes = splitNote,
-                        timestamp = timestamp,
-                        excludedPayableOffsets = excludedPayableOffsets
-                    )
-                    transactionRepository.updateSplitExpense(
-                        journalId = journalId,
-                        myShare = myShare,
-                        additionalDebitLegs = p2pDebitLegs,
-                        fromAccountId = fromAccountId,
-                        categoryAccountId = categoryAccountId,
-                        envelopeId = envelopeId,
-                        description = cleanDesc,
-                        notes = notes,
-                        linkedAssetId = linkedAssetId,
-                        taxAmount = taxAmount,
-                        frictionalCost = frictionalCost,
-                        taxAccountId = taxAccountId,
-                        timestamp = timestamp,
-                        grossTaxAmount = grossTaxAmount,
-                        grossFrictionalCost = grossFrictionalCost
-                    )
-                    val newAccountIds = p2pDebitLegs.map { it.accountId }.toSet()
-                    debtRepo.syncDebtStatusesForAccounts(oldAccountIds + newAccountIds)
-                }
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to update split expense")
-            }
-        }
+    ) = runGuardedMutation("Failed to update split expense") {
+        persistence.updateSplitExpense(
+            journalId = journalId,
+            myShare = myShare,
+            friendShares = friendShares,
+            fromAccountId = fromAccountId,
+            categoryAccountId = categoryAccountId,
+            envelopeId = envelopeId,
+            description = description,
+            notes = notes,
+            linkedAssetId = linkedAssetId,
+            taxAmount = taxAmount,
+            frictionalCost = frictionalCost,
+            taxAccountId = taxAccountId,
+            timestamp = timestamp,
+            grossTaxAmount = grossTaxAmount,
+            grossFrictionalCost = grossFrictionalCost
+        )
+        envelopeId != null
     }
 
     suspend fun computeIncomeAllocationPreview(
@@ -474,97 +420,19 @@ class AddTransactionViewModel(
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
-    ) {
-        viewModelScope.launch(Dispatchers.Default) {
-            val startMs = System.currentTimeMillis()
-            try {
-                val selectedCategory =
-                    incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }
-                val directRules =
-                    envelopeRepository.getRulesForIncomeCategorySync(categoryAccountId)
-                val categoryRules = directRules.ifEmpty {
-                    selectedCategory?.parentId?.let { parentId ->
-                        envelopeRepository.getRulesForIncomeCategorySync(parentId)
-                    } ?: emptyList()
-                }
-                val rulesMs = System.currentTimeMillis() - startMs
-                val categoryName = selectedCategory?.name ?: "Income"
-
-                val (journalId, allocationResult) = if (categoryRules.isNotEmpty()) {
-                    val activeEnvelopes =
-                        envelopeRepository.observeActiveEnvelopes().first().associateBy { it.id }
-                    val balances = envelopeRepository.observeEnvelopeBalances().first()
-                        .associate { it.envelopeId to it.currentBalance }
-
-                    val netDeposit =
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                            amount - taxAmount - frictionalCost
-                        )
-                    val result = EnvelopeAllocationEngine.calculateAllocations(
-                        incomeAmount = netDeposit.coerceAtLeast(0.0),
-                        activeRules = categoryRules,
-                        envelopeMap = activeEnvelopes,
-                        currentBalances = balances
-                    )
-
-                    val allocationPairs = result.allocations.flatMap { alloc ->
-                        val list = mutableListOf(Pair(alloc.envelopeId, alloc.allocatedAmount))
-                        if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
-                            list.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
-                        }
-                        list
-                    }
-
-                    val id = transactionRepository.recordIncomeWithAllocations(
-                        amount = amount,
-                        toAccountId = toAccountId,
-                        categoryAccountId = categoryAccountId,
-                        description = description.ifBlank { "Income" },
-                        allocations = allocationPairs,
-                        notes = notes,
-                        taxAmount = taxAmount,
-                        frictionalCost = frictionalCost,
-                        taxAccountId = taxAccountId,
-                        timestamp = timestamp
-                    )
-                    Pair(id, result)
-                } else {
-                    val id = transactionRepository.recordIncome(
-                        amount = amount,
-                        toAccountId = toAccountId,
-                        categoryAccountId = categoryAccountId,
-                        description = description.ifBlank { "Income" },
-                        notes = notes,
-                        taxAmount = taxAmount,
-                        frictionalCost = frictionalCost,
-                        taxAccountId = taxAccountId,
-                        timestamp = timestamp
-                    )
-                    Pair(id, null)
-                }
-
-                val netDeposit = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                    amount - taxAmount - frictionalCost
-                ).coerceAtLeast(0.0)
-                _postIncomeAllocationEvent.emit(
-                    IncomeAllocationPostSaveSummary(
-                        journalId = journalId,
-                        categoryName = categoryName,
-                        totalAmount = allocationResult?.totalIncome ?: netDeposit,
-                        allocationResult = allocationResult
-                    )
-                )
-                val totalMs = System.currentTimeMillis() - startMs
-                com.fidluc.moneymanager.core.utils.AppLogger.d(
-                    "SaveTiming",
-                    "saveIncome total=${totalMs}ms rules=${rulesMs}ms journalId=$journalId"
-                )
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to save income")
-            }
-        }
+    ) = runGuardedMutation("Failed to save income") {
+        persistence.saveIncome(
+            amount = amount,
+            toAccountId = toAccountId,
+            categoryAccountId = categoryAccountId,
+            description = description,
+            notes = notes,
+            taxAmount = taxAmount,
+            frictionalCost = frictionalCost,
+            taxAccountId = taxAccountId,
+            timestamp = timestamp,
+            cachedIncomeCategories = incomeCategoriesState.value
+        )
     }
 
     fun saveTransfer(
@@ -575,24 +443,17 @@ class AddTransactionViewModel(
         description: String,
         notes: String,
         timestamp: Long = System.currentTimeMillis()
-    ) {
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                transactionRepository.recordTransfer(
-                    amount = amount,
-                    fromAccountId = fromAccountId,
-                    toAccountId = toAccountId,
-                    envelopeId = envelopeId,
-                    description = description.trim(),
-                    notes = notes,
-                    timestamp = timestamp
-                )
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to save transfer")
-            }
-        }
+    ) = runGuardedMutation("Failed to save transfer") {
+        persistence.saveTransfer(
+            amount = amount,
+            fromAccountId = fromAccountId,
+            toAccountId = toAccountId,
+            envelopeId = envelopeId,
+            description = description,
+            notes = notes,
+            timestamp = timestamp
+        )
+        envelopeId != null
     }
 
     fun loadTransactionForEdit(journalId: Long): Flow<TransactionEditPrefill?> =
@@ -611,59 +472,22 @@ class AddTransactionViewModel(
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
         timestamp: Long = System.currentTimeMillis()
-    ) {
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                val debtRepo = debtLoanRepository
-                if (debtRepo != null) {
-                    debtRepo.runInTransaction {
-                        val existing =
-                            transactionRepository.observeTransactionById(journalId).first()
-                        val oldDebitLegs =
-                            existing?.legs?.filter { it.entryType == EntryType.DEBIT }
-                                ?: emptyList()
-                        val oldAccountIds = oldDebitLegs.map { it.accountId }.toSet()
-                        if (existing != null && transactionRepository.isSplitExpenseJournal(existing.journal)) {
-                            debtRepo.revertSplitExpensePrincipalAdjustments(oldDebitLegs)
-                        }
-                        transactionRepository.updateExpense(
-                            journalId = journalId,
-                            amount = amount,
-                            fromAccountId = fromAccountId,
-                            categoryAccountId = categoryAccountId,
-                            envelopeId = envelopeId,
-                            description = description.ifBlank { "Expense" },
-                            notes = notes,
-                            linkedAssetId = linkedAssetId,
-                            taxAmount = taxAmount,
-                            frictionalCost = frictionalCost,
-                            taxAccountId = taxAccountId,
-                            timestamp = timestamp
-                        )
-                        debtRepo.syncDebtStatusesForAccounts(oldAccountIds)
-                    }
-                } else {
-                    transactionRepository.updateExpense(
-                        journalId = journalId,
-                        amount = amount,
-                        fromAccountId = fromAccountId,
-                        categoryAccountId = categoryAccountId,
-                        envelopeId = envelopeId,
-                        description = description.ifBlank { "Expense" },
-                        notes = notes,
-                        linkedAssetId = linkedAssetId,
-                        taxAmount = taxAmount,
-                        frictionalCost = frictionalCost,
-                        taxAccountId = taxAccountId,
-                        timestamp = timestamp
-                    )
-                }
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to update transaction")
-            }
-        }
+    ) = runGuardedMutation("Failed to update transaction") {
+        persistence.updateExpense(
+            journalId = journalId,
+            amount = amount,
+            fromAccountId = fromAccountId,
+            categoryAccountId = categoryAccountId,
+            envelopeId = envelopeId,
+            description = description,
+            notes = notes,
+            linkedAssetId = linkedAssetId,
+            taxAmount = taxAmount,
+            frictionalCost = frictionalCost,
+            taxAccountId = taxAccountId,
+            timestamp = timestamp
+        )
+        envelopeId != null
     }
 
     fun updateIncome(
@@ -677,77 +501,20 @@ class AddTransactionViewModel(
         taxAccountId: Long? = null,
         frictionalCost: Double = 0.0,
         timestamp: Long = System.currentTimeMillis()
-    ) {
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                transactionRepository.runInTransaction {
-                    transactionRepository.updateIncome(
-                        journalId = journalId,
-                        amount = amount,
-                        toAccountId = toAccountId,
-                        categoryAccountId = categoryAccountId,
-                        description = description.ifBlank { "Income" },
-                        notes = notes,
-                        taxAmount = taxAmount,
-                        taxAccountId = taxAccountId,
-                        frictionalCost = frictionalCost,
-                        timestamp = timestamp
-                    )
-                    val selectedCategory =
-                        incomeCategoriesState.value.firstOrNull { it.id == categoryAccountId }
-                    val directRules =
-                        envelopeRepository.getRulesForIncomeCategorySync(categoryAccountId)
-                    val categoryRules = directRules.ifEmpty {
-                        selectedCategory?.parentId?.let { parentId ->
-                            envelopeRepository.getRulesForIncomeCategorySync(parentId)
-                        } ?: emptyList()
-                    }
-                    val allocationPairs = if (categoryRules.isNotEmpty()) {
-                        val activeEnvelopes =
-                            envelopeRepository.observeActiveEnvelopes().first()
-                                .associateBy { it.id }
-                        val previousAllocations = envelopeRepository
-                            .getEnvelopeTransactionsByJournalId(journalId)
-                            .filter { it.transferToEnvelopeId == null && it.amount > 0.0 }
-                            .groupBy { it.envelopeId }
-                            .mapValues { (_, list) -> list.sumOf { it.amount } }
-                        val balances = envelopeRepository.observeEnvelopeBalances().first()
-                            .associate { tuple ->
-                                val prev = previousAllocations[tuple.envelopeId] ?: 0.0
-                                tuple.envelopeId to (tuple.currentBalance - prev)
-                            }
-                        val netDeposit =
-                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                                (amount - taxAmount - frictionalCost).coerceAtLeast(0.0)
-                            )
-                        val result = EnvelopeAllocationEngine.calculateAllocations(
-                            incomeAmount = netDeposit,
-                            activeRules = categoryRules,
-                            envelopeMap = activeEnvelopes,
-                            currentBalances = balances
-                        )
-                        result.allocations.flatMap { alloc ->
-                            val list = mutableListOf(Pair(alloc.envelopeId, alloc.allocatedAmount))
-                            if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
-                                list.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
-                            }
-                            list
-                        }
-                    } else {
-                        emptyList()
-                    }
-                    envelopeRepository.replaceIncomeAllocationsForJournal(
-                        journalId = journalId,
-                        allocations = allocationPairs,
-                        timestamp = timestamp
-                    )
-                }
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to update income")
-            }
-        }
+    ) = runGuardedMutation("Failed to update income") {
+        persistence.updateIncome(
+            journalId = journalId,
+            amount = amount,
+            toAccountId = toAccountId,
+            categoryAccountId = categoryAccountId,
+            description = description,
+            notes = notes,
+            taxAmount = taxAmount,
+            taxAccountId = taxAccountId,
+            frictionalCost = frictionalCost,
+            timestamp = timestamp,
+            cachedIncomeCategories = incomeCategoriesState.value
+        )
     }
 
     fun updateTransfer(
@@ -759,25 +526,18 @@ class AddTransactionViewModel(
         description: String,
         notes: String,
         timestamp: Long = System.currentTimeMillis()
-    ) {
-        viewModelScope.launch {
-            try {
-                transactionRepository.updateTransfer(
-                    journalId = journalId,
-                    amount = amount,
-                    fromAccountId = fromAccountId,
-                    toAccountId = toAccountId,
-                    envelopeId = envelopeId,
-                    description = description.trim(),
-                    notes = notes,
-                    timestamp = timestamp
-                )
-                _saveSuccessEvent.emit(Unit)
-                triggerAchievementCheck()
-            } catch (e: Exception) {
-                _errorChannel.trySend(e.message ?: "Failed to update transfer")
-            }
-        }
+    ) = runGuardedMutation("Failed to update transfer") {
+        persistence.updateTransfer(
+            journalId = journalId,
+            amount = amount,
+            fromAccountId = fromAccountId,
+            toAccountId = toAccountId,
+            envelopeId = envelopeId,
+            description = description,
+            notes = notes,
+            timestamp = timestamp
+        )
+        envelopeId != null
     }
 
     suspend fun createInlineAccount(
@@ -785,71 +545,26 @@ class AddTransactionViewModel(
         type: AccountType,
         subType: AccountSubType,
         initialBalance: Double
-    ): Long? {
-        return try {
-            require(initialBalance.isFinite() && initialBalance >= 0.0) {
-                "Initial balance must be finite and non-negative"
-            }
-            val stdName = name.toStandardizedName()
-            transactionRepository.runInTransaction {
-                val newId = accountRepository.createAccount(
-                    name = stdName,
-                    type = type,
-                    subType = subType
-                )
-                if (initialBalance > 0.0) {
-                    val allAccounts =
-                        accountRepository.observeAllAccountsIncludingArchived().first()
-                    val accounts = allAccounts.filter { it.type == AccountType.EQUITY }
-                    val equityId = accounts.firstOrNull {
-                        it.isActive && it.name.contains(
-                            "Opening Balances Equity",
-                            ignoreCase = true
-                        )
-                    }?.id
-                        ?: accounts.firstOrNull {
-                            it.name.contains("Opening Balances Equity", ignoreCase = true)
-                        }?.id
-                        ?: accounts.firstOrNull { it.isActive }?.id
-                        ?: accounts.firstOrNull()?.id
-                        ?: accountRepository.createAccount(
-                            name = "Opening Balances Equity",
-                            type = AccountType.EQUITY,
-                            subType = AccountSubType.CAPITAL
-                        )
-                    transactionRepository.recordOpeningBalance(
-                        amount = initialBalance,
-                        accountId = newId,
-                        openingEquityAccountId = equityId,
-                        accountName = stdName,
-                        accountType = type
-                    )
-                }
-                newId
-            }
-        } catch (e: Exception) {
-            _errorChannel.trySend(e.message ?: "Failed to create account")
-            null
-        }
+    ): Long? = try {
+        inlineHelper.createInlineAccount(name, type, subType, initialBalance)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        _errorChannel.trySend(e.message ?: "Failed to create account")
+        null
     }
 
     suspend fun createInlineCategory(
         name: String,
         type: AccountType,
         parentId: Long?
-    ): Long? {
-        return try {
-            val stdName = name.toStandardizedName()
-            accountRepository.createAccount(
-                name = stdName,
-                type = type,
-                subType = if (type == AccountType.INCOME) AccountSubType.INCOME_CATEGORY else AccountSubType.EXPENSE_CATEGORY,
-                parentId = parentId
-            )
-        } catch (e: Exception) {
-            _errorChannel.trySend(e.message ?: "Failed to create category")
-            null
-        }
+    ): Long? = try {
+        inlineHelper.createInlineCategory(name, type, parentId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        _errorChannel.trySend(e.message ?: "Failed to create category")
+        null
     }
 
     companion object {

@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.envelopes
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.EnvelopeRuleEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -11,7 +10,6 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -22,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
@@ -69,7 +68,7 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -86,12 +85,14 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
     fun toggleAndDeleteRule_updateDatabaseAndEmitMessage() = runTest {
         val rule = envelopeRepo.getRuleById(ruleId)!!
         viewModel.toggleRuleActive(rule)
-        assertFalse(envelopeRepo.getRuleById(ruleId)!!.isActive)
+        val toggled = envelopeRepo.observeAllRules()
+            .first { rules -> rules.firstOrNull { it.id == ruleId }?.isActive == false }
+        assertFalse(toggled.first { it.id == ruleId }.isActive)
 
         viewModel.deleteRule(envelopeRepo.getRuleById(ruleId)!!)
         assertTrue(viewModel.userMessage.first { it.contains("deleted", ignoreCase = true) }
             .contains("deleted", ignoreCase = true))
-        assertTrue(envelopeRepo.observeActiveRules().first().isEmpty())
+        assertTrue(envelopeRepo.observeAllRules().first().isEmpty())
     }
 
     @Test
@@ -111,7 +112,8 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
                 isActive = true
             )
         )
-        envelopeRepo.saveRule(
+        // Seed legacy >100% row directly in DAO (repository hard-blocks new saves above 100%)
+        envelopeDao.insertEnvelopeRule(
             EnvelopeRuleEntity(
                 incomeCategoryId = salaryId,
                 envelopeId = envB,
@@ -131,5 +133,38 @@ class EnvelopeRulesViewModelTest : BaseDatabaseTest() {
             salaryItem.totalPercentage > 100.0
         )
         assertEquals(100.004, salaryItem.totalPercentage, 0.0001)
+    }
+
+    @Test
+    fun toggleRuleActive_blocksReenablingRuleWhenTotalExceeds100() = runTest {
+        val envA = envelopeRepo.createEnvelope("Needs Reenable", "#2196F3", "home")
+        val envB = envelopeRepo.createEnvelope("Wants Reenable", "#FF9800", "star")
+        val existing = envelopeRepo.getRuleById(ruleId)!!
+        envelopeRepo.saveRule(existing.copy(isActive = false))
+
+        envelopeRepo.saveRule(
+            EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = envA,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 80.0,
+                priority = 2,
+                isActive = true
+            )
+        )
+        val inactiveId = envelopeRepo.saveRule(
+            EnvelopeRuleEntity(
+                incomeCategoryId = salaryId,
+                envelopeId = envB,
+                ruleType = RuleType.PERCENTAGE,
+                allocationValue = 30.0,
+                priority = 3,
+                isActive = false
+            )
+        )
+        val inactiveRule = envelopeRepo.getRuleById(inactiveId)!!
+        assertTrue(viewModel.toggleRuleActive(inactiveRule))
+        assertTrue(viewModel.userMessage.first().contains("exceeds 100%", ignoreCase = true))
+        assertFalse(envelopeRepo.getRuleById(inactiveId)!!.isActive)
     }
 }

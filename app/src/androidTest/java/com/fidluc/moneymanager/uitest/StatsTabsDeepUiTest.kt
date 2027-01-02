@@ -13,8 +13,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -342,6 +344,8 @@ class StatsTabsDeepUiTest {
 
         scrollToText("Credit Usage", ignoreCase = true)
         composeRule.onNodeWithText("Credit Usage", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("No Limit", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Set card limit to track", ignoreCase = true).assertIsDisplayed()
 
         // Trading & Investment Intel shortcut card (TradingIntelTile uppercases titles)
         scrollToText("TRADING & INVESTMENT INTEL", ignoreCase = true)
@@ -531,9 +535,32 @@ class StatsTabsDeepUiTest {
             composeRule.onAllNodes(trendRowMatcher).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onAllNodes(trendRowMatcher).let { rowNodes ->
-            rowNodes[rowNodes.fetchSemanticsNodes().lastIndex].performClick()
+            val targetIdx = rowNodes.fetchSemanticsNodes().lastIndex
+            rowNodes[targetIdx].performScrollTo()
         }
-
+        composeRule.waitForIdle()
+        // Nudge the row above the bottom navigation bar if it landed at the viewport edge.
+        if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+            scrollables.onFirst().performTouchInput {
+                swipeUp(
+                    startY = bottom * 0.72f,
+                    endY = bottom * 0.42f
+                )
+            }
+            composeRule.waitForIdle()
+        }
+        composeRule.onAllNodes(trendRowMatcher).let { rowNodes ->
+            val targetIdx = rowNodes.fetchSemanticsNodes().lastIndex
+            rowNodes[targetIdx].performScrollTo().performClick()
+        }
+        composeRule.waitForIdle()
+        // Give async expandedDetail loading a moment before scrolling.
+        runCatching {
+            composeRule.waitUntil(timeoutMillis = 3_000L) {
+                composeRule.onAllNodes(hasText("Top Expenses")).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        scrollToText("Top Expenses")
         composeRule.waitForText("Top Expenses")
         scrollToText("Open in Split")
         composeRule.waitForText("Biggest: Flight Ticket", substring = true)
@@ -546,7 +573,26 @@ class StatsTabsDeepUiTest {
         // Return to Trends (remains scrolled on the expanded row) and exercise Custom Period A vs Period B
         composeRule.onNodeWithText("Trends").performClick()
         composeRule.waitForText("Top Expenses")
-        scrollToText("Custom A vs B")
+        // Scroll ComparePeriodsCard fully below the sticky tab bar so "Custom A vs B" is never
+        // clipped above the viewport when clicked (scrollToText skips scrolling if partially composed).
+        if (scrollables.fetchSemanticsNodes().isNotEmpty()) {
+            runCatching {
+                scrollables.onFirst().performScrollToNode(hasText("COMPARE PERIODS"))
+            }
+            composeRule.waitForIdle()
+            val tabBottom = composeRule.onNodeWithText("Trends")
+                .fetchSemanticsNode().boundsInRoot.bottom
+            repeat(3) {
+                val btnBounds = composeRule.onAllNodesWithText("Custom A vs B")
+                    .fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: return@repeat
+                if (btnBounds.top >= tabBottom + 8f) return@repeat
+                scrollables.onFirst().performTouchInput {
+                    swipeDown(startY = top + height * 0.30f, endY = top + height * 0.55f)
+                }
+                composeRule.waitForIdle()
+            }
+        }
+        composeRule.waitForText("Custom A vs B")
         composeRule.onNodeWithText("Custom A vs B").performClick()
 
         composeRule.waitForText("Select Period A")

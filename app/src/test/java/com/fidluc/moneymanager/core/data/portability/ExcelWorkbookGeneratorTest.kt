@@ -2,7 +2,7 @@ package com.fidluc.moneymanager.core.data.portability
 
 import android.content.Context
 import androidx.room.Room
-import androidx.room.RoomDatabase
+import com.fidluc.moneymanager.testutil.WorkerTestFixtures
 import androidx.test.core.app.ApplicationProvider
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
@@ -38,14 +38,7 @@ class ExcelWorkbookGeneratorTest {
     fun generateFiscalYearWorkbook_writesSummaryPnlBalanceSheetAndNonEmptyMonthlySheets() =
         runBlocking<Unit> {
             val dbFile = tempFolder.newFile("fy_test.db")
-            val db = Room.databaseBuilder(
-                ApplicationProvider.getApplicationContext<Context>(),
-                MoneyManagerDatabase::class.java,
-                dbFile.absolutePath
-            )
-                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                .allowMainThreadQueries()
-                .build()
+            val db = WorkerTestFixtures.buildFileDatabase(nameOrPath = dbFile.absolutePath)
 
             try {
                 val bankId = db.accountDao().insertAccount(
@@ -273,14 +266,7 @@ class ExcelWorkbookGeneratorTest {
     fun generateFiscalYearWorkbook_writesSummaryEnvelopesSheetWithOpeningAndClosingBalances() =
         runBlocking<Unit> {
             val dbFile = tempFolder.newFile("fy_env_test.db")
-            val db = Room.databaseBuilder(
-                ApplicationProvider.getApplicationContext<Context>(),
-                MoneyManagerDatabase::class.java,
-                dbFile.absolutePath
-            )
-                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                .allowMainThreadQueries()
-                .build()
+            val db = WorkerTestFixtures.buildFileDatabase(nameOrPath = dbFile.absolutePath)
 
             try {
                 val envId = db.envelopeDao().insertEnvelope(
@@ -523,6 +509,215 @@ class ExcelWorkbookGeneratorTest {
                     assertEquals(1040.0, values["Estimated Income Tax Liability"]!!, 0.01)
                     // C8 = 1000 * 0.20 = 200 * 1.04 = 208.0 (CG tax incl. 4% cess)
                     assertEquals(208.0, values["Total Capital Gains Tax"]!!, 0.01)
+                }
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun generateFiscalYearWorkbook_includesEquityRowsInBalanceSheet_andPreservesNetWorthFormula() =
+        runBlocking {
+            val dbFile = tempFolder.newFile("fy_equity_bs.db")
+            val db = WorkerTestFixtures.buildFileDatabase(
+                nameOrPath = dbFile.absolutePath,
+                allowMainThreadQueries = false
+            )
+            try {
+                val fyStart = 1_711_929_600_000L
+                val fyEnd = fyStart + 365L * 86_400_000L - 1L
+                val bankId = db.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Main Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
+                )
+                val eqId = db.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Opening Balances Equity",
+                        type = AccountType.EQUITY,
+                        subType = AccountSubType.CAPITAL
+                    )
+                )
+                db.ledgerDao().insertBalancedTransaction(
+                    JournalEntryEntity(timestamp = fyStart + 1_000L, description = "Opening"),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bankId,
+                            amount = 50_000.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = eqId,
+                            amount = 50_000.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+
+                val outFile = tempFolder.newFile("fy_equity_bs.xlsx")
+                FileOutputStream(outFile).use { out ->
+                    ExcelWorkbookGenerator.generateFiscalYearWorkbook(
+                        database = db,
+                        startTime = fyStart,
+                        endTime = fyEnd,
+                        outputStream = out
+                    )
+                }
+
+                outFile.readSpreadsheet {
+                    val rows = mutableListOf<List<String?>>()
+                    sheet("Balance_Sheet") {
+                        forEachRow { row -> rows.add(row.toList()) }
+                    }
+                    val equityRow =
+                        rows.firstOrNull { it.getOrNull(0) == "Opening Balances Equity" }
+                    assertEquals("EQUITY", equityRow?.getOrNull(1))
+                    assertEquals(50_000.0, equityRow?.getOrNull(2)?.toDoubleOrNull() ?: 0.0, 0.01)
+                    val totalEquityRow = rows.firstOrNull { it.getOrNull(0) == "Total Equity" }
+                    assertTrue("Expected Total Equity row", totalEquityRow != null)
+                    val netWorthRow =
+                        rows.firstOrNull { it.getOrNull(0) == "Net Worth (Assets - Liabilities)" }
+                    assertTrue("Expected Net Worth row", netWorthRow != null)
+                }
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun generateFiscalYearWorkbook_taxSheetExcludesRealizedCapitalGainAndIncludesTradingGains() =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val db = Room.inMemoryDatabaseBuilder(context, MoneyManagerDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val cal = Calendar.getInstance().apply {
+                    set(2026, Calendar.APRIL, 1, 0, 0, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val fyStart = cal.timeInMillis
+                cal.set(2027, Calendar.MARCH, 31, 23, 59, 59)
+                val fyEnd = cal.timeInMillis
+
+                val bankId = db.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Main Bank",
+                        type = AccountType.ASSET,
+                        subType = AccountSubType.BANK
+                    )
+                )
+                val salaryId = db.accountDao().insertAccount(
+                    AccountEntity(
+                        name = "Salary",
+                        type = AccountType.INCOME,
+                        subType = AccountSubType.INCOME_CATEGORY
+                    )
+                )
+                val rcgId = db.accountDao().insertAccount(
+                    AccountEntity(
+                        name = com.fidluc.moneymanager.domain.investment.SystemTradingAccounts.REALIZED_CAPITAL_GAIN,
+                        type = AccountType.INCOME,
+                        subType = AccountSubType.INCOME_CATEGORY
+                    )
+                )
+                db.ledgerDao().insertBalancedTransaction(
+                    JournalEntryEntity(timestamp = fyStart + 1_000L, description = "Salary"),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bankId,
+                            amount = 100_000.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = salaryId,
+                            amount = 100_000.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                db.ledgerDao().insertBalancedTransaction(
+                    JournalEntryEntity(
+                        timestamp = fyStart + 2_000L,
+                        description = "Stock Sale Gain"
+                    ),
+                    listOf(
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = bankId,
+                            amount = 15_000.0,
+                            entryType = EntryType.DEBIT
+                        ),
+                        LedgerEntryEntity(
+                            journalId = 0,
+                            accountId = rcgId,
+                            amount = 15_000.0,
+                            entryType = EntryType.CREDIT
+                        )
+                    )
+                )
+                // Add a TRADING gain of 5,000 which SHOULD be included in taxableOperatingIncome
+                db.investmentTradeDao().insertTrade(
+                    com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity(
+                        accountId = bankId,
+                        symbol = "SWING1",
+                        companyName = "Swing Trade Co",
+                        assetType = "EQUITY",
+                        intentTag = com.fidluc.moneymanager.data.database.model.IntentTag.TRADING,
+                        tradeType = com.fidluc.moneymanager.data.database.model.TradeType.SELL,
+                        tradeTimestamp = fyStart + 86_400_000L,
+                        exitTimestamp = fyStart + 5L * 86_400_000L,
+                        quantity = 10.0,
+                        entryPrice = 100.0,
+                        exitPrice = 600.0,
+                        grossPnl = 5_000.0,
+                        netPnl = 5_000.0,
+                        tradeStatus = com.fidluc.moneymanager.data.database.model.TradeStatus.CLOSED
+                    )
+                )
+
+                val outFile = tempFolder.newFile("fy_tax_parity.xlsx")
+                FileOutputStream(outFile).use { out ->
+                    ExcelWorkbookGenerator.generateFiscalYearWorkbook(
+                        database = db,
+                        startTime = fyStart,
+                        endTime = fyEnd,
+                        outputStream = out,
+                        taxContext = ExcelWorkbookGenerator.TaxWorkbookExportContext(
+                            taxpayerType = TaxpayerType.SALARIED,
+                            profileName = "India New"
+                        )
+                    )
+                }
+
+                outFile.readSpreadsheet {
+                    val taxValues = mutableMapOf<String, Double?>()
+                    sheet("Tax_and_Annual_PnL") {
+                        forEachRow { row ->
+                            val cells = row.toList()
+                            val label = cells.getOrNull(0)
+                            val num = cells.getOrNull(2)?.toDoubleOrNull()
+                            if (label != null) taxValues[label] = num
+                        }
+                    }
+                    // 100,000 salary + 5,000 trading gain (excludes 15,000 Realized Capital Gain)
+                    assertEquals(105_000.0, taxValues["Total Gross Income"]!!, 0.01)
+
+                    val pnlRows = mutableListOf<List<String?>>()
+                    sheet("Profit_and_Loss") {
+                        forEachRow { row -> pnlRows.add(row.toList()) }
+                    }
+                    // Profit_and_Loss still includes the 15,000 Realized Capital Gain row
+                    val rcgRow = pnlRows.firstOrNull {
+                        it.getOrNull(0) == com.fidluc.moneymanager.domain.investment.SystemTradingAccounts.REALIZED_CAPITAL_GAIN
+                    }
+                    assertEquals(15_000.0, rcgRow?.getOrNull(2)?.toDoubleOrNull() ?: 0.0, 0.01)
                 }
             } finally {
                 db.close()

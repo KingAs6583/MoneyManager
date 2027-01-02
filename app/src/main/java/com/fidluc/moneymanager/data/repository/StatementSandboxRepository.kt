@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import com.fidluc.moneymanager.domain.statements.StatementTriageClassifier
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,8 @@ class StatementSandboxRepository(
         minTimestamp: Long? = null,
         maxTimestamp: Long? = null
     ): List<ExistingLedgerCandidate> = withContext(ioDispatcher) {
+        val accountTypesById = database.accountDao().getAllAccounts()
+            .associate { it.id to it.type }
         if (minTimestamp != null && maxTimestamp != null) {
             val rows = database.ledgerDao().getTransactionsForAccountInRange(
                 accountId = accountId,
@@ -61,6 +64,10 @@ class StatementSandboxRepository(
             )
             return@withContext rows.map { tx ->
                 val leg = tx.legs.firstOrNull { it.accountId == accountId }
+                val counterpartyType = tx.legs.firstOrNull { it.accountId != accountId }
+                    ?.let { accountTypesById[it.accountId] }
+                val isTransferLeg = counterpartyType == AccountType.ASSET ||
+                        counterpartyType == AccountType.LIABILITY
                 val amount = leg?.amount ?: 0.0
                 val isDebit = leg?.entryType == EntryType.CREDIT
                 val ledgerRef = tx.journal.referenceNo
@@ -79,7 +86,8 @@ class StatementSandboxRepository(
                         ledgerRef
                     ),
                     isDebit = isDebit,
-                    referenceNo = tx.journal.referenceNo
+                    referenceNo = tx.journal.referenceNo,
+                    isTransferLeg = isTransferLeg
                 )
             }
         }
@@ -93,6 +101,10 @@ class StatementSandboxRepository(
                 .first()
             for (tx in page) {
                 val leg = tx.legs.firstOrNull { it.accountId == accountId }
+                val counterpartyType = tx.legs.firstOrNull { it.accountId != accountId }
+                    ?.let { accountTypesById[it.accountId] }
+                val isTransferLeg = counterpartyType == AccountType.ASSET ||
+                        counterpartyType == AccountType.LIABILITY
                 val amount = leg?.amount ?: 0.0
                 val isDebit = leg?.entryType == EntryType.CREDIT
                 val ledgerRef = tx.journal.referenceNo
@@ -113,7 +125,8 @@ class StatementSandboxRepository(
                         description = tx.journal.description,
                         fingerprint = fp,
                         isDebit = isDebit,
-                        referenceNo = tx.journal.referenceNo
+                        referenceNo = tx.journal.referenceNo,
+                        isTransferLeg = isTransferLeg
                     )
                 )
             }
@@ -175,15 +188,67 @@ class StatementSandboxRepository(
         ruleAndDedupDelegate.normalizeExplicitPattern(raw)
 
     /**
+     * Builds a passive merchant -> account lookup from the most recent [limit] non-voided,
+     * non-reversal MANUAL & STATEMENT_IMPORT journal entries. Excludes Uncategorized buckets and
+     * drops any merchant key that maps to more than one distinct category/account.
+     */
+    suspend fun loadLedgerHistoryMap(limit: Int = 2000): Map<Pair<String, Boolean>, Long> =
+        withContext(ioDispatcher) {
+            val allAccounts = database.accountDao().getAllAccounts().associateBy { it.id }
+            val recent = database.ledgerDao().getRecentTransactionsForHistory(limit)
+            val resolvedByKey = HashMap<Pair<String, Boolean>, Long>()
+            val conflictedKeys = HashSet<Pair<String, Boolean>>()
+
+            for (tx in recent) {
+                if (tx.legs.size < 2) continue
+                val text = tx.journal.bankNarration?.takeIf { it.isNotBlank() }
+                    ?: tx.journal.description.substringBefore(" · ").trim()
+                val pattern = StatementCategoryMatcher.extractMerchantPattern(text)
+                if (pattern.isBlank()) continue
+
+                val expenseLeg =
+                    tx.legs.firstOrNull { allAccounts[it.accountId]?.type == AccountType.EXPENSE }
+                val incomeLeg =
+                    tx.legs.firstOrNull { allAccounts[it.accountId]?.type == AccountType.INCOME }
+                val (categoryId, isExpense) = when {
+                    expenseLeg != null -> expenseLeg.accountId to true
+                    incomeLeg != null -> incomeLeg.accountId to false
+                    else -> continue
+                }
+                val catName =
+                    allAccounts[categoryId]?.name?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                if (catName.isEmpty() ||
+                    catName == "uncategorized" ||
+                    catName == "uncategorized income" ||
+                    catName == "uncategorized refund"
+                ) {
+                    continue
+                }
+
+                val key = pattern to isExpense
+                if (key in conflictedKeys) continue
+                val existing = resolvedByKey[key]
+                if (existing == null) {
+                    resolvedByKey[key] = categoryId
+                } else if (existing != categoryId) {
+                    resolvedByKey.remove(key)
+                    conflictedKeys.add(key)
+                }
+            }
+            resolvedByKey
+        }
+
+    /**
      * Moves all parsed statement rows into the Room Sandbox (`staged_transactions`) with
-     * calendar-day + amount + bank deduplication (Ledger & Sandbox) and Guided Triage bucketing.
+     * calendar-day + ref + amount + bank deduplication (Ledger & Sandbox) and Guided Triage bucketing.
      */
     suspend fun stageStatementRows(
         targetAccountId: Long,
         fileName: String,
         rows: List<ParsedStatementRow>,
         existingCandidates: List<ExistingLedgerCandidate>,
-        isCreditCard: Boolean = false
+        isCreditCard: Boolean = false,
+        sourceFormat: String = "CSV"
     ): Long = withContext(ioDispatcher) {
         val pendingSameAccount = database.stagedImportDao().getPendingByAccount(targetAccountId)
         val ledgerCalCandidates = existingCandidates.map { c ->
@@ -207,7 +272,9 @@ class StatementSandboxRepository(
                 amount = if (isDebit) s.debitAmount else s.creditAmount,
                 isDebit = isDebit,
                 description = s.description,
-                fingerprint = s.fingerprint
+                fingerprint = s.fingerprint,
+                referenceNo = s.extractedReference?.takeIf { it.isNotBlank() }?.let { "REF-$it" }
+                    .orEmpty()
             )
         }
         val dedupIndex = CalendarDayDeduplicator.DedupIndex(
@@ -219,14 +286,15 @@ class StatementSandboxRepository(
         val allAccounts = database.accountDao().getAllAccounts()
         val loanAccounts = allAccounts.filter { it.subType == AccountSubType.LOAN && it.isActive }
         val categoryDefaultAssetMap = allAccounts
-            .filter { it.type == AccountType.EXPENSE && it.defaultAssetId != null }
-            .associate { it.id to it.defaultAssetId!! }
+            .filter { it.type == AccountType.EXPENSE }
+            .mapNotNull { account -> account.defaultAssetId?.let { account.id to it } }
+            .toMap()
         val learnedRules = database.stagedImportDao().getAllMerchantRules()
 
         val batchId = database.importBatchDao().insertBatch(
             ImportBatchEntity(
                 fileName = fileName,
-                sourceName = "STATEMENT_SANDBOX",
+                sourceName = sourceFormat.ifBlank { "CSV" }.uppercase(Locale.ROOT),
                 rowCount = rows.size
             )
         )
@@ -240,16 +308,18 @@ class StatementSandboxRepository(
                 isDebit = isDebit,
                 description = row.description,
                 fingerprint = row.fingerprint,
-                referenceNo = row.extractedReference?.let { "REF-${it.take(32)}" }
+                referenceNo = row.extractedReference?.takeIf { it.isNotBlank() }?.let { "REF-$it" }
             )
             val isDup = dup.status != StagedDuplicateStatus.NONE
             val hasRuleMatch = StatementCategoryMatcher.hasLearnedRuleMatch(
                 description = row.description,
+                rawDescription = row.rawDescription,
                 isCredit = !isDebit,
                 learnedRules = learnedRules
             )
             val triage = StatementTriageClassifier.classifyRow(
                 description = row.description,
+                rawDescription = row.rawDescription,
                 debitAmount = row.debitAmount,
                 creditAmount = row.creditAmount,
                 isCreditCard = isCreditCard,
@@ -260,12 +330,14 @@ class StatementSandboxRepository(
 
             var suggestedCatId = row.suggestedCategoryId
             var suggestedCatName = row.suggestedCategoryName
+            var matchSource = row.matchSource
             if (suggestedCatId == null &&
                 triage.bucket == StagedTriageBucket.EMI_LOAN &&
                 triage.matchedLoanCandidate != null
             ) {
                 suggestedCatId = triage.matchedLoanCandidate.loanAccountId
                 suggestedCatName = "Transfer: ${triage.matchedLoanCandidate.loanName}"
+                matchSource = StatementMatchSource.LOAN_EMI
             }
 
             val rowStatus = if (suggestedCatId == null) {
@@ -285,6 +357,10 @@ class StatementSandboxRepository(
                 description = row.description,
                 rawDescription = row.rawDescription,
                 extractedReference = row.extractedReference,
+                extractedMerchant = row.extractedMerchant,
+                paymentRail = row.paymentRail,
+                matchSource = matchSource,
+                narrationQuality = row.narrationQuality,
                 debitAmount = row.debitAmount,
                 creditAmount = row.creditAmount,
                 balance = row.balance,
@@ -318,8 +394,9 @@ class StatementSandboxRepository(
     }
 
     enum class LedgerTitleMode(val label: String) {
-        CLEAN_CATEGORY_MERCHANT("Category / Transfer"),
-        CLEAN_MERCHANT_ONLY("Merchant Name"),
+        MERCHANT_AND_CATEGORY("Merchant · Category"),
+        MERCHANT_ONLY("Merchant Only"),
+        CATEGORY_ONLY("Category Only"),
         BANK_NARRATION("Bank Narration")
     }
 
@@ -329,8 +406,15 @@ class StatementSandboxRepository(
     fun observeTriageRows(batchId: Long?) =
         database.stagedImportDao().observeTriageRows(batchId).distinctUntilChanged()
 
-    fun observeSandboxAccountSummaries(batchId: Long?) =
-        database.stagedImportDao().observeSandboxAccountSummaries(batchId).distinctUntilChanged()
+    fun observeSandboxAccountSummaries(
+        batchId: Long?,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
+    ) = database.stagedImportDao().observeSandboxAccountSummaries(
+        batchId = batchId,
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
+    ).distinctUntilChanged()
 
     fun observePagedSandboxRows(
         batchId: Long?,
@@ -339,7 +423,9 @@ class StatementSandboxRepository(
         tabMode: Int,
         filterMode: Int,
         searchQuery: String,
-        limit: Int
+        limit: Int,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ) = database.stagedImportDao().observePagedSandboxRows(
         batchId = batchId,
         accountIdFilter = accountIdFilter,
@@ -349,29 +435,39 @@ class StatementSandboxRepository(
         searchPattern = searchQuery.trim().lowercase(Locale.ROOT).let {
             if (it.isEmpty()) "" else "%$it%"
         },
-        limit = limit
+        limit = limit,
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
     ).distinctUntilChanged()
 
     fun observeReadyCategoryBreakdown(
         batchId: Long?,
-        accountIdFilter: Long?
+        accountIdFilter: Long?,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ) = database.stagedImportDao().observeReadyCategoryBreakdown(
         batchId = batchId,
-        accountIdFilter = accountIdFilter
+        accountIdFilter = accountIdFilter,
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
     ).distinctUntilChanged()
 
     fun observeUncategorizedForGrouping(
         batchId: Long?,
         accountIdFilter: Long?,
         filterMode: Int,
-        searchQuery: String
+        searchQuery: String,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ) = database.stagedImportDao().observeUncategorizedForGrouping(
         batchId = batchId,
         accountIdFilter = accountIdFilter,
         filterMode = filterMode,
         searchPattern = searchQuery.trim().lowercase(Locale.ROOT).let {
             if (it.isEmpty()) "" else "%$it%"
-        }
+        },
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
     ).distinctUntilChanged()
 
     suspend fun unclassifyStagedRows(stagedIds: List<Long>) = withContext(ioDispatcher) {
@@ -417,6 +513,11 @@ class StatementSandboxRepository(
                 accountId != null -> database.stagedImportDao().deletePendingByAccount(accountId)
                 else -> database.stagedImportDao().deleteAllPending()
             }
+        }
+
+    suspend fun resetUncategorizedSandbox(batchId: Long?, accountId: Long?): Int =
+        withContext(ioDispatcher) {
+            database.stagedImportDao().deletePendingUncategorized(batchId, accountId)
         }
 
     suspend fun toggleStagedRowSelection(stagedId: Long, isSelected: Boolean) =
@@ -510,6 +611,12 @@ class StatementSandboxRepository(
                     triageBucket = triageBucket,
                     splitLoanPrincipal = splitLoanPrincipal,
                     status = status,
+                    matchSource = when {
+                        categoryId == null -> StatementMatchSource.NONE
+                        saveRule -> StatementMatchSource.LEARNED_RULE
+                        else -> StatementMatchSource.NONE
+                    },
+                    updateMatchSource = true,
                     updatedAt = now
                 )
             }
@@ -715,7 +822,8 @@ class StatementSandboxRepository(
         primaryCashAccount: AccountEntity? = null,
         allTransferAccounts: List<AccountEntity> = emptyList(),
         overrideWithLearnedRules: Boolean = false,
-        accountIdFilter: Long? = null
+        accountIdFilter: Long? = null,
+        historyMap: Map<Pair<String, Boolean>, Long>? = null
     ): Int = ruleAndDedupDelegate.rerunAutoMatch(
         batchId = batchId,
         expenseCategories = expenseCategories,
@@ -726,7 +834,8 @@ class StatementSandboxRepository(
         primaryCashAccount = primaryCashAccount,
         allTransferAccounts = allTransferAccounts,
         overrideWithLearnedRules = overrideWithLearnedRules,
-        accountIdFilter = accountIdFilter
+        accountIdFilter = accountIdFilter,
+        historyMap = historyMap ?: loadLedgerHistoryMap()
     )
 
     private suspend fun upsertMerchantRuleInternal(
@@ -775,24 +884,34 @@ class StatementSandboxRepository(
         fallbackExpenseId: Long = 0L,
         fallbackIncomeId: Long = 0L,
         onlyCategorized: Boolean = false,
+        onlyUncategorized: Boolean = false,
         useRawDescriptions: Boolean = false,
         rawDetailsByFingerprint: Map<String, Pair<String, String?>> = emptyMap(),
         accountIdFilter: Long? = null,
-        titleMode: LedgerTitleMode = LedgerTitleMode.CLEAN_CATEGORY_MERCHANT,
+        titleMode: LedgerTitleMode = LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
-        includeRawInNotesForUncategorized: Boolean = true
+        includeRawInNotesForUncategorized: Boolean = true,
+        onSkippedMissingAccount: ((Int) -> Unit)? = null,
+        onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Int = commitDelegate.bulkMoveStagedToLedger(
         batchId = batchId,
         targetAccountId = targetAccountId,
         fallbackExpenseId = fallbackExpenseId,
         fallbackIncomeId = fallbackIncomeId,
         onlyCategorized = onlyCategorized,
+        onlyUncategorized = onlyUncategorized,
         useRawDescriptions = useRawDescriptions,
         rawDetailsByFingerprint = rawDetailsByFingerprint,
         accountIdFilter = accountIdFilter,
         titleMode = titleMode,
         includeRawInNotesForClassified = includeRawInNotesForClassified,
-        includeRawInNotesForUncategorized = includeRawInNotesForUncategorized
+        includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
+        onSkippedMissingAccount = onSkippedMissingAccount,
+        onSkippedZeroAmount = onSkippedZeroAmount,
+        startTimestamp = startTimestamp,
+        endTimestamp = endTimestamp
     )
 
     suspend fun importStatementTransactions(
@@ -809,11 +928,135 @@ class StatementSandboxRepository(
         name: String,
         type: AccountType,
         subType: AccountSubType,
-        initialBalance: Double = 0.0
+        initialBalance: Double = 0.0,
+        annualInterestRate: Double = 0.0
     ): Long = commitDelegate.createInlineAccountWithDomainRecord(
         name = name,
         type = type,
         subType = subType,
-        initialBalance = initialBalance
+        initialBalance = initialBalance,
+        annualInterestRate = annualInterestRate
     )
+
+    fun observeImportBatchById(batchId: Long): Flow<ImportBatchEntity?> =
+        database.importBatchDao().observeBatchById(batchId).distinctUntilChanged()
+
+    /**
+     * Updates a committed STATEMENT_IMPORT transaction's title and category/transfer account
+     * in place (preserving sourceType, importBatchId, paymentRail, bankNarration, and referenceNo)
+     * and optionally saves a MerchantRuleEntity for future imports.
+     */
+    suspend fun updateImportedTransactionAndRule(
+        journalId: Long,
+        newTitle: String,
+        newCategoryId: Long,
+        isExpense: Boolean,
+        saveRule: Boolean,
+        rulePattern: String
+    ) = withContext(ioDispatcher) {
+        database.withTransaction {
+            val existing = database.ledgerDao().getJournalWithLegsById(journalId)
+                ?: return@withTransaction
+            val allAccounts = database.accountDao().getAllAccounts().associateBy { it.id }
+            val updatedLegs = if (existing.legs.size == 2) {
+                val categoryLegIndex = existing.legs.indexOfFirst { leg ->
+                    val accType = allAccounts[leg.accountId]?.type
+                    accType == AccountType.EXPENSE || accType == AccountType.INCOME
+                }.takeIf { it >= 0 } ?: existing.legs.indexOfFirst { leg ->
+                    if (isExpense) leg.entryType == EntryType.DEBIT else leg.entryType == EntryType.CREDIT
+                }.takeIf { it >= 0 } ?: 0
+                val counterpartyLegIndex = if (categoryLegIndex == 0) 1 else 0
+                val counterpartyAccountId = existing.legs[counterpartyLegIndex].accountId
+                require(newCategoryId != counterpartyAccountId) {
+                    "Cannot transfer an account to itself."
+                }
+                existing.legs.mapIndexed { idx, leg ->
+                    if (idx == categoryLegIndex) leg.copy(accountId = newCategoryId) else leg
+                }
+            } else {
+                existing.legs
+            }
+            val updatedJournal = existing.journal.copy(
+                description = newTitle.trim().ifBlank { existing.journal.description },
+                updatedAt = System.currentTimeMillis()
+            )
+            val existingAllocations =
+                database.ledgerDao().getEnvelopeTransactionsByJournalId(journalId)
+            database.ledgerDao().updateBalancedTransaction(
+                journalId = journalId,
+                journal = updatedJournal,
+                legs = updatedLegs,
+                envelopeAllocations = existingAllocations
+            )
+            if (saveRule && rulePattern.isNotBlank()) {
+                val normalized = normalizeExplicitPattern(rulePattern)
+                if (normalized.isNotBlank()) {
+                    upsertMerchantRuleInternal(normalized, newCategoryId, isExpense)
+                }
+            }
+        }
+    }
+
+    /**
+     * Attaches missing bank metadata (referenceNo, paymentRail, bankNarration) from a flagged
+     * duplicate staged row onto its matched existing Ledger transaction without altering the
+     * user's manual title, category, legs, or notes. Marks the staged row DISCARDED.
+     */
+    suspend fun attachMetadataToMatchedLedgerRow(
+        stagedId: Long,
+        allowRawNarration: Boolean = true
+    ): Boolean =
+        withContext(ioDispatcher) {
+            val staged =
+                database.stagedImportDao().getStagedById(stagedId) ?: return@withContext false
+            val matchedJournalId = staged.matchedJournalId ?: return@withContext false
+            database.withTransaction {
+                val existing = database.ledgerDao().getJournalWithLegsById(matchedJournalId)
+                    ?: return@withTransaction false
+
+                val now = System.currentTimeMillis()
+                val candidateRef = staged.extractedReference?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { "REF-$it" }
+                val nextRef = if (existing.journal.referenceNo.isBlank() && candidateRef != null) {
+                    candidateRef
+                } else {
+                    existing.journal.referenceNo
+                }
+                val nextRail =
+                    if (existing.journal.paymentRail.isNullOrBlank() && !staged.paymentRail.isNullOrBlank()) {
+                        staged.paymentRail
+                    } else {
+                        existing.journal.paymentRail
+                    }
+                val rawCandidate =
+                    (staged.rawDescription ?: staged.description).trim().takeIf { it.isNotEmpty() }
+                val nextNarration = if (
+                    allowRawNarration &&
+                    staged.includeRawInNotes &&
+                    existing.journal.bankNarration.isNullOrBlank() &&
+                    rawCandidate != null
+                ) {
+                    rawCandidate
+                } else {
+                    existing.journal.bankNarration
+                }
+
+                val updatedJournal = existing.journal.copy(
+                    referenceNo = nextRef,
+                    paymentRail = nextRail,
+                    bankNarration = nextNarration,
+                    updatedAt = now
+                )
+                val existingAllocations =
+                    database.ledgerDao().getEnvelopeTransactionsByJournalId(matchedJournalId)
+                database.ledgerDao().updateBalancedTransaction(
+                    journalId = matchedJournalId,
+                    journal = updatedJournal,
+                    legs = existing.legs,
+                    envelopeAllocations = existingAllocations
+                )
+                database.stagedImportDao().markDiscarded(listOf(stagedId), now)
+                true
+            }
+        }
 }

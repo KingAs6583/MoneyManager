@@ -11,7 +11,7 @@ import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 
 /**
  * Tracks friend loans, IOUs, personal loans, and formal obligations.
- * Linked directly to a dedicated counterparty AccountEntity (e.g. "Receivable: Alice")
+ * Linked directly to a dedicated counterparty AccountEntity (e.g. "Lent: Alice")
  * for balance aggregation and partial repayment ledger statements.
  * Optionally linked to an AssetHoldingEntity when acting as collateralized financing.
  */

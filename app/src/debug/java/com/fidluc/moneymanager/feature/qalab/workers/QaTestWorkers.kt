@@ -11,19 +11,19 @@ import com.fidluc.moneymanager.MainActivity
 import com.fidluc.moneymanager.MoneyManagerApplication
 import com.fidluc.moneymanager.core.data.portability.DatabaseBackupEngine
 import com.fidluc.moneymanager.core.data.portability.UserFolderBackupHelper
+import com.fidluc.moneymanager.core.data.portability.withTempDatabaseSnapshot
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.NotificationUtils
 import com.fidluc.moneymanager.core.utils.PermissionManager
 import com.fidluc.moneymanager.domain.tax.UniversalAdvanceTaxEngine
 import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
 import com.fidluc.moneymanager.feature.tax.TaxFyBoundaryHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private fun maybeSimulateFailure(
     inputData: Data,
@@ -95,6 +95,8 @@ class QaLocalBackupTestWorker(
                 val err = writeResult.exceptionOrNull()?.message ?: "Write error"
                 Result.failure(QaWorkerTestContract.buildResultData("FAILED: $err", startedNs))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(
                 QaWorkerTestContract.buildResultData(
@@ -139,26 +141,63 @@ class QaDriveBackupTestWorker(
             )
         }
 
-        try {
-            val snapshot = app.dataPortabilityRepository.createQuickDatabaseBackup(
-                context = applicationContext,
-                password = null
-            )
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-            val remoteName = "mmbackup_qa_test_${stamp}.db"
-            val uploadResult = manager.uploadBackup(
-                file = snapshot.file,
-                isEncrypted = false,
-                remoteFileName = remoteName
-            )
-            if (uploadResult.isSuccess) {
-                Result.success(
-                    QaWorkerTestContract.buildResultData("FORCE_UPLOADED: $remoteName", startedNs)
+        executeDriveSnapshotUpload(
+            startedNs = startedNs,
+            createTempFile = {
+                File.createTempFile("qa_drive_backup_", ".db", applicationContext.cacheDir)
+            },
+            snapshotToFile = { destFile ->
+                DatabaseBackupEngine.snapshotDatabaseToFile(
+                    context = applicationContext,
+                    database = app.database,
+                    destFile = destFile
                 )
-            } else {
-                val err = uploadResult.exceptionOrNull()?.message ?: "Upload failed"
-                Result.failure(QaWorkerTestContract.buildResultData("FAILED: $err", startedNs))
+            },
+            upload = { file, remoteName ->
+                manager.uploadBackup(
+                    file = file,
+                    isEncrypted = false,
+                    remoteFileName = remoteName
+                )
+            },
+            wipeFile = { file ->
+                DatabaseBackupEngine.secureWipeAndDelete(file)
             }
+        )
+    }
+
+    internal companion object {
+        internal suspend fun executeDriveSnapshotUpload(
+            startedNs: Long,
+            createTempFile: () -> File,
+            snapshotToFile: suspend (File) -> Unit,
+            upload: suspend (File, String) -> kotlin.Result<*>,
+            wipeFile: (File) -> Unit
+        ): Result = try {
+            val prefix = "qa_drive_backup_"
+            withTempDatabaseSnapshot(
+                prefix = prefix,
+                snapshotToFile = snapshotToFile,
+                wipeFile = wipeFile,
+                createTempFile = createTempFile
+            ) { destFile ->
+                val stamp = DateUtils.formatFileTimestamp()
+                val remoteName = "mmbackup_qa_test_${stamp}.db"
+                val uploadResult = upload(destFile, remoteName)
+                if (uploadResult.isSuccess) {
+                    Result.success(
+                        QaWorkerTestContract.buildResultData(
+                            "FORCE_UPLOADED: $remoteName",
+                            startedNs
+                        )
+                    )
+                } else {
+                    val err = uploadResult.exceptionOrNull()?.message ?: "Upload failed"
+                    Result.failure(QaWorkerTestContract.buildResultData("FAILED: $err", startedNs))
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(
                 QaWorkerTestContract.buildResultData(
@@ -253,6 +292,8 @@ class QaTaxReminderTestWorker(
                     startedNs
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(
                 QaWorkerTestContract.buildResultData(

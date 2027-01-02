@@ -44,8 +44,13 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -68,7 +73,9 @@ fun RecordCorporateActionScreen(
     onRecordBonus: (brokerAccountId: Long?, bonusNumerator: Double, bonusDenominator: Double, notes: String) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     submissionResetKey: Int = 0,
-    brokerQuantities: Map<Long, Double> = emptyMap()
+    brokerQuantities: Map<Long, Double> = emptyMap(),
+    actionDate: Long = System.currentTimeMillis(),
+    onActionDateChange: ((Long) -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
     val formatter = LocalFinancialPrivacyFormatter.current
@@ -76,20 +83,12 @@ fun RecordCorporateActionScreen(
     var selectedMode by remember { mutableStateOf(CorporateActionMode.DIVIDEND) }
 
     // Demat Broker selection
-    var selectedBrokerId by remember { mutableStateOf(brokerAccounts.firstOrNull()?.id) }
-    LaunchedEffect(brokerAccounts) {
-        if (selectedBrokerId == null && brokerAccounts.isNotEmpty()) {
-            selectedBrokerId = brokerAccounts.first().id
-        }
+    var selectedBrokerId by remember(brokerAccounts) {
+        mutableStateOf(if (brokerAccounts.size == 1) brokerAccounts.first().id else null)
     }
 
     // Bank Account selection (for dividend)
-    var selectedBankId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id) }
-    LaunchedEffect(bankAccounts) {
-        if (selectedBankId == null && bankAccounts.isNotEmpty()) {
-            selectedBankId = bankAccounts.first().id
-        }
-    }
+    var selectedBankId by remember { mutableStateOf<Long?>(null) }
 
     // Dividend Form Fields
     var grossDividendInput by remember { mutableStateOf("") }
@@ -100,17 +99,19 @@ fun RecordCorporateActionScreen(
     var ratioDenominatorInput by remember { mutableStateOf("1") }
 
     var notesInput by remember { mutableStateOf("") }
+    var showActionDatePicker by remember { mutableStateOf(false) }
 
-    val grossAmount = grossDividendInput.toDoubleOrNull() ?: 0.0
-    val tdsAmount = if (tdsInput.isBlank()) 0.0 else tdsInput.toDoubleOrNull() ?: Double.NaN
+    val grossAmount = FinancialMathUtils.parseDecimalInput(grossDividendInput) ?: 0.0
+    val tdsAmount = if (tdsInput.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(tdsInput)
+        ?: Double.NaN
     val netCashReceived = if (grossAmount.isFinite() && tdsAmount.isFinite()) {
         (grossAmount - tdsAmount).coerceAtLeast(0.0)
     } else {
         0.0
     }
 
-    val ratioNum = ratioNumeratorInput.toDoubleOrNull() ?: 0.0
-    val ratioDen = ratioDenominatorInput.toDoubleOrNull() ?: 0.0
+    val ratioNum = FinancialMathUtils.parseDecimalInput(ratioNumeratorInput) ?: 0.0
+    val ratioDen = FinancialMathUtils.parseDecimalInput(ratioDenominatorInput) ?: 0.0
 
     val displayedQuantity = selectedBrokerId?.let { brokerQuantities[it] } ?: currentQuantity
 
@@ -347,11 +348,16 @@ fun RecordCorporateActionScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
+                    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                     OutlinedTextField(
                         value = grossDividendInput,
-                        onValueChange = { grossDividendInput = it },
+                        onValueChange = {
+                            grossDividendInput =
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        },
                         label = { Text("Gross Dividend (${formatter.currencySymbol}) *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -360,9 +366,13 @@ fun RecordCorporateActionScreen(
 
                     OutlinedTextField(
                         value = tdsInput,
-                        onValueChange = { tdsInput = it },
+                        onValueChange = {
+                            tdsInput =
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        },
                         label = { Text("TDS / Tax (${formatter.currencySymbol})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -499,6 +509,19 @@ fun RecordCorporateActionScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            if (onActionDateChange != null) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showActionDatePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Action Date: ${DateUtils.formatDate(actionDate)}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             OutlinedTextField(
                 value = notesInput,
                 onValueChange = { notesInput = it },
@@ -507,6 +530,22 @@ fun RecordCorporateActionScreen(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+
+    if (showActionDatePicker && onActionDateChange != null) {
+        val datePickerState = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(actionDate)
+        )
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showActionDatePicker = false },
+            onConfirm = { millis ->
+                millis?.let {
+                    onActionDateChange(DateUtils.utcPickerMillisToLocalStartOfDay(it))
+                }
+                showActionDatePicker = false
+            }
+        )
     }
 
     if (showCorporateActionConfirm) {

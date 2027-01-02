@@ -57,11 +57,12 @@ import com.fidluc.moneymanager.core.ui.icons.ListAlt
 import com.fidluc.moneymanager.core.ui.icons.Timeline
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixedSigned
 import com.fidluc.moneymanager.feature.investments.components.BrokerBadgeCard
 import com.fidluc.moneymanager.feature.investments.components.CorporateActionCard
 import com.fidluc.moneymanager.feature.investments.components.StockHeroCard
 import com.fidluc.moneymanager.feature.investments.components.StockTradeHistoryCard
-import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,8 +94,14 @@ fun StockDetailScreen(
 
     val formatter = LocalFinancialPrivacyFormatter.current
     val holding = uiState.holding
-    val isPositive = (holding?.unrealizedPnl ?: 0.0) >= 0.0
-    val returnPctStr = String.format(Locale.US, "%+.2f%%", holding?.returnPercentage ?: 0.0)
+    val unrealizedPnl = holding?.unrealizedPnl ?: 0.0
+    val isPositive = unrealizedPnl > 0.005
+    val rawReturnPct = holding?.returnPercentage ?: 0.0
+    val returnPctStr = if (abs(rawReturnPct) <= 0.005) {
+        "0.00%"
+    } else {
+        "${formatFixedSigned(rawReturnPct, 2)}%"
+    }
     val qtyStr = if (holding != null) formatter.formatQuantity(holding.totalQuantity) else "0"
     val dateFormatPattern = LocalDateFormat.current
 
@@ -154,7 +161,7 @@ fun StockDetailScreen(
                 showPrivacyToggle = true,
                 actions = {
                     InfoIconButton(
-                        topic = HelpTopic.TRADING_AND_FRICTIONAL_COSTS,
+                        topic = HelpTopic.SECURITY_DETAIL_GUIDE,
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -282,6 +289,10 @@ fun StockDetailScreen(
                         isPositive = isPositive,
                         returnPctStr = returnPctStr,
                         qtyStr = qtyStr,
+                        realizedPnl = uiState.realizedPnl,
+                        totalDividends = uiState.totalDividends,
+                        totalReturn = uiState.totalReturn,
+                        dateFormatPattern = dateFormatPattern,
                         onEditLtpClick = {
                             val curr = holding?.currentPrice ?: 0.0
                             ltpInputText = if (curr > 0.0) curr.toString() else ""
@@ -394,6 +405,7 @@ fun StockDetailScreen(
     if (showEditHoldingSheet && holding != null) {
         EditHoldingBottomSheet(
             holding = holding,
+            hasLinkedTrades = uiState.hasLinkedTrades,
             onDismiss = { showEditHoldingSheet = false },
             onSave = { sym, name, type, curr, avg ->
                 viewModel.updateHoldingDetails(sym, name, type, curr, avg)

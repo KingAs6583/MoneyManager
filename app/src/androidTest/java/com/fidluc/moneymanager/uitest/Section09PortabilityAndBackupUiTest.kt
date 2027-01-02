@@ -5,7 +5,6 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -373,8 +372,21 @@ class Section09PortabilityAndBackupUiTest {
         composeRule.waitForText("Ready Preview", substring = true)
         composeRule.waitForText("Uncategorized", substring = true)
 
-        // Check Ready Preview has Move Ready (1) to Ledger button
-        scrollToTextInMainList("Move Ready (1) to Ledger")
+        // Check Ready Preview has Import Ready (1) button & collapsed Import options toggle
+        scrollToTextInMainList("Import Ready (1)")
+        assertTrue(
+            "LEDGER TITLE STYLE should be collapsed by default",
+            composeRule.onAllNodesWithText("LEDGER TITLE STYLE").fetchSemanticsNodes().isEmpty()
+        )
+        composeRule.onNodeWithText("Import options").performScrollTo().performClick()
+        composeRule.waitForText("LEDGER TITLE STYLE")
+        composeRule.onNodeWithText("Save raw bank narration", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Import options").performClick()
+        composeRule.waitForIdle()
+        assertTrue(
+            "LEDGER TITLE STYLE should collapse again",
+            composeRule.onAllNodesWithText("LEDGER TITLE STYLE").fetchSemanticsNodes().isEmpty()
+        )
 
         // Switch to Uncategorized tab and verify filter chips & rows
         composeRule.onAllNodesWithText("Uncategorized", substring = true).onFirst().performClick()
@@ -397,8 +409,8 @@ class Section09PortabilityAndBackupUiTest {
 
         // Switch back to Ready Preview and commit ready row
         composeRule.onAllNodesWithText("Ready Preview", substring = true).onFirst().performClick()
-        scrollToTextInMainList("Move Ready (1) to Ledger")
-        composeRule.onNodeWithText("Move Ready (1) to Ledger").performClick()
+        scrollToTextInMainList("Import Ready (1)")
+        composeRule.onNodeWithText("Import Ready (1)").performClick()
         composeRule.waitForIdle()
 
         // Handle confirmation dialog if shown
@@ -524,7 +536,7 @@ class Section09PortabilityAndBackupUiTest {
         scrollToTextInMainList("External File Export & Restore")
         composeRule.waitForText("Export File")
         composeRule.waitForText("Restore File")
-        composeRule.waitForText("Archive ", substring = true)
+        composeRule.waitForText("Export Full Backup (", substring = true)
     }
 
     /**
@@ -617,8 +629,8 @@ class Section09PortabilityAndBackupUiTest {
             // Verify UI button + Tax P&L Flows tab
             launchMain()
             openDataPortabilityLocalTab()
-            scrollToTextInMainList("Archive ", substring = true)
-            composeRule.waitForText("Snapshot (.db)", substring = true)
+            scrollToTextInMainList("Export Full Backup (", substring = true)
+            composeRule.waitForText(")", substring = true)
 
             androidx.test.espresso.Espresso.pressBack()
             composeRule.waitForText("Settings")

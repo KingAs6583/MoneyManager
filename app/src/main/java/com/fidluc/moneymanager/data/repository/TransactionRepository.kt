@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.data.repository
 
 import androidx.room.withTransaction
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.core.utils.toSentenceCase
 import com.fidluc.moneymanager.core.utils.toStandardizedName
@@ -151,6 +152,18 @@ class TransactionRepository(
     ): Flow<List<CategorySpendingTuple>> =
         analyticsDao.observeCategorySpendingBetween(startTime, endTime).distinctUntilChanged()
 
+    fun observeCategorySpendingExcludingTradingIntentBetween(
+        startTime: Long,
+        endTime: Long,
+        excludedCategoryNames: List<String> =
+            com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+    ): Flow<List<CategorySpendingTuple>> =
+        analyticsDao.observeCategorySpendingExcludingTradingIntentBetween(
+            startTime = startTime,
+            endTime = endTime,
+            excludedCategoryNames = excludedCategoryNames
+        ).distinctUntilChanged()
+
     fun observeCategoryIncomeBetween(
         startTime: Long,
         endTime: Long
@@ -168,6 +181,12 @@ class TransactionRepository(
         endTime: Long
     ): Flow<List<MonthlyAggregationTuple>> =
         analyticsDao.observeMonthlyIncomeBetween(startTime, endTime).distinctUntilChanged()
+
+    fun observeMonthlyNetWorthDeltaBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<MonthlyAggregationTuple>> =
+        analyticsDao.observeMonthlyNetWorthDeltaBetween(startTime, endTime).distinctUntilChanged()
 
     fun observeTotalExpenseBetween(startTime: Long, endTime: Long): Flow<Double> =
         analyticsDao.observeTotalExpenseBetween(startTime, endTime).distinctUntilChanged()
@@ -228,6 +247,20 @@ class TransactionRepository(
 
     fun observeDepreciationTotalBetween(startTime: Long, endTime: Long): Flow<Double> =
         analyticsDao.observeDepreciationTotalBetween(startTime, endTime).distinctUntilChanged()
+
+    fun observeOperatingExpenseTotalExcludingDepreciationBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<Double> =
+        analyticsDao.observeOperatingExpenseTotalExcludingDepreciationBetween(startTime, endTime)
+            .distinctUntilChanged()
+
+    fun observeCategorySpendingExcludingDepreciationBetween(
+        startTime: Long,
+        endTime: Long
+    ): Flow<List<CategorySpendingTuple>> =
+        analyticsDao.observeCategorySpendingExcludingDepreciationBetween(startTime, endTime)
+            .distinctUntilChanged()
 
     fun observeTransactionsForDateRange(
         startTime: Long,
@@ -313,7 +346,8 @@ class TransactionRepository(
                     envelopeId = envelopeId,
                     amount = -grossTotal,
                     timestamp = timestamp,
-                    notes = sanitizedDesc
+                    notes = sanitizedDesc,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
                 )
             )
         } else {
@@ -321,6 +355,14 @@ class TransactionRepository(
         }
 
         ledgerDao.insertBalancedTransaction(journal, legs, envelopeAllocations)
+    }
+
+    suspend fun isTradeLinkedJournal(journalId: Long): Boolean = withContext(ioDispatcher) {
+        ledgerDao.findTradeLinkedJournalIds(listOf(journalId)).isNotEmpty()
+    }
+
+    suspend fun isDepreciationLinkedJournal(journalId: Long): Boolean = withContext(ioDispatcher) {
+        ledgerDao.findDepreciationLinkedJournalIds(listOf(journalId)).isNotEmpty()
     }
 
     /**
@@ -471,7 +513,7 @@ class TransactionRepository(
         }
 
         if (roundedFriction > 0.0 && accountDao != null) {
-            val feeAccountId = com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
+            val feeAccountId = SystemAccountResolver
                 .getOrCreateBankingChargesAccountId(accountDao)
             legs.add(
                 LedgerEntryEntity(
@@ -512,7 +554,8 @@ class TransactionRepository(
         taxAmount: Double = 0.0,
         frictionalCost: Double = 0.0,
         taxAccountId: Long? = null,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        spilloverFlags: List<Boolean> = emptyList()
     ): Long = withContext(ioDispatcher) {
         require(amount.isFinite() && amount > 0.0) { "Income amount must be positive: $amount" }
         require(taxAmount.isFinite() && taxAmount >= 0.0) { "Tax amount must be finite and non-negative: $taxAmount" }
@@ -562,7 +605,7 @@ class TransactionRepository(
         }
 
         if (roundedFriction > 0.0 && accountDao != null) {
-            val feeAccountId = com.fidluc.moneymanager.data.database.dao.SystemAccountResolver
+            val feeAccountId = SystemAccountResolver
                 .getOrCreateBankingChargesAccountId(accountDao)
             legs.add(
                 LedgerEntryEntity(
@@ -587,18 +630,22 @@ class TransactionRepository(
             )
         )
 
-        val envAllocations = allocations.mapNotNull { (envelopeId, allocatedAmt) ->
+        val envAllocations = allocations.mapIndexedNotNull { index, (envelopeId, allocatedAmt) ->
             require(allocatedAmt.isFinite() && allocatedAmt >= 0.0) {
                 "Allocated envelope amount must be finite and non-negative: $allocatedAmt"
             }
             val roundedAllocated = FinancialMathUtils.roundFiat(allocatedAmt)
             if (roundedAllocated > 0.0) {
+                val isSpillover = spilloverFlags.getOrNull(index) == true
+                val notePrefix =
+                    if (isSpillover) "Auto-allocation (Spillover)" else "Auto-allocation"
                 EnvelopeTransactionEntity(
                     envelopeId = envelopeId,
                     journalEntryId = null,
                     amount = roundedAllocated,
                     timestamp = timestamp,
-                    notes = "Auto-allocation: $sanitizedDesc"
+                    notes = "$notePrefix: $sanitizedDesc",
+                    movementSource = EnvelopeTransactionEntity.SOURCE_INCOME_RULE
                 )
             } else null
         }
@@ -814,7 +861,8 @@ class TransactionRepository(
                 accountId = accountId,
                 openingEquityAccountId = openingEquityAccountId,
                 accountName = accountName,
-                accountType = accountType
+                accountType = accountType,
+                timestamp = DateUtils.startOfTodayMillis() - 1L
             )
         }
     }
@@ -1234,7 +1282,7 @@ class TransactionRepository(
         description: String,
         timestamp: Long,
         legs: List<MultiLegInput>,
-        referenceNo: String = MULTI_LEG_JOURNAL_REF
+        referenceNo: String? = null
     ) = multiLegAndSplitDelegate.updateMultiLegJournal(
         journalId = journalId,
         description = description,

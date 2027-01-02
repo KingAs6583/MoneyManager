@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.ledger
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -11,7 +10,6 @@ import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -21,6 +19,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreateRecurringTransactionViewModelTest : BaseDatabaseTest() {
@@ -62,7 +62,7 @@ class CreateRecurringTransactionViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -164,7 +164,7 @@ class CreateRecurringTransactionViewModelTest : BaseDatabaseTest() {
             assertEquals("Fiber Internet", updated.title)
             assertEquals(999.0, updated.amount, 0.001)
         } finally {
-            editVm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(editVm)
         }
     }
 
@@ -215,7 +215,7 @@ class CreateRecurringTransactionViewModelTest : BaseDatabaseTest() {
             assertEquals(settledLoanId, loaded.existingLinkedLoan?.id)
             assertTrue(loaded.formalLoans.none { it.id == settledLoanId })
         } finally {
-            editVm.viewModelScope.cancel()
+            cancelViewModelsAndJoinSuspend(editVm)
         }
     }
 }

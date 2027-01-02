@@ -46,6 +46,9 @@ interface LedgerDao {
     @Query("SELECT * FROM envelope_transactions WHERE journal_entry_id = :journalId")
     suspend fun getEnvelopeTransactionsByJournalId(journalId: Long): List<EnvelopeTransactionEntity>
 
+    @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId AND movement_source != 'BACKFILL'")
+    suspend fun deleteNonBackfillEnvelopeTransactionsByJournalId(journalId: Long)
+
     @Query("DELETE FROM envelope_transactions WHERE journal_entry_id = :journalId")
     suspend fun deleteEnvelopeTransactionsByJournalId(journalId: Long)
 
@@ -158,13 +161,15 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId
-          AND j.is_voided = 0
+        SELECT j.* FROM journal_entries j
+        WHERE j.is_voided = 0
           AND j.reversal_of_id IS NULL
           AND j.timestamp >= :startTime
           AND j.timestamp <= :endTime
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
         ORDER BY j.timestamp DESC, j.id DESC
     """
     )
@@ -177,11 +182,13 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
-        SELECT DISTINCT j.* FROM journal_entries j
-        INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId
-          AND j.is_voided = 0
+        SELECT j.* FROM journal_entries j
+        WHERE j.is_voided = 0
           AND j.reversal_of_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ledger_entries l
+              WHERE l.journal_id = j.id AND l.account_id = :accountId
+          )
         ORDER BY j.timestamp DESC, j.id DESC
         LIMIT :limit OFFSET :offset
     """
@@ -212,8 +219,8 @@ interface LedgerDao {
         """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries l ON j.id = l.journal_id
-        WHERE l.account_id = :accountId 
-          AND j.description LIKE 'Opening Balance%' 
+        WHERE l.account_id = :accountId
+          AND j.description LIKE 'Opening Balance%'
           AND j.is_voided = 0
           AND j.reversal_of_id IS NULL
         ORDER BY j.timestamp ASC, j.id ASC
@@ -323,6 +330,19 @@ interface LedgerDao {
     @Transaction
     @Query(
         """
+        SELECT * FROM journal_entries
+        WHERE is_voided = 0
+          AND reversal_of_id IS NULL
+          AND source_type IN ('MANUAL', 'STATEMENT_IMPORT', 'CSV_IMPORT')
+        ORDER BY timestamp DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentTransactionsForHistory(limit: Int = 2000): List<JournalWithLegs>
+
+    @Transaction
+    @Query(
+        """
         SELECT DISTINCT j.* FROM journal_entries j
         INNER JOIN ledger_entries le ON le.journal_id = j.id
         INNER JOIN accounts a ON le.account_id = a.id
@@ -333,7 +353,12 @@ interface LedgerDao {
           AND le.entry_type = 'DEBIT'
           AND j.source_type != 'DEPRECIATION'
           AND j.description NOT LIKE 'Acquisition & Capitalization:%'
-          AND a.name != 'Frictional & Acquisition Expenses'
+          AND j.description NOT LIKE 'Disposal (%'
+          AND a.name NOT IN (
+              'Frictional & Acquisition Expenses',
+              'Loss on Asset Disposal',
+              'Asset Disposal & Selling Fees'
+          )
         ORDER BY j.timestamp DESC
     """
     )
@@ -437,7 +462,7 @@ interface LedgerDao {
         updateJournalEntry(journal.copy(id = journalId, updatedAt = System.currentTimeMillis()))
 
         deleteLedgerEntriesByJournalId(journalId)
-        deleteEnvelopeTransactionsByJournalId(journalId)
+        deleteNonBackfillEnvelopeTransactionsByJournalId(journalId)
 
         val legsWithId = ArrayList<LedgerEntryEntity>(legs.size)
         val notesBuilder = StringBuilder()
@@ -450,11 +475,16 @@ interface LedgerDao {
         insertLedgerEntries(legsWithId)
 
         if (envelopeAllocations.isNotEmpty()) {
-            val envWithId = ArrayList<EnvelopeTransactionEntity>(envelopeAllocations.size)
-            for (env in envelopeAllocations) {
-                envWithId.add(env.copy(journalEntryId = journalId))
+            val replaceableAllocations = envelopeAllocations.filter {
+                it.movementSource != EnvelopeTransactionEntity.SOURCE_BACKFILL
             }
-            insertEnvelopeTransactions(envWithId)
+            if (replaceableAllocations.isNotEmpty()) {
+                val envWithId = ArrayList<EnvelopeTransactionEntity>(replaceableAllocations.size)
+                for (env in replaceableAllocations) {
+                    envWithId.add(env.copy(journalEntryId = journalId))
+                }
+                insertEnvelopeTransactions(envWithId)
+            }
         }
 
         insertFtsIndex(
@@ -818,6 +848,13 @@ interface LedgerDao {
     @Query("UPDATE recurring_transactions SET last_executed_date = :now, next_due_date = :nextDue, updated_at = :now WHERE is_active = 1 AND next_due_date <= :now")
     suspend fun advanceRecurringDueDatesPast(now: Long, nextDue: Long)
 
+    @Query("UPDATE ledger_entries SET account_id = :newAccountId WHERE account_id = :oldAccountId AND journal_id IN (:journalIds)")
+    suspend fun reassignLedgerEntryAccountForJournals(
+        oldAccountId: Long,
+        newAccountId: Long,
+        journalIds: List<Long>
+    ): Int
+
     @Query("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild')")
     suspend fun rebuildFtsIndex()
 
@@ -910,6 +947,9 @@ interface LedgerDao {
 
     @Query("SELECT id FROM journal_entries WHERE timestamp <= :endTime")
     suspend fun getJournalIdsUpTo(endTime: Long): List<Long>
+
+    @Query("SELECT id FROM journal_entries WHERE timestamp BETWEEN :startTime AND :endTime")
+    suspend fun getJournalIdsBetween(startTime: Long, endTime: Long): List<Long>
 
     @Query("DELETE FROM journal_entries WHERE id IN (:ids)")
     suspend fun deleteJournalEntriesByIds(ids: List<Long>)

@@ -6,11 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 
 /**
@@ -44,7 +47,7 @@ fun UpdateSecurityPriceDialog(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var newPriceInput by remember(holding) { mutableStateOf(holding.currentPrice.toString()) }
-    val parsedPrice = newPriceInput.toDoubleOrNull()
+    val parsedPrice = FinancialMathUtils.parseDecimalInput(newPriceInput)
     val isValid = parsedPrice != null && parsedPrice.isFinite() && parsedPrice > 0.0
 
     MoneyManagerModalBottomSheet(
@@ -55,9 +58,8 @@ fun UpdateSecurityPriceDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .imePadding()
-                .navigationBarsPadding()
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -77,9 +79,12 @@ fun UpdateSecurityPriceDialog(
 
             OutlinedTextField(
                 value = newPriceInput,
-                onValueChange = { newPriceInput = it },
+                onValueChange = {
+                    newPriceInput = NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                },
                 label = { Text("Last Traded / Market Price ($currencySymbol)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 isError = newPriceInput.isNotBlank() && !isValid,
                 modifier = Modifier.fillMaxWidth()

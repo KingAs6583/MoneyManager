@@ -16,14 +16,23 @@ import com.fidluc.moneymanager.core.utils.LocaleCurrencyHelper
 import com.fidluc.moneymanager.domain.privacy.NumberScaleSystem
 import com.fidluc.moneymanager.domain.privacy.PrivacyScalerMode
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings_preferences")
 
 class AppSettingsDataStore(context: Context) {
     private val dataStore = context.settingsDataStore
     private val syncPrefs = context.getSharedPreferences("settings_sync", Context.MODE_PRIVATE)
+    private val securitySyncPrefs =
+        context.getSharedPreferences("security_sync", Context.MODE_PRIVATE)
+    private val biometricLockMutex = Mutex()
 
     fun getThemeModeSync(): ThemeMode {
         val saved = syncPrefs.getString("theme_mode", null)
@@ -44,6 +53,7 @@ class AppSettingsDataStore(context: Context) {
         private val FIRST_DAY_OF_WEEK_KEY = stringPreferencesKey("first_day_of_week")
         private val PRIVACY_MODE_KEY = stringPreferencesKey("privacy_scaler_mode")
         private val CURRENCY_SYMBOL_KEY = stringPreferencesKey("currency_symbol")
+        private val CURRENCY_CODE_KEY = stringPreferencesKey("currency_code")
         private val DATE_FORMAT_KEY = stringPreferencesKey("date_format")
         private val FISCAL_YEAR_START_MONTH_KEY = stringPreferencesKey("fiscal_year_start_month")
         private val NUMBER_SCALE_SYSTEM_KEY = stringPreferencesKey("number_scale_system")
@@ -64,8 +74,6 @@ class AppSettingsDataStore(context: Context) {
             stringPreferencesKey("user_workspace_display_path")
         private val LOCAL_AUTO_BACKUP_ENABLED_KEY =
             booleanPreferencesKey("local_auto_backup_enabled")
-        private val LOCAL_AUTO_BACKUP_ENCRYPTED_KEY =
-            booleanPreferencesKey("local_auto_backup_encrypted")
         private val TAX_REMINDERS_ENABLED_KEY =
             booleanPreferencesKey("tax_reminders_enabled")
         private val TAX_REMINDER_LEAD_DAYS_KEY =
@@ -74,6 +82,14 @@ class AppSettingsDataStore(context: Context) {
             stringPreferencesKey("last_notified_tax_milestone_key")
         private val LAST_LOCAL_AUTO_BACKUP_TS_KEY =
             longPreferencesKey("last_local_auto_backup_ts")
+
+        // Statement Import Defaults
+        private val STATEMENT_LEDGER_TITLE_MODE_KEY =
+            stringPreferencesKey("statement_ledger_title_mode")
+        private val STATEMENT_INCLUDE_RAW_CLASSIFIED_KEY =
+            booleanPreferencesKey("statement_include_raw_classified")
+        private val STATEMENT_INCLUDE_RAW_UNCATEGORIZED_KEY =
+            booleanPreferencesKey("statement_include_raw_uncategorized")
 
         // Statutory Tax Policy Keys
         private val TAX_LTCG_EXEMPTION_LIMIT_KEY = doublePreferencesKey("tax_ltcg_exemption_limit")
@@ -105,51 +121,59 @@ class AppSettingsDataStore(context: Context) {
                 ThemeMode.SYSTEM
             }
         }
-    }
-
-    val darkThemeFlow: Flow<Boolean> = dataStore.data.map { prefs ->
-        val modeName = prefs[THEME_MODE_KEY]
-        if (modeName != null) {
-            ThemeMode.fromName(modeName) == ThemeMode.DARK
-        } else {
-            prefs[DARK_THEME_KEY] ?: false
-        }
-    }
+    }.distinctUntilChanged()
 
     val autoLockTimeoutFlow: Flow<AutoLockTimeout> = dataStore.data.map { prefs ->
         AutoLockTimeout.fromMillis(prefs[AUTO_LOCK_TIMEOUT_KEY])
-    }
+    }.distinctUntilChanged()
 
     val firstDayOfWeekFlow: Flow<FirstDayOfWeek> = dataStore.data.map { prefs ->
         FirstDayOfWeek.fromName(prefs[FIRST_DAY_OF_WEEK_KEY])
-    }
+    }.distinctUntilChanged()
 
     val notificationsFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[NOTIFICATIONS_KEY] ?: true
-    }
+    }.distinctUntilChanged()
 
     val biometricLockFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[BIOMETRIC_LOCK_KEY] ?: false
-    }
+    }.distinctUntilChanged()
 
     val privacyModeFlow: Flow<PrivacyScalerMode> = dataStore.data.map { prefs ->
         val name = prefs[PRIVACY_MODE_KEY] ?: PrivacyScalerMode.NORMAL.name
         runCatching { PrivacyScalerMode.valueOf(name) }
             .getOrDefault(PrivacyScalerMode.NORMAL)
-    }
+    }.distinctUntilChanged()
 
     val currencySymbolFlow: Flow<String> = dataStore.data.map { prefs ->
         prefs[CURRENCY_SYMBOL_KEY] ?: LocaleCurrencyHelper.getDefaultCurrencySymbol()
-    }
+    }.distinctUntilChanged()
+
+    val currencyCodeFlow: Flow<String> = dataStore.data.map { prefs ->
+        val savedCode = prefs[CURRENCY_CODE_KEY]
+        if (!savedCode.isNullOrBlank()) {
+            savedCode
+        } else {
+            val savedSymbol = prefs[CURRENCY_SYMBOL_KEY]
+            if (savedSymbol == null) {
+                LocaleCurrencyHelper.getDefaultCurrencyCode()
+            } else if (savedSymbol.trim() == "¥") {
+                val defaultCode = LocaleCurrencyHelper.getDefaultCurrencyCode()
+                if (defaultCode == "CNY" || defaultCode == "JPY") defaultCode else "JPY"
+            } else {
+                LocaleCurrencyHelper.getCurrencyCodeForSymbol(savedSymbol)
+            }
+        }
+    }.distinctUntilChanged()
 
     val dateFormatFlow: Flow<String> = dataStore.data.map { prefs ->
         prefs[DATE_FORMAT_KEY] ?: "EEE, dd MMM yyyy"
-    }
+    }.distinctUntilChanged()
 
     val fiscalYearStartMonthFlow: Flow<String> = dataStore.data.map { prefs ->
         prefs[FISCAL_YEAR_START_MONTH_KEY]
             ?: LocaleCurrencyHelper.getDefaultFiscalYearStartMonth().name
-    }
+    }.distinctUntilChanged()
 
     val fiscalYearStartMonthEnumFlow: Flow<FiscalYearStartMonth> = dataStore.data.map { prefs ->
         val saved = prefs[FISCAL_YEAR_START_MONTH_KEY]
@@ -158,7 +182,7 @@ class AppSettingsDataStore(context: Context) {
         } else {
             FiscalYearStartMonth.fromName(saved)
         }
-    }
+    }.distinctUntilChanged()
 
     val numberScaleSystemFlow: Flow<NumberScaleSystem> = dataStore.data.map { prefs ->
         val saved = prefs[NUMBER_SCALE_SYSTEM_KEY]
@@ -167,23 +191,23 @@ class AppSettingsDataStore(context: Context) {
         } else {
             NumberScaleSystem.fromName(saved)
         }
-    }
+    }.distinctUntilChanged()
 
     val compactCardNumbersFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[COMPACT_CARD_NUMBERS_KEY] ?: true
-    }
+    }.distinctUntilChanged()
 
     val wrapListItemTextFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[WRAP_LIST_ITEM_TEXT_KEY] ?: false
-    }
+    }.distinctUntilChanged()
 
     val stealthModeEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[STEALTH_MODE_ENABLED_KEY] ?: true
-    }
+    }.distinctUntilChanged()
 
     val milestoneCelebrationsEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[MILESTONE_CELEBRATIONS_ENABLED_KEY] ?: true
-    }
+    }.distinctUntilChanged()
 
     suspend fun setThemeMode(mode: ThemeMode) {
         syncPrefs.edit()
@@ -197,14 +221,13 @@ class AppSettingsDataStore(context: Context) {
     }
 
     suspend fun setAutoLockTimeout(timeout: AutoLockTimeout) {
-        syncPrefs.edit().putLong("auto_lock_timeout_ms", timeout.millis).apply()
+        securitySyncPrefs.edit().putLong("auto_lock_timeout_ms", timeout.millis).apply()
         dataStore.edit { prefs ->
             prefs[AUTO_LOCK_TIMEOUT_KEY] = timeout.millis
         }
     }
 
     suspend fun setFirstDayOfWeek(firstDay: FirstDayOfWeek) {
-        syncPrefs.edit().putString("first_day_of_week", firstDay.name).apply()
         dataStore.edit { prefs ->
             prefs[FIRST_DAY_OF_WEEK_KEY] = firstDay.name
         }
@@ -222,8 +245,24 @@ class AppSettingsDataStore(context: Context) {
     }
 
     suspend fun setBiometricLockEnabled(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[BIOMETRIC_LOCK_KEY] = enabled
+        biometricLockMutex.withLock {
+            val previous = withContext(Dispatchers.IO) {
+                val prev = securitySyncPrefs.getBoolean("biometric_enabled", false)
+                securitySyncPrefs.edit().putBoolean("biometric_enabled", enabled).commit()
+                prev
+            }
+            try {
+                dataStore.edit { prefs ->
+                    prefs[BIOMETRIC_LOCK_KEY] = enabled
+                }
+            } catch (e: Exception) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    if (securitySyncPrefs.getBoolean("biometric_enabled", enabled) == enabled) {
+                        securitySyncPrefs.edit().putBoolean("biometric_enabled", previous).commit()
+                    }
+                }
+                throw e
+            }
         }
     }
 
@@ -233,9 +272,12 @@ class AppSettingsDataStore(context: Context) {
         }
     }
 
-    suspend fun setCurrencySymbol(symbol: String) {
+    suspend fun setCurrencySymbol(symbol: String, currencyCode: String? = null) {
+        val resolvedCode = currencyCode?.takeIf { it.isNotBlank() }
+            ?: LocaleCurrencyHelper.getCurrencyCodeForSymbol(symbol)
         dataStore.edit { prefs ->
             prefs[CURRENCY_SYMBOL_KEY] = symbol
+            prefs[CURRENCY_CODE_KEY] = resolvedCode
         }
     }
 
@@ -348,10 +390,6 @@ class AppSettingsDataStore(context: Context) {
         }
     }
 
-    val driveAccountEmailFlow: Flow<String?> = dataStore.data.map { prefs ->
-        prefs[DRIVE_ACCOUNT_EMAIL_KEY]
-    }
-
     suspend fun setDriveAccountEmail(email: String?) {
         dataStore.edit { prefs ->
             if (email != null) prefs[DRIVE_ACCOUNT_EMAIL_KEY] = email
@@ -393,10 +431,6 @@ class AppSettingsDataStore(context: Context) {
 
     val localAutoBackupEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[LOCAL_AUTO_BACKUP_ENABLED_KEY] ?: false
-    }
-
-    val localAutoBackupEncryptedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[LOCAL_AUTO_BACKUP_ENCRYPTED_KEY] ?: false
     }
 
     val lastLocalAutoBackupTsFlow: Flow<Long> = dataStore.data.map { prefs ->
@@ -454,8 +488,39 @@ class AppSettingsDataStore(context: Context) {
         }
     }
 
+    val statementLedgerTitleModeFlow: Flow<String> = dataStore.data.map { prefs ->
+        prefs[STATEMENT_LEDGER_TITLE_MODE_KEY] ?: "MERCHANT_AND_CATEGORY"
+    }
+
+    val statementIncludeRawClassifiedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[STATEMENT_INCLUDE_RAW_CLASSIFIED_KEY] ?: true
+    }
+
+    val statementIncludeRawUncategorizedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[STATEMENT_INCLUDE_RAW_UNCATEGORIZED_KEY] ?: true
+    }
+
+    suspend fun setStatementLedgerTitleMode(modeName: String) {
+        dataStore.edit { prefs ->
+            prefs[STATEMENT_LEDGER_TITLE_MODE_KEY] = modeName
+        }
+    }
+
+    suspend fun setStatementIncludeRawClassified(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[STATEMENT_INCLUDE_RAW_CLASSIFIED_KEY] = enabled
+        }
+    }
+
+    suspend fun setStatementIncludeRawUncategorized(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[STATEMENT_INCLUDE_RAW_UNCATEGORIZED_KEY] = enabled
+        }
+    }
+
     suspend fun clear() {
         syncPrefs.edit().clear().apply()
+        securitySyncPrefs.edit().clear().apply()
         dataStore.edit { prefs ->
             prefs.clear()
         }

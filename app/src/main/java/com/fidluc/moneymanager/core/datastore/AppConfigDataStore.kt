@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -23,8 +24,6 @@ class AppConfigDataStore(context: Context) {
         get() = syncPrefs.getBoolean("onboarding_completed", false)
 
     companion object {
-        private val LAST_SEEN_VERSION_KEY = intPreferencesKey("last_seen_version")
-        private val PRIVACY_POLICY_VERSION_KEY = intPreferencesKey("privacy_policy_version")
         private val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
         private val LAST_CATCH_UP_TIMESTAMP_KEY = longPreferencesKey("last_catch_up_timestamp")
 
@@ -39,35 +38,35 @@ class AppConfigDataStore(context: Context) {
 
     val isOnboardingCompletedFlow: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[ONBOARDING_COMPLETED_KEY] ?: false
-    }
+    }.distinctUntilChanged()
 
     val lastCatchUpTimestampFlow: Flow<Long> = dataStore.data.map { prefs ->
         prefs[LAST_CATCH_UP_TIMESTAMP_KEY] ?: 0L
-    }
+    }.distinctUntilChanged()
 
     val lastStreakDateFlow: Flow<String?> = dataStore.data.map { prefs ->
         prefs[LAST_STREAK_DATE_KEY]
-    }
+    }.distinctUntilChanged()
 
     val lastStreakTimestampFlow: Flow<Long> = dataStore.data.map { prefs ->
         prefs[LAST_STREAK_TIMESTAMP_KEY] ?: 0L
-    }
+    }.distinctUntilChanged()
 
     val currentStreakDaysFlow: Flow<Int> = dataStore.data.map { prefs ->
         prefs[CURRENT_STREAK_DAYS_KEY] ?: 0
-    }
+    }.distinctUntilChanged()
 
     val longestStreakDaysFlow: Flow<Int> = dataStore.data.map { prefs ->
         prefs[LONGEST_STREAK_DAYS_KEY] ?: 0
-    }
+    }.distinctUntilChanged()
 
     val unlockedBadgesFlow: Flow<Set<String>> = dataStore.data.map { prefs ->
         prefs[UNLOCKED_BADGES_KEY] ?: emptySet()
-    }
+    }.distinctUntilChanged()
 
     val celebratedBadgesFlow: Flow<Set<String>> = dataStore.data.map { prefs ->
         prefs[CELEBRATED_BADGES_KEY] ?: emptySet()
-    }
+    }.distinctUntilChanged()
 
     suspend fun setOnboardingCompleted(completed: Boolean = true) {
         withContext(Dispatchers.IO) {
@@ -75,6 +74,19 @@ class AppConfigDataStore(context: Context) {
         }
         dataStore.edit { prefs ->
             prefs[ONBOARDING_COMPLETED_KEY] = completed
+        }
+    }
+
+    /**
+     * Reconciles the synchronous post-restore `app_config_sync` flag into DataStore
+     * when a backup restore restarted the process before DataStore flushed.
+     */
+    suspend fun reconcileOnboardingFlagFromSyncPrefs() {
+        if (!isOnboardingCompletedSync) return
+        dataStore.edit { prefs ->
+            if (prefs[ONBOARDING_COMPLETED_KEY] != true) {
+                prefs[ONBOARDING_COMPLETED_KEY] = true
+            }
         }
     }
 

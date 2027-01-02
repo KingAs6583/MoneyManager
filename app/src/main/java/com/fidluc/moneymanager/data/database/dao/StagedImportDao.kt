@@ -11,6 +11,8 @@ import com.fidluc.moneymanager.data.database.entity.StagedRowStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
 import com.fidluc.moneymanager.data.database.entity.StagedTriageBucket
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.NarrationQuality
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import kotlinx.coroutines.flow.Flow
 
 @Immutable
@@ -20,11 +22,16 @@ data class SandboxAccountSummaryTuple(
     val accountSubType: AccountSubType,
     val totalCount: Int,
     val selectedForMoveCount: Int,
+    val selectedUncategorizedCount: Int = 0,
     val readyCount: Int,
     val uncategorizedCount: Int,
     val duplicateCount: Int,
     val readyInflow: Double,
-    val readyOutflow: Double
+    val readyOutflow: Double,
+    val uncatInflow: Double = 0.0,
+    val uncatOutflow: Double = 0.0,
+    val minTimestamp: Long? = null,
+    val maxTimestamp: Long? = null
 )
 
 @Immutable
@@ -60,11 +67,21 @@ data class StagedSandboxRowTuple(
     val splitLoanPrincipal: Boolean,
     val includeRawInNotes: Boolean,
     val isSelectedForMove: Boolean,
-    val triageBucket: StagedTriageBucket
+    val triageBucket: StagedTriageBucket,
+    val extractedReference: String? = null,
+    val extractedMerchant: String? = null,
+    val paymentRail: String? = null,
+    val matchSource: StatementMatchSource = StatementMatchSource.NONE,
+    val narrationQuality: NarrationQuality = NarrationQuality.CLEAR,
+    val rawDescription: String? = null,
+    val matchedJournalId: Long? = null
 )
 
 @Dao
 interface StagedImportDao {
+
+    @Query("SELECT * FROM staged_transactions WHERE id = :id LIMIT 1")
+    suspend fun getStagedById(id: Long): StagedTransactionEntity?
 
     @Query(
         """
@@ -306,6 +323,7 @@ interface StagedImportDao {
             capitalize_asset_date = NULL,
             triage_bucket = COALESCE(:triageBucket, triage_bucket),
             split_loan_principal = :splitLoanPrincipal,
+            match_source = COALESCE(:matchSource, match_source),
             status = :status,
             updated_at = :updatedAt
         WHERE id IN (:ids)
@@ -319,6 +337,7 @@ interface StagedImportDao {
         triageBucket: StagedTriageBucket?,
         splitLoanPrincipal: Boolean,
         status: StagedRowStatus,
+        matchSource: StatementMatchSource? = null,
         updatedAt: Long = System.currentTimeMillis()
     )
 
@@ -370,6 +389,18 @@ interface StagedImportDao {
 
     @Query(
         """
+        DELETE FROM staged_transactions
+        WHERE status IN ('PENDING', 'UNCATEGORIZED')
+          AND (suggested_category_id IS NULL OR suggested_category_id <= 0)
+          AND capitalize_asset_name IS NULL
+          AND (:batchId IS NULL OR batch_id = :batchId)
+          AND (:accountIdFilter IS NULL OR target_account_id = :accountIdFilter)
+        """
+    )
+    suspend fun deletePendingUncategorized(batchId: Long?, accountIdFilter: Long?): Int
+
+    @Query(
+        """
         SELECT * FROM staged_transactions
         WHERE status IN ('PENDING', 'UNCATEGORIZED')
           AND (:batchId IS NULL OR batch_id = :batchId)
@@ -387,20 +418,31 @@ interface StagedImportDao {
             COALESCE(a.sub_type, 'BANK') AS accountSubType,
             COUNT(*) AS totalCount,
             SUM(CASE WHEN s.is_selected_for_move = 1 THEN 1 ELSE 0 END) AS selectedForMoveCount,
+            SUM(CASE WHEN s.is_selected_for_move = 1 AND (s.suggested_category_id IS NULL OR s.suggested_category_id <= 0) AND s.capitalize_asset_name IS NULL THEN 1 ELSE 0 END) AS selectedUncategorizedCount,
             SUM(CASE WHEN (s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0) OR s.capitalize_asset_name IS NOT NULL THEN 1 ELSE 0 END) AS readyCount,
             SUM(CASE WHEN (s.suggested_category_id IS NULL OR s.suggested_category_id <= 0) AND s.capitalize_asset_name IS NULL THEN 1 ELSE 0 END) AS uncategorizedCount,
             SUM(CASE WHEN s.duplicate_status != 'NONE' THEN 1 ELSE 0 END) AS duplicateCount,
             SUM(CASE WHEN s.is_selected_for_move = 1 AND ((s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0) OR s.capitalize_asset_name IS NOT NULL) THEN s.credit_amount ELSE 0.0 END) AS readyInflow,
-            SUM(CASE WHEN s.is_selected_for_move = 1 AND ((s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0) OR s.capitalize_asset_name IS NOT NULL) THEN s.debit_amount ELSE 0.0 END) AS readyOutflow
+            SUM(CASE WHEN s.is_selected_for_move = 1 AND ((s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0) OR s.capitalize_asset_name IS NOT NULL) THEN s.debit_amount ELSE 0.0 END) AS readyOutflow,
+            SUM(CASE WHEN s.is_selected_for_move = 1 AND (s.suggested_category_id IS NULL OR s.suggested_category_id <= 0) AND s.capitalize_asset_name IS NULL THEN s.credit_amount ELSE 0.0 END) AS uncatInflow,
+            SUM(CASE WHEN s.is_selected_for_move = 1 AND (s.suggested_category_id IS NULL OR s.suggested_category_id <= 0) AND s.capitalize_asset_name IS NULL THEN s.debit_amount ELSE 0.0 END) AS uncatOutflow,
+            MIN(s.timestamp) AS minTimestamp,
+            MAX(s.timestamp) AS maxTimestamp
         FROM staged_transactions s
         LEFT JOIN accounts a ON s.target_account_id = a.id
         WHERE s.status IN ('PENDING', 'UNCATEGORIZED')
           AND (:batchId IS NULL OR s.batch_id = :batchId)
+          AND (:startTimestamp IS NULL OR s.timestamp >= :startTimestamp)
+          AND (:endTimestamp IS NULL OR s.timestamp <= :endTimestamp)
         GROUP BY s.target_account_id
         ORDER BY a.name ASC, s.target_account_id ASC
         """
     )
-    fun observeSandboxAccountSummaries(batchId: Long?): Flow<List<SandboxAccountSummaryTuple>>
+    fun observeSandboxAccountSummaries(
+        batchId: Long?,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
+    ): Flow<List<SandboxAccountSummaryTuple>>
 
     @Query(
         """
@@ -427,7 +469,14 @@ interface StagedImportDao {
             s.split_loan_principal AS splitLoanPrincipal,
             s.include_raw_in_notes AS includeRawInNotes,
             s.is_selected_for_move AS isSelectedForMove,
-            s.triage_bucket AS triageBucket
+            s.triage_bucket AS triageBucket,
+            s.extracted_reference AS extractedReference,
+            s.extracted_merchant AS extractedMerchant,
+            s.payment_rail AS paymentRail,
+            s.match_source AS matchSource,
+            s.narration_quality AS narrationQuality,
+            s.raw_description AS rawDescription,
+            s.matched_journal_id AS matchedJournalId
         FROM staged_transactions s
         LEFT JOIN accounts a ON s.target_account_id = a.id
         LEFT JOIN asset_holdings ast ON s.linked_asset_id = ast.id
@@ -435,6 +484,8 @@ interface StagedImportDao {
           AND (:batchId IS NULL OR s.batch_id = :batchId)
           AND (:accountIdFilter IS NULL OR s.target_account_id = :accountIdFilter)
           AND (:categoryIdFilter IS NULL OR s.suggested_category_id = :categoryIdFilter)
+          AND (:startTimestamp IS NULL OR s.timestamp >= :startTimestamp)
+          AND (:endTimestamp IS NULL OR s.timestamp <= :endTimestamp)
           AND (
             (:tabMode = 0 AND ((s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0) OR s.capitalize_asset_name IS NOT NULL))
             OR (:tabMode = 1 AND (s.suggested_category_id IS NULL OR s.suggested_category_id <= 0) AND s.capitalize_asset_name IS NULL)
@@ -451,6 +502,8 @@ interface StagedImportDao {
             OR LOWER(s.description) LIKE :searchPattern
             OR LOWER(COALESCE(s.custom_title, '')) LIKE :searchPattern
             OR LOWER(s.suggested_category_name) LIKE :searchPattern
+            OR LOWER(COALESCE(s.extracted_reference, '')) LIKE :searchPattern
+            OR LOWER(COALESCE(s.raw_description, '')) LIKE :searchPattern
             OR CAST(s.debit_amount AS TEXT) LIKE :searchPattern
             OR CAST(s.credit_amount AS TEXT) LIKE :searchPattern
           )
@@ -465,7 +518,9 @@ interface StagedImportDao {
         tabMode: Int,
         filterMode: Int,
         searchPattern: String,
-        limit: Int
+        limit: Int,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Flow<List<StagedSandboxRowTuple>>
 
     @Query(
@@ -481,13 +536,17 @@ interface StagedImportDao {
           AND s.suggested_category_id IS NOT NULL AND s.suggested_category_id > 0
           AND (:batchId IS NULL OR s.batch_id = :batchId)
           AND (:accountIdFilter IS NULL OR s.target_account_id = :accountIdFilter)
+          AND (:startTimestamp IS NULL OR s.timestamp >= :startTimestamp)
+          AND (:endTimestamp IS NULL OR s.timestamp <= :endTimestamp)
         GROUP BY s.suggested_category_id, s.suggested_category_name
         ORDER BY rowCount DESC, s.suggested_category_name ASC
         """
     )
     fun observeReadyCategoryBreakdown(
         batchId: Long?,
-        accountIdFilter: Long?
+        accountIdFilter: Long?,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Flow<List<SandboxCategoryBreakdownTuple>>
 
     @Query(
@@ -515,7 +574,14 @@ interface StagedImportDao {
             s.split_loan_principal AS splitLoanPrincipal,
             s.include_raw_in_notes AS includeRawInNotes,
             s.is_selected_for_move AS isSelectedForMove,
-            s.triage_bucket AS triageBucket
+            s.triage_bucket AS triageBucket,
+            s.extracted_reference AS extractedReference,
+            s.extracted_merchant AS extractedMerchant,
+            s.payment_rail AS paymentRail,
+            s.match_source AS matchSource,
+            s.narration_quality AS narrationQuality,
+            s.raw_description AS rawDescription,
+            s.matched_journal_id AS matchedJournalId
         FROM staged_transactions s
         LEFT JOIN accounts a ON s.target_account_id = a.id
         LEFT JOIN asset_holdings ast ON s.linked_asset_id = ast.id
@@ -524,6 +590,8 @@ interface StagedImportDao {
           AND s.capitalize_asset_name IS NULL
           AND (:batchId IS NULL OR s.batch_id = :batchId)
           AND (:accountIdFilter IS NULL OR s.target_account_id = :accountIdFilter)
+          AND (:startTimestamp IS NULL OR s.timestamp >= :startTimestamp)
+          AND (:endTimestamp IS NULL OR s.timestamp <= :endTimestamp)
           AND (
             :filterMode = 0
             OR (:filterMode = 1 AND s.duplicate_status != 'NONE')
@@ -534,6 +602,8 @@ interface StagedImportDao {
             :searchPattern = ''
             OR LOWER(s.description) LIKE :searchPattern
             OR LOWER(COALESCE(s.custom_title, '')) LIKE :searchPattern
+            OR LOWER(COALESCE(s.extracted_reference, '')) LIKE :searchPattern
+            OR LOWER(COALESCE(s.raw_description, '')) LIKE :searchPattern
             OR CAST(s.debit_amount AS TEXT) LIKE :searchPattern
             OR CAST(s.credit_amount AS TEXT) LIKE :searchPattern
           )
@@ -544,7 +614,9 @@ interface StagedImportDao {
         batchId: Long?,
         accountIdFilter: Long?,
         filterMode: Int,
-        searchPattern: String
+        searchPattern: String,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Flow<List<StagedSandboxRowTuple>>
 
     @Query(
@@ -556,6 +628,7 @@ interface StagedImportDao {
             capitalize_asset_name = NULL,
             capitalize_asset_date = NULL,
             split_loan_principal = 0,
+            match_source = 'NONE',
             status = 'UNCATEGORIZED',
             updated_at = :updatedAt
         WHERE id IN (:ids)
@@ -600,6 +673,7 @@ interface StagedImportDao {
             capitalize_asset_date = NULL,
             triage_bucket = COALESCE(:triageBucket, triage_bucket),
             split_loan_principal = :splitLoanPrincipal,
+            match_source = CASE WHEN :updateMatchSource = 1 THEN COALESCE(:matchSource, 'NONE') ELSE match_source END,
             status = :status,
             updated_at = :updatedAt
         WHERE id IN (:ids)
@@ -617,6 +691,8 @@ interface StagedImportDao {
         triageBucket: StagedTriageBucket?,
         splitLoanPrincipal: Boolean,
         status: StagedRowStatus,
+        matchSource: StatementMatchSource? = null,
+        updateMatchSource: Boolean = false,
         updatedAt: Long = System.currentTimeMillis()
     )
 

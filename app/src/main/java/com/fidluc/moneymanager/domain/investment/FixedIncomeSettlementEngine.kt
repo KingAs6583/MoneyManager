@@ -43,6 +43,11 @@ class FixedIncomeSettlementEngine(
         val ledger = ledgerDao ?: throw IllegalStateException("LedgerDao required for liquidation")
         val accDao =
             accountDao ?: throw IllegalStateException("AccountDao required for liquidation")
+        FinancialMathUtils.requireFiniteNonNegative(
+            finalSettlementAmount,
+            "Final settlement amount"
+        )
+        FinancialMathUtils.requireFiniteNonNegative(penaltyAmount, "Penalty amount")
         val pos = investmentDao.getPositionById(positionId)
             ?: throw IllegalArgumentException("Investment position $positionId not found")
 

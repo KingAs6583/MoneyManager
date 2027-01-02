@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +17,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -32,7 +32,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AggregatedHolding
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,7 +58,6 @@ internal fun UpdateLtpBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
         ) {
             Column(
                 modifier = Modifier
@@ -77,9 +79,17 @@ internal fun UpdateLtpBottomSheet(
                 )
                 OutlinedTextField(
                     value = ltpInputText,
-                    onValueChange = onLtpInputChange,
+                    onValueChange = {
+                        onLtpInputChange(
+                            NumericInputGrouping.sanitizeDecimalInput(
+                                it,
+                                maxDecimals = 4
+                            )
+                        )
+                    },
                     label = { Text("Market Price (${formatter.currencySymbol})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = rememberCurrencyVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -92,7 +102,7 @@ internal fun UpdateLtpBottomSheet(
             ) {
                 Button(
                     onClick = {
-                        val parsed = ltpInputText.toDoubleOrNull()
+                        val parsed = FinancialMathUtils.parseDecimalInput(ltpInputText)
                         if (parsed != null && parsed.isFinite() && parsed >= 0.0) {
                             if (onSave(parsed)) {
                                 onDismiss()
@@ -124,6 +134,7 @@ internal fun EditHoldingBottomSheet(
         "COMMODITY"
     ),
     allowEditAvgBuy: Boolean = true,
+    hasLinkedTrades: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (
         newSymbol: String,
@@ -154,7 +165,6 @@ internal fun EditHoldingBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
         ) {
             Column(
                 modifier = Modifier
@@ -209,37 +219,63 @@ internal fun EditHoldingBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                     OutlinedTextField(
                         value = editAvgBuyText,
-                        onValueChange = { if (allowEditAvgBuy) editAvgBuyText = it },
+                        onValueChange = {
+                            if (allowEditAvgBuy) {
+                                editAvgBuyText =
+                                    NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                            }
+                        },
                         enabled = allowEditAvgBuy,
                         readOnly = !allowEditAvgBuy,
                         label = { Text("Avg Buy (${formatter.currencySymbol})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = editLtpText,
-                        onValueChange = { editLtpText = it },
+                        onValueChange = {
+                            editLtpText =
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 4)
+                        },
                         label = { Text("Current Price (${formatter.currencySymbol})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Text(
-                    text = if (allowEditAvgBuy) {
-                        "For trade-backed holdings, use Edit Trade in Order History to keep brokerage cash synced."
-                    } else {
-                        "Avg Buy is locked for fixed-income holdings to keep cost basis synced with the purchase journal."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (validationError != null) {
+                if (allowEditAvgBuy && hasLinkedTrades) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Warning: This holding has linked trade records. Editing Avg Buy manually will diverge from your ledger cost basis and realized P&L. Prefer Edit Trade in Order History.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                } else {
                     Text(
-                        text = validationError!!,
+                        text = if (allowEditAvgBuy) {
+                            "For trade-backed holdings, use Edit Trade in Order History to keep brokerage cash synced."
+                        } else {
+                            "Avg Buy is locked for fixed-income holdings to keep cost basis synced with the purchase journal."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                validationError?.let { errorMsg ->
+                    Text(
+                        text = errorMsg,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -261,7 +297,8 @@ internal fun EditHoldingBottomSheet(
                         val curr = if (trimmedLtp.isEmpty()) {
                             holding.currentPrice
                         } else {
-                            trimmedLtp.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                            FinancialMathUtils.parseDecimalInput(trimmedLtp)
+                                ?.takeIf { it.isFinite() && it >= 0.0 }
                         }
                         if (curr == null) {
                             validationError = "Current price must be a valid non-negative number."
@@ -274,7 +311,7 @@ internal fun EditHoldingBottomSheet(
                             if (trimmedAvg.isEmpty()) {
                                 null
                             } else {
-                                val parsedAvg = trimmedAvg.toDoubleOrNull()
+                                val parsedAvg = FinancialMathUtils.parseDecimalInput(trimmedAvg)
                                     ?.takeIf { it.isFinite() && it >= 0.0 }
                                 if (parsedAvg == null) {
                                     validationError =

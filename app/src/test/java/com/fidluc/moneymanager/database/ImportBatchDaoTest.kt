@@ -57,7 +57,7 @@ class ImportBatchDaoTest : BaseDatabaseTest() {
             JournalEntryEntity(
                 timestamp = 1100L,
                 description = "Uber Ride October",
-                sourceType = SourceType.CSV_IMPORT,
+                sourceType = SourceType.STATEMENT_IMPORT,
                 importBatchId = batchId
             ),
             listOf(
@@ -80,7 +80,7 @@ class ImportBatchDaoTest : BaseDatabaseTest() {
             JournalEntryEntity(
                 timestamp = 1200L,
                 description = "Amazon Shopping October",
-                sourceType = SourceType.CSV_IMPORT,
+                sourceType = SourceType.STATEMENT_IMPORT,
                 importBatchId = batchId
             ),
             listOf(

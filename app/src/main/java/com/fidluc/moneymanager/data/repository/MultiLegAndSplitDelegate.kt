@@ -92,7 +92,8 @@ internal class MultiLegAndSplitDelegate(
                     envelopeId = envelopeId,
                     amount = -rounded.myGrossTotal,
                     timestamp = timestamp,
-                    notes = sanitizedDesc
+                    notes = sanitizedDesc,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
                 )
             )
         } else {
@@ -178,7 +179,8 @@ internal class MultiLegAndSplitDelegate(
                     journalEntryId = journalId,
                     amount = -rounded.myGrossTotal,
                     timestamp = timestamp,
-                    notes = sanitizedDesc
+                    notes = sanitizedDesc,
+                    movementSource = EnvelopeTransactionEntity.SOURCE_EXPENSE_LINK
                 )
             )
         } else {
@@ -215,7 +217,7 @@ internal class MultiLegAndSplitDelegate(
         description: String,
         timestamp: Long,
         legs: List<MultiLegInput>,
-        referenceNo: String = TransactionRepository.MULTI_LEG_JOURNAL_REF
+        referenceNo: String? = null
     ) = withContext(ioDispatcher) {
         val (cleanDescription, validatedLegs) = validateAndBuildMultiLegEntries(description, legs)
         val existing = ledgerDao.getJournalWithLegsById(journalId)?.journal
@@ -235,7 +237,7 @@ internal class MultiLegAndSplitDelegate(
         val journal = existing.copy(
             timestamp = timestamp,
             description = cleanDescription,
-            referenceNo = referenceNo.ifBlank { TransactionRepository.MULTI_LEG_JOURNAL_REF }
+            referenceNo = referenceNo ?: existing.referenceNo
         )
         ledgerDao.updateBalancedTransaction(
             journalId = journalId,

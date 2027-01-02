@@ -510,34 +510,37 @@ class Section06AssetsAndDepreciationUiTest {
         composeRule.onAllNodesWithText("Select", substring = true).onFirst().assertIsDisplayed()
 
         // Select Category from picker
+        safeCloseKeyboard()
         val catPlaceholder =
             composeRule.onAllNodesWithText("Select Expense Category", substring = true)
         if (catPlaceholder.fetchSemanticsNodes().isNotEmpty()) {
             catPlaceholder.onFirst().performScrollTo().performClick()
-            composeRule.waitUntil(timeoutMillis = 5_000) {
-                composeRule.onAllNodes(
-                    hasText("Repairs", substring = true) and hasAnyAncestor(
-                        isDialog()
-                    )
-                )
-                    .fetchSemanticsNodes().isNotEmpty() ||
-                        composeRule.onAllNodes(
-                            hasText(
-                                "Maintenance",
-                                substring = true
-                            ) and hasAnyAncestor(isDialog())
-                        )
-                            .fetchSemanticsNodes().isNotEmpty()
-            }
-            val repairsNode = composeRule.onAllNodes(
-                hasText("Repairs", substring = true) and hasAnyAncestor(isDialog())
+            composeRule.waitForIdle()
+            val searchNodes = composeRule.onAllNodes(
+                hasText("Search category", substring = true) and hasAnyAncestor(isDialog())
             )
-            if (repairsNode.fetchSemanticsNodes().isNotEmpty()) {
-                repairsNode.onFirst().performClick()
+            if (searchNodes.fetchSemanticsNodes().isNotEmpty()) {
+                searchNodes.onFirst().performTextInput("Repairs")
+                safeCloseKeyboard()
+                composeRule.waitForIdle()
+            }
+            val repairOrMaintMatcher =
+                (hasText("Repairs", substring = true) or hasText(
+                    "Maintenance",
+                    substring = true
+                )) and
+                        hasAnyAncestor(isDialog())
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodes(repairOrMaintMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.waitForIdle()
+            val matches = composeRule.onAllNodes(repairOrMaintMatcher)
+            if (matches.fetchSemanticsNodes().isNotEmpty()) {
+                matches.onLast().performClick()
             } else {
                 composeRule.onAllNodes(
-                    hasText("Maintenance", substring = true) and hasAnyAncestor(isDialog())
-                ).onFirst().performClick()
+                    hasText("Repairs & Maintenance", substring = true)
+                ).onLast().performClick()
             }
         }
 
@@ -727,9 +730,13 @@ class Section06AssetsAndDepreciationUiTest {
         composeRule.onNodeWithText("Work Laptop").performScrollTo().performClick()
         composeRule.waitForText("Approve")
 
-        // Tap Approve -> depreciation executes with warning snackbar
+        // Tap Approve -> depreciation executes and force-funds reserve even when Free Buffer < 2000
         composeRule.onNodeWithText("Approve").performClick()
-        composeRule.waitForText("Warning:", substring = true, timeoutMillis = 8_000)
+        composeRule.waitForText(
+            "Depreciation posted for Work Laptop",
+            substring = true,
+            timeoutMillis = 8_000
+        )
 
         runBlocking {
             val executedCount = TestStateResetter.app.database.assetDao()
@@ -738,7 +745,7 @@ class Section06AssetsAndDepreciationUiTest {
             val envBalance = TestStateResetter.app.envelopeRepository
                 .observeEnvelopeBalances().first()
                 .first { it.envelopeId == envId }.currentBalance
-            assertEquals(0.0, envBalance, 0.01)
+            assertEquals(2000.0, envBalance, 0.01)
             LedgerInvariantAsserter.assertLedgerBalanced()
         }
     }
@@ -1024,6 +1031,163 @@ class Section06AssetsAndDepreciationUiTest {
             val asset = TestStateResetter.app.database.assetDao().getAssetById(laptopId)
             assertEquals(AssetStatus.DEPRECIATED, asset?.status)
             LedgerInvariantAsserter.assertLedgerBalanced()
+        }
+    }
+
+    /**
+     * TC-06-09 (S6-Q2 & S6-Q4): Scrap an asset with a positive disposal fee and funding account.
+     * Verifies bank balance drops by the fee, ledger balances, and the disposed card shows
+     * "Fully Depreciated" instead of legacy "DEPRECIATED".
+     */
+    @Test
+    fun tc06_09_scrappedWithDisposalFee_andBadgeLabel() {
+        val chairId = seedCapitalizedAsset(
+            name = "Broken Chair",
+            category = AssetCategory.OTHER,
+            purchaseCost = 10_000.0,
+            usefulLifeMonths = 24,
+            depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+        )
+        val bankBefore = bankBalance()
+
+        openWealthAssetsTab()
+        composeRule.scrollToTextInMainList("Broken Chair")
+        composeRule.onNodeWithText("Liquidate").performScrollTo().performClick()
+        composeRule.waitForText("Scrapped / Written Off")
+        composeRule.onNodeWithText("Scrapped / Written Off").performClick()
+
+        composeRule.waitForText("Disposal Fees", substring = true)
+        composeRule.onNodeWithText("Disposal Fees", substring = true)
+            .performScrollTo().performTextInput("500")
+        safeCloseKeyboard()
+
+        // Without selecting a funding account, confirm shows inline error
+        composeRule.onNodeWithText("Confirm Disposal").performScrollTo().performClick()
+        composeRule.waitForText("Select a bank account to pay the disposal fees.")
+
+        // Select HDFC Bank and confirm
+        composeRule.onNodeWithText("HDFC Bank").performScrollTo().performClick()
+        composeRule.onNodeWithText("Confirm Disposal").performScrollTo().performClick()
+        composeRule.waitForText("Confirm Asset Disposal")
+        composeRule.onNode(hasText("Confirm Disposal") and hasAnyAncestor(isDialog()))
+            .performClick()
+
+        composeRule.waitForText("SOLD & DISPOSED ASSETS (1)")
+        composeRule.waitForText("Fully Depreciated", substring = true)
+
+        val bankAfter = bankBalance()
+        assertTrue(
+            "Expected HDFC Bank to drop by disposal fee 500 (before=$bankBefore, after=$bankAfter)",
+            abs((bankBefore - bankAfter) - 500.0) < 0.01
+        )
+        runBlocking {
+            assertEquals(
+                AssetStatus.DEPRECIATED,
+                TestStateResetter.app.database.assetDao().getAssetById(chairId)?.status
+            )
+            LedgerInvariantAsserter.assertLedgerBalanced()
+        }
+    }
+
+    /**
+     * TC-06-10 (S6-15): Selling fees greater than gross sale price shows "Pay Net Fees From"
+     * and posts the net outflow accurately.
+     */
+    @Test
+    fun tc06_10_liquidateFeesExceedGross_debitsFundingAccount() {
+        val gadgetId = seedCapitalizedAsset(
+            name = "Damaged Monitor",
+            category = AssetCategory.ELECTRONICS,
+            purchaseCost = 20_000.0,
+            usefulLifeMonths = 24,
+            depreciationMethod = DepreciationMethod.STRAIGHT_LINE
+        )
+        val bankBefore = bankBalance()
+
+        openWealthAssetsTab()
+        composeRule.scrollToTextInMainList("Damaged Monitor")
+        composeRule.onNodeWithText("Liquidate").performScrollTo().performClick()
+        composeRule.waitForText("Gross Sale Price", substring = true)
+
+        composeRule.onNodeWithText("Gross Sale Price", substring = true)
+            .performScrollTo().performTextInput("1000")
+        composeRule.onNodeWithText("Commission / Selling Fees", substring = true)
+            .performScrollTo().performTextInput("1800")
+        safeCloseKeyboard()
+
+        composeRule.waitForText("Pay Net Fees From")
+        composeRule.onNodeWithText("HDFC Bank").performScrollTo().performClick()
+        composeRule.onNodeWithText("Confirm Sale").performScrollTo().performClick()
+        composeRule.waitForText("Confirm Asset Sale")
+        composeRule.onAllNodes(hasText("Confirm Sale") and hasAnyAncestor(isDialog()))
+            .onFirst().performClick()
+
+        composeRule.waitForText("SOLD & DISPOSED ASSETS (1)")
+        val bankAfter = bankBalance()
+        assertTrue(
+            "Expected net outflow of 800 (before=$bankBefore, after=$bankAfter)",
+            abs((bankBefore - bankAfter) - 800.0) < 0.01
+        )
+        runBlocking {
+            assertEquals(
+                AssetStatus.SOLD,
+                TestStateResetter.app.database.assetDao().getAssetById(gadgetId)?.status
+            )
+            LedgerInvariantAsserter.assertLedgerBalanced()
+        }
+    }
+
+    /**
+     * TC-06-11 (S6-17 & S6-Q3): UpdateAssetRateBottomSheet validates blank/zero input without
+     * dismissing, and a valid update immediately updates market value on Wealth -> Assets.
+     */
+    @Test
+    fun tc06_11_updateMarketRateSheetValidation_andWealthCardValue() {
+        val goldId = seedCapitalizedAsset(
+            name = "Gold Biscuit",
+            category = AssetCategory.GOLD,
+            purchaseCost = 70_000.0,
+            quantity = 10.0,
+            unit = "Grams",
+            purity = "24K",
+            depreciationMethod = DepreciationMethod.NONE
+        )
+
+        openWealthAssetsTab()
+        composeRule.waitForText("Gold Biscuit")
+        composeRule.onNodeWithText("Gold Biscuit").performScrollTo().performClick()
+        composeRule.waitForText("Update Rate")
+        composeRule.onNodeWithText("Update Rate").performClick()
+        composeRule.waitForText("Update Market Rate")
+
+        // Blank rate -> inline error, sheet remains open
+        composeRule.onNodeWithText("Rate per Grams").performTextClearance()
+        safeCloseKeyboard()
+        composeRule.onNodeWithText("Save Rate").performClick()
+        composeRule.waitForText("Enter a valid market rate greater than 0.")
+        composeRule.onNodeWithText("Update Market Rate").assertIsDisplayed()
+
+        // Valid rate -> saves and dismisses
+        composeRule.onNodeWithText("Rate per Grams").performTextInput("9000")
+        safeCloseKeyboard()
+        composeRule.onNodeWithText("Save Rate").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking {
+                val updated = TestStateResetter.app.assetRepository.getAssetById(goldId)
+                updated != null && abs(updated.currentMarketRate - 9000.0) < 0.01
+            }
+        }
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitForText("Gold Biscuit")
+        composeRule.waitForText("Market Value", substring = true)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(
+                hasText("90,000", substring = true) or
+                        hasText("90k", substring = true, ignoreCase = true) or
+                        hasText("90.0k", substring = true, ignoreCase = true) or
+                        hasText("90.00k", substring = true, ignoreCase = true)
+            ).fetchSemanticsNodes().isNotEmpty()
         }
     }
 }

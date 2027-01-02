@@ -6,24 +6,31 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeEntity
 import com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity
+import com.fidluc.moneymanager.data.database.entity.ImportBatchEntity
+import com.fidluc.moneymanager.data.database.entity.isInternalSecurityAccount
 import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
+import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -44,30 +51,63 @@ data class TransactionDetailUiState(
     val envelopeTransactions: List<EnvelopeTransactionEntity> = emptyList(),
     val envelopeMap: Map<Long, EnvelopeEntity> = emptyMap(),
     val linkedSplits: List<LinkedSplitItem> = emptyList(),
+    val importBatch: ImportBatchEntity? = null,
+    val expenseCategories: List<AccountEntity> = emptyList(),
+    val incomeCategories: List<AccountEntity> = emptyList(),
+    val transferAccounts: List<AccountEntity> = emptyList(),
     val isLoading: Boolean = true
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TransactionDetailViewModel(
     private val journalId: Long,
     private val transactionRepository: TransactionRepository,
     accountRepository: AccountRepository,
-    envelopeRepository: EnvelopeRepository
+    envelopeRepository: EnvelopeRepository,
+    private val sandboxRepository: StatementSandboxRepository? = null
 ) : ViewModel() {
 
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
+    private val transactionFlow = transactionRepository.observeTransactionById(journalId)
+
+    private val importBatchFlow: Flow<ImportBatchEntity?> = transactionFlow.flatMapLatest { tx ->
+        val batchId = tx?.journal?.importBatchId
+        if (batchId != null && sandboxRepository != null) {
+            sandboxRepository.observeImportBatchById(batchId)
+        } else {
+            flowOf(null)
+        }
+    }
+
+    private val envelopesFlow = combine(
+        envelopeRepository.observeActiveEnvelopes(),
+        envelopeRepository.observeArchivedEnvelopes()
+    ) { active, archived -> active + archived }
+
+    @Suppress("UNCHECKED_CAST")
     val uiState: StateFlow<TransactionDetailUiState> = combine(
-        transactionRepository.observeTransactionById(journalId),
+        transactionFlow,
+        importBatchFlow,
         accountRepository.observeAllAccountsIncludingArchived(),
         envelopeRepository.observeEnvelopeTransactionsForJournal(journalId),
-        combine(
-            envelopeRepository.observeActiveEnvelopes(),
-            envelopeRepository.observeArchivedEnvelopes()
-        ) { active, archived -> active + archived },
+        envelopesFlow,
         transactionRepository.observeLinkedChildTransactions(journalId)
-    ) { tx, accounts, envTxs, envelopes, childTxs ->
+    ) { args: Array<Any?> ->
+        val tx = args[0] as JournalWithLegs?
+        val batch = args[1] as ImportBatchEntity?
+        val accounts = args[2] as List<AccountEntity>
+        val envTxs = args[3] as List<EnvelopeTransactionEntity>
+        val envelopes = args[4] as List<EnvelopeEntity>
+        val childTxs = args[5] as List<JournalWithLegs>
         val accountMap = accounts.associateBy { it.id }
+        val activeAccounts = accounts.filter { it.isActive && !it.isInternalSecurityAccount() }
+        val expenseCategories = activeAccounts.filter { it.type == AccountType.EXPENSE }
+        val incomeCategories = activeAccounts.filter { it.type == AccountType.INCOME }
+        val transferAccounts = activeAccounts.filter {
+            it.type == AccountType.ASSET || it.type == AccountType.LIABILITY
+        }
         val linkedSplits = if (childTxs.isNotEmpty()) {
             childTxs.map { child ->
                 val debitAmount = child.legs
@@ -111,6 +151,10 @@ class TransactionDetailViewModel(
             envelopeTransactions = envTxs,
             envelopeMap = envelopes.associateBy { it.id },
             linkedSplits = linkedSplits,
+            importBatch = batch,
+            expenseCategories = expenseCategories,
+            incomeCategories = incomeCategories,
+            transferAccounts = transferAccounts,
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -119,45 +163,72 @@ class TransactionDetailViewModel(
         initialValue = TransactionDetailUiState()
     )
 
-    private val _actionSuccessEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val actionSuccessEvent: SharedFlow<Unit> = _actionSuccessEvent.asSharedFlow()
+    private val _actionSuccessEvent = Channel<Unit>(Channel.BUFFERED)
+    val actionSuccessEvent: Flow<Unit> = _actionSuccessEvent.receiveAsFlow()
 
-    private val isMutationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mutationGuard = SingleFlightGuard()
 
     fun voidTransaction(reason: String = "Voided by user") {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                runCatching {
-                    transactionRepository.voidTransaction(journalId, reason)
-                }.onSuccess {
-                    _userMessage.trySend("Transaction successfully voided")
-                    _actionSuccessEvent.emit(Unit)
-                }.onFailure { err ->
-                    _userMessage.trySend(err.message ?: "Failed to void transaction")
-                }
-            } finally {
-                isMutationInFlight.set(false)
-            }
+        launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to void transaction",
+            onSuccess = { _actionSuccessEvent.trySend(Unit) }
+        ) {
+            transactionRepository.voidTransaction(journalId, reason)
+            "Transaction successfully voided"
         }
     }
 
     fun deleteTransaction() {
-        if (!isMutationInFlight.compareAndSet(false, true)) return
+        launchGuardedMutation(
+            guard = mutationGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to delete transaction",
+            onSuccess = { _actionSuccessEvent.trySend(Unit) }
+        ) {
+            transactionRepository.deleteTransaction(journalId)
+            "Transaction deleted"
+        }
+    }
+
+    fun updateImportedTransactionAndRule(
+        newTitle: String,
+        newCategoryId: Long,
+        isExpense: Boolean,
+        saveRule: Boolean,
+        rulePattern: String
+    ): Boolean {
+        val repo = sandboxRepository ?: return false
+        if (!mutationGuard.tryAcquire()) {
+            _userMessage.trySend("Another update is in progress. Please try again.")
+            return false
+        }
         viewModelScope.launch {
             try {
-                runCatching {
-                    transactionRepository.deleteTransaction(journalId)
-                }.onSuccess {
-                    _userMessage.trySend("Transaction deleted")
-                    _actionSuccessEvent.emit(Unit)
-                }.onFailure { err ->
-                    _userMessage.trySend(err.message ?: "Failed to delete transaction")
+                try {
+                    repo.updateImportedTransactionAndRule(
+                        journalId = journalId,
+                        newTitle = newTitle,
+                        newCategoryId = newCategoryId,
+                        isExpense = isExpense,
+                        saveRule = saveRule,
+                        rulePattern = rulePattern
+                    )
+                    _userMessage.trySend(
+                        if (saveRule && rulePattern.isNotBlank()) "Updated & saved rule \"$rulePattern\""
+                        else "Transaction updated"
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (err: Exception) {
+                    _userMessage.trySend(err.message ?: "Failed to update transaction")
                 }
             } finally {
-                isMutationInFlight.set(false)
+                mutationGuard.release()
             }
         }
+        return true
     }
 
     companion object {
@@ -177,14 +248,16 @@ class TransactionDetailViewModel(
             journalId: Long,
             transactionRepository: TransactionRepository,
             accountRepository: AccountRepository,
-            envelopeRepository: EnvelopeRepository
+            envelopeRepository: EnvelopeRepository,
+            sandboxRepository: StatementSandboxRepository? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 TransactionDetailViewModel(
                     journalId,
                     transactionRepository,
                     accountRepository,
-                    envelopeRepository
+                    envelopeRepository,
+                    sandboxRepository
                 )
             }
         }

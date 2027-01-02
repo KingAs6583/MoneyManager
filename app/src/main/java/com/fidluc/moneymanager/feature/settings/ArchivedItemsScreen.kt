@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -25,24 +26,29 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.DrilldownTopBar
 import com.fidluc.moneymanager.core.ui.components.EmptyStateView
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.ui.theme.financialColors
@@ -61,8 +67,16 @@ fun ArchivedItemsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val finColors = MaterialTheme.financialColors
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: Accounts, 1: Categories, 2: Envelopes
-    var searchQuery by remember { mutableStateOf("") }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0: Accounts, 1: Categories, 2: Envelopes
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var pendingDeleteEnvelopeId by rememberSaveable {
+        mutableStateOf<Long?>(null)
+    }
+    val pendingDeleteEnvelope = remember(pendingDeleteEnvelopeId, archivedState.archivedEnvelopes) {
+        pendingDeleteEnvelopeId?.let { id ->
+            archivedState.archivedEnvelopes.firstOrNull { it.id == id }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
@@ -121,7 +135,13 @@ fun ArchivedItemsScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search archived accounts, categories, envelopes...") },
+                placeholder = {
+                    Text(
+                        text = "Search archived items...",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(imageVector = Icons.Default.Search, contentDescription = null)
                 },
@@ -151,21 +171,39 @@ fun ArchivedItemsScreen(
                     FilterChip(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        label = { Text("Accounts (${archivedAccountsOnly.size})") }
+                        label = {
+                            Text(
+                                text = "Accounts (${archivedAccountsOnly.size})",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
                 item(key = "tab_categories") {
                     FilterChip(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        label = { Text("Categories (${archivedCategoriesOnly.size})") }
+                        label = {
+                            Text(
+                                text = "Categories (${archivedCategoriesOnly.size})",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
                 item(key = "tab_envelopes") {
                     FilterChip(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        label = { Text("Envelopes (${archivedState.archivedEnvelopes.size})") }
+                        label = {
+                            Text(
+                                text = "Envelopes (${archivedState.archivedEnvelopes.size})",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
             }
@@ -199,7 +237,11 @@ fun ArchivedItemsScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     when (selectedTab) {
-                        0 -> items(filteredAccounts, key = { "arch_acc_${it.id}" }) { account ->
+                        0 -> items(
+                            items = filteredAccounts,
+                            key = { "arch_acc_${it.id}" },
+                            contentType = { "archived_account" }
+                        ) { account ->
                             ArchivedEntryCard(
                                 title = account.name,
                                 subtitle = "${account.type.name} • ${
@@ -213,7 +255,11 @@ fun ArchivedItemsScreen(
                             )
                         }
 
-                        1 -> items(filteredCategories, key = { "arch_cat_${it.id}" }) { category ->
+                        1 -> items(
+                            items = filteredCategories,
+                            key = { "arch_cat_${it.id}" },
+                            contentType = { "archived_category" }
+                        ) { category ->
                             val typeLabel =
                                 if (category.type == AccountType.INCOME) "Income Category" else "Expense Category"
                             ArchivedEntryCard(
@@ -226,19 +272,36 @@ fun ArchivedItemsScreen(
                         }
 
                         else -> items(
-                            filteredEnvelopes,
-                            key = { "arch_env_${it.id}" }) { envelope ->
+                            items = filteredEnvelopes,
+                            key = { "arch_env_${it.id}" },
+                            contentType = { "archived_envelope" }
+                        ) { envelope ->
                             ArchivedEntryCard(
                                 title = envelope.name,
                                 subtitle = envelope.envelopeType.name.replace("_", " "),
                                 onClick = { onNavigateToEnvelopeDetail(envelope.id) },
-                                onRestore = { viewModel.restoreEnvelope(envelope) }
+                                onRestore = { viewModel.restoreEnvelope(envelope) },
+                                onDelete = { pendingDeleteEnvelopeId = envelope.id }
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    pendingDeleteEnvelope?.let { envelope ->
+        ConfirmationDialog(
+            title = "Delete Envelope Permanently?",
+            message = "Deleting \"${envelope.name}\" permanently removes this archived envelope, its rules, and its virtual movement history. Physical bank and ledger transactions remain untouched.",
+            confirmButtonText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteArchivedEnvelope(envelope)
+                pendingDeleteEnvelopeId = null
+            },
+            onDismiss = { pendingDeleteEnvelopeId = null }
+        )
     }
 }
 
@@ -248,9 +311,10 @@ private fun ArchivedEntryCard(
     subtitle: String,
     onClick: () -> Unit,
     onRestore: () -> Unit,
-    subtitleColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant
+    onDelete: (() -> Unit)? = null,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
-    val formatter = com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter.current
+    val formatter = LocalFinancialPrivacyFormatter.current
     FinanceCard(
         onClick = onClick,
         contentPadding = 14.dp,
@@ -282,11 +346,32 @@ private fun ArchivedEntryCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            OutlinedButton(
-                onClick = onRestore,
-                shape = RoundedCornerShape(10.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete permanently",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onRestore,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text(
+                        text = "Restore",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

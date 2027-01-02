@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerAlertDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDialogDefaults
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.domain.tax.TaxDeductions
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
 
@@ -74,7 +75,7 @@ fun DeductionEditorDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                val val80C = sec80C.toDoubleOrNull() ?: 0.0
+                val val80C = FinancialMathUtils.parseDecimalInput(sec80C) ?: 0.0
                 OutlinedTextField(
                     value = sec80C,
                     onValueChange = { sec80C = it },
@@ -90,7 +91,7 @@ fun DeductionEditorDialog(
                     formatter = formatter
                 )
 
-                val val80D = sec80D.toDoubleOrNull() ?: 0.0
+                val val80D = FinancialMathUtils.parseDecimalInput(sec80D) ?: 0.0
                 OutlinedTextField(
                     value = sec80D,
                     onValueChange = { sec80D = it },
@@ -106,7 +107,7 @@ fun DeductionEditorDialog(
                     formatter = formatter
                 )
 
-                val val80CCD = sec80CCD.toDoubleOrNull() ?: 0.0
+                val val80CCD = FinancialMathUtils.parseDecimalInput(sec80CCD) ?: 0.0
                 OutlinedTextField(
                     value = sec80CCD,
                     onValueChange = { sec80CCD = it },
@@ -122,7 +123,7 @@ fun DeductionEditorDialog(
                     formatter = formatter
                 )
 
-                val val24b = sec24b.toDoubleOrNull() ?: 0.0
+                val val24b = FinancialMathUtils.parseDecimalInput(sec24b) ?: 0.0
                 OutlinedTextField(
                     value = sec24b,
                     onValueChange = { sec24b = it },
@@ -138,7 +139,7 @@ fun DeductionEditorDialog(
                     formatter = formatter
                 )
 
-                val val80TTA = sec80TTA.toDoubleOrNull() ?: 0.0
+                val val80TTA = FinancialMathUtils.parseDecimalInput(sec80TTA) ?: 0.0
                 OutlinedTextField(
                     value = sec80TTA,
                     onValueChange = { sec80TTA = it },
@@ -185,7 +186,8 @@ fun DeductionEditorDialog(
             Button(
                 onClick = {
                     val sanitize: (String) -> Double = { text ->
-                        text.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                        FinancialMathUtils.parseDecimalInput(text)
+                            ?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
                     }
                     val updated = TaxDeductions(
                         section80C = sanitize(sec80C),

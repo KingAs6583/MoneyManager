@@ -37,6 +37,9 @@ data class EnvelopeBalanceTuple(
     @ColumnInfo(name = "icon_name", defaultValue = "Envelope") val iconName: String = "Envelope",
     @ColumnInfo(name = "monthly_target") val monthlyTarget: Double = 0.0,
     @ColumnInfo(name = "cap_amount", defaultValue = "0.0") val capAmount: Double = 0.0,
+    @ColumnInfo(name = "target_date") val targetDate: Long? = null,
+    @ColumnInfo(name = "floor_amount", defaultValue = "0.0") val floorAmount: Double = 0.0,
+    @ColumnInfo(name = "linked_account_id") val linkedAccountId: Long? = null,
     @ColumnInfo(
         name = "rollover_mode",
         defaultValue = "'ACCUMULATE'"
@@ -64,7 +67,9 @@ data class EnvelopeMovementLedgerItem(
     @ColumnInfo(name = "transfer_envelope_name") val transferEnvelopeName: String? = null,
     @ColumnInfo(name = "timestamp") val timestamp: Long,
     @ColumnInfo(name = "notes") val notes: String = "",
-    @ColumnInfo(name = "journal_description") val journalDescription: String? = null
+    @ColumnInfo(name = "journal_description") val journalDescription: String? = null,
+    @ColumnInfo(name = "journal_source_type") val journalSourceType: String? = null,
+    @ColumnInfo(name = "movement_source") val movementSource: String = "SYSTEM"
 )
 
 /**
@@ -104,6 +109,8 @@ data class AssetBookValueTuple(
     @ColumnInfo(name = "unit") val unit: String = "UNITS",
     @ColumnInfo(name = "purity") val purity: String = "",
     @ColumnInfo(name = "purchase_cost") val purchaseCost: Double,
+    @ColumnInfo(name = "unit_price") val unitPrice: Double = 0.0,
+    @ColumnInfo(name = "current_market_rate") val currentMarketRate: Double = 0.0,
     @ColumnInfo(name = "accumulated_depreciation") val accumulatedDepreciation: Double,
     @ColumnInfo(name = "net_book_value") val netBookValue: Double,
     @ColumnInfo(name = "include_in_net_worth") val includeInNetWorth: Boolean = true,
@@ -166,6 +173,7 @@ data class DebtLoanSummaryTuple(
     @ColumnInfo(name = "debt_type") val debtType: DebtType,
     @ColumnInfo(name = "principal_amount") val principalAmount: Double,
     @ColumnInfo(name = "interest_rate") val interestRate: Double,
+    @ColumnInfo(name = "interest_type") val interestType: InterestCalculationType = InterestCalculationType.REDUCING,
     @ColumnInfo(name = "tenure_months") val tenureMonths: Int? = null,
     @ColumnInfo(name = "payment_due_day") val paymentDueDay: Int? = null,
     @ColumnInfo(name = "emi_amount") val emiAmount: Double? = null,
@@ -174,7 +182,8 @@ data class DebtLoanSummaryTuple(
     @ColumnInfo(name = "status") val status: DebtStatus,
     @ColumnInfo(name = "notes") val notes: String,
     @ColumnInfo(name = "current_balance") val currentBalance: Double,
-    @ColumnInfo(name = "asset_name") val assetName: String? = null
+    @ColumnInfo(name = "asset_name") val assetName: String? = null,
+    @ColumnInfo(name = "last_payment_timestamp") val lastPaymentTimestamp: Long? = null
 )
 
 /**
@@ -213,7 +222,8 @@ data class AggregatedHolding(
     val isCumulative: Boolean = true,
     val compoundingFrequency: String = "",
     val payoutBankAccountId: Long? = null,
-    val startDate: Long? = null
+    val startDate: Long? = null,
+    val priceUpdatedAt: Long = 0L
 )
 
 /**

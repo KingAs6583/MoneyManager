@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountBalanceTuple
@@ -29,14 +30,20 @@ interface AccountDao {
     @Update
     suspend fun updateAccount(account: AccountEntity)
 
-    @Query("UPDATE accounts SET currency = :currencyCode")
-    suspend fun updateAllAccountsCurrency(currencyCode: String)
+    @Query("UPDATE accounts SET currency = :currencyCode, updated_at = :updatedAt WHERE currency != :currencyCode")
+    suspend fun updateAllAccountsCurrency(
+        currencyCode: String,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
     @Delete
     suspend fun deleteAccount(account: AccountEntity)
 
     @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     suspend fun getAccountById(id: Long): AccountEntity?
+
+    @Query("SELECT id FROM accounts WHERE id IN (:ids)")
+    suspend fun getExistingAccountIds(ids: List<Long>): List<Long>
 
     @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     fun observeAccountById(id: Long): Flow<AccountEntity?>
@@ -53,7 +60,7 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE name = :name AND is_active = 1 LIMIT 1")
     suspend fun getAccountByName(name: String): AccountEntity?
 
-    @Query("SELECT * FROM accounts WHERE name = :name AND type = :type LIMIT 1")
+    @Query("SELECT * FROM accounts WHERE name = :name COLLATE NOCASE AND type = :type ORDER BY (name = :name) DESC, id ASC LIMIT 1")
     suspend fun getAccountByNameAndTypeIncludingArchived(
         name: String,
         type: AccountType
@@ -64,6 +71,9 @@ interface AccountDao {
 
     @Query("SELECT * FROM accounts WHERE parent_id = :parentId AND is_active = 1 ORDER BY name ASC")
     fun observeSubAccounts(parentId: Long): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts WHERE id = :accountId OR parent_id = :accountId ORDER BY parent_id IS NOT NULL ASC, name ASC")
+    fun observeAccountAndChildrenIncludingArchived(accountId: Long): Flow<List<AccountEntity>>
 
     /**
      * Native SQLite aggregation for all active account balances without loading ledger records.
@@ -215,6 +225,7 @@ interface AccountDao {
 
     /**
      * Credit card utilization query: calculates current borrowed balance against credit limit.
+     * Returns all active credit cards (used for card management & Debts tab).
      */
     @Query(
         """
@@ -242,6 +253,36 @@ interface AccountDao {
     """
     )
     fun observeCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
+
+    /**
+     * Personal credit card utilization query: includes only active credit cards flagged for Net Worth.
+     */
+    @Query(
+        """
+        SELECT 
+            a.id AS account_id,
+            a.name AS account_name,
+            a.credit_limit AS credit_limit,
+            COALESCE(
+                SUM(
+                    CASE 
+                        WHEN j.id IS NOT NULL THEN
+                            CASE WHEN l.entry_type = 'CREDIT' THEN l.amount ELSE -l.amount END
+                        ELSE 0.0
+                    END
+                ), 0.0
+            ) AS current_balance,
+            a.billing_cycle_day AS billing_cycle_day,
+            a.payment_due_day AS payment_due_day
+        FROM accounts a
+        LEFT JOIN ledger_entries l ON a.id = l.account_id
+        LEFT JOIN journal_entries j ON l.journal_id = j.id AND j.is_voided = 0 AND j.reversal_of_id IS NULL
+        WHERE a.is_active = 1 AND a.sub_type = 'CREDIT_CARD' AND a.include_in_net_worth = 1
+        GROUP BY a.id, a.name, a.credit_limit, a.billing_cycle_day, a.payment_due_day
+        ORDER BY a.name ASC
+    """
+    )
+    fun observeNetWorthCreditCardUtilization(): Flow<List<CreditCardUtilizationTuple>>
 
     @Query(
         """
@@ -327,6 +368,29 @@ interface AccountDao {
 
     @Query("UPDATE accounts SET is_active = 0, updated_at = :now WHERE id = :accountId OR parent_id = :accountId")
     suspend fun archiveAccountWithChildren(accountId: Long, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE accounts SET is_active = 1, updated_at = :now WHERE id = :accountId OR parent_id = :accountId")
+    suspend fun restoreAccountWithChildren(accountId: Long, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE accounts SET is_active = 1, updated_at = :now WHERE id = :accountId AND is_active = 0")
+    suspend fun restoreSingleAccountIfArchived(
+        accountId: Long,
+        now: Long = System.currentTimeMillis()
+    )
+
+    @Transaction
+    suspend fun restoreAccountHierarchy(
+        accountId: Long,
+        parentId: Long?,
+        now: Long = System.currentTimeMillis()
+    ) {
+        if (parentId != null) {
+            restoreSingleAccountIfArchived(parentId, now)
+            restoreSingleAccountIfArchived(accountId, now)
+        } else {
+            restoreAccountWithChildren(accountId, now)
+        }
+    }
 
     @Query("UPDATE accounts SET default_envelope_id = NULL, updated_at = :updatedAt")
     suspend fun clearDefaultEnvelopes(updatedAt: Long = System.currentTimeMillis())

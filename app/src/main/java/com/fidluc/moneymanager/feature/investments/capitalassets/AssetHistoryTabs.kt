@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
@@ -50,6 +52,7 @@ import com.fidluc.moneymanager.ui.theme.financialTypography
 
 @Composable
 internal fun AssetDepreciationScheduleTab(
+    modifier: Modifier = Modifier,
     schedules: List<DepreciationScheduleEntity>,
     executedCount: Int,
     pendingDueSchedules: List<DepreciationScheduleEntity>,
@@ -57,17 +60,23 @@ internal fun AssetDepreciationScheduleTab(
     accumulatedDeprec: Double,
     netBookValue: Double,
     dateFormatPattern: String,
+    isDisposed: Boolean = false,
+    isPosting: Boolean = false,
+    usefulLifeMonths: Int? = null,
     onApproveSingle: (DepreciationScheduleEntity) -> Unit,
-    onApproveAll: (List<DepreciationScheduleEntity>) -> Unit,
-    modifier: Modifier = Modifier
+    onApproveAll: (List<DepreciationScheduleEntity>) -> Unit
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
 
     if (schedules.isEmpty()) {
         AssetEmptyTabState(
-            title = "No Depreciation Schedule",
-            message = "This asset has no amortization schedule (e.g., Bullion/Gold, land, or non-depreciating assets).",
+            title = if (isDisposed) "Asset Disposed" else "No Depreciation Schedule",
+            message = if (isDisposed) {
+                "Asset disposed: depreciation schedule has stopped. No further entries can be posted."
+            } else {
+                "This asset has no amortization schedule (e.g., Bullion/Gold, land, or non-depreciating assets)."
+            },
             modifier = modifier
         )
         return
@@ -97,23 +106,41 @@ internal fun AssetDepreciationScheduleTab(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "$executedCount of ${schedules.size} months (${(executedCount * 100) / schedules.size}%)",
+                            text = if (isDisposed) {
+                                if (usefulLifeMonths != null && usefulLifeMonths > 0) {
+                                    "Stopped · $executedCount of $usefulLifeMonths months"
+                                } else {
+                                    "Stopped ($executedCount executed)"
+                                }
+                            } else {
+                                "$executedCount of ${schedules.size} months (${(executedCount * 100) / schedules.size}%)"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = finColors.gold,
+                            color = if (isDisposed) MaterialTheme.colorScheme.onSurfaceVariant else finColors.gold,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    val totalDenominator =
+                        if (isDisposed && usefulLifeMonths != null && usefulLifeMonths > 0) {
+                            usefulLifeMonths.toFloat()
+                        } else {
+                            schedules.size.toFloat()
+                        }
                     val progressFraction =
-                        (executedCount.toFloat() / schedules.size.toFloat()).coerceIn(0f, 1f)
+                        if (isDisposed && (usefulLifeMonths == null || usefulLifeMonths <= 0)) {
+                            0f
+                        } else {
+                            (executedCount.toFloat() / totalDenominator).coerceIn(0f, 1f)
+                        }
                     LinearProgressIndicator(
                         progress = { progressFraction },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp),
-                        color = finColors.gold,
+                        color = if (isDisposed) MaterialTheme.colorScheme.onSurfaceVariant else finColors.gold,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
 
@@ -123,10 +150,13 @@ internal fun AssetDepreciationScheduleTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val totalDepDisplay = formatter.formatNegativeOverview(accumulatedDeprec)
                         Text(
-                            text = "Total Depreciated: -${formatter.formatOverview(accumulatedDeprec)}",
+                            text = "Total Depreciated: $totalDepDisplay",
                             style = MaterialTheme.typography.labelSmall,
-                            color = finColors.expense
+                            color = finColors.expense,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Remaining Value: ${formatter.formatOverview(netBookValue)}",
@@ -138,11 +168,29 @@ internal fun AssetDepreciationScheduleTab(
             }
         }
 
-        if (pendingDueSchedules.size > 1) {
+        if (isDisposed) {
+            item(key = "disposed_notice") {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Asset disposed: depreciation schedule has stopped. No further entries can be posted.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
+        if (!isDisposed && pendingDueSchedules.size > 1) {
             item(key = "batch_depreciation_action") {
                 var showBatchConfirmDialog by remember { mutableStateOf(false) }
                 Button(
                     onClick = { showBatchConfirmDialog = true },
+                    enabled = !isPosting,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -161,7 +209,7 @@ internal fun AssetDepreciationScheduleTab(
                 if (showBatchConfirmDialog) {
                     ConfirmationDialog(
                         title = "Post All Due Depreciation",
-                        message = "Post ${pendingDueSchedules.size} due depreciation entries to the ledger and allocate any linked sinking funds?",
+                        message = "Post ${pendingDueSchedules.size} due non-cash depreciation entries to the ledger? If a Replacement Sinking Fund envelope is linked, it will earmark virtual cash without moving bank money (even if unallocated pool cash goes negative).",
                         confirmButtonText = "Post All (${pendingDueSchedules.size})",
                         onConfirm = {
                             showBatchConfirmDialog = false
@@ -173,8 +221,12 @@ internal fun AssetDepreciationScheduleTab(
             }
         }
 
-        items(schedules, key = { it.id }) { schedule ->
-            val isDue = !schedule.isExecuted && schedule.periodTimestamp <= now
+        items(
+            items = schedules,
+            key = { it.id },
+            contentType = { "depreciation_schedule_row" }
+        ) { schedule ->
+            val isDue = !isDisposed && !schedule.isExecuted && schedule.periodTimestamp <= now
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = when {
@@ -203,7 +255,11 @@ internal fun AssetDepreciationScheduleTab(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            ScheduleStatusBadge(isExecuted = schedule.isExecuted, isDue = isDue)
+                            ScheduleStatusBadge(
+                                isExecuted = schedule.isExecuted,
+                                isDue = isDue,
+                                isDisposed = isDisposed
+                            )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -217,8 +273,10 @@ internal fun AssetDepreciationScheduleTab(
                     }
 
                     Column(horizontalAlignment = Alignment.End) {
+                        val schedAmountDisplay =
+                            formatter.formatNegative(schedule.depreciationAmount)
                         Text(
-                            text = "-${formatter.format(schedule.depreciationAmount)}",
+                            text = schedAmountDisplay,
                             style = MaterialTheme.financialTypography.small,
                             fontWeight = FontWeight.Bold,
                             color = finColors.expense
@@ -227,18 +285,19 @@ internal fun AssetDepreciationScheduleTab(
                             Spacer(modifier = Modifier.height(4.dp))
                             Button(
                                 onClick = { onApproveSingle(schedule) },
+                                enabled = !isPosting,
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Approve",
-                                    modifier = Modifier.size(12.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text("Approve", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Approve", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             Text(
@@ -256,7 +315,11 @@ internal fun AssetDepreciationScheduleTab(
 }
 
 @Composable
-private fun ScheduleStatusBadge(isExecuted: Boolean, isDue: Boolean) {
+private fun ScheduleStatusBadge(
+    isExecuted: Boolean,
+    isDue: Boolean,
+    isDisposed: Boolean = false
+) {
     val finColors = MaterialTheme.financialColors
     when {
         isExecuted -> Surface(
@@ -282,6 +345,20 @@ private fun ScheduleStatusBadge(isExecuted: Boolean, isDue: Boolean) {
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+
+        isDisposed -> Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+        ) {
+            Text(
+                text = "Stopped",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+            )
         }
 
         isDue -> Surface(
@@ -371,7 +448,11 @@ internal fun AssetMaintenanceTab(
             }
         }
 
-        items(maintenanceHistory, key = { it.journal.id }) { tx ->
+        items(
+            items = maintenanceHistory,
+            key = { it.journal.id },
+            contentType = { "maintenance_log_row" }
+        ) { tx ->
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -390,19 +471,24 @@ internal fun AssetMaintenanceTab(
                             text = tx.journal.description,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = formatter.titleMaxLines,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = DateUtils.formatDate(tx.journal.timestamp, dateFormatPattern),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = formatter.subtitleMaxLines,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     val debitAmount =
                         tx.legs.sumOf { if (it.entryType == EntryType.DEBIT) it.amount else 0.0 }
+                    val debitDisplay = formatter.formatNegative(debitAmount)
                     Text(
-                        text = "-${formatter.format(debitAmount)}",
+                        text = debitDisplay,
                         style = MaterialTheme.financialTypography.small,
                         fontWeight = FontWeight.Bold,
                         color = finColors.expense

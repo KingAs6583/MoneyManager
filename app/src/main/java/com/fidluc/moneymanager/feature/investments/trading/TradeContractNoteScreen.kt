@@ -44,7 +44,7 @@ import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 
 /**
- * Modern minimalist-style Contract Note BottomSheet detailing trade execution and itemized statutory fees.
+ * Full-screen Contract Note detailing trade execution and itemized statutory fees.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

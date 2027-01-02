@@ -4,11 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
@@ -27,17 +28,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
+import com.fidluc.moneymanager.core.data.portability.StatementNarrationExtractor
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.dao.StagedSandboxRowTuple
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
+import com.fidluc.moneymanager.data.database.model.NarrationQuality
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import com.fidluc.moneymanager.feature.statements.SandboxDescriptionGroup
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SandboxTupleRowCard(
     row: StagedSandboxRowTuple,
@@ -47,7 +51,8 @@ internal fun SandboxTupleRowCard(
     isBulkSelected: Boolean,
     onToggleBulkSelect: () -> Unit,
     onToggleIncluded: () -> Unit,
-    onOpenClassifier: () -> Unit
+    onOpenClassifier: () -> Unit,
+    onAttachToExisting: (() -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
     val privacyFormatter = LocalFinancialPrivacyFormatter.current
@@ -58,21 +63,38 @@ internal fun SandboxTupleRowCard(
     val previewTitle = remember(
         row.customTitle,
         row.description,
+        row.extractedMerchant,
+        row.rawDescription,
         row.suggestedCategoryName,
         isReadyPreviewTab,
         ledgerTitleMode
     ) {
+        val catLabel = row.suggestedCategoryName.trim()
+        val merchantLabel = row.extractedMerchant?.trim()?.takeIf { it.isNotEmpty() }
+            ?: StatementNarrationExtractor.extract(
+                row.rawDescription ?: row.description
+            ).extractedMerchant
         when {
             !row.customTitle.isNullOrBlank() -> row.customTitle
-            isReadyPreviewTab && ledgerTitleMode == StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT && row.suggestedCategoryName.isNotBlank() ->
-                row.suggestedCategoryName
+            isReadyPreviewTab && ledgerTitleMode == StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY -> {
+                when {
+                    catLabel.startsWith("Transfer:", ignoreCase = true) ||
+                            catLabel.startsWith("P2P:", ignoreCase = true) -> catLabel
 
-            isReadyPreviewTab && ledgerTitleMode == StatementSandboxRepository.LedgerTitleMode.CLEAN_MERCHANT_ONLY -> {
-                val pat = StatementCategoryMatcher.extractMerchantPattern(row.description)
-                if (pat.isNotBlank()) pat.split(' ')
-                    .joinToString(" ") { w -> w.replaceFirstChar { it.titlecase(Locale.ROOT) } }
-                else row.description
+                    merchantLabel != null && catLabel.isNotBlank() &&
+                            !catLabel.contains(merchantLabel, ignoreCase = true) ->
+                        "$merchantLabel · $catLabel"
+
+                    catLabel.isNotBlank() -> catLabel
+                    else -> merchantLabel ?: row.description
+                }
             }
+
+            isReadyPreviewTab && ledgerTitleMode == StatementSandboxRepository.LedgerTitleMode.MERCHANT_ONLY ->
+                merchantLabel ?: catLabel.ifBlank { row.description }
+
+            isReadyPreviewTab && ledgerTitleMode == StatementSandboxRepository.LedgerTitleMode.CATEGORY_ONLY ->
+                catLabel.ifBlank { merchantLabel ?: row.description }
 
             else -> row.description
         }
@@ -96,10 +118,9 @@ internal fun SandboxTupleRowCard(
         ) {
             Checkbox(
                 checked = if (isMultiSelectMode) isBulkSelected else row.isSelectedForMove,
-                onCheckedChange = { if (isMultiSelectMode) onToggleBulkSelect() else onToggleIncluded() },
-                modifier = Modifier.size(32.dp)
+                onCheckedChange = { if (isMultiSelectMode) onToggleBulkSelect() else onToggleIncluded() }
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(2.dp))
 
             Column(
                 modifier = Modifier
@@ -165,14 +186,14 @@ internal fun SandboxTupleRowCard(
                         text = "Bank: ${row.description}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = privacyFormatter.subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
@@ -189,10 +210,67 @@ internal fun SandboxTupleRowCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                    val matchBadge = when (row.matchSource) {
+                        StatementMatchSource.LEARNED_RULE -> "Rule"
+                        StatementMatchSource.HISTORY -> "History"
+                        StatementMatchSource.LOAN_EMI -> "Loan EMI"
+                        StatementMatchSource.USER_TOKEN -> "Category"
+                        StatementMatchSource.KEYWORD -> "Keyword"
+                        StatementMatchSource.TRANSFER_GUARD -> "Transfer"
+                        StatementMatchSource.NONE -> null
+                    }
+                    if (matchBadge != null && row.suggestedCategoryId != null) {
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                        ) {
+                            Text(
+                                text = matchBadge,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    if (!row.paymentRail.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = row.paymentRail,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    if (row.narrationQuality == NarrationQuality.UNCLEAR) {
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = finColors.gold.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                text = "Unclear",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = finColors.onGoldContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                     if (!row.includeRawInNotes) {
                         Text(
-                            text = "Clean Notes",
-                            fontSize = 11.sp,
+                            text = "Narration Off",
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -210,6 +288,54 @@ internal fun SandboxTupleRowCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
+                        }
+                    }
+                }
+                if (!row.extractedReference.isNullOrBlank()) {
+                    Text(
+                        text = "Ref: ${row.extractedReference}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = privacyFormatter.subtitleMaxLines,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (row.duplicateStatus != StagedDuplicateStatus.NONE &&
+                    (!row.matchedDescription.isNullOrBlank() || onAttachToExisting != null)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (!row.matchedDescription.isNullOrBlank()) {
+                            Text(
+                                text = "Matches: ${row.matchedDescription}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = finColors.onGoldContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (onAttachToExisting != null &&
+                            (!row.extractedReference.isNullOrBlank() || !row.paymentRail.isNullOrBlank() || !row.rawDescription.isNullOrBlank())
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(5.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.clickable { onAttachToExisting() }
+                            ) {
+                                Text(
+                                    text = "Attach Ref",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -446,7 +572,7 @@ internal fun SandboxDescriptionGroupCard(
                     .clickable { onClassifyGroup() }
             ) {
                 Text(
-                    text = "Classify All (${group.rowCount}) ->",
+                    text = "Classify All (${group.rowCount}) →",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,

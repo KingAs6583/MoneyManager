@@ -12,7 +12,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -150,17 +149,14 @@ class Section04LedgerCalendarRecurringUiTest {
     private fun selectFromBottomSheet(
         triggerText: String,
         optionText: String
-    ) {
-        composeRule.onNodeWithText(triggerText).performScrollTo().performClick()
-        composeRule.waitUntil(10_000L) {
-            composeRule.onAllNodes(
-                hasText(optionText, substring = true) and hasAnyAncestor(isDialog())
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onAllNodes(
-            hasText(optionText, substring = true) and hasAnyAncestor(isDialog())
-        ).onFirst().performClick()
-    }
+    ) = composeRule.selectFromBottomSheet(
+        triggerText = triggerText,
+        optionText = optionText,
+        substringTrigger = false,
+        substringOption = true,
+        requireClickAction = true,
+        waitForDismiss = true
+    )
 
     private fun ensureAccount(name: String, type: AccountType, subType: AccountSubType): Long =
         runBlocking {
@@ -479,8 +475,7 @@ class Section04LedgerCalendarRecurringUiTest {
             composeRule.onNodeWithText(chip).performClick()
         }
 
-        val todayDay = Calendar.getInstance().get(Calendar.DAY_OF_MONTH).toString()
-        composeRule.onAllNodesWithText(todayDay).onFirst().performClick()
+        composeRule.onNodeWithContentDescription(", today", substring = true).performClick()
 
         composeRule.waitForText("item(s)", substring = true, timeoutMillis = 10_000L)
         composeRule.onNodeWithText("Add").assertIsDisplayed()
@@ -522,6 +517,8 @@ class Section04LedgerCalendarRecurringUiTest {
         // Toggle Auto-Post OFF
         composeRule.onNodeWithText("Auto-Post Transaction").performScrollTo().performClick()
         composeRule.onNodeWithText("Save Recurring Rule").performScrollTo().performClick()
+        // Wait to return to Scheduled Rules first so we don't match the Rule Title TextField.
+        composeRule.waitForText("Scheduled Rules", timeoutMillis = 10_000L)
         composeRule.waitForText("Monthly Rent", timeoutMillis = 10_000L)
 
         // Move due date to yesterday so it appears under Due for Confirmation

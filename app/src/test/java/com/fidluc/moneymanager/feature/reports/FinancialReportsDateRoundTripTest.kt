@@ -1,6 +1,8 @@
 package com.fidluc.moneymanager.feature.reports
 
+import com.fidluc.moneymanager.core.data.portability.DatePreset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
 import java.util.TimeZone
@@ -47,5 +49,82 @@ class FinancialReportsDateRoundTripTest {
         } finally {
             TimeZone.setDefault(original)
         }
+    }
+
+    @Test
+    fun localMillisToUtcMidnight_leapDayPreserved() {
+        val original = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val leapDay = Calendar.getInstance().apply {
+                clear()
+                set(2028, Calendar.FEBRUARY, 29, 12, 0, 0)
+            }.timeInMillis
+            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                timeInMillis = FinancialReportsViewModel.localMillisToUtcMidnight(leapDay)
+            }
+            assertEquals(2028, utcCal.get(Calendar.YEAR))
+            assertEquals(Calendar.FEBRUARY, utcCal.get(Calendar.MONTH))
+            assertEquals(29, utcCal.get(Calendar.DAY_OF_MONTH))
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
+    @Test
+    fun calculateDateRange_janToMar_aprilFyUsesPreviousCalendarYearStart() {
+        val feb2026 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.FEBRUARY, 15, 10, 0, 0)
+        }.timeInMillis
+        val (start, end) = FinancialReportsViewModel.calculateDateRange(
+            preset = DatePreset.CURRENT_FY,
+            customStart = 0L,
+            customEnd = 0L,
+            fiscalYearStartMonth = "APRIL",
+            nowMillis = feb2026
+        )
+        val calStart = Calendar.getInstance().apply { timeInMillis = start }
+        val calEnd = Calendar.getInstance().apply { timeInMillis = end }
+        assertEquals(2025, calStart.get(Calendar.YEAR))
+        assertEquals(Calendar.APRIL, calStart.get(Calendar.MONTH))
+        assertEquals(2026, calEnd.get(Calendar.YEAR))
+        assertEquals(Calendar.MARCH, calEnd.get(Calendar.MONTH))
+    }
+
+    @Test
+    fun calculateDateRange_julyAndOctoberFiscalYears() {
+        val aug2026 = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.AUGUST, 10, 10, 0, 0)
+        }.timeInMillis
+        val (julStart, julEnd) = FinancialReportsViewModel.calculateDateRange(
+            preset = DatePreset.CURRENT_FY,
+            customStart = 0L,
+            customEnd = 0L,
+            fiscalYearStartMonth = "JULY",
+            nowMillis = aug2026
+        )
+        val julStartCal = Calendar.getInstance().apply { timeInMillis = julStart }
+        val julEndCal = Calendar.getInstance().apply { timeInMillis = julEnd }
+        assertEquals(2026, julStartCal.get(Calendar.YEAR))
+        assertEquals(Calendar.JULY, julStartCal.get(Calendar.MONTH))
+        assertEquals(2027, julEndCal.get(Calendar.YEAR))
+        assertEquals(Calendar.JUNE, julEndCal.get(Calendar.MONTH))
+
+        val (octStart, octEnd) = FinancialReportsViewModel.calculateDateRange(
+            preset = DatePreset.CURRENT_FY,
+            customStart = 0L,
+            customEnd = 0L,
+            fiscalYearStartMonth = "OCTOBER",
+            nowMillis = aug2026
+        )
+        val octStartCal = Calendar.getInstance().apply { timeInMillis = octStart }
+        val octEndCal = Calendar.getInstance().apply { timeInMillis = octEnd }
+        assertEquals(2025, octStartCal.get(Calendar.YEAR))
+        assertEquals(Calendar.OCTOBER, octStartCal.get(Calendar.MONTH))
+        assertEquals(2026, octEndCal.get(Calendar.YEAR))
+        assertEquals(Calendar.SEPTEMBER, octEndCal.get(Calendar.MONTH))
+        assertTrue(octEnd > octStart)
     }
 }

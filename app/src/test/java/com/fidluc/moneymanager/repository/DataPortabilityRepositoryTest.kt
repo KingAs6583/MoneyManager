@@ -98,50 +98,6 @@ class DataPortabilityRepositoryTest : BaseDatabaseTest() {
     }
 
     @Test
-    fun getExistingFingerprints_returnsAllAccountSignatures() = runTest {
-        val bankAccountId = accountDao.insertAccount(
-            AccountEntity(
-                name = "Kotak Bank",
-                type = AccountType.ASSET,
-                subType = AccountSubType.BANK
-            )
-        )
-        val foodCatId = accountDao.insertAccount(
-            AccountEntity(
-                name = "Dining",
-                type = AccountType.EXPENSE,
-                subType = AccountSubType.EXPENSE_CATEGORY
-            )
-        )
-
-        val timestamp = 1705000000000L
-        val journal = JournalEntryEntity(
-            timestamp = timestamp,
-            description = "Restaurant Dinner",
-            referenceNo = "DIN-01",
-            sourceType = SourceType.MANUAL
-        )
-        val legs = listOf(
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = foodCatId,
-                amount = 1500.0,
-                entryType = EntryType.DEBIT
-            ),
-            LedgerEntryEntity(
-                journalId = 0,
-                accountId = bankAccountId,
-                amount = 1500.0,
-                entryType = EntryType.CREDIT
-            )
-        )
-        ledgerDao.insertBalancedTransaction(journal, legs)
-
-        val fps = portabilityRepository.getExistingFingerprints(bankAccountId)
-        assertEquals(1, fps.size)
-    }
-
-    @Test
     fun listLocalBackups_returnsEmptyInitially() = runTest {
         val backups = portabilityRepository.listLocalBackups(context)
         assertTrue(backups.isEmpty())

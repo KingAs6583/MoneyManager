@@ -52,6 +52,12 @@ money_manager_stress*.db*
 
 .env*
 
-# Python bytecode cache
+# Python bytecode cache & script output artifacts
 __pycache__/
 *.pyc
+scripts/*_results.txt
+
+# Local generated QA guide & test suite artifacts
+MANUAL_QA_AND_UX_GUIDE.pdf
+MoneyManager_Manual_QA_Test_Suite.pdf
+MoneyManager_Manual_QA_Test_Suite.xlsx

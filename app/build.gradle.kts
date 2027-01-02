@@ -171,6 +171,17 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Serialize KSP Room schema exports across variants to prevent concurrent writes to app/schemas/.
+tasks.matching { it.name == "kspUitestKotlin" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "kspDebugKotlin" })
+}
+tasks.matching { it.name == "kspReleaseKotlin" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "kspDebugKotlin" || it.name == "kspUitestKotlin" })
+}
+tasks.matching { it.name == "kspBenchmarkKotlin" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "kspDebugKotlin" || it.name == "kspUitestKotlin" || it.name == "kspReleaseKotlin" })
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

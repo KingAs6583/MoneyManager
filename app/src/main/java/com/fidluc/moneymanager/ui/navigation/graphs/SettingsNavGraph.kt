@@ -23,6 +23,7 @@ import com.fidluc.moneymanager.feature.tax.TaxAndPnlScreen
 import com.fidluc.moneymanager.feature.tax.TaxPnlFlowsViewModel
 import com.fidluc.moneymanager.feature.tax.TaxRegimesViewModel
 import com.fidluc.moneymanager.feature.tax.TaxTemplateEditorScreen
+import com.fidluc.moneymanager.feature.tax.TaxTemplateEditorViewModel
 import com.fidluc.moneymanager.ui.navigation.AppRoutes
 
 /**
@@ -42,7 +43,8 @@ fun NavGraphBuilder.settingsNavGraph(
                 biometricAuthManager = app.biometricAuthManager,
                 achievementEngine = app.achievementEngine,
                 accountRepository = app.accountRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                appConfigDataStore = app.appConfigDataStore
             )
         )
         SettingsScreen(
@@ -78,7 +80,9 @@ fun NavGraphBuilder.settingsNavGraph(
                 navController.navigate(AppRoutes.AchievementsRoute)
             },
             onNavigateToTestSettings = {
-                navController.navigate(AppRoutes.TestSettingsRoute)
+                if (BuildConfig.DEBUG) {
+                    navController.navigate(AppRoutes.TestSettingsRoute)
+                }
             },
             onNavigateToHelpGlossary = {
                 navController.navigate(AppRoutes.HelpGlossaryRoute)
@@ -150,7 +154,8 @@ fun NavGraphBuilder.settingsNavGraph(
             factory = TaxPnlFlowsViewModel.Factory(
                 transactionRepository = app.transactionRepository,
                 investmentRepository = app.investmentRepository,
-                taxTemplateRepository = app.taxTemplateRepository
+                taxTemplateRepository = app.taxTemplateRepository,
+                appSettingsDataStore = app.appSettingsDataStore
             )
         )
         TaxAndPnlScreen(
@@ -169,9 +174,14 @@ fun NavGraphBuilder.settingsNavGraph(
     // 3b. Universal Tax Profile & Slab Template Builder
     composable<AppRoutes.TaxTemplateEditorRoute> { backStackEntry ->
         val route = backStackEntry.toRoute<AppRoutes.TaxTemplateEditorRoute>()
+        val editorViewModel: TaxTemplateEditorViewModel = viewModel(
+            factory = TaxTemplateEditorViewModel.Factory(
+                templateId = route.templateId,
+                taxTemplateRepository = app.taxTemplateRepository
+            )
+        )
         TaxTemplateEditorScreen(
-            templateId = route.templateId,
-            taxTemplateRepository = app.taxTemplateRepository,
+            viewModel = editorViewModel,
             onNavigateBack = { navController.popBackStack() }
         )
     }
@@ -214,7 +224,8 @@ fun NavGraphBuilder.settingsNavGraph(
                 biometricAuthManager = app.biometricAuthManager,
                 achievementEngine = app.achievementEngine,
                 accountRepository = app.accountRepository,
-                envelopeRepository = app.envelopeRepository
+                envelopeRepository = app.envelopeRepository,
+                appConfigDataStore = app.appConfigDataStore
             )
         )
         ArchivedItemsScreen(

@@ -1,16 +1,25 @@
 package com.fidluc.moneymanager.core.data.portability
 
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.dao.AccountPeriodFlowTuple
 import com.fidluc.moneymanager.data.database.dao.EnvelopePeriodFlowTuple
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
-import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
+import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
+import com.fidluc.moneymanager.domain.investment.SystemTradingAccounts
+import com.fidluc.moneymanager.domain.tax.CapitalGainsSummary
+import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
+import com.fidluc.moneymanager.domain.tax.TaxDeductions
 import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
+import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.domain.tax.toFallbackProfile
 import com.fidluc.moneymanager.feature.tax.TaxpayerType
 import com.fidluc.sheetstream.PredefinedStyle
 import com.fidluc.sheetstream.SheetStream
@@ -68,10 +77,64 @@ object ExcelWorkbookGenerator {
         val profileName: String = "",
         val estimatedIncomeTax: Double = 0.0,
         val allowableDeductions: Double = 0.0,
+        val standardDeduction: Double? = null,
+        val priorYearStcl: Double = 0.0,
+        val priorYearLtcl: Double = 0.0,
+        val taxProfile: TaxProfileModel? = null,
         val taxPolicyConfig: TaxPolicyConfig = TaxPolicyConfig(),
-        val cessOrSurtaxPct: Double = 0.0,
-        val applyCessToCapitalGains: Boolean = true
+        val cessOrSurtaxPct: Double? = null,
+        val applyCessToCapitalGains: Boolean = true,
+        val deductibleOperatingExpenses: Double? = null
     )
+
+    /**
+     * Runs [FiscalYearTaxRunner] and assembles a [TaxWorkbookExportContext] for `.xlsx` exports.
+     */
+    fun buildWorkbookExportContext(
+        taxpayerType: TaxpayerType,
+        taxProfile: TaxProfileModel,
+        taxPolicyConfig: TaxPolicyConfig,
+        incomeCats: List<CategorySpendingTuple>,
+        spendingCats: List<CategorySpendingTuple>,
+        prepaid: PrepaidTaxTotalsTuple,
+        capitalGainsSummary: CapitalGainsSummary,
+        userDeductions: TaxDeductions? = null,
+        useItemizedDeductions: Boolean = false
+    ): TaxWorkbookExportContext {
+        val runResult = FiscalYearTaxRunner.run(
+            profile = taxProfile,
+            policyConfig = taxPolicyConfig,
+            incomeCats = incomeCats,
+            spendingCats = spendingCats,
+            prepaid = prepaid,
+            capitalGainsSummary = capitalGainsSummary,
+            userDeductions = userDeductions,
+            useItemizedDeductions = useItemizedDeductions,
+            taxpayerType = taxpayerType
+        )
+        val tradingExpenseNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+            .map { it.lowercase(Locale.ROOT) }
+            .toSet()
+        val filteredDeductibleExpenses = round2(
+            spendingCats
+                .filterNot { it.categoryName.lowercase(Locale.ROOT) in tradingExpenseNames }
+                .sumOf { it.totalAmount }
+        )
+        return TaxWorkbookExportContext(
+            taxpayerType = taxpayerType,
+            profileName = taxProfile.displayName,
+            estimatedIncomeTax = runResult.ytdIncomeTaxOnly,
+            allowableDeductions = runResult.assessment.allowableDeductions,
+            standardDeduction = taxProfile.standardDeduction,
+            priorYearStcl = userDeductions?.priorYearStcl ?: 0.0,
+            priorYearLtcl = userDeductions?.priorYearLtcl ?: 0.0,
+            taxProfile = taxProfile,
+            taxPolicyConfig = runResult.effectivePolicy,
+            cessOrSurtaxPct = taxProfile.cessOrSurtaxPct,
+            applyCessToCapitalGains = taxProfile.applyCessToCapitalGains,
+            deductibleOperatingExpenses = filteredDeductibleExpenses
+        )
+    }
 
     suspend fun generateFiscalYearWorkbook(
         database: MoneyManagerDatabase,
@@ -158,7 +221,26 @@ object ExcelWorkbookGenerator {
                     if (amount != 0.0) expenseRows.add(acc.name to amount)
                 }
 
-                AccountType.EQUITY -> Unit
+                AccountType.EQUITY -> {
+                    val opening = round2(openCredit - openDebit)
+                    val inflows = round2(periodCredit)
+                    val outflows = round2(periodDebit)
+                    val netChange = round2(inflows - outflows)
+                    val closing = round2(opening + netChange)
+                    if (acc.isActive || kotlin.math.abs(closing) >= 0.01 || inflows != 0.0 || outflows != 0.0) {
+                        balanceSheetSummaries.add(
+                            AccountSummaryRow(
+                                acc.name,
+                                acc.type,
+                                opening,
+                                inflows,
+                                outflows,
+                                netChange,
+                                closing
+                            )
+                        )
+                    }
+                }
             }
         }
 
@@ -215,14 +297,41 @@ object ExcelWorkbookGenerator {
         val prepaidTax =
             database.ledgerAnalyticsDao().observePrepaidTaxTotalsBetween(startTime, endTime).first()
         val effectiveTaxPolicyConfig = taxContext?.taxPolicyConfig ?: TaxPolicyConfig()
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(
+        val effectiveProfile = taxContext?.taxProfile ?: effectiveTaxPolicyConfig.toFallbackProfile(
+            displayName = taxContext?.profileName.orEmpty().ifBlank { "Export Baseline" },
+            standardDeduction = taxContext?.standardDeduction,
+            cessOrSurtaxPct = taxContext?.cessOrSurtaxPct,
+            applyCessToCapitalGains = taxContext?.applyCessToCapitalGains
+        )
+        val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(
             trades = periodTrades,
-            config = effectiveTaxPolicyConfig
+            profile = effectiveProfile,
+            priorYearStcl = taxContext?.priorYearStcl ?: 0.0,
+            priorYearLtcl = taxContext?.priorYearLtcl ?: 0.0
         )
         val totalOperatingIncome = round2(incomeRows.sumOf { it.second })
         val totalOperatingExpenses = round2(expenseRows.sumOf { it.second })
+        val journalAwareExpenseRows = database.ledgerAnalyticsDao()
+            .observeCategorySpendingExcludingTradingIntentBetween(
+                startTime = startTime,
+                endTime = endTime,
+                excludedCategoryNames = FiscalYearTaxRunner.TRADING_EXPENSE_CATEGORY_NAMES
+            ).first()
+        val businessOperatingExpenses = round2(
+            journalAwareExpenseRows.sumOf { it.totalAmount }
+        )
+        val taxableOperatingIncome = round2(
+            incomeRows
+                .filterNot {
+                    it.first.equals(
+                        SystemTradingAccounts.REALIZED_CAPITAL_GAIN,
+                        ignoreCase = true
+                    )
+                }
+                .sumOf { it.second } + cgSummary.tradingBusinessGains
+        )
 
-        val dateFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val dateFormatter = DateUtils.getFormatter("yyyy-MM-dd", Locale.US)
         val reusableDate = Date()
         val debitBuilder = StringBuilder(64)
         val creditBuilder = StringBuilder(64)
@@ -335,6 +444,7 @@ object ExcelWorkbookGenerator {
                     val assets = balanceSheetSummaries.filter { it.type == AccountType.ASSET }
                     val liabilities =
                         balanceSheetSummaries.filter { it.type == AccountType.LIABILITY }
+                    val equities = balanceSheetSummaries.filter { it.type == AccountType.EQUITY }
 
                     val assetStart = currentRow + 1
                     for (a in assets) {
@@ -374,6 +484,27 @@ object ExcelWorkbookGenerator {
                         cell("", PredefinedStyle.BOLD)
                         if (liabilities.isNotEmpty()) {
                             formula("SUM(C$liabStart:C$liabEnd)", PredefinedStyle.BOLD)
+                        } else {
+                            cell(0.0, PredefinedStyle.BOLD)
+                        }
+                    }
+                    currentRow++
+
+                    val equityStart = currentRow + 1
+                    for (e in equities) {
+                        row {
+                            cell(e.name)
+                            cell("EQUITY")
+                            cell(e.closingBalance, PredefinedStyle.CURRENCY)
+                        }
+                        currentRow++
+                    }
+                    val equityEnd = currentRow
+                    row {
+                        cell("Total Equity", PredefinedStyle.BOLD)
+                        cell("", PredefinedStyle.BOLD)
+                        if (equities.isNotEmpty()) {
+                            formula("SUM(C$equityStart:C$equityEnd)", PredefinedStyle.BOLD)
                         } else {
                             cell(0.0, PredefinedStyle.BOLD)
                         }
@@ -428,6 +559,7 @@ object ExcelWorkbookGenerator {
                 val effectiveTaxpayerType = taxContext?.taxpayerType ?: TaxpayerType.SALARIED
                 val estimatedIncomeTax = round2(taxContext?.estimatedIncomeTax ?: 0.0)
                 val allowableDeductions = round2(taxContext?.allowableDeductions ?: 0.0)
+                val standardDeduction = round2(taxContext?.standardDeduction ?: 0.0)
                 workbook.sheet("Tax_and_Annual_PnL") {
                     setColumnWidths(40.0, 20.0, 22.0)
                     freezeHeaderRow()
@@ -437,12 +569,21 @@ object ExcelWorkbookGenerator {
                         row {
                             cell("Total Gross Income")
                             cell("INCOME")
-                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                            cell(taxableOperatingIncome, PredefinedStyle.INCOME)
                         }
                         row {
-                            cell("Allowable Tax Deductions")
+                            cell(
+                                if (standardDeduction > 0.0) {
+                                    "Allowable Deductions (incl. Standard)"
+                                } else {
+                                    "Allowable Tax Deductions"
+                                }
+                            )
                             cell("DEDUCTIONS")
-                            cell(allowableDeductions, PredefinedStyle.CURRENCY)
+                            cell(
+                                round2(allowableDeductions + standardDeduction),
+                                PredefinedStyle.CURRENCY
+                            )
                         }
                         row {
                             cell("Estimated Taxable Income", PredefinedStyle.BOLD)
@@ -454,12 +595,18 @@ object ExcelWorkbookGenerator {
                         row {
                             cell("Total Operating Income")
                             cell("OPERATING_PNL")
-                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                            cell(taxableOperatingIncome, PredefinedStyle.INCOME)
                         }
                         row {
                             cell("Deductible Operating Expenses")
                             cell("OPERATING_PNL")
-                            cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
+                            cell(
+                                round2(
+                                    taxContext?.deductibleOperatingExpenses
+                                        ?: businessOperatingExpenses
+                                ),
+                                PredefinedStyle.EXPENSE
+                            )
                         }
                         row {
                             cell("Net Operating Profit (PBT)", PredefinedStyle.BOLD)
@@ -527,15 +674,30 @@ object ExcelWorkbookGenerator {
                             cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
                         }
                         row {
+                            cell("Total Ledger Income (incl. Capital Gains)")
+                            cell("SUMMARY")
+                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                        }
+                        row {
                             cell("Personal Net Cash Surplus After Tax", PredefinedStyle.BOLD)
                             cell("SUMMARY", PredefinedStyle.BOLD)
-                            formula("C2-C13-C5-C8", PredefinedStyle.BOLD)
+                            formula("C14-C13-C5-C8", PredefinedStyle.BOLD)
                         }
                     } else {
                         row {
+                            cell("Total Ledger Income (incl. Capital Gains)")
+                            cell("SUMMARY")
+                            cell(totalOperatingIncome, PredefinedStyle.INCOME)
+                        }
+                        row {
+                            cell("Total Ledger Expenses (incl. Trading Charges & Losses)")
+                            cell("SUMMARY")
+                            cell(totalOperatingExpenses, PredefinedStyle.EXPENSE)
+                        }
+                        row {
                             cell("Net Profit After Tax (PAT)", PredefinedStyle.BOLD)
                             cell("SUMMARY", PredefinedStyle.BOLD)
-                            formula("C4-C5-C8", PredefinedStyle.BOLD)
+                            formula("C13-C14-C5-C8", PredefinedStyle.BOLD)
                         }
                     }
                 }

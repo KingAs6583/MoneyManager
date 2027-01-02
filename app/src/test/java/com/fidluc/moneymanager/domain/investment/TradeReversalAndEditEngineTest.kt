@@ -276,4 +276,40 @@ class TradeReversalAndEditEngineTest : BaseDatabaseTest() {
             ledgerDao.observeRecentTransactions(10).first()
                 .none { it.journal.id == trade1JournalId })
     }
+
+    @Test
+    fun replaceTrade_withNonFinitePrice_throwsWithoutVoidingOriginalTrade() =
+        runTest(testDispatcher) {
+            val originalTradeId = securityEngine.recordTradeWithDoubleEntry(
+                brokerAccountId = brokerageAccId,
+                symbol = "MARUTI",
+                companyName = "Maruti Suzuki",
+                intentTag = IntentTag.LONG_TERM,
+                tradeType = TradeType.BUY,
+                quantity = 2.0,
+                price = 10_000.0
+            )
+
+            try {
+                reversalEngine.replaceTrade(
+                    oldTradeId = originalTradeId,
+                    brokerAccountId = brokerageAccId,
+                    symbol = "MARUTI",
+                    companyName = "Maruti Suzuki",
+                    assetType = "EQUITY",
+                    intentTag = IntentTag.LONG_TERM,
+                    tradeType = TradeType.BUY,
+                    quantity = 2.0,
+                    price = Double.NaN
+                )
+                fail("Expected IllegalArgumentException for NaN price")
+            } catch (_: IllegalArgumentException) {
+                // Expected exception
+            }
+
+            val stillActive = checkNotNull(investmentTradeDao.getTradeById(originalTradeId)) {
+                "Original trade should remain intact after invalid replacement input"
+            }
+            assertTrue(stillActive.tradeStatus != TradeStatus.CANCELLED)
+        }
 }

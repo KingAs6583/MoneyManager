@@ -1,15 +1,17 @@
 package com.fidluc.moneymanager.feature.analytics
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
+import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -22,6 +24,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.util.Calendar
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsViewModelTest : BaseDatabaseTest() {
@@ -62,9 +65,7 @@ class StatsViewModelTest : BaseDatabaseTest() {
 
     @After
     fun tearDownViewModel() {
-        healthViewModel.viewModelScope.cancel()
-        splitViewModel.viewModelScope.cancel()
-        trendsViewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(healthViewModel, splitViewModel, trendsViewModel)
     }
 
     private fun monthMidTimestamp(monthOffset: Int, dayOfMonth: Int = 10): Long {
@@ -284,4 +285,125 @@ class StatsViewModelTest : BaseDatabaseTest() {
         val cleared = trendsViewModel.trendsUiState.first { it.customPeriodComparison == null }
         assertNull(cleared.customPeriodComparison)
     }
+
+    @Test
+    fun healthViewModel_refundOnlyActivity_setsHasFinancialActivityTrue() = runTest {
+        val bankId = accountRepository.createAccount(
+            name = "Refund Bank",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        val shoppingId = accountRepository.createAccount(
+            name = "Shopping",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        // Only a refund (CREDIT expense, DEBIT bank) in last month -> net expense -500, bank +500
+        ledgerDao.insertBalancedTransaction(
+            com.fidluc.moneymanager.data.database.entity.JournalEntryEntity(
+                timestamp = monthMidTimestamp(-1, 10),
+                description = "Store Refund"
+            ),
+            listOf(
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = bankId,
+                    amount = 500.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.DEBIT
+                ),
+                com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity(
+                    journalId = 0,
+                    accountId = shoppingId,
+                    amount = 500.0,
+                    entryType = com.fidluc.moneymanager.data.database.model.EntryType.CREDIT
+                )
+            )
+        )
+
+        val state =
+            healthViewModel.overviewUiState.first { !it.isLoading && it.digestExpenses < 0.0 }
+        assertTrue(state.scoreBreakdown.hasFinancialActivity)
+        assertEquals(-500.0, state.digestExpenses, 0.01)
+    }
+
+    @Test
+    fun healthViewModel_mixedConfiguredAndZeroLimitCreditCards_scoresConfiguredCardsOnly() =
+        runTest {
+            val bankId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Salary Bank",
+                    type = AccountType.ASSET,
+                    subType = AccountSubType.BANK
+                )
+            )
+            val configuredCardId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "HDFC Card",
+                    type = AccountType.LIABILITY,
+                    subType = AccountSubType.CREDIT_CARD,
+                    creditLimit = 100_000.0
+                )
+            )
+            accountDao.insertAccount(
+                AccountEntity(
+                    name = "Unconfigured Card",
+                    type = AccountType.LIABILITY,
+                    subType = AccountSubType.CREDIT_CARD,
+                    creditLimit = 0.0
+                )
+            )
+            val expenseId = accountDao.insertAccount(
+                AccountEntity(
+                    name = "Groceries",
+                    type = AccountType.EXPENSE,
+                    subType = AccountSubType.EXPENSE_CATEGORY
+                )
+            )
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = monthMidTimestamp(-1, 10),
+                    description = "Card Spend"
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = expenseId,
+                        amount = 20_000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = configuredCardId,
+                        amount = 20_000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+            ledgerDao.insertBalancedTransaction(
+                JournalEntryEntity(
+                    timestamp = monthMidTimestamp(-1, 11),
+                    description = "Bank Funding"
+                ),
+                listOf(
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = bankId,
+                        amount = 50_000.0,
+                        entryType = EntryType.DEBIT
+                    ),
+                    LedgerEntryEntity(
+                        journalId = 0,
+                        accountId = expenseId,
+                        amount = 50_000.0,
+                        entryType = EntryType.CREDIT
+                    )
+                )
+            )
+
+            val state = healthViewModel.overviewUiState.first {
+                !it.isLoading && it.creditCards.size == 2 && it.creditUtilizationPct > 0.0
+            }
+            assertEquals(20.0, state.creditUtilizationPct, 0.01)
+            assertEquals(15, state.scoreBreakdown.creditPts)
+        }
 }

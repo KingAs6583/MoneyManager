@@ -47,7 +47,7 @@ class TaxTemplateRepositoryTest : BaseDatabaseTest() {
         currencyCode = currencyCode,
         isCustom = isCustom,
         isDefault = isDefault,
-        incomeTaxBracketsJson = """[{"upperLimit":10000.0,"rate":0.10},{"upperLimit":null,"rate":0.20}]""",
+        incomeTaxBracketsJson = """[{"upTo":10000.0,"rate":10.0},{"upTo":100000000.0,"rate":20.0}]""",
         advanceTaxScheduleJson = """[]""",
         standardDeduction = 1000.0,
         stcgRate = 0.22,
@@ -137,5 +137,18 @@ class TaxTemplateRepositoryTest : BaseDatabaseTest() {
         val profile = repository.activeProfileFlow.first()
         assertEquals("in_new_2024", profile.id)
         assertEquals("India New Regime", profile.displayName)
+    }
+
+    @Test
+    fun deleteCustomTemplate_clearsActiveTemplateIdWhenDeleted() = runTest {
+        repository.insertOrUpdateTemplate(
+            sampleTemplate(id = "custom_active", isCustom = true, isDefault = false)
+        )
+        repository.setActiveTemplateId("custom_active")
+        assertEquals("custom_active", appSettingsDataStore.activeTaxTemplateIdFlow.first())
+
+        repository.deleteCustomTemplate("custom_active")
+        assertNull(repository.getTemplateById("custom_active"))
+        assertNull(appSettingsDataStore.activeTaxTemplateIdFlow.first())
     }
 }

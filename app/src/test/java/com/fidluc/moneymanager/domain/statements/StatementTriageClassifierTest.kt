@@ -123,19 +123,23 @@ class StatementTriageClassifierTest {
         assertEquals(
             "Electricity",
             StatementTriageClassifier.classifyRow(
-                "BESCOM ELECTRICITY BILL",
+                "CITY ELECTRICITY BILL",
                 1850.0,
                 0.0
             ).utilitySubCategory
         )
         assertEquals(
             "Water",
-            StatementTriageClassifier.classifyRow("BWSSB WATER BILL", 420.0, 0.0).utilitySubCategory
+            StatementTriageClassifier.classifyRow(
+                "MUNICIPAL WATER BILL",
+                420.0,
+                0.0
+            ).utilitySubCategory
         )
         assertEquals(
             "Mobile & DTH Recharge",
             StatementTriageClassifier.classifyRow(
-                "UPI/JIO PREPAID RECHARGE",
+                "UPI/PREPAID RECHARGE",
                 299.0,
                 0.0
             ).utilitySubCategory
@@ -143,7 +147,7 @@ class StatementTriageClassifierTest {
         assertEquals(
             "Internet & Broadband",
             StatementTriageClassifier.classifyRow(
-                "ACT FIBERNET BROADBAND",
+                "FIBERNET BROADBAND",
                 1179.0,
                 0.0
             ).utilitySubCategory
@@ -151,7 +155,7 @@ class StatementTriageClassifierTest {
         assertEquals(
             "Gas",
             StatementTriageClassifier.classifyRow(
-                "MAHANAGAR GAS PNG BILL",
+                "PIPED GAS PNG BILL",
                 650.0,
                 0.0
             ).utilitySubCategory

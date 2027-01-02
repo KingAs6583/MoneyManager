@@ -68,6 +68,7 @@ object BankStatementParser {
         val timestamp: Long,
         val formattedDate: String,
         var description: String,
+        val referenceColumnValue: String?,
         val debitAmount: Double,
         val creditAmount: Double,
         val balance: Double?
@@ -95,7 +96,8 @@ object BankStatementParser {
             return Pair(
                 StatementColumnMapping(
                     delimiter = inspection.delimiter,
-                    sheetNames = inspection.sheetNames
+                    sheetNames = inspection.sheetNames,
+                    detectedFormat = inspection.format.toSourceLabel()
                 ),
                 emptyList()
             )
@@ -106,7 +108,8 @@ object BankStatementParser {
                 sheetIndex = sample.sheetIndex,
                 sampleRows = sample.sampleRows,
                 delimiter = inspection.delimiter,
-                sheetNames = inspection.sheetNames
+                sheetNames = inspection.sheetNames,
+                detectedFormat = inspection.format.toSourceLabel()
             )
         }
 
@@ -149,11 +152,36 @@ object BankStatementParser {
         return hasDate && hasDescOrAmount
     }
 
+    private fun StatementFileFormat.toSourceLabel(): String = when (this) {
+        StatementFileFormat.CSV -> "CSV"
+        StatementFileFormat.SPREADSHEET -> "EXCEL"
+        StatementFileFormat.PDF -> "PDF"
+    }
+
+    private fun isReferenceColumnHeader(header: String): Boolean {
+        if (header.contains("date") || header.contains("amount") || header.contains("amt") ||
+            header.contains("bal") || header.contains("type")
+        ) {
+            return false
+        }
+        return header.contains("chq") ||
+                header.contains("cheque") ||
+                header.contains("utr") ||
+                header.contains("rrn") ||
+                header.contains("ref") ||
+                header.contains("txn id") ||
+                header.contains("transaction id") ||
+                header.contains("instrument") ||
+                header.contains("doc no") ||
+                header.contains("voucher")
+    }
+
     private fun scoreSheetSample(
         sheetIndex: Int,
         sampleRows: List<List<String>>,
         delimiter: Char,
-        sheetNames: List<String>
+        sheetNames: List<String>,
+        detectedFormat: String
     ): ScoredSheetHeader {
         if (sampleRows.isEmpty()) {
             return ScoredSheetHeader(
@@ -162,7 +190,8 @@ object BankStatementParser {
                 mapping = StatementColumnMapping(
                     delimiter = delimiter,
                     sheetNames = sheetNames,
-                    selectedSheetIndex = sheetIndex
+                    selectedSheetIndex = sheetIndex,
+                    detectedFormat = detectedFormat
                 ),
                 sampleRows = emptyList()
             )
@@ -176,6 +205,7 @@ object BankStatementParser {
         var detectedCreditCol = 3
         var detectedBalanceCol: Int? = null
         var detectedTypeCol: Int? = null
+        var detectedReferenceCol: Int? = null
         var detectedAmountMode = StatementAmountMode.SPLIT_DEBIT_CREDIT
 
         for ((rowIndex, row) in sampleRows.withIndex()) {
@@ -206,7 +236,7 @@ object BankStatementParser {
                         score += 3
                     }
 
-                    header.contains("chq./ref") || header == "utr" || header.contains("ref.no") -> {
+                    isReferenceColumnHeader(header) -> {
                         if (fallbackRefCol == -1) fallbackRefCol = colIndex
                         score += 1
                     }
@@ -251,6 +281,11 @@ object BankStatementParser {
                 if (descCol != -1) detectedDescCol = descCol
                 detectedBalanceCol = balCol
                 detectedTypeCol = typeCol
+                detectedReferenceCol = if (fallbackRefCol != -1 && fallbackRefCol != descCol) {
+                    fallbackRefCol
+                } else {
+                    null
+                }
 
                 when {
                     debitCol != -1 && creditCol != -1 -> {
@@ -307,13 +342,15 @@ object BankStatementParser {
             creditIndex = detectedCreditCol,
             balanceIndex = detectedBalanceCol,
             amountTypeIndex = detectedTypeCol,
+            referenceIndex = detectedReferenceCol,
             amountMode = detectedAmountMode,
             headerRowIndex = bestHeaderIndex,
             delimiter = delimiter,
             dateFormat = detectedDateFormat,
             sheetNames = sheetNames,
             selectedSheetIndex = sheetIndex,
-            statementKind = detectedStatementKind
+            statementKind = detectedStatementKind,
+            detectedFormat = detectedFormat
         )
         return ScoredSheetHeader(
             sheetIndex = sheetIndex,
@@ -379,9 +416,12 @@ object BankStatementParser {
             val row = pending ?: return
             pending = null
             val rawDesc = row.description.trim()
-            val flattened = flattenDescription(rawDesc)
-            val cleanDesc = sanitizeFlattenedDescription(flattened)
-            val extractedRef = extractReferenceTokensFromFlattened(flattened)
+            val extracted = StatementNarrationExtractor.extract(
+                rawDescription = rawDesc,
+                referenceColumnValue = row.referenceColumnValue
+            )
+            val cleanDesc = extracted.cleanedDescription
+            val extractedRef = extracted.primaryReference
             val amountForHash = if (row.debitAmount > 0.0) row.debitAmount else row.creditAmount
             val fingerprint =
                 computeFingerprintWithDayBucket(
@@ -413,7 +453,10 @@ object BankStatementParser {
                     isDuplicate = isDuplicate,
                     fingerprint = fingerprint,
                     rawDescription = rawDesc,
-                    extractedReference = extractedRef
+                    extractedReference = extractedRef,
+                    extractedMerchant = extracted.extractedMerchant,
+                    paymentRail = extracted.paymentRail,
+                    narrationQuality = extracted.narrationQuality
                 )
             )
         }
@@ -433,6 +476,7 @@ object BankStatementParser {
 
             val rawDate = tokens.getOrNull(mapping.dateIndex)?.trim().orEmpty()
             val rawDescText = tokens.getOrNull(mapping.descIndex)?.trim().orEmpty()
+            val rawRefText = mapping.referenceIndex?.let { tokens.getOrNull(it)?.trim() }
             val rawBalance = mapping.balanceIndex?.let { tokens.getOrNull(it)?.trim() }
             val balanceAmount = rawBalance?.let { parseSignedAmount(it)?.let(::abs) }
 
@@ -473,6 +517,7 @@ object BankStatementParser {
                 timestamp = timestamp,
                 formattedDate = displayFormat.format(reusableDate),
                 description = rawDescText,
+                referenceColumnValue = rawRefText,
                 debitAmount = debitAmount,
                 creditAmount = creditAmount,
                 balance = balanceAmount
@@ -804,19 +849,13 @@ object BankStatementParser {
                 ?.let { return it.time }
         } catch (_: Exception) {
         }
-        if (cachedFallbackFormat != null && cachedFallbackFormat !== primaryFormat) {
-            try {
-                cachedFallbackFormat.parse(rawDate)
-                    ?.takeIf { isValidParsedDate(cachedFallbackFormat, rawDate, it) }
-                    ?.let { return it.time }
-            } catch (_: Exception) {
-            }
-        }
         for (sdf in fallbackFormats) {
-            if (sdf === primaryFormat || sdf === cachedFallbackFormat) continue
+            if (sdf === primaryFormat) continue
             try {
                 sdf.parse(rawDate)?.takeIf { isValidParsedDate(sdf, rawDate, it) }?.let {
-                    onFallbackMatched(sdf)
+                    if (sdf !== cachedFallbackFormat) {
+                        onFallbackMatched(sdf)
+                    }
                     return it.time
                 }
             } catch (_: Exception) {

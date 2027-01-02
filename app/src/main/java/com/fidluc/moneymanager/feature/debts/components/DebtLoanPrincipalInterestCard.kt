@@ -45,11 +45,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.CurrencyAmountField
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.DebtType
 import com.fidluc.moneymanager.data.database.model.InterestCalculationType
@@ -95,7 +99,8 @@ fun DebtLoanPrincipalInterestCard(
     onCreateFinancedAsset: (() -> Unit)? = null
 ) {
     val finColors = MaterialTheme.financialColors
-    val parsedAmount = remember(amountText) { amountText.toDoubleOrNull() ?: 0.0 }
+    val parsedAmount =
+        remember(amountText) { FinancialMathUtils.parseDecimalInput(amountText) ?: 0.0 }
     val parsedDueDay = remember(paymentDueDayText) { paymentDueDayText.toIntOrNull() ?: 5 }
 
     Column(
@@ -124,13 +129,14 @@ fun DebtLoanPrincipalInterestCard(
 
                     else -> "Principal Amount (${formatter.currencySymbol})"
                 }
-                MoneyManagerTextField(
+                CurrencyAmountField(
                     value = amountText,
                     onValueChange = onAmountChange,
                     readOnly = isEditMode,
+                    showCalculator = !isEditMode,
                     label = principalLabel,
                     placeholder = "0.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    currencySymbol = formatter.currencySymbol,
                     isError = amountError != null,
                     supportingText = if (isEditMode) {
                         {
@@ -148,12 +154,21 @@ fun DebtLoanPrincipalInterestCard(
 
                 if (!isEditMode && isOpeningBalance && parsedAmount > 0.0) {
                     Spacer(modifier = Modifier.height(12.dp))
+                    val currencyVisualTransformation = rememberCurrencyVisualTransformation()
                     MoneyManagerTextField(
                         value = remainingAmountText,
-                        onValueChange = onRemainingAmountChange,
+                        onValueChange = {
+                            onRemainingAmountChange(
+                                NumericInputGrouping.sanitizeDecimalInput(
+                                    it,
+                                    maxDecimals = 2
+                                )
+                            )
+                        },
                         label = "Remaining Balance Today (${formatter.currencySymbol})",
                         placeholder = "Leave blank if full amount remaining",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = currencyVisualTransformation,
                         isError = remainingAmountError != null,
                         supportingText = remainingAmountError?.let {
                             {
@@ -202,7 +217,7 @@ fun DebtLoanPrincipalInterestCard(
                             compact = true
                         )
                     }
-                    val methodOptions = androidx.compose.runtime.remember {
+                    val methodOptions = remember {
                         listOf(
                             InterestCalculationType.REDUCING to "Reducing Balance",
                             InterestCalculationType.FLAT to "Flat Rate"
@@ -350,12 +365,20 @@ fun DebtLoanPrincipalInterestCard(
 
                     MoneyManagerTextField(
                         value = emiText,
-                        onValueChange = onEmiChange,
+                        onValueChange = {
+                            onEmiChange(
+                                NumericInputGrouping.sanitizeDecimalInput(
+                                    it,
+                                    maxDecimals = 2
+                                )
+                            )
+                        },
                         label = "Monthly EMI (${formatter.currencySymbol})",
                         placeholder = if (liveCalculatedEmi > 0.0) formatter.format(
                             liveCalculatedEmi
                         ) else "0.00",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = rememberCurrencyVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -582,7 +605,10 @@ fun DebtLoanPrincipalInterestCard(
                                     .heightIn(max = 360.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                items(activeAssets, key = { it.id }) { asset ->
+                                items(
+                                    activeAssets,
+                                    key = { it.id },
+                                    contentType = { "asset_option" }) { asset ->
                                     val isSelected = selectedAssetId == asset.id
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),

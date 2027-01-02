@@ -11,9 +11,9 @@ import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.data.database.entity.DepreciationScheduleEntity
-import com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
+import com.fidluc.moneymanager.data.database.entity.LedgerPostingTags
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /**
  * Repository for capitalized physical assets, "The Gold Rule" frictional sunk cost tracking,
@@ -61,6 +62,9 @@ class AssetRepository(
     fun observeAssetBookValues(): Flow<List<AssetBookValueTuple>> =
         assetDao.observeAssetBookValues().distinctUntilChanged()
 
+    fun observeAssetBookValueById(assetId: Long): Flow<AssetBookValueTuple?> =
+        assetDao.observeAssetBookValueById(assetId).distinctUntilChanged()
+
     fun observeDisposedAssets(): Flow<List<AssetHoldingEntity>> =
         assetDao.observeDisposedAssets().distinctUntilChanged()
 
@@ -86,9 +90,6 @@ class AssetRepository(
 
     fun observeSinkingFundBasket(assetId: Long): Flow<SinkingFundBasketSummaryTuple> =
         assetDao.observeSinkingFundBasket(assetId).distinctUntilChanged()
-
-    fun observeSinkingFundPositions(assetId: Long): Flow<List<InvestmentPositionEntity>> =
-        assetDao.observeSinkingFundPositions(assetId).distinctUntilChanged()
 
     suspend fun getAssetById(id: Long): AssetHoldingEntity? = withContext(ioDispatcher) {
         assetDao.getAssetById(id)
@@ -116,6 +117,27 @@ class AssetRepository(
         includeInNetWorth: Boolean = true,
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
+        require(purchaseCost.isFinite() && purchaseCost > 0.0) {
+            "Purchase cost must be finite and positive"
+        }
+        require(frictionalCost.isFinite() && frictionalCost >= 0.0) {
+            "Frictional cost must be finite and non-negative"
+        }
+        require(salvageValue.isFinite() && salvageValue >= 0.0 && salvageValue <= purchaseCost) {
+            "Salvage value must be between 0 and purchase cost"
+        }
+        require(quantity.isFinite() && quantity > 0.0) {
+            "Quantity must be finite and positive"
+        }
+        require(usefulLifeMonths >= 0) {
+            "Useful life months must be non-negative"
+        }
+        require(expectedReturnRate.isFinite() && expectedReturnRate >= 0.0) {
+            "Expected return rate must be finite and non-negative"
+        }
+        require(opportunityCostRate.isFinite() && opportunityCostRate >= 0.0) {
+            "Opportunity cost rate must be finite and non-negative"
+        }
         runInTransaction {
             val unitRate = if (quantity > 0.0) purchaseCost / quantity else purchaseCost
             val assetId = assetDao.insertAsset(
@@ -143,7 +165,7 @@ class AssetRepository(
             )
 
             // Pre-compute monthly amortization schedules if useful life > 0
-            val schedules = buildDepreciationSchedules(
+            val schedules = AssetDepreciationScheduleBuilder.buildSchedules(
                 assetId = assetId,
                 purchaseDate = purchaseDate,
                 purchaseCost = purchaseCost,
@@ -169,187 +191,187 @@ class AssetRepository(
             assetDao.markScheduleExecuted(scheduleId, journalId)
         }
 
-    private fun buildDepreciationSchedules(
-        assetId: Long,
-        purchaseDate: Long,
-        purchaseCost: Double,
-        salvageValue: Double,
-        usefulLifeMonths: Int,
-        depreciationMethod: DepreciationMethod
-    ): List<DepreciationScheduleEntity> {
-        val isStraightOrEqual = depreciationMethod == DepreciationMethod.STRAIGHT_LINE ||
-                depreciationMethod == DepreciationMethod.SINKING_FUND ||
-                depreciationMethod == DepreciationMethod.ANNUITY
-        val isReducingBalance = depreciationMethod == DepreciationMethod.REDUCING_BALANCE
-        if (usefulLifeMonths <= 0 || (!isStraightOrEqual && !isReducingBalance)) return emptyList()
-
-        val schedules = ArrayList<DepreciationScheduleEntity>(usefulLifeMonths)
-        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = purchaseDate }
-
-        if (isReducingBalance) {
-            if (purchaseCost <= 0.0 || purchaseCost <= salvageValue) return emptyList()
-            val clampedSalvage = salvageValue.coerceAtLeast(0.0)
-            // Exact WDV monthly rate from salvage value, falling back to 20% p.a. when salvage == 0.
-            val monthlyRate = if (clampedSalvage > 0.0) {
-                1.0 - Math.pow(clampedSalvage / purchaseCost, 1.0 / usefulLifeMonths.toDouble())
-            } else {
-                1.0 - Math.pow(0.80, 1.0 / 12.0)
-            }
-            var remainingBook = purchaseCost
-            var accumulated = 0.0
-
-            for (i in 1..usefulLifeMonths) {
-                val periodAmount = if (i == usefulLifeMonths) {
-                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                        (remainingBook - clampedSalvage).coerceAtLeast(0.0)
-                    )
-                } else {
-                    val raw = remainingBook * monthlyRate
-                    val maxAllowed = (remainingBook - clampedSalvage).coerceAtLeast(0.0)
-                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                        raw.coerceAtMost(maxAllowed)
-                    )
-                }
-                accumulated =
-                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(accumulated + periodAmount)
-                remainingBook = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                    (purchaseCost - accumulated).coerceAtLeast(clampedSalvage)
-                )
-                calendar.add(java.util.Calendar.MONTH, 1)
-                if (periodAmount > 0.0) {
-                    schedules.add(
-                        DepreciationScheduleEntity(
-                            assetId = assetId,
-                            periodIndex = i,
-                            periodTimestamp = calendar.timeInMillis,
-                            depreciationAmount = periodAmount,
-                            accumulatedDepreciation = accumulated,
-                            bookValue = remainingBook
-                        )
-                    )
-                }
-            }
-            return schedules
+    /**
+     * Lightweight single-column market rate update for bullion/real-estate assets.
+     * Avoids running the full capitalization/account synchronization transaction.
+     */
+    suspend fun updateMarketRate(assetId: Long, newRate: Double) = withContext(ioDispatcher) {
+        require(newRate.isFinite() && newRate > 0.0) {
+            "Market rate must be a finite positive number."
         }
-
-        val depreciableAmount = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-            (purchaseCost - salvageValue).coerceAtLeast(0.0)
-        )
-        val baseMonthly =
-            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(depreciableAmount / usefulLifeMonths)
-
-        var accumulated = 0.0
-
-        for (i in 1..usefulLifeMonths) {
-            val periodAmount = if (i == usefulLifeMonths) {
-                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                    (depreciableAmount - accumulated).coerceAtLeast(0.0)
-                )
-            } else {
-                baseMonthly
-            }
-            accumulated =
-                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(accumulated + periodAmount)
-            calendar.add(java.util.Calendar.MONTH, 1)
-            val bookValue = com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                (purchaseCost - accumulated).coerceAtLeast(salvageValue)
-            )
-            schedules.add(
-                DepreciationScheduleEntity(
-                    assetId = assetId,
-                    periodIndex = i,
-                    periodTimestamp = calendar.timeInMillis,
-                    depreciationAmount = periodAmount,
-                    accumulatedDepreciation = accumulated,
-                    bookValue = bookValue
+        runInTransaction {
+            val existing = assetDao.getAssetById(assetId)
+                ?: throw IllegalArgumentException("Asset not found: $assetId")
+            assetDao.updateAsset(
+                existing.copy(
+                    currentMarketRate = FinancialMathUtils.roundTo(newRate, 4),
+                    updatedAt = System.currentTimeMillis()
                 )
             )
         }
-        return schedules
     }
 
     /**
      * Returns true when [assetId] is ACTIVE, has no executed depreciation schedules, and its
-     * capitalization journal (if any) has a single funding credit leg that can be adjusted safely.
+     * capitalization journal (if any) has a single funding credit leg that can be adjusted safely
+     * (and, per S6-Q5, no EMI repayments exist yet on a linked loan).
      */
     suspend fun canEditPurchaseCost(assetId: Long): Boolean = withContext(ioDispatcher) {
         val asset = assetDao.getAssetById(assetId) ?: return@withContext false
-        if (asset.status != AssetStatus.ACTIVE) return@withContext false
-        if (assetDao.getExecutedScheduleCount(assetId) > 0) return@withContext false
-        val capJournal = ledgerDao?.getCapitalizationJournalForAccount(asset.accountId, assetId)
-            ?: return@withContext true
+        val executedScheduleCount = assetDao.getExecutedScheduleCount(assetId)
+        canEditPurchaseCostInternal(asset, executedScheduleCount)
+    }
+
+    private suspend fun canEditPurchaseCostInternal(
+        asset: AssetHoldingEntity,
+        executedScheduleCount: Int
+    ): Boolean {
+        if (asset.status != AssetStatus.ACTIVE) return false
+        if (executedScheduleCount > 0) return false
+        val lDao = ledgerDao ?: return true
+        val capJournal = lDao.getCapitalizationJournalForAccount(asset.accountId, asset.id)
+            ?: return true
         val creditLegs = capJournal.legs.filter { it.entryType == EntryType.CREDIT }
         val hasAssetDebit = capJournal.legs.any {
             it.accountId == asset.accountId && it.entryType == EntryType.DEBIT
         }
-        creditLegs.size == 1 && hasAssetDebit
+        if (creditLegs.size != 1 || !hasAssetDebit) return false
+        val creditLeg = creditLegs.first()
+        val linkedLoan = debtLoanDao?.getDebtLoanByAccountId(creditLeg.accountId)
+        if (linkedLoan != null) {
+            val paidPrincipal = lDao.getPaidPrincipalForLoanAccount(
+                loanAccountId = creditLeg.accountId,
+                excludeJournalId = capJournal.journal.id
+            )
+            if (paidPrincipal > 0.005) return false
+        }
+        return true
+    }
+
+    suspend fun canEditPurchaseDate(assetId: Long): Boolean = withContext(ioDispatcher) {
+        val asset = assetDao.getAssetById(assetId) ?: return@withContext false
+        asset.status == AssetStatus.ACTIVE && assetDao.getExecutedScheduleCount(assetId) == 0
+    }
+
+    suspend fun getLinkedLoanIdForAsset(assetId: Long): Long? = withContext(ioDispatcher) {
+        val dDao = debtLoanDao ?: return@withContext null
+        val asset = assetDao.getAssetById(assetId) ?: return@withContext null
+        val capJournal = ledgerDao?.getCapitalizationJournalForAccount(asset.accountId, assetId)
+        val creditLegs = capJournal?.legs?.filter { it.entryType == EntryType.CREDIT }
+            ?: return@withContext null
+        for (leg in creditLegs) {
+            val debt = dDao.getDebtLoanByAccountId(leg.accountId)
+            if (debt != null) return@withContext debt.id
+        }
+        null
     }
 
     suspend fun updateAsset(asset: AssetHoldingEntity) = withContext(ioDispatcher) {
         runInTransaction {
+            require(asset.purchaseCost.isFinite() && asset.purchaseCost > 0.0) {
+                "Purchase cost must be a finite positive number."
+            }
+            require(asset.salvageValue.isFinite() && asset.salvageValue >= 0.0) {
+                "Salvage value must be a finite non-negative number."
+            }
+            require(asset.quantity.isFinite() && asset.quantity > 0.0) {
+                "Quantity must be a finite positive number."
+            }
             val existing = assetDao.getAssetById(asset.id)
             val stdName = asset.assetName.toStandardizedName()
-            val roundedNewCost =
-                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(asset.purchaseCost)
+            val roundedNewCost = FinancialMathUtils.roundFiat(asset.purchaseCost)
+            val roundedNewSalvage = FinancialMathUtils.roundFiat(asset.salvageValue)
+            require(roundedNewSalvage <= roundedNewCost) {
+                "Salvage value cannot exceed purchase cost."
+            }
             val costChanged = existing != null &&
-                    kotlin.math.abs(roundedNewCost - existing.purchaseCost) > 0.001
+                    abs(roundedNewCost - existing.purchaseCost) > 0.001
+            val quantityChanged = existing != null &&
+                    abs(asset.quantity - existing.quantity) > 0.0001
+            val purchaseDateChanged = existing != null &&
+                    existing.purchaseDate != asset.purchaseDate
+            val scheduleParamsChanged = existing != null && (
+                    abs(existing.salvageValue - asset.salvageValue) > 0.005 ||
+                            existing.usefulLifeMonths != asset.usefulLifeMonths ||
+                            existing.depreciationMethod != asset.depreciationMethod
+                    )
+            val executedScheduleCount = assetDao.getExecutedScheduleCount(asset.id)
 
             if (costChanged) {
-                require(canEditPurchaseCost(asset.id)) {
-                    "Purchase cost is locked because depreciation, disposal, or split financing entries exist."
+                require(canEditPurchaseCostInternal(existing, executedScheduleCount)) {
+                    "Purchase cost is locked because depreciation, disposal, split financing, or loan repayments exist."
                 }
-                require(roundedNewCost > 0.0) { "Purchase cost must be positive" }
+            }
+            if (purchaseDateChanged) {
+                require(canEditPurchaseDate(asset.id)) {
+                    "Purchase date is locked because depreciation entries or disposal exist."
+                }
+            }
+            if (scheduleParamsChanged && executedScheduleCount > 0) {
+                throw IllegalArgumentException(
+                    "Depreciation schedule parameters are locked after depreciation entries have been posted."
+                )
+            }
 
+            if ((costChanged || purchaseDateChanged) && ledgerDao != null) {
                 val capJournal =
-                    ledgerDao?.getCapitalizationJournalForAccount(existing.accountId, existing.id)
+                    ledgerDao.getCapitalizationJournalForAccount(existing.accountId, existing.id)
                 if (capJournal != null) {
-                    val otherDebits = capJournal.legs
-                        .filter { it.entryType == EntryType.DEBIT && it.accountId != existing.accountId }
-                        .sumOf { it.amount }
-                    val newCreditTotal =
-                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                            roundedNewCost + otherDebits
-                        )
-                    val updatedLegs = capJournal.legs.map { leg ->
-                        when {
-                            leg.entryType == EntryType.DEBIT && leg.accountId == existing.accountId ->
-                                leg.copy(amount = roundedNewCost)
-
-                            leg.entryType == EntryType.CREDIT ->
-                                leg.copy(amount = newCreditTotal)
-
-                            else -> leg
-                        }
-                    }
                     val existingCreditLegs = capJournal.legs.filter {
                         it.entryType == EntryType.CREDIT
                     }
+                    val otherDebits = if (costChanged) {
+                        capJournal.legs
+                            .filter { it.entryType == EntryType.DEBIT && it.accountId != existing.accountId }
+                            .sumOf { it.amount }
+                    } else {
+                        0.0
+                    }
+                    val newCreditTotal = if (costChanged) {
+                        FinancialMathUtils.roundFiat(roundedNewCost + otherDebits)
+                    } else {
+                        0.0
+                    }
+                    val updatedLegs = if (costChanged) {
+                        capJournal.legs.map { leg ->
+                            when {
+                                leg.entryType == EntryType.DEBIT && leg.accountId == existing.accountId ->
+                                    leg.copy(amount = roundedNewCost)
+
+                                leg.entryType == EntryType.CREDIT ->
+                                    leg.copy(amount = newCreditTotal)
+
+                                else -> leg
+                            }
+                        }
+                    } else {
+                        capJournal.legs
+                    }
+                    val updatedJournal = capJournal.journal.copy(
+                        description = if (costChanged) "Acquisition & Capitalization: $stdName" else capJournal.journal.description,
+                        timestamp = if (purchaseDateChanged) asset.purchaseDate else capJournal.journal.timestamp
+                    )
                     ledgerDao.updateBalancedTransaction(
                         journalId = capJournal.journal.id,
-                        journal = capJournal.journal.copy(description = "Capitalized Asset: $stdName"),
+                        journal = updatedJournal,
                         legs = updatedLegs
                     )
-                    if (existingCreditLegs.isNotEmpty() && debtLoanDao != null) {
+                    if (costChanged && existingCreditLegs.isNotEmpty() && debtLoanDao != null) {
                         for (oldLeg in existingCreditLegs) {
-                            val delta =
-                                com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                                    newCreditTotal - oldLeg.amount
-                                )
-                            if (kotlin.math.abs(delta) > 0.0001) {
+                            val delta = FinancialMathUtils.roundFiat(newCreditTotal - oldLeg.amount)
+                            if (abs(delta) > 0.0001) {
                                 val debt = debtLoanDao.getDebtLoanByAccountId(oldLeg.accountId)
                                 if (debt != null) {
-                                    val newPrincipal =
-                                        com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                                            (debt.principalAmount + delta).coerceAtLeast(0.0)
-                                        )
+                                    val newPrincipal = FinancialMathUtils.roundFiat(
+                                        (debt.principalAmount + delta).coerceAtLeast(0.0)
+                                    )
                                     val newStatus = if (debt.status == DebtStatus.DEFAULTED) {
                                         DebtStatus.DEFAULTED
                                     } else {
-                                        val bal =
-                                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
-                                                debtLoanDao.getOutstandingBalance(oldLeg.accountId)
-                                            )
-                                        if (kotlin.math.abs(bal) <= 0.005) DebtStatus.SETTLED else DebtStatus.ACTIVE
+                                        val bal = FinancialMathUtils.roundFiat(
+                                            debtLoanDao.getOutstandingBalance(oldLeg.accountId)
+                                        )
+                                        if (abs(bal) <= 0.005) DebtStatus.SETTLED else DebtStatus.ACTIVE
                                     }
                                     debtLoanDao.updateDebtLoan(
                                         debt.copy(
@@ -362,32 +384,44 @@ class AssetRepository(
                             }
                         }
                     }
+                    if (purchaseDateChanged && debtLoanDao != null) {
+                        for (oldLeg in existingCreditLegs) {
+                            val linkedDebt = debtLoanDao.getDebtLoanByAccountId(oldLeg.accountId)
+                            if (linkedDebt != null &&
+                                linkedDebt.assetId == asset.id &&
+                                linkedDebt.startDate == existing.purchaseDate
+                            ) {
+                                debtLoanDao.updateDebtLoan(
+                                    linkedDebt.copy(
+                                        startDate = asset.purchaseDate,
+                                        updatedAt = System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             val unitRate =
                 if (asset.quantity > 0.0) roundedNewCost / asset.quantity else roundedNewCost
+            val shouldSyncUnitPrice = costChanged || quantityChanged
             val shouldSyncMarketRate = existing != null &&
-                    kotlin.math.abs(existing.currentMarketRate - existing.unitPrice) < 0.001
+                    abs(existing.currentMarketRate - existing.unitPrice) < 0.001
             val finalAsset = asset.copy(
                 assetName = stdName,
                 purchaseCost = roundedNewCost,
-                unitPrice = if (costChanged) unitRate else asset.unitPrice,
-                currentMarketRate = if (costChanged && shouldSyncMarketRate) unitRate else asset.currentMarketRate,
+                unitPrice = if (shouldSyncUnitPrice) unitRate else asset.unitPrice,
+                currentMarketRate = if (shouldSyncUnitPrice && shouldSyncMarketRate) unitRate else asset.currentMarketRate,
                 notes = asset.notes.trim(),
                 updatedAt = System.currentTimeMillis()
             )
             assetDao.updateAsset(finalAsset)
 
-            if (costChanged ||
-                (existing != null && (
-                        existing.salvageValue != finalAsset.salvageValue ||
-                                existing.usefulLifeMonths != finalAsset.usefulLifeMonths ||
-                                existing.depreciationMethod != finalAsset.depreciationMethod
-                        ) && assetDao.getExecutedScheduleCount(asset.id) == 0)
-            ) {
+            val canRegenSchedules = executedScheduleCount == 0
+            if (costChanged || ((purchaseDateChanged || scheduleParamsChanged) && canRegenSchedules)) {
                 assetDao.deletePendingSchedulesByAssetId(asset.id)
-                val newSchedules = buildDepreciationSchedules(
+                val newSchedules = AssetDepreciationScheduleBuilder.buildSchedules(
                     assetId = finalAsset.id,
                     purchaseDate = finalAsset.purchaseDate,
                     purchaseCost = finalAsset.purchaseCost,
@@ -480,14 +514,17 @@ class AssetRepository(
         loanEmiAmount: Double? = null
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
-            require(purchaseCost.isFinite() && purchaseCost >= 0.0) {
-                "Purchase cost must be finite and non-negative: $purchaseCost"
+            require(purchaseCost.isFinite() && purchaseCost > 0.0) {
+                "Purchase cost must be finite and positive: $purchaseCost"
             }
             require(frictionalCost.isFinite() && frictionalCost >= 0.0) {
                 "Frictional cost must be finite and non-negative: $frictionalCost"
             }
             require(salvageValue.isFinite() && salvageValue >= 0.0) {
                 "Salvage value must be finite and non-negative: $salvageValue"
+            }
+            require(quantity.isFinite() && quantity > 0.0) {
+                "Quantity must be finite and positive: $quantity"
             }
             require(downPaymentAmount.isFinite() && downPaymentAmount >= 0.0) {
                 "Down payment must be finite and non-negative: $downPaymentAmount"
@@ -498,6 +535,9 @@ class AssetRepository(
             val roundedPurchaseCost = FinancialMathUtils.roundFiat(purchaseCost)
             val roundedFrictionalCost = FinancialMathUtils.roundFiat(frictionalCost)
             val roundedSalvageValue = FinancialMathUtils.roundFiat(salvageValue)
+            require(roundedSalvageValue <= roundedPurchaseCost) {
+                "Salvage value cannot exceed purchase cost."
+            }
             val roundedDownPayment = FinancialMathUtils.roundFiat(downPaymentAmount)
             val roundedFinanced = FinancialMathUtils.roundFiat(financedAmount)
             val accDao = accountDao
@@ -667,8 +707,9 @@ class AssetRepository(
                             )
                             newAccId
                         } else {
-                            downPaymentAccountId
-                                ?: throw IllegalArgumentException("Funding source required for financed amount")
+                            throw IllegalArgumentException(
+                                "An existing loan account or new lender name is required for the financed amount."
+                            )
                         }
 
                     legs.add(
@@ -678,7 +719,7 @@ class AssetRepository(
                             amount = roundedFinanced,
                             entryType = EntryType.CREDIT,
                             postingTag = if (financedExistingLoan) {
-                                com.fidluc.moneymanager.data.database.entity.LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL
+                                LedgerPostingTags.ASSET_FINANCED_LOAN_PRINCIPAL
                             } else {
                                 null
                             },
@@ -773,6 +814,9 @@ class AssetRepository(
         notes: String = ""
     ): Long = withContext(ioDispatcher) {
         runInTransaction {
+            require(disposalType == "SOLD" || disposalType == "SCRAPPED" || disposalType == "DONATED") {
+                "Invalid disposal type: $disposalType"
+            }
             require(grossSalePrice.isFinite() && grossSalePrice >= 0.0) {
                 "Gross sale price must be finite and non-negative: $grossSalePrice"
             }
@@ -845,7 +889,7 @@ class AssetRepository(
                     LedgerEntryEntity(
                         journalId = 0,
                         accountId = fundingAccountId,
-                        amount = kotlin.math.abs(signedNetProceeds),
+                        amount = abs(signedNetProceeds),
                         entryType = EntryType.CREDIT,
                         notes = "Net Disposal Outflow (Fees Exceed Proceeds)"
                     )
@@ -910,7 +954,7 @@ class AssetRepository(
                     LedgerEntryEntity(
                         journalId = 0,
                         accountId = lossAccId,
-                        amount = kotlin.math.abs(diff),
+                        amount = abs(diff),
                         entryType = EntryType.DEBIT,
                         notes = "Non-operating Capital Loss on Disposal ($disposalType) - book-value adjustment"
                     )
@@ -934,6 +978,7 @@ class AssetRepository(
             } else {
                 AssetStatus.SOLD
             }
+            assetDao.deletePendingSchedulesByAssetId(assetId)
             assetDao.updateAsset(
                 asset.copy(
                     status = newStatus,

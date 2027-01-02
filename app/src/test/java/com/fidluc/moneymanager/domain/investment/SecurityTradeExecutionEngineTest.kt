@@ -5,6 +5,7 @@ import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.IntentTag
+import com.fidluc.moneymanager.data.database.model.TradeType
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -199,4 +200,28 @@ class SecurityTradeExecutionEngineTest : BaseDatabaseTest() {
             val pos = investmentDao.getPositionById(posId)
             assertEquals(10.0, pos?.quantity ?: 0.0, 0.001)
         }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun buySecurity_rejectsNaNQuantity() = runTest(testDispatcher) {
+        engine.buySecurityFromBrokerageWallet(
+            brokerageAccountId = brokerageAccId,
+            symbol = "BADQTY",
+            name = "Invalid Qty",
+            quantity = Double.NaN,
+            buyPrice = 100.0
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun recordTrade_rejectsNegativeBrokerageFee() = runTest(testDispatcher) {
+        engine.recordTradeWithDoubleEntry(
+            brokerAccountId = brokerageAccId,
+            symbol = "BADFEE",
+            companyName = "Invalid Fee",
+            tradeType = TradeType.BUY,
+            quantity = 10.0,
+            price = 100.0,
+            brokerageFee = -5.0
+        )
+    }
 }

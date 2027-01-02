@@ -21,7 +21,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.data.portability.ParsedStatementRow
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.repository.SystemCategoryProvisioner
@@ -61,7 +61,7 @@ private val UTILITY_SUBCATEGORY_PRESETS = listOf(
 @Composable
 internal fun IncomeTriageCard(
     summary: TriageStageSummary,
-    incomeCategories: List<AccountEntity>,
+    incomeCategories: List<AccountEntity> = emptyList(),
     onConfirm: (
         selections: List<IncomeStageConfirmInput>,
         unselectedRows: List<ParsedStatementRow>,
@@ -79,8 +79,8 @@ internal fun IncomeTriageCard(
         }
     }
     var salaryEmployerLabel by remember { mutableStateOf("") }
-    var customSalaryCategoryId by remember { mutableStateOf<Long?>(null) }
-    var customSalaryCategoryName by remember { mutableStateOf<String?>(null) }
+    val selectedCategoryMap = remember { mutableStateMapOf<IncomeTriageKind, AccountEntity?>() }
+    val createdCategoryMap = remember { mutableStateMapOf<IncomeTriageKind, Pair<Long, String>>() }
     var saveRule by remember { mutableStateOf(true) }
     val totalAmount by remember(allRows) {
         derivedStateOf {
@@ -136,43 +136,113 @@ internal fun IncomeTriageCard(
                         modifier = Modifier.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = when (group.kind) {
-                                IncomeTriageKind.SALARY -> "Salary → ${customSalaryCategoryName ?: salaryEmployerLabel.ifBlank { "Salary & Wages" }}"
-                                IncomeTriageKind.DIVIDEND -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Dividend Income"
-                                IncomeTriageKind.INTEREST -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Interest Income"
-                                IncomeTriageKind.CASHBACK -> "${SystemCategoryProvisioner.PARENT_PASSIVE_INCOME} → Rewards & Cashback"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = finColors.income
-                        )
-                        if (group.kind == IncomeTriageKind.SALARY) {
+                        val chosenCat = selectedCategoryMap[group.kind]
+                        val createdCat = createdCategoryMap[group.kind]
+                        val parentHint = if (group.kind == IncomeTriageKind.SALARY) {
+                            SystemCategoryProvisioner.PARENT_SALARY_WAGES
+                        } else {
+                            SystemCategoryProvisioner.PARENT_PASSIVE_INCOME
+                        }
+                        val defaultTargetName = when (group.kind) {
+                            IncomeTriageKind.SALARY -> salaryEmployerLabel.trim()
+                                .ifBlank { "Salary & Wages" }
+
+                            IncomeTriageKind.DIVIDEND -> "Dividend Income"
+                            IncomeTriageKind.INTEREST -> "Interest Income"
+                            IncomeTriageKind.CASHBACK -> "Rewards & Cashback"
+                        }
+                        val resolvedHeaderName =
+                            chosenCat?.name ?: createdCat?.second ?: defaultTargetName
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${if (group.kind == IncomeTriageKind.SALARY) "Salary" else parentHint} → $resolvedHeaderName",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = finColors.income,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = {
+                                    group.rows.forEach {
+                                        checkedMap[it.stagedId] = true
+                                    }
+                                }) {
+                                    Text(
+                                        "All",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    group.rows.forEach {
+                                        checkedMap[it.stagedId] = false
+                                    }
+                                }) {
+                                    Text(
+                                        "None",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        if (incomeCategories.isNotEmpty()) {
+                            SearchableBottomSheetSelector(
+                                label = "Category",
+                                items = incomeCategories,
+                                selectedItem = chosenCat,
+                                onSelect = {
+                                    selectedCategoryMap[group.kind] = it
+                                    createdCategoryMap.remove(group.kind)
+                                    if (group.kind == IncomeTriageKind.SALARY) {
+                                        salaryEmployerLabel = ""
+                                    }
+                                },
+                                onClearSelection = {
+                                    selectedCategoryMap.remove(group.kind)
+                                },
+                                itemLabel = { it.name },
+                                itemSecondaryLabel = { "Income Category" },
+                                itemKey = { it.id },
+                                searchPlaceholder = "Search income category...",
+                                placeholder = createdCat?.second ?: "Auto: $defaultTargetName"
+                            )
+                        }
+                        if (group.kind == IncomeTriageKind.SALARY && chosenCat == null) {
                             OutlinedTextField(
                                 value = salaryEmployerLabel,
                                 onValueChange = {
                                     salaryEmployerLabel = it
-                                    customSalaryCategoryId = null
-                                    customSalaryCategoryName = null
+                                    createdCategoryMap.remove(IncomeTriageKind.SALARY)
                                 },
-                                label = { Text("Employer Sub-category (Optional, under Salary & Wages)") },
-                                placeholder = { Text("Leave blank to use Salary & Wages") },
+                                label = { Text("Employer sub-category") },
+                                placeholder = { Text("Leave blank for Salary & Wages") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            TextButton(
-                                onClick = {
-                                    onCreateCategoryClick(SystemCategoryProvisioner.PARENT_SALARY_WAGES) { id, name ->
-                                        customSalaryCategoryId = id
-                                        customSalaryCategoryName = name
+                        }
+                        TextButton(
+                            onClick = {
+                                onCreateCategoryClick(parentHint) { id, name ->
+                                    createdCategoryMap[group.kind] = id to name
+                                    selectedCategoryMap.remove(group.kind)
+                                    if (group.kind == IncomeTriageKind.SALARY) {
                                         salaryEmployerLabel = name
                                     }
                                 }
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Create Custom Salary Sub-category")
                             }
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                if (group.kind == IncomeTriageKind.SALARY) "Create salary sub-category"
+                                else "Create under $parentHint"
+                            )
                         }
                         TriageRowChecklist(
                             rows = group.rows,
@@ -198,9 +268,10 @@ internal fun IncomeTriageCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = onSkipStage) {
                     Text("Send to Sandbox", maxLines = 1)
                 }
                 Button(
@@ -208,19 +279,21 @@ internal fun IncomeTriageCard(
                         val selections = summary.incomeGroups.mapNotNull { group ->
                             val chosen = group.rows.filter { checkedMap[it.stagedId] != false }
                             if (chosen.isEmpty()) return@mapNotNull null
-                            val subName = when (group.kind) {
-                                IncomeTriageKind.SALARY -> customSalaryCategoryName
-                                    ?: salaryEmployerLabel.trim()
-                                        .ifBlank { SystemCategoryProvisioner.PARENT_SALARY_WAGES }
-
+                            val chosenCat = selectedCategoryMap[group.kind]
+                            val createdCat = createdCategoryMap[group.kind]
+                            val subName = when {
+                                chosenCat != null -> chosenCat.name
+                                createdCat != null -> createdCat.second
+                                group.kind == IncomeTriageKind.SALARY -> salaryEmployerLabel.trim()
+                                    .ifBlank { SystemCategoryProvisioner.PARENT_SALARY_WAGES }
                                 else -> group.targetCategoryName
                             }
-                            val catId =
-                                if (group.kind == IncomeTriageKind.SALARY && salaryEmployerLabel.isNotBlank()) {
-                                    customSalaryCategoryId
-                                } else {
-                                    group.existingCategoryId
-                                }
+                            val catId = when {
+                                chosenCat != null -> chosenCat.id
+                                createdCat != null -> createdCat.first
+                                group.kind == IncomeTriageKind.SALARY && salaryEmployerLabel.isNotBlank() -> null
+                                else -> group.existingCategoryId
+                            }
                             IncomeStageConfirmInput(
                                 kind = group.kind,
                                 rows = chosen.toImmutableList(),
@@ -232,7 +305,7 @@ internal fun IncomeTriageCard(
                         onConfirm(selections, unselected, saveRule)
                     },
                     enabled = selectedTotal > 0,
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text("Confirm ($selectedTotal)", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
@@ -335,7 +408,7 @@ internal fun UtilitiesTriageCard(
                                 modifier = Modifier.weight(1f)
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                androidx.compose.material3.TextButton(
+                                TextButton(
                                     onClick = {
                                         group.rows.forEach { checkedMap[it.stagedId] = true }
                                     }
@@ -347,7 +420,7 @@ internal fun UtilitiesTriageCard(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                                androidx.compose.material3.TextButton(
+                                TextButton(
                                     onClick = {
                                         group.rows.forEach { checkedMap[it.stagedId] = false }
                                     }
@@ -408,9 +481,10 @@ internal fun UtilitiesTriageCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onSkipStage, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = onSkipStage) {
                     Text("Send to Sandbox", maxLines = 1)
                 }
                 Button(
@@ -433,7 +507,7 @@ internal fun UtilitiesTriageCard(
                         onConfirm(selections, unselected, saveRule)
                     },
                     enabled = selectedTotal > 0,
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         "Confirm Bills ($selectedTotal)",

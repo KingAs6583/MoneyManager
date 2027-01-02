@@ -5,12 +5,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.datastore.AppSettingsDataStore
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.entity.InvestmentTradeEntity
+import com.fidluc.moneymanager.data.database.model.CategorySpendingTuple
+import com.fidluc.moneymanager.data.database.model.PrepaidTaxTotalsTuple
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TaxTemplateRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
+import com.fidluc.moneymanager.domain.tax.FiscalYearTaxRunner
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.TaxProfileModel
 import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
-import com.fidluc.moneymanager.domain.tax.UniversalTaxEngine
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,7 +26,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
@@ -32,7 +40,8 @@ import kotlinx.coroutines.flow.update
 class TaxPnlFlowsViewModel(
     private val transactionRepository: TransactionRepository,
     private val investmentRepository: InvestmentRepository,
-    taxTemplateRepository: TaxTemplateRepository
+    taxTemplateRepository: TaxTemplateRepository,
+    private val appSettingsDataStore: AppSettingsDataStore? = null
 ) : ViewModel() {
 
     private val _fiscalYearOffset = MutableStateFlow(0)
@@ -52,8 +61,29 @@ class TaxPnlFlowsViewModel(
         transactionRepository.observeCategorySpendingBetween(boundary.startTime, boundary.endTime)
     }
 
+    private val activeFyOperatingSpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeCategorySpendingExcludingDepreciationBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
+    }
+
     private val activeFyDepreciationFlow = fyBoundaryFlow.flatMapLatest { boundary ->
         transactionRepository.observeDepreciationTotalBetween(boundary.startTime, boundary.endTime)
+    }
+
+    private val activeFyOperatingExpenseExclDepFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeOperatingExpenseTotalExcludingDepreciationBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
+    }
+
+    private val activeFyTaxSpendingCategoriesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
+        transactionRepository.observeCategorySpendingExcludingTradingIntentBetween(
+            boundary.startTime,
+            boundary.endTime
+        )
     }
 
     private val activeFyTradesFlow = fyBoundaryFlow.flatMapLatest { boundary ->
@@ -64,36 +94,49 @@ class TaxPnlFlowsViewModel(
         transactionRepository.observePrepaidTaxTotalsBetween(boundary.startTime, boundary.endTime)
     }
 
+    private val policyConfigFlow =
+        appSettingsDataStore?.taxPolicyConfigFlow ?: flowOf(TaxPolicyConfig())
+
+    private val taxpayerTypeFlow =
+        (appSettingsDataStore?.taxpayerTypeFlow ?: flowOf(TaxpayerType.SALARIED.name))
+            .map { raw ->
+                raw?.let { runCatching { TaxpayerType.valueOf(it) }.getOrNull() }
+                    ?: TaxpayerType.SALARIED
+            }
+
     private val activeFyTaxProvisionFlow = combine(
         activeFyTradesFlow,
         activeFyPrepaidTaxFlow,
         activeFyIncomeCategoriesFlow,
-        activeFySpendingCategoriesFlow,
+        activeFyTaxSpendingCategoriesFlow,
         taxTemplateRepository.activeProfileFlow
     ) { trades, prepaid, incomeCats, spendingCats, profile ->
-        val grossIncome = incomeCats.sumOf { it.totalAmount }
-        val allowableDeductions = if (profile.allowItemizedDeductions) {
-            extractAutoTaxDeductions(spendingCats, incomeCats).totalAllowable
-        } else {
-            0.0
-        }
-        val cg = UniversalCapitalGainsEngine.computeCapitalGains(trades, profile = profile)
-        UniversalTaxEngine.calculateTax(
-            grossIncome = grossIncome,
-            allowableDeductions = allowableDeductions,
-            capitalGainsTax = cg.totalCapitalGainsTax,
-            prepaidCredits = prepaid.tdsWithheld + prepaid.advanceTaxPaid,
-            profile = profile
-        ).totalTaxLiability
+        TaxPnlProvisionInputs(trades, prepaid, incomeCats, spendingCats, profile)
+    }.combine(
+        combine(policyConfigFlow, taxpayerTypeFlow, ::Pair)
+    ) { inputs, (policyConfig, taxpayerType) ->
+        val cg = UniversalCapitalGainsEngine.computeCapitalGains(
+            inputs.trades,
+            profile = inputs.profile
+        )
+        FiscalYearTaxRunner.run(
+            profile = inputs.profile,
+            policyConfig = policyConfig,
+            incomeCats = inputs.incomeCats,
+            spendingCats = inputs.spendingCats,
+            prepaid = inputs.prepaid,
+            capitalGainsSummary = cg,
+            taxpayerType = taxpayerType
+        ).assessment.totalTaxLiability
     }
 
     val categoryBreakdownUiState: StateFlow<TaxCategoryBreakdownUiState> = combine(
         activeFyIncomeCategoriesFlow,
-        activeFySpendingCategoriesFlow
-    ) { income, spending ->
+        activeFyOperatingSpendingCategoriesFlow
+    ) { income, operatingSpending ->
         TaxCategoryBreakdownUiState(
             incomeCategories = income.toImmutableList(),
-            expenseCategories = spending.toImmutableList(),
+            expenseCategories = operatingSpending.toImmutableList(),
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -105,12 +148,12 @@ class TaxPnlFlowsViewModel(
     val pnlSummaryUiState: StateFlow<PnlSummaryUiState> = combine(
         fyBoundaryFlow,
         activeFyIncomeCategoriesFlow,
-        activeFySpendingCategoriesFlow,
+        activeFyOperatingExpenseExclDepFlow,
         activeFyDepreciationFlow,
         activeFyTaxProvisionFlow
-    ) { boundary, incomeCats, spendingCats, depreciation, taxProvision ->
+    ) { boundary, incomeCats, operatingExpenseExclDep, depreciation, taxProvision ->
         val grossIncome = incomeCats.sumOf { it.totalAmount }
-        val operatingExpenses = spendingCats.sumOf { it.totalAmount }
+        val operatingExpenses = operatingExpenseExclDep
         val pbt = FinancialMathUtils.roundTo(grossIncome - operatingExpenses - depreciation, 2)
         val pat = FinancialMathUtils.roundTo(pbt - taxProvision, 2)
         val savingsRate =
@@ -142,17 +185,27 @@ class TaxPnlFlowsViewModel(
         _fiscalYearOffset.update { it + 1 }
     }
 
+    private data class TaxPnlProvisionInputs(
+        val trades: List<InvestmentTradeEntity>,
+        val prepaid: PrepaidTaxTotalsTuple,
+        val incomeCats: List<CategorySpendingTuple>,
+        val spendingCats: List<CategorySpendingTuple>,
+        val profile: TaxProfileModel
+    )
+
     companion object {
         fun Factory(
             transactionRepository: TransactionRepository,
             investmentRepository: InvestmentRepository,
-            taxTemplateRepository: TaxTemplateRepository
+            taxTemplateRepository: TaxTemplateRepository,
+            appSettingsDataStore: AppSettingsDataStore? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 TaxPnlFlowsViewModel(
                     transactionRepository = transactionRepository,
                     investmentRepository = investmentRepository,
-                    taxTemplateRepository = taxTemplateRepository
+                    taxTemplateRepository = taxTemplateRepository,
+                    appSettingsDataStore = appSettingsDataStore
                 )
             }
         }

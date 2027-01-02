@@ -159,4 +159,51 @@ class LocaleCurrencyHelperTest {
         assertEquals("AUD", LocaleCurrencyHelper.getCurrencyCodeForSymbol("A$"))
         assertEquals("CHF", LocaleCurrencyHelper.getCurrencyCodeForSymbol("CHF"))
     }
+
+    @Test
+    fun getCurrencyCodeForSymbol_blankOrGenericSymbol_fallsBackToDefault() {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        Locale.setDefault(Locale.Category.FORMAT, Locale.US)
+        Locale.setDefault(Locale.US)
+
+        assertEquals("USD", LocaleCurrencyHelper.getCurrencyCodeForSymbol(""))
+        assertEquals("USD", LocaleCurrencyHelper.getCurrencyCodeForSymbol("¤"))
+    }
+
+    @Test
+    fun getSymbolForCurrencyCode_unknownCodeAndLowercaseWithSpaces_areSafe() {
+        val unknown = LocaleCurrencyHelper.getSymbolForCurrencyCode("XYZ")
+        assertTrue(unknown.isNotBlank() && unknown != "XXX")
+        assertEquals("₹", LocaleCurrencyHelper.getSymbolForCurrencyCode(" inr "))
+    }
+
+    @Test
+    fun australiaDevice_resolvesToAUDAndJulyFiscalYear() {
+        TimeZone.setDefault(TimeZone.getTimeZone("Australia/Sydney"))
+        Locale.setDefault(Locale.Category.FORMAT, Locale("en", "AU"))
+        Locale.setDefault(Locale("en", "AU"))
+
+        assertEquals("AU", LocaleCurrencyHelper.resolveCountryCode())
+        assertEquals("AUD", LocaleCurrencyHelper.getDefaultCurrencyCode())
+        assertEquals("A$", LocaleCurrencyHelper.getDefaultCurrencySymbol())
+        assertEquals(
+            NumberScaleSystem.INTERNATIONAL,
+            LocaleCurrencyHelper.getDefaultNumberScaleSystem()
+        )
+        assertEquals(
+            FiscalYearStartMonth.JULY,
+            LocaleCurrencyHelper.getDefaultFiscalYearStartMonth()
+        )
+    }
+
+    @Test
+    fun hindiLanguageWithoutCountry_resolvesToINR() {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        Locale.setDefault(Locale.Category.FORMAT, Locale("hi"))
+        Locale.setDefault(Locale("hi"))
+
+        assertEquals("IN", LocaleCurrencyHelper.resolveCountryCode())
+        assertEquals("INR", LocaleCurrencyHelper.getDefaultCurrencyCode())
+        assertEquals("₹", LocaleCurrencyHelper.getDefaultCurrencySymbol())
+    }
 }

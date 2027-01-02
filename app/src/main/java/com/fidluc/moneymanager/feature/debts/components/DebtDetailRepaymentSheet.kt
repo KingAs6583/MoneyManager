@@ -8,14 +8,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,16 +29,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
+import com.fidluc.moneymanager.core.ui.components.LoadingActionButton
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.DebtType
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,22 +51,19 @@ internal fun DebtDetailRepaymentModalSheet(
     bankAccounts: List<AccountEntity>,
     onDismiss: () -> Unit,
     onConfirm: (amount: Double, bankAccountId: Long, notes: String) -> Unit,
-    isAdditionalPrincipal: Boolean = false
+    isAdditionalPrincipal: Boolean = false,
+    isMutating: Boolean = false
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val isLent = summary.debtType == DebtType.LENT_TO_OTHER
 
     var amountText by remember {
-        mutableStateOf(if (isAdditionalPrincipal) "" else summary.currentBalance.toString())
+        mutableStateOf(
+            if (isAdditionalPrincipal) "" else FinancialMathUtils.formatEditableAmount(summary.currentBalance)
+        )
     }
-    var selectedBankId by remember { mutableLongStateOf(bankAccounts.firstOrNull()?.id ?: 0L) }
+    var selectedBankId by remember { mutableLongStateOf(0L) }
     var notes by remember { mutableStateOf("") }
-
-    androidx.compose.runtime.LaunchedEffect(bankAccounts) {
-        if (bankAccounts.isNotEmpty() && bankAccounts.none { it.id == selectedBankId }) {
-            selectedBankId = bankAccounts.first().id
-        }
-    }
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -73,8 +72,6 @@ internal fun DebtDetailRepaymentModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
@@ -101,18 +98,22 @@ internal fun DebtDetailRepaymentModalSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val parsedAmount = amountText.toDoubleOrNull()
+            val parsedAmount = FinancialMathUtils.parseDecimalInput(amountText)
             val isAmountValid =
                 parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0
             val effectiveBankId =
-                bankAccounts.firstOrNull { it.id == selectedBankId }?.id
-                    ?: bankAccounts.firstOrNull()?.id
-                    ?: 0L
+                bankAccounts.firstOrNull { it.id == selectedBankId }?.id ?: 0L
             val isFormValid = isAmountValid && effectiveBankId > 0L
 
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { amountText = it },
+                onValueChange = {
+                    amountText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                        it
+                    } else {
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    }
+                },
                 label = {
                     Text(
                         if (isAdditionalPrincipal) "Amount (${formatter.currencySymbol})"
@@ -124,6 +125,7 @@ internal fun DebtDetailRepaymentModalSheet(
                     { Text("Enter a valid amount greater than 0") }
                 } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -139,25 +141,27 @@ internal fun DebtDetailRepaymentModalSheet(
                 ) {
                     QUICK_REPAYMENT_PCTS.forEach { (pct, label) ->
                         val targetAmount =
-                            com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                            FinancialMathUtils.roundFiat(
                                 summary.currentBalance * pct
                             )
                         val isSelected =
                             parsedAmount != null &&
-                                    com.fidluc.moneymanager.core.utils.FinancialMathUtils.roundFiat(
+                                    FinancialMathUtils.roundFiat(
                                         parsedAmount
                                     ) == targetAmount
 
                         FilterChip(
                             selected = isSelected,
                             onClick = {
-                                amountText = String.format(Locale.US, "%.2f", targetAmount)
+                                amountText = FinancialMathUtils.formatEditableAmount(targetAmount)
                             },
                             label = {
                                 Text(
-                                    label,
+                                    text = label,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             modifier = Modifier.heightIn(min = 32.dp)
@@ -169,8 +173,7 @@ internal fun DebtDetailRepaymentModalSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             if (bankAccounts.isNotEmpty()) {
-                val selectedAccount =
-                    bankAccounts.firstOrNull { it.id == selectedBankId } ?: bankAccounts.first()
+                val selectedAccount = bankAccounts.firstOrNull { it.id == selectedBankId }
                 SearchableBottomSheetSelector(
                     label = if (isLent) "Deposit Into Account" else "Pay From Account",
                     items = bankAccounts,
@@ -178,8 +181,17 @@ internal fun DebtDetailRepaymentModalSheet(
                     onSelect = { selectedBankId = it.id },
                     itemLabel = { it.name },
                     itemKey = { it.id },
-                    searchPlaceholder = "Search account..."
+                    searchPlaceholder = "Search account...",
+                    placeholder = "Select account"
                 )
+                if (selectedBankId == 0L) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isLent) "Select a deposit account to continue." else "Select a payment account to continue.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -195,7 +207,7 @@ internal fun DebtDetailRepaymentModalSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             var showPayoffConfirm by remember { mutableStateOf(false) }
-            var pendingPayoffAmount by remember { mutableStateOf(0.0) }
+            var pendingPayoffAmount by remember { mutableDoubleStateOf(0.0) }
             var pendingPayoffBankId by remember { mutableLongStateOf(0L) }
             var pendingPayoffNotes by remember { mutableStateOf("") }
             if (bankAccounts.isEmpty()) {
@@ -206,7 +218,15 @@ internal fun DebtDetailRepaymentModalSheet(
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
             }
-            Button(
+            val confirmLabel = when {
+                isAdditionalPrincipal && isLent -> "Confirm Lending"
+                isAdditionalPrincipal -> "Confirm Borrowing"
+                else -> "Confirm Repayment"
+            }
+            LoadingActionButton(
+                text = confirmLabel,
+                isLoading = isMutating,
+                enabled = isFormValid,
                 onClick = {
                     val amount = parsedAmount ?: 0.0
                     if (isFormValid) {
@@ -220,14 +240,9 @@ internal fun DebtDetailRepaymentModalSheet(
                         }
                     }
                 },
-                enabled = isFormValid,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-            ) {
-                Text("Confirm Repayment Transaction", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
 
             if (showPayoffConfirm) {
                 ConfirmationDialog(

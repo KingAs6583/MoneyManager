@@ -19,12 +19,16 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.feature.investments.trading.PortfolioTradingDelegate
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -214,19 +218,38 @@ internal class InvestmentsPortfolioStateHolder(
         initialValue = CapitalAssetsTabUiState(isLoading = true)
     )
 
+    private val localDayFlow: Flow<Long> = flow {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val startOfToday = com.fidluc.moneymanager.core.utils.DateUtils.startOfTodayMillis()
+            emit(startOfToday)
+            val cal = java.util.Calendar.getInstance().apply {
+                timeInMillis = startOfToday
+                add(java.util.Calendar.DAY_OF_YEAR, 1)
+            }
+            val delayMs = (cal.timeInMillis - now).coerceAtLeast(1_000L)
+            delay(delayMs)
+        }
+    }.distinctUntilChanged()
+
     val debtsTabUiState: StateFlow<DebtsTabUiState> = combine(
-        accountRepository.observeCreditCardUtilization(),
-        accountRepository.observeHierarchicalTree(AccountType.LIABILITY),
-        debtLoanRepository?.observeDebtLoanSummaries() ?: flowOf(emptyList()),
+        combine(
+            accountRepository.observeCreditCardUtilization(),
+            accountRepository.observeHierarchicalTree(AccountType.LIABILITY),
+            debtLoanRepository?.observeDebtLoanSummaries() ?: flowOf(emptyList()),
+            ::Triple
+        ),
         debtsQuery,
-        netWorthFlow
-    ) { cards, liabilities, debtSummaries, query, nwData ->
+        netWorthFlow,
+        localDayFlow
+    ) { (cards, liabilities, debtSummaries), query, nwData, _ ->
         InvestmentsMappers.buildDebtsTabUiState(
             cards = cards,
             liabilities = liabilities,
             debtSummaries = debtSummaries,
             query = query,
-            totalAssets = nwData.totalAssets
+            totalAssets = nwData.totalAssets,
+            nowMillis = System.currentTimeMillis()
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = scope,
@@ -293,7 +316,7 @@ internal class InvestmentsPortfolioStateHolder(
                 assetAccounts = aux.assetAccounts.toImmutableList(),
                 envelopes = aux.envelopes.toImmutableList(),
                 physicalAssets = aux.physicalAssets.toImmutableList(),
-                brokerBalances = aux.brokerBalances
+                brokerBalances = aux.brokerBalances.toImmutableMap()
             )
         }.flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5000L), InvestmentsAuxiliaryUiState())

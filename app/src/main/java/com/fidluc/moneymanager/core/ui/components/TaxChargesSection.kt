@@ -49,12 +49,14 @@ import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlin.math.round
 
 /**
  * Expandable Tax & Making Charges Accordion for transaction forms.
- * Enables quick GST/VAT slab selection (0%, 3%, 5%, 12%, 18%, 28%) or TDS rates and custom making charge/fee or PF inputs.
+ * Enables quick GST/VAT slab selection (0%, 5%, 12%, 18%, 28%) or TDS rates and custom making charge/fee or PF inputs.
  * Conforms to The Gold Rule: separates pure asset capitalization from frictional expense fees.
  */
 private val TAX_RATE_INPUT_REGEX = Regex("""^\d*\.?\d{0,2}$""")
@@ -114,7 +116,8 @@ fun TaxChargesSection(
 
     val activeTaxAmount =
         remember(baseAmount, selectedGstSlab, customTaxInput, fallbackFixedTaxAmount) {
-            val taxRate = selectedGstSlab ?: customTaxInput.toDoubleOrNull() ?: 0.0
+            val taxRate =
+                selectedGstSlab ?: FinancialMathUtils.parseDecimalInput(customTaxInput) ?: 0.0
             when {
                 baseAmount > 0.0 && taxRate > 0.0 -> round(baseAmount * (taxRate / 100.0) * 100.0) / 100.0
                 selectedGstSlab == null && customTaxInput.isBlank() && fallbackFixedTaxAmount > 0.0 -> fallbackFixedTaxAmount
@@ -123,7 +126,8 @@ fun TaxChargesSection(
         }
 
     val activeFrictionalCost = remember(makingChargesInput) {
-        makingChargesInput.toDoubleOrNull()?.let { round(it * 100.0) / 100.0 } ?: 0.0
+        FinancialMathUtils.parseDecimalInput(makingChargesInput)?.let { round(it * 100.0) / 100.0 }
+            ?: 0.0
     }
 
     val grossTotal = remember(baseAmount, activeTaxAmount, activeFrictionalCost, isIncomeMode) {
@@ -295,10 +299,13 @@ fun TaxChargesSection(
                         value = customTaxInput,
                         onValueChange = { input ->
                             if (input.isEmpty() || input.matches(TAX_RATE_INPUT_REGEX)) {
-                                fallbackFixedTaxAmount = 0.0
-                                customTaxInput = input
-                                if (input.isNotBlank()) {
-                                    selectedGstSlab = null
+                                val parsed = FinancialMathUtils.parseDecimalInput(input)
+                                if (parsed == null || parsed <= 100.0) {
+                                    fallbackFixedTaxAmount = 0.0
+                                    customTaxInput = input
+                                    if (input.isNotBlank()) {
+                                        selectedGstSlab = null
+                                    }
                                 }
                             }
                         },
@@ -326,9 +333,8 @@ fun TaxChargesSection(
                     OutlinedTextField(
                         value = makingChargesInput,
                         onValueChange = { input ->
-                            if (input.isEmpty() || input.matches(TAX_RATE_INPUT_REGEX)) {
-                                makingChargesInput = input
-                            }
+                            makingChargesInput =
+                                NumericInputGrouping.sanitizeDecimalInput(input, maxDecimals = 2)
                         },
                         trailingIcon = {
                             if (makingChargesInput.isNotBlank()) {
@@ -354,12 +360,13 @@ fun TaxChargesSection(
                                 if (isIncomeMode) {
                                     "Optional fixed deductions withheld from this paycheck."
                                 } else {
-                                    "Tracked separately; tax rate does not apply to this fee."
+                                    "Posted to Banking Charges when a tax account is selected and tax is positive; otherwise tracked in this expense category. Use Journal for custom split legs."
                                 }
                             )
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = rememberCurrencyVisualTransformation(),
                         shape = RoundedCornerShape(12.dp)
                     )
 
@@ -460,7 +467,19 @@ fun TaxChargesSection(
                                     text = formatter.format(grossTotal),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = activeColor
+                                    color = if (isIncomeMode && grossTotal < 0.0) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        activeColor
+                                    }
+                                )
+                            }
+
+                            if (isIncomeMode && grossTotal < 0.0) {
+                                Text(
+                                    text = "Deductions exceed gross paycheck amount.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
                                 )
                             }
                         }

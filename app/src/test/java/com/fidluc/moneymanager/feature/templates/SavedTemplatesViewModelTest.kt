@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.templates
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.TransactionBookmarkEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
@@ -12,17 +11,16 @@ import com.fidluc.moneymanager.database.BaseDatabaseTest
 import com.fidluc.moneymanager.feature.qalab.QaIntegrityAuditor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SavedTemplatesViewModelTest : BaseDatabaseTest() {
@@ -77,7 +75,7 @@ class SavedTemplatesViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -98,21 +96,40 @@ class SavedTemplatesViewModelTest : BaseDatabaseTest() {
         viewModel.onUpdateBookingAmount("300,50")
         viewModel.onConfirmBooking()
 
-        val msg = viewModel.userMessage.first { it != null }
-        assertTrue(msg!!.contains("Booked"))
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("Booked"))
 
         val audit = QaIntegrityAuditor.runLedgerParityAudit(db)
         assertTrue("Ledger parity failed: ${audit.summary}", audit.passed)
+    }
 
-        viewModel.clearUserMessage()
-        assertNull(viewModel.userMessage.first { it == null })
+    @Test
+    fun onConfirmBooking_rejectsNonFiniteAndNonPositiveAmounts() = runTest {
+        val template = bookmarkRepo.getBookmarkById(templateId)!!
+        viewModel.onBookTemplateClicked(template)
+
+        viewModel.onUpdateBookingAmount("0")
+        viewModel.onConfirmBooking()
+        assertTrue(viewModel.userMessage.first().contains("greater than 0"))
+
+        viewModel.onUpdateBookingAmount("-50")
+        viewModel.onConfirmBooking()
+        assertTrue(viewModel.userMessage.first().contains("greater than 0"))
+
+        viewModel.onUpdateBookingAmount("Infinity")
+        viewModel.onConfirmBooking()
+        assertTrue(viewModel.userMessage.first().contains("greater than 0"))
+
+        viewModel.onUpdateBookingAmount("NaN")
+        viewModel.onConfirmBooking()
+        assertTrue(viewModel.userMessage.first().contains("greater than 0"))
     }
 
     @Test
     fun onDeleteTemplate_removesBookmark() = runTest {
         viewModel.onDeleteTemplate(templateId)
-        val msg = viewModel.userMessage.first { it != null }
-        assertTrue(msg!!.contains("deleted", ignoreCase = true))
+        val msg = viewModel.userMessage.first()
+        assertTrue(msg.contains("deleted", ignoreCase = true))
         assertTrue(bookmarkRepo.observeAllBookmarks().first().isEmpty())
     }
 }

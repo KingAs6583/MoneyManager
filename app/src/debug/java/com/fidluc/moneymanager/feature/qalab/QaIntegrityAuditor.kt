@@ -1,10 +1,10 @@
 package com.fidluc.moneymanager.feature.qalab
 
 import androidx.compose.runtime.Immutable
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 @Immutable
 data class QaAuditResult(
@@ -90,6 +90,7 @@ internal object QaIntegrityAuditor {
                       AND a.is_active = 1
                       AND a.include_in_net_worth = 1
                       AND j.is_voided = 0
+                      AND j.reversal_of_id IS NULL
                     """.trimIndent()
                 ).use { cursor ->
                     if (cursor.moveToFirst()) liquidCash = cursor.getDouble(0)
@@ -115,21 +116,18 @@ internal object QaIntegrityAuditor {
                     title = "Liquid vs Envelope Pool Audit",
                     passed = passed,
                     summary = if (passed) {
-                        String.format(
-                            Locale.US,
-                            "PASS: Liquid=%.2f, Allocated=%.2f, Free=%.2f",
-                            liquidCash,
-                            allocatedEnvelopes,
-                            diff
-                        )
+                        "PASS: Liquid=${formatFixed(liquidCash, 2)}, Allocated=${
+                            formatFixed(allocatedEnvelopes, 2)
+                        }, Free=${formatFixed(diff, 2)}"
                     } else {
-                        String.format(
-                            Locale.US,
-                            "DEFICIT: Allocated (%.2f) exceeds Liquid Cash (%.2f) by %.2f",
-                            allocatedEnvelopes,
-                            liquidCash,
-                            -diff
-                        )
+                        "DEFICIT: Allocated (${
+                            formatFixed(
+                                allocatedEnvelopes,
+                                2
+                            )
+                        }) exceeds Liquid Cash (${
+                            formatFixed(liquidCash, 2)
+                        }) by ${formatFixed(-diff, 2)}"
                     }
                 )
             }
@@ -332,15 +330,27 @@ internal object QaIntegrityAuditor {
                     """.trimIndent()
                 ).use { if (it.moveToFirst()) orphanAssetHoldings = it.getInt(0) }
 
+                var invalidFiscalSnapshots = 0
+                db.query(
+                    """
+                    SELECT COUNT(*) FROM account_fiscal_snapshots s
+                    LEFT JOIN accounts a ON s.account_id = a.id
+                    WHERE a.id IS NULL OR s.fy_end_timestamp < s.fy_start_timestamp
+                    """.trimIndent()
+                ).use { if (it.moveToFirst()) invalidFiscalSnapshots = it.getInt(0) }
+
                 val passed =
-                    badDebtImbalanced == 0 && orphanEnvelopeTxns == 0 && orphanAssetHoldings == 0
+                    badDebtImbalanced == 0 &&
+                            orphanEnvelopeTxns == 0 &&
+                            orphanAssetHoldings == 0 &&
+                            invalidFiscalSnapshots == 0
                 QaAuditResult(
-                    title = "Bad-Debt, Envelope & Asset Integrity Audit",
+                    title = "Bad-Debt, Envelope, Asset & FY Integrity Audit",
                     passed = passed,
                     summary = if (passed) {
-                        "PASS: 0 imbalanced bad-debt journals, 0 orphan envelope txns, 0 orphan asset holdings."
+                        "PASS: 0 imbalanced bad-debt journals, 0 orphan envelope txns, 0 orphan asset holdings, 0 invalid FY snapshots."
                     } else {
-                        "FAIL: $badDebtImbalanced bad-debt imbalanced, $orphanEnvelopeTxns orphan envelope txns, $orphanAssetHoldings orphan asset holdings."
+                        "FAIL: $badDebtImbalanced bad-debt imbalanced, $orphanEnvelopeTxns orphan envelope txns, $orphanAssetHoldings orphan asset holdings, $invalidFiscalSnapshots invalid FY snapshots."
                     }
                 )
             }

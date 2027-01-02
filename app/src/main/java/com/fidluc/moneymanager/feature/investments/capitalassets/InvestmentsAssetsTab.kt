@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
@@ -37,6 +38,7 @@ import com.fidluc.moneymanager.core.ui.privacy.FinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.AssetBookValueTuple
+import com.fidluc.moneymanager.data.database.model.AssetStatus
 import com.fidluc.moneymanager.feature.investments.CapitalAssetsTabUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 
@@ -60,7 +62,7 @@ fun InvestmentsAssetsTab(
         modifier = modifier.fillMaxSize()
     ) {
         if (state.capitalizedAssets.isEmpty() && state.disposedAssets.isEmpty()) {
-            item {
+            item(key = "assets_empty_state", contentType = "assets_empty_state") {
                 if (searchQuery.isNotBlank()) {
                     Box(
                         modifier = Modifier
@@ -142,7 +144,7 @@ fun InvestmentsAssetsTab(
         }
 
         if (state.disposedAssets.isNotEmpty()) {
-            item(key = "disposed_assets_header") {
+            item(key = "disposed_assets_header", contentType = "section_header") {
                 Text(
                     text = "SOLD & DISPOSED ASSETS (${state.disposedAssets.size})",
                     style = MaterialTheme.typography.labelSmall,
@@ -156,9 +158,13 @@ fun InvestmentsAssetsTab(
                 key = { "disposed_${it.id}" },
                 contentType = { "disposed_asset_card" }
             ) { disposed ->
+                val statusLabel = when (disposed.status) {
+                    AssetStatus.DEPRECIATED -> "Scrapped / Donated"
+                    else -> disposed.status.name
+                }
                 Surface(
                     onClick = { onViewAssetHistoryById(disposed.id) },
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -174,17 +180,18 @@ fun InvestmentsAssetsTab(
                                 text = disposed.assetName,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = formatter.titleMaxLines,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${
-                                    disposed.category.name.replace(
-                                        '_',
-                                        ' '
-                                    )
-                                } • ${disposed.status.name}",
+                                    disposed.category.name.replace('_', ' ')
+                                } • $statusLabel",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = formatter.subtitleMaxLines,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
@@ -223,7 +230,7 @@ private fun LazyListScope.assetLayerSection(
 ) {
     if (items.isEmpty()) return
 
-    item(key = "${keyPrefix}_header") {
+    item(key = "${keyPrefix}_header", contentType = "section_header") {
         SectionHeader(
             title = title,
             badgeText = "${items.size} • ${formatter.formatOverview(sectionTotal)}",

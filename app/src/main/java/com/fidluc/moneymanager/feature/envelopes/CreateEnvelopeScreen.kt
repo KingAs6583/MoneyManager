@@ -1,7 +1,9 @@
 package com.fidluc.moneymanager.feature.envelopes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,24 +12,34 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,14 +55,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.SearchableBottomSheetSelector
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.data.database.model.AccountSubType
+import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
-import com.fidluc.moneymanager.feature.accounts.AccountCategoryHubViewModel
 import com.fidluc.moneymanager.ui.theme.financialColors
 import kotlinx.coroutines.launch
 
@@ -63,12 +82,14 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateEnvelopeScreen(
-    viewModel: AccountCategoryHubViewModel,
+    viewModel: EnvelopesHubViewModel,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     envelopeId: Long? = null
 ) {
     val envelopesUiState by viewModel.envelopesUiState.collectAsStateWithLifecycle()
+    val allAccounts by viewModel.allAccounts.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val availableUnallocated = envelopesUiState.unallocatedCash
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
@@ -79,6 +100,10 @@ fun CreateEnvelopeScreen(
     var name by remember { mutableStateOf("") }
     var targetText by remember { mutableStateOf("") }
     var capText by remember { mutableStateOf("") }
+    var floorText by remember { mutableStateOf("") }
+    var targetDateMillis by remember { mutableStateOf<Long?>(null) }
+    var linkedAccountId by remember { mutableStateOf<Long?>(null) }
+    var showTargetDatePicker by remember { mutableStateOf(false) }
     var initialBalanceText by remember { mutableStateOf("") }
     var selectedEnvelopeType by remember { mutableStateOf(EnvelopeType.SPENDING) }
     var selectedRolloverMode by remember { mutableStateOf(RolloverMode.ACCUMULATE) }
@@ -88,15 +113,22 @@ fun CreateEnvelopeScreen(
 
     val isEditMode = envelopeId != null && envelopeId > 0L
     var prefilledEnvelopeId by remember { mutableStateOf<Long?>(null) }
+    var initialEditEnvelope by remember {
+        mutableStateOf<com.fidluc.moneymanager.data.database.entity.EnvelopeEntity?>(null)
+    }
 
     LaunchedEffect(envelopeId) {
         if (envelopeId != null && envelopeId > 0L) {
             val entity = viewModel.getEnvelopeById(envelopeId)
             if (entity != null) {
+                initialEditEnvelope = entity
                 name = entity.name
                 targetText =
                     if (entity.targetMonthlyBudget > 0.0) entity.targetMonthlyBudget.toString() else ""
                 capText = if (entity.capAmount > 0.0) entity.capAmount.toString() else ""
+                floorText = if (entity.floorAmount > 0.0) entity.floorAmount.toString() else ""
+                targetDateMillis = entity.targetDate
+                linkedAccountId = entity.linkedAccountId
                 selectedEnvelopeType = entity.envelopeType
                 selectedRolloverMode = entity.rolloverMode
                 isProtected = entity.isProtected
@@ -118,11 +150,62 @@ fun CreateEnvelopeScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val isFormDirty = if (isEditMode) {
+        val orig = initialEditEnvelope
+        if (prefilledEnvelopeId == envelopeId && orig != null) {
+            val origTargetText =
+                if (orig.targetMonthlyBudget > 0.0) orig.targetMonthlyBudget.toString() else ""
+            val origCapText = if (orig.capAmount > 0.0) orig.capAmount.toString() else ""
+            val origFloorText = if (orig.floorAmount > 0.0) orig.floorAmount.toString() else ""
+            name != orig.name ||
+                    isProtected != orig.isProtected ||
+                    selectedEnvelopeType != orig.envelopeType ||
+                    selectedRolloverMode != orig.rolloverMode ||
+                    targetText != origTargetText ||
+                    capText != origCapText ||
+                    floorText != origFloorText ||
+                    targetDateMillis != orig.targetDate ||
+                    linkedAccountId != orig.linkedAccountId
+        } else {
+            false
+        }
+    } else {
+        name.isNotBlank() ||
+                targetText.isNotBlank() ||
+                capText.isNotBlank() ||
+                floorText.isNotBlank() ||
+                initialBalanceText.isNotBlank() ||
+                selectedEnvelopeType != EnvelopeType.SPENDING ||
+                selectedRolloverMode != RolloverMode.ACCUMULATE ||
+                isProtected ||
+                targetDateMillis != null ||
+                linkedAccountId != null
+    }
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Envelope",
+            message = "You have unsaved envelope details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = if (isEditMode) "Edit Budget Envelope" else "Create Budget Envelope",
-                onDismiss = onNavigateBack
+                onDismiss = handleDismiss
             )
         },
         snackbarHostState = snackbarHostState,
@@ -169,7 +252,7 @@ fun CreateEnvelopeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 InfoIconButton(
-                    topic = HelpTopic.ENVELOPE_PURPOSE_AND_ROLLOVER,
+                    topic = HelpTopic.ENVELOPE_PURPOSE,
                     compact = true
                 )
             }
@@ -184,6 +267,7 @@ fun CreateEnvelopeScreen(
                         EnvelopeType.SAVINGS_GOAL -> "Savings Goal"
                         EnvelopeType.ASSET_RESERVE -> "Asset Reserve"
                         EnvelopeType.DEBT_PAYOFF -> "Debt Payoff"
+                        EnvelopeType.RESERVE -> "Reserve"
                     },
                     onValueChange = {},
                     readOnly = true,
@@ -210,6 +294,7 @@ fun CreateEnvelopeScreen(
                                             EnvelopeType.SAVINGS_GOAL -> "Savings Goal"
                                             EnvelopeType.ASSET_RESERVE -> "Asset Reserve"
                                             EnvelopeType.DEBT_PAYOFF -> "Debt Payoff"
+                                            EnvelopeType.RESERVE -> "Reserve"
                                         },
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -219,6 +304,7 @@ fun CreateEnvelopeScreen(
                                             EnvelopeType.SAVINGS_GOAL -> "Multi-month savings targets and milestones"
                                             EnvelopeType.ASSET_RESERVE -> "Capital replacement and depreciation reserves"
                                             EnvelopeType.DEBT_PAYOFF -> "Dedicated loan and debt amortizations"
+                                            EnvelopeType.RESERVE -> "Ring-fenced contingency or equity reserve (locked Accumulate)"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -226,7 +312,54 @@ fun CreateEnvelopeScreen(
                                 }
                             },
                             onClick = {
+                                val previousType = selectedEnvelopeType
                                 selectedEnvelopeType = type
+                                if (previousType != type) {
+                                    when (type) {
+                                        EnvelopeType.DEBT_PAYOFF -> {
+                                            val valid = linkedAccountId?.let { id ->
+                                                allAccounts.any { it.id == id && it.type == AccountType.LIABILITY }
+                                            } ?: false
+                                            if (!valid) linkedAccountId = null
+                                        }
+
+                                        EnvelopeType.ASSET_RESERVE -> {
+                                            val valid = linkedAccountId?.let { id ->
+                                                allAccounts.any { it.id == id && it.subType == AccountSubType.PHYSICAL_ASSET }
+                                            } ?: false
+                                            if (!valid) linkedAccountId = null
+                                        }
+
+                                        else -> linkedAccountId = null
+                                    }
+                                    if (type != EnvelopeType.RESERVE) {
+                                        floorText = ""
+                                    }
+                                    if (type != EnvelopeType.SAVINGS_GOAL) {
+                                        targetDateMillis = null
+                                    }
+                                }
+                                if (!isEditMode) {
+                                    when (type) {
+                                        EnvelopeType.RESERVE -> {
+                                            selectedRolloverMode = RolloverMode.ACCUMULATE
+                                            isProtected = true
+                                        }
+
+                                        EnvelopeType.ASSET_RESERVE -> {
+                                            selectedRolloverMode = RolloverMode.ACCUMULATE
+                                            isProtected = true
+                                        }
+
+                                        EnvelopeType.SPENDING -> {
+                                            selectedRolloverMode = RolloverMode.SWEEP_TO_POOL
+                                        }
+
+                                        else -> Unit
+                                    }
+                                } else if (type == EnvelopeType.RESERVE) {
+                                    selectedRolloverMode = RolloverMode.ACCUMULATE
+                                }
                                 envelopeTypeExpanded = false
                             }
                         )
@@ -254,33 +387,134 @@ fun CreateEnvelopeScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (selectedEnvelopeType == EnvelopeType.RESERVE) {
+                MoneyManagerTextField(
+                    value = floorText,
+                    onValueChange = { floorText = it },
+                    label = "Minimum Floor Buffer (${formatter.currencySymbol}) (Optional)",
+                    placeholder = "Warn if balance falls below (0 for none)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (selectedEnvelopeType == EnvelopeType.DEBT_PAYOFF || selectedEnvelopeType == EnvelopeType.ASSET_RESERVE) {
+                val linkCandidates = remember(allAccounts, selectedEnvelopeType) {
+                    if (selectedEnvelopeType == EnvelopeType.DEBT_PAYOFF) {
+                        allAccounts.filter { it.type == AccountType.LIABILITY }
+                    } else {
+                        allAccounts.filter { it.subType == AccountSubType.PHYSICAL_ASSET }
+                    }
+                }
+                val selectedLinked = remember(linkCandidates, linkedAccountId) {
+                    linkCandidates.firstOrNull { it.id == linkedAccountId }
+                }
+                SearchableBottomSheetSelector(
+                    label = if (selectedEnvelopeType == EnvelopeType.DEBT_PAYOFF) "Linked Loan / Liability Account (Optional)" else "Linked Physical Asset Account (Optional)",
+                    items = linkCandidates,
+                    selectedItem = selectedLinked,
+                    onSelect = { linkedAccountId = it.id },
+                    itemLabel = { it.name },
+                    itemKey = { it.id },
+                    searchPlaceholder = "Search account...",
+                    placeholder = "None (Optional)",
+                    onClearSelection = { linkedAccountId = null }
+                )
+            }
+
+            if (selectedEnvelopeType == EnvelopeType.SAVINGS_GOAL) {
+                OutlinedCard(
+                    onClick = { showTargetDatePicker = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Target Date (Optional)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = targetDateMillis?.let {
+                                    DateUtils.formatDate(it, LocalDateFormat.current)
+                                } ?: "Not set",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (targetDateMillis != null) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (targetDateMillis != null) {
+                                IconButton(
+                                    onClick = { targetDateMillis = null }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear Target Date",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Default.DateRange,
+                                contentDescription = "Select Target Date",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
             // Initial Balance (Only visible when creating a new envelope)
+            val parsedInitBal = remember(initialBalanceText) {
+                if (initialBalanceText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                    initialBalanceText
+                )
+            }
+            val isInitBalInvalid = initialBalanceText.isNotBlank() &&
+                    (parsedInitBal == null || !parsedInitBal.isFinite() || parsedInitBal < 0.0)
+            val isInitBalExceeding = parsedInitBal != null &&
+                    parsedInitBal.isFinite() &&
+                    parsedInitBal > 0.0 &&
+                    FinancialMathUtils.roundFiat(parsedInitBal) >
+                    FinancialMathUtils.roundFiat(availableUnallocated)
             if (!isEditMode) {
-                val initBal = initialBalanceText.toDoubleOrNull() ?: 0.0
-                val isExceeding = availableUnallocated in 0.0..<initBal
+                val hasInitError = isInitBalInvalid || isInitBalExceeding
                 MoneyManagerTextField(
                     value = initialBalanceText,
                     onValueChange = { initialBalanceText = it },
                     label = "Starting Balance Allocation (${formatter.currencySymbol}) (Optional)",
                     placeholder = "Initial amount",
-                    isError = isExceeding,
+                    isError = hasInitError,
                     supportingText = {
                         Text(
-                            text = if (isExceeding) {
-                                "Exceeds available unallocated cash (${
-                                    formatter.formatOverview(
-                                        availableUnallocated
-                                    )
+                            text = when {
+                                isInitBalInvalid -> "Enter a valid non-negative opening allocation"
+                                isInitBalExceeding -> "Exceeds available unallocated cash (${
+                                    formatter.formatOverview(availableUnallocated)
                                 })"
-                            } else {
-                                "Available in unallocated cash: ${
-                                    formatter.formatOverview(
-                                        availableUnallocated
-                                    )
+
+                                else -> "Available in unallocated cash: ${
+                                    formatter.formatOverview(availableUnallocated)
                                 }"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isExceeding) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (hasInitError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -300,11 +534,11 @@ fun CreateEnvelopeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 InfoIconButton(
-                    topic = HelpTopic.ENVELOPE_PURPOSE_AND_ROLLOVER,
+                    topic = HelpTopic.ENVELOPE_ROLLOVER,
                     compact = true
                 )
             }
-            androidx.compose.foundation.layout.FlowRow(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -316,6 +550,7 @@ fun CreateEnvelopeScreen(
                 FilterChip(
                     selected = selectedRolloverMode == RolloverMode.SWEEP_TO_POOL,
                     onClick = { selectedRolloverMode = RolloverMode.SWEEP_TO_POOL },
+                    enabled = selectedEnvelopeType != EnvelopeType.RESERVE,
                     label = { Text("Sweep to Pool") }
                 )
             }
@@ -376,14 +611,26 @@ fun CreateEnvelopeScreen(
                         nameError = "Name cannot be blank"
                         return@Button
                     }
-                    val target = if (targetText.isBlank()) 0.0 else targetText.toDoubleOrNull()
+                    val target =
+                        if (targetText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                            targetText
+                        )
                     if (target == null || !target.isFinite() || target < 0.0) {
                         snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative target budget") }
                         return@Button
                     }
-                    val cap = if (capText.isBlank()) 0.0 else capText.toDoubleOrNull()
+                    val cap =
+                        if (capText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(capText)
                     if (cap == null || !cap.isFinite() || cap < 0.0) {
                         snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative cap limit") }
+                        return@Button
+                    }
+                    val floor =
+                        if (floorText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                            floorText
+                        )
+                    if (floor == null || !floor.isFinite() || floor < 0.0) {
+                        snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative floor buffer") }
                         return@Button
                     }
                     if (isEditMode) {
@@ -392,19 +639,27 @@ fun CreateEnvelopeScreen(
                             name = name,
                             targetAmount = target,
                             capAmount = cap,
-                            rolloverMode = selectedRolloverMode,
+                            targetDate = if (selectedEnvelopeType == EnvelopeType.SAVINGS_GOAL) targetDateMillis else null,
+                            floorAmount = if (selectedEnvelopeType == EnvelopeType.RESERVE) floor else 0.0,
+                            linkedAccountId = if (selectedEnvelopeType == EnvelopeType.DEBT_PAYOFF || selectedEnvelopeType == EnvelopeType.ASSET_RESERVE) linkedAccountId else null,
+                            rolloverMode = if (selectedEnvelopeType == EnvelopeType.RESERVE) RolloverMode.ACCUMULATE else selectedRolloverMode,
                             envelopeType = selectedEnvelopeType,
                             isProtected = isProtected,
                             onSuccess = onNavigateBack
                         )
                     } else {
                         val initBal =
-                            if (initialBalanceText.isBlank()) 0.0 else initialBalanceText.toDoubleOrNull()
+                            if (initialBalanceText.isBlank()) 0.0 else FinancialMathUtils.parseDecimalInput(
+                                initialBalanceText
+                            )
                         if (initBal == null || !initBal.isFinite() || initBal < 0.0) {
                             snackbarScope.launch { snackbarHostState.showSnackbar("Enter a valid non-negative opening allocation") }
                             return@Button
                         }
-                        if (initBal > availableUnallocated) {
+                        if (FinancialMathUtils.roundFiat(initBal) > FinancialMathUtils.roundFiat(
+                                availableUnallocated
+                            )
+                        ) {
                             snackbarScope.launch { snackbarHostState.showSnackbar("Initial allocation exceeds available unallocated cash") }
                             return@Button
                         }
@@ -412,7 +667,10 @@ fun CreateEnvelopeScreen(
                             name = name,
                             targetAmount = target,
                             capAmount = cap,
-                            rolloverMode = selectedRolloverMode,
+                            targetDate = if (selectedEnvelopeType == EnvelopeType.SAVINGS_GOAL) targetDateMillis else null,
+                            floorAmount = if (selectedEnvelopeType == EnvelopeType.RESERVE) floor else 0.0,
+                            linkedAccountId = if (selectedEnvelopeType == EnvelopeType.DEBT_PAYOFF || selectedEnvelopeType == EnvelopeType.ASSET_RESERVE) linkedAccountId else null,
+                            rolloverMode = if (selectedEnvelopeType == EnvelopeType.RESERVE) RolloverMode.ACCUMULATE else selectedRolloverMode,
                             envelopeType = selectedEnvelopeType,
                             isProtected = isProtected,
                             initialBalance = initBal,
@@ -420,20 +678,48 @@ fun CreateEnvelopeScreen(
                         )
                     }
                 },
-                enabled = isEditPrefillReady && name.isNotBlank() && (isEditMode || initialBalanceText.isBlank() || (initialBalanceText.toDoubleOrNull()
-                    ?.let { it.isFinite() && it >= 0.0 && it <= availableUnallocated } == true)),
+                enabled = !isSaving &&
+                        isEditPrefillReady &&
+                        name.isNotBlank() &&
+                        (isEditMode || (!isInitBalInvalid && !isInitBalExceeding)),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 50.dp)
             ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
                     if (isEditMode) "Save Changes" else "Create Envelope",
                     fontWeight = FontWeight.Bold
                 )
             }
         }
+    }
+
+    if (showTargetDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateUtils.localMillisToUtcPickerMillis(
+                targetDateMillis ?: System.currentTimeMillis()
+            )
+        )
+        MoneyManagerDatePickerDialog(
+            state = datePickerState,
+            onDismissRequest = { showTargetDatePicker = false },
+            onConfirm = {
+                targetDateMillis = datePickerState.selectedDateMillis?.let {
+                    DateUtils.utcPickerMillisToLocalStartOfDay(it)
+                }
+                showTargetDatePicker = false
+            }
+        )
     }
 }
 

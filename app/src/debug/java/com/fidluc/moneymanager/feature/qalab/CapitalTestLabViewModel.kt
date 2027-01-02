@@ -24,9 +24,19 @@ import com.fidluc.moneymanager.data.repository.DebtLoanRepository
 import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.data.repository.InvestmentRepository
 import com.fidluc.moneymanager.data.repository.TransactionRepository
-import com.fidluc.moneymanager.domain.tax.CapitalGainsTaxEngine
+import com.fidluc.moneymanager.domain.tax.TaxPolicyConfig
+import com.fidluc.moneymanager.domain.tax.UniversalCapitalGainsEngine
+import com.fidluc.moneymanager.domain.tax.toFallbackProfile
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,8 +48,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 @Immutable
 data class CapitalEquityAccountItem(
@@ -49,17 +59,17 @@ data class CapitalEquityAccountItem(
 
 @Immutable
 data class CapitalTestLabUiState(
-    val equityAccounts: List<CapitalEquityAccountItem> = emptyList(),
+    val equityAccounts: ImmutableList<CapitalEquityAccountItem> = persistentListOf(),
     val totalEquityBalance: Double = 0.0,
-    val equityJournals: List<JournalWithLegs> = emptyList(),
-    val capitalizedAssets: List<AssetBookValueTuple> = emptyList(),
+    val equityJournals: ImmutableList<JournalWithLegs> = persistentListOf(),
+    val capitalizedAssets: ImmutableList<AssetBookValueTuple> = persistentListOf(),
     val totalAssetPurchaseCost: Double = 0.0,
     val totalAssetNetBookValue: Double = 0.0,
     val stcgAmount: Double = 0.0,
     val ltcgAmount: Double = 0.0,
     val estimatedCapitalGainsTax: Double = 0.0,
-    val accountNameMap: Map<Long, String> = emptyMap(),
-    val envelopeBalances: List<EnvelopeBalanceTuple> = emptyList(),
+    val accountNameMap: ImmutableMap<Long, String> = persistentMapOf(),
+    val envelopeBalances: ImmutableList<EnvelopeBalanceTuple> = persistentListOf(),
     val isLoading: Boolean = true
 )
 
@@ -78,15 +88,11 @@ class CapitalTestLabViewModel(
     private val database: MoneyManagerDatabase? = null
 ) : ViewModel() {
 
-    private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+    private val _statusMessage = Channel<String>(Channel.BUFFERED)
+    val statusMessage: Flow<String> = _statusMessage.receiveAsFlow()
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
-
-    fun clearStatusMessage() {
-        _statusMessage.value = null
-    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val equityJournalsFlow = accountRepository.observeAllActiveAccounts()
@@ -140,19 +146,22 @@ class CapitalTestLabViewModel(
             }
         }
 
-        val cgSummary = CapitalGainsTaxEngine.computeCapitalGains(trades)
+        val cgSummary = UniversalCapitalGainsEngine.computeCapitalGains(
+            trades = trades,
+            profile = TaxPolicyConfig().toFallbackProfile()
+        )
         CapitalTestLabUiState(
-            equityAccounts = equityAccounts,
+            equityAccounts = equityAccounts.toImmutableList(),
             totalEquityBalance = totalEquity,
-            equityJournals = journals.filter { !it.journal.isVoided },
-            capitalizedAssets = assets,
+            equityJournals = journals.filter { !it.journal.isVoided }.toImmutableList(),
+            capitalizedAssets = assets.toImmutableList(),
             totalAssetPurchaseCost = assets.sumOf { it.purchaseCost },
             totalAssetNetBookValue = assets.sumOf { it.netBookValue },
             stcgAmount = cgSummary.equityStcg,
             ltcgAmount = cgSummary.equityLtcg,
             estimatedCapitalGainsTax = cgSummary.totalCapitalGainsTax,
-            accountNameMap = nameMap,
-            envelopeBalances = envelopes,
+            accountNameMap = nameMap.toImmutableMap(),
+            envelopeBalances = envelopes.toImmutableList(),
             isLoading = false
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -190,9 +199,9 @@ class CapitalTestLabViewModel(
     fun simulateCelebration(badge: AchievementBadge) {
         if (achievementEngine != null) {
             achievementEngine.simulateTestCelebration(badge)
-            _statusMessage.value = "Triggered celebration modal for ${badge.title}"
+            _statusMessage.trySend("Triggered celebration modal for ${badge.title}")
         } else {
-            _statusMessage.value = "Achievement Engine not attached."
+            _statusMessage.trySend("Achievement Engine not attached.")
         }
     }
 
@@ -222,16 +231,13 @@ class CapitalTestLabViewModel(
     }
 
     private fun runGuarded(errorFallback: String, action: suspend () -> String) {
-        if (_isBusy.value) return
-        viewModelScope.launch {
-            _isBusy.value = true
-            try {
-                _statusMessage.value = action()
-            } catch (e: Exception) {
-                _statusMessage.value = e.message ?: errorFallback
-            } finally {
-                _isBusy.value = false
-            }
+        runQaBusyAction(
+            scope = viewModelScope,
+            isBusy = _isBusy,
+            emitStatus = { _statusMessage.trySend(it) },
+            errorPrefix = errorFallback
+        ) {
+            _statusMessage.trySend(action())
         }
     }
 

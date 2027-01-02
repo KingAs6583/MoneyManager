@@ -1,7 +1,6 @@
 package com.fidluc.moneymanager.feature.achievements.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,10 +38,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.BuildConfig
 import com.fidluc.moneymanager.core.achievements.AchievementBadge
 import com.fidluc.moneymanager.core.achievements.AchievementItem
+import com.fidluc.moneymanager.core.achievements.BadgeTier
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.ui.theme.financialColors
+import com.fidluc.moneymanager.ui.theme.isAppInDarkTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,7 +57,7 @@ internal fun MilestoneDetailBottomSheet(
 ) {
     val tier = item.tier
     val isUnlocked = item.isUnlocked
-    val isDarkTheme = isSystemInDarkTheme()
+    val isDarkTheme = isAppInDarkTheme()
     val finColors = MaterialTheme.financialColors
 
     MoneyManagerModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
@@ -115,7 +118,7 @@ internal fun MilestoneDetailBottomSheet(
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (isUnlocked) tier.borderGradientColors[0] else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isUnlocked) tier.accentTextColor(isDarkTheme) else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         letterSpacing = 0.8.sp
                     )
@@ -200,7 +203,7 @@ internal fun MilestoneDetailBottomSheet(
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = null,
-                            tint = tier.borderGradientColors[0],
+                            tint = tier.accentTextColor(isDarkTheme),
                             modifier = Modifier.size(22.dp)
                         )
                         Column {
@@ -209,7 +212,7 @@ internal fun MilestoneDetailBottomSheet(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = tier.borderGradientColors[0],
+                                color = tier.accentTextColor(isDarkTheme),
                                 letterSpacing = 0.8.sp
                             )
                             Spacer(modifier = Modifier.height(3.dp))
@@ -268,6 +271,22 @@ internal fun MilestoneDetailBottomSheet(
                 }
 
                 if (item.targetProgress > 1.0) {
+                    val formatter = LocalFinancialPrivacyFormatter.current
+                    val isMonetaryBadge = item.badge == AchievementBadge.SAFETY_NET ||
+                            item.badge == AchievementBadge.RAINY_DAY_FORTRESS
+                    val progressText = if (isMonetaryBadge) {
+                        "${formatter.formatCompact(item.currentProgress)} / ${
+                            formatter.formatCompact(
+                                item.targetProgress
+                            )
+                        }"
+                    } else {
+                        "${formatter.formatCount(item.currentProgress.toInt())} / ${
+                            formatter.formatCount(
+                                item.targetProgress.toInt()
+                            )
+                        }"
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -280,7 +299,7 @@ internal fun MilestoneDetailBottomSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "${item.currentProgress.toInt()} / ${item.targetProgress.toInt()}",
+                                text = progressText,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -303,25 +322,41 @@ internal fun MilestoneDetailBottomSheet(
             Spacer(modifier = Modifier.height(24.dp))
 
             if (isUnlocked) {
-                Button(
-                    onClick = { onReplayCelebration(item.badge) },
-                    colors = ButtonDefaults.buttonColors(containerColor = tier.borderGradientColors[0]),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text("Replay Celebration", fontWeight = FontWeight.Bold, color = Color.White)
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                ) {
-                    Text("Close", fontWeight = FontWeight.SemiBold)
+                if (BuildConfig.DEBUG) {
+                    Button(
+                        onClick = { onReplayCelebration(item.badge) },
+                        colors = ButtonDefaults.buttonColors(containerColor = tier.borderGradientColors[0]),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Text(
+                            "Replay Celebration",
+                            fontWeight = FontWeight.Bold,
+                            color = if (tier == BadgeTier.SILVER) Color(0xFF1E293B) else Color.White
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        Text("Close", fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Text("Close", fontWeight = FontWeight.Bold)
+                    }
                 }
             } else {
                 Button(

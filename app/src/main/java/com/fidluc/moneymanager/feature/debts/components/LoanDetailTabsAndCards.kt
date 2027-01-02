@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,9 +26,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fidluc.moneymanager.core.ui.components.DetailKeyValueRow
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
@@ -34,10 +40,10 @@ import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.database.model.EntryType
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
+import com.fidluc.moneymanager.domain.debt.LoanAmortizationEngine
 import com.fidluc.moneymanager.feature.debts.LoanCoreUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
-import kotlin.math.ceil
 
 @Composable
 internal fun LoanRepaymentsTab(
@@ -88,16 +94,35 @@ internal fun LoanDetailsAndCollateralTab(
 ) {
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
-    val estEmisLeft = remember(summary.currentBalance, summary.emiAmount) {
+    val layoutDirection = LocalLayoutDirection.current
+    val basePadding = screenListContentPadding(hasFab = false)
+    val estEmisLeft = remember(
+        summary.currentBalance,
+        summary.interestRate,
+        summary.emiAmount,
+        summary.interestType
+    ) {
         val emi = summary.emiAmount ?: 0.0
-        if (emi > 0.0 && summary.currentBalance > 0.0) ceil(summary.currentBalance / emi).toInt() else 0
+        if (emi <= 0.0 || summary.currentBalance <= 0.0) {
+            null
+        } else {
+            LoanAmortizationEngine.estimateRemainingMonths(
+                outstandingBalance = summary.currentBalance,
+                annualInterestRatePercent = summary.interestRate,
+                emiAmount = emi,
+                interestType = summary.interestType
+            )
+        }
     }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = screenListContentPadding(hasFab = false).let {
-            PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp)
-        },
+        contentPadding = PaddingValues(
+            start = basePadding.calculateStartPadding(layoutDirection).coerceAtLeast(16.dp),
+            end = basePadding.calculateEndPadding(layoutDirection).coerceAtLeast(16.dp),
+            top = 10.dp,
+            bottom = basePadding.calculateBottomPadding().coerceAtLeast(24.dp)
+        ),
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "loan_servicing_summary") {
@@ -125,8 +150,14 @@ internal fun LoanDetailsAndCollateralTab(
                         formatter.formatExact(coreState.totalPrincipalRepaid + totalInterestPaid),
                         MaterialTheme.colorScheme.onSurface
                     )
-                    if (estEmisLeft > 0) {
-                        DetailSummaryRow(
+                    when {
+                        estEmisLeft == -1 -> DetailSummaryRow(
+                            "Est. Remaining EMIs",
+                            "Won't amortize",
+                            finColors.rose
+                        )
+
+                        estEmisLeft != null && estEmisLeft > 0 -> DetailSummaryRow(
                             "Est. Remaining EMIs",
                             "~$estEmisLeft months",
                             MaterialTheme.colorScheme.primary
@@ -154,8 +185,8 @@ internal fun LoanDetailsAndCollateralTab(
                             )
                             TextButton(
                                 onClick = { onNavigateToAssetDetail(linkedAsset.id) },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                modifier = Modifier.height(26.dp)
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text(
                                     text = "Asset Details ›",
@@ -175,12 +206,16 @@ internal fun LoanDetailsAndCollateralTab(
                                 Text(
                                     text = linkedAsset.assetName,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = formatter.titleMaxLines,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "Category: ${linkedAsset.category.name}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = formatter.subtitleMaxLines,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Text(
@@ -217,23 +252,13 @@ private fun DetailSummaryRow(
     value: String,
     valueColor: Color
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.financialTypography.small,
-            fontWeight = FontWeight.Bold,
-            color = valueColor
-        )
-    }
+    DetailKeyValueRow(
+        label = label,
+        value = value,
+        valueColor = valueColor,
+        valueStyle = MaterialTheme.financialTypography.small,
+        valueFontWeight = FontWeight.Bold
+    )
 }
 
 private data class LoanLegSummary(

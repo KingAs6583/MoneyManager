@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +64,7 @@ import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenu
 import com.fidluc.moneymanager.core.ui.components.TopBarOverflowMenuItem
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
@@ -81,13 +83,22 @@ fun CategoryDetailScreen(
     onNavigateToEnvelopeRules: () -> Unit = {}
 ) {
     val summaryState by viewModel.summaryUiState.collectAsStateWithLifecycle()
-    val envelopeRulesState by viewModel.envelopeRulesUiState.collectAsStateWithLifecycle()
     val transactions by viewModel.transactionsUiState.collectAsStateWithLifecycle()
     val directTransactions by viewModel.directTransactionsUiState.collectAsStateWithLifecycle()
     val categoryAccountMap by viewModel.categoryAccountMap.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
+    val subcategoryPalette = remember(finColors) {
+        listOf(
+            finColors.expense,
+            finColors.income,
+            finColors.walletBlue,
+            finColors.gold,
+            finColors.coral,
+            finColors.transfer
+        )
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
@@ -169,7 +180,8 @@ fun CategoryDetailScreen(
                         ) {
                             AccountAvatar(
                                 name = summaryState.category?.name ?: "Category",
-                                size = 42.dp
+                                size = 42.dp,
+                                customColor = if (summaryState.isIncome) finColors.income else finColors.expense
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -318,11 +330,12 @@ fun CategoryDetailScreen(
                                         letterSpacing = 0.8.sp
                                     )
                                     Text(
-                                        text = String.format(
-                                            Locale.US,
-                                            "%.1f%%",
-                                            summaryState.spendSharePercentage
-                                        ),
+                                        text = "${
+                                            formatFixed(
+                                                summaryState.spendSharePercentage,
+                                                1
+                                            )
+                                        }%",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -385,15 +398,8 @@ fun CategoryDetailScreen(
                     }
                 }
 
+                val palette = subcategoryPalette
                 item {
-                    val palette = listOf(
-                        finColors.expense,
-                        finColors.income,
-                        finColors.walletBlue,
-                        finColors.gold,
-                        finColors.coral,
-                        finColors.transfer
-                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -424,7 +430,8 @@ fun CategoryDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        summaryState.subcategories.forEach { sub ->
+                        summaryState.subcategories.forEachIndexed { idx, sub ->
+                            val segmentColor = palette[idx % palette.size]
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surface,
@@ -460,20 +467,38 @@ fun CategoryDetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        AccountAvatar(name = sub.name, size = 32.dp)
+                                        AccountAvatar(
+                                            name = sub.name,
+                                            size = 32.dp,
+                                            customColor = if (summaryState.isIncome) finColors.income else finColors.expense
+                                        )
                                         Column {
-                                            Text(
-                                                text = sub.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .background(
+                                                            segmentColor,
+                                                            CircleShape
+                                                        )
+                                                )
+                                                Text(
+                                                    text = sub.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = formatter.titleMaxLines,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
                                             Text(
                                                 text = "${
-                                                    String.format(
-                                                        Locale.US,
-                                                        "%.1f",
-                                                        sub.percentageOfParent
+                                                    formatFixed(
+                                                        sub.percentageOfParent,
+                                                        1
                                                     )
                                                 }% of total",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -509,7 +534,8 @@ fun CategoryDetailScreen(
 
             // Envelope Allocation Rules Section (For Income Categories like Salary)
             if (summaryState.isIncome) {
-                item {
+                item(key = "cat_envelope_rules") {
+                    val envelopeRulesState by viewModel.envelopeRulesUiState.collectAsStateWithLifecycle()
                     val rulesCount = envelopeRulesState.envelopeRules.size
                     FinanceCard(
                         modifier = Modifier
@@ -584,6 +610,18 @@ fun CategoryDetailScreen(
                             onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                         )
                     }
+                    if (transactions.size >= 500) {
+                        item(key = "cat_tx_limit_note") {
+                            Text(
+                                text = "Showing latest 500 transactions",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             } else if (directTransactions.isNotEmpty()) {
                 item {
@@ -605,6 +643,18 @@ fun CategoryDetailScreen(
                         onCardClick = { onNavigateToTransactionDetail(item.journal.id) },
                         onDetailClick = { onNavigateToTransactionDetail(item.journal.id) }
                     )
+                }
+                if (transactions.size >= 500) {
+                    item(key = "cat_direct_tx_limit_note") {
+                        Text(
+                            text = "Showing latest 500 transactions",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        )
+                    }
                 }
             }
 

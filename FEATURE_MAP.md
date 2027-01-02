@@ -809,7 +809,7 @@ invariant $\sum \text{Envelopes} + \text{Unallocated Cash} = \sum \text{Liquid C
 
 - Hosted in [
   `EnvelopesNavGraph.kt`](file:///d:/Projects/MoneyManager/app/src/main/java/com/fidluc/moneymanager/ui/navigation/graphs/EnvelopesNavGraph.kt):
-    - `AppRoutes.EnvelopesRoute`
+    - `AppRoutes.AccountCategoryHubRoute` *(Envelopes tab)*
     - `AppRoutes.EnvelopeDetailRoute(envelopeId: Long)`
     - `AppRoutes.CreateEnvelopeRoute(envelopeId: Long?)`
   - `AppRoutes.EnvelopeRulesRoute(filterCategoryId: Long? = null)` *(auto-expands & scrolls to

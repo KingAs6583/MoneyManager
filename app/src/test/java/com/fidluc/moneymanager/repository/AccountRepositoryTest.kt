@@ -120,11 +120,38 @@ class AccountRepositoryTest : BaseDatabaseTest() {
 
         accountRepository.restoreAccount(accountRepository.getAccountById(parentId)!!)
         val activeAfterRestore = accountRepository.observeAllActiveAccounts().first()
-        assertEquals(1, activeAfterRestore.size)
-        assertEquals(parentId, activeAfterRestore.first().id)
+        assertEquals(2, activeAfterRestore.size)
 
-        val childStillArchived = accountRepository.getAccountById(childId)!!
-        assertEquals(false, childStillArchived.isActive)
+        val childAfterRestore = accountRepository.getAccountById(childId)!!
+        assertEquals(true, childAfterRestore.isActive)
+    }
+
+    @Test
+    fun restoreChild_autoRestoresArchivedParentWithoutRestoringSiblings() = runTest {
+        val parentId = accountRepository.createAccount(
+            name = "Transport",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY
+        )
+        val childAId = accountRepository.createAccount(
+            name = "Fuel",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY,
+            parentId = parentId
+        )
+        val childBId = accountRepository.createAccount(
+            name = "Tolls",
+            type = AccountType.EXPENSE,
+            subType = AccountSubType.EXPENSE_CATEGORY,
+            parentId = parentId
+        )
+
+        accountRepository.archiveAccount(accountRepository.getAccountById(parentId)!!)
+        accountRepository.restoreAccount(accountRepository.getAccountById(childAId)!!)
+
+        assertEquals(true, accountRepository.getAccountById(parentId)!!.isActive)
+        assertEquals(true, accountRepository.getAccountById(childAId)!!.isActive)
+        assertEquals(false, accountRepository.getAccountById(childBId)!!.isActive)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.fidluc.moneymanager.core.data.portability
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.fidluc.moneymanager.core.utils.AppLogger
 import java.io.File
 import java.io.FileInputStream
@@ -11,6 +12,7 @@ import java.io.FileInputStream
 internal object BackupSqliteValidator {
 
     private const val TAG = "BackupSqliteValidator"
+    const val CURRENT_SCHEMA_IDENTITY_HASH = "2a095c9fdff2486a81b4e370ab15d90f"
     private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     /**
@@ -38,7 +40,8 @@ internal object BackupSqliteValidator {
             "updated_at"
         ),
         "journal_entries" to setOf(
-            "id", "timestamp", "description", "reference_no", "source_type", "is_voided",
+            "id", "timestamp", "description", "reference_no", "source_type",
+            "payment_rail", "bank_narration", "is_voided",
             "reversal_of_id", "import_batch_id", "linked_asset_id", "linked_parent_journal_id",
             "tax_amount", "frictional_cost", "split_gross_tax_amount",
             "split_gross_friction_amount", "created_at", "updated_at"
@@ -49,6 +52,7 @@ internal object BackupSqliteValidator {
         ),
         "envelopes" to setOf(
             "id", "name", "color_hex", "icon_name", "target_monthly_budget", "cap_amount",
+            "floor_amount", "linked_account_id", "target_date",
             "rollover_mode", "envelope_type", "is_protected", "order_index", "is_archived",
             "created_at", "updated_at"
         ),
@@ -58,7 +62,7 @@ internal object BackupSqliteValidator {
         ),
         "envelope_transactions" to setOf(
             "id", "envelope_id", "journal_entry_id", "amount", "transfer_to_envelope_id",
-            "timestamp", "notes"
+            "source_rule_id", "timestamp", "notes", "movement_source"
         ),
         "asset_holdings" to setOf(
             "id", "account_id", "asset_name", "category", "purchase_date", "purchase_cost",
@@ -130,7 +134,7 @@ internal object BackupSqliteValidator {
         "account_fiscal_snapshots" to setOf(
             "id", "account_id", "fiscal_year", "fy_start_timestamp", "fy_end_timestamp",
             "opening_balance", "total_debit", "total_credit", "closing_balance",
-            "is_closed", "last_recalculated_at"
+            "is_closed", "is_pruned", "last_recalculated_at"
         ),
         "investment_trades" to setOf(
             "id", "account_id", "symbol", "company_name", "asset_type", "intent_tag",
@@ -152,7 +156,8 @@ internal object BackupSqliteValidator {
         ),
         "staged_transactions" to setOf(
             "id", "batch_id", "target_account_id", "timestamp", "description",
-            "raw_description", "extracted_reference", "debit_amount",
+            "raw_description", "extracted_reference", "extracted_merchant",
+            "payment_rail", "match_source", "narration_quality", "debit_amount",
             "credit_amount", "balance", "fingerprint", "duplicate_status", "matched_journal_id",
             "matched_description", "suggested_category_id", "suggested_category_name",
             "linked_asset_id", "capitalize_asset_name", "capitalize_asset_date", "triage_bucket",
@@ -179,10 +184,312 @@ internal object BackupSqliteValidator {
         }
     }
 
+    private fun readRoomIdentityHash(db: SQLiteDatabase): String? {
+        val hasMasterTable = db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='room_master_table';",
+            null
+        ).use { it.moveToFirst() }
+        if (!hasMasterTable) return null
+        return db.rawQuery(
+            "SELECT identity_hash FROM room_master_table WHERE id = 42 LIMIT 1;",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)
+                ?.takeIf { it.isNotBlank() } else null
+        }
+    }
+
+    fun readRoomIdentityHash(file: File): String? {
+        return try {
+            SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            ).use { db ->
+                readRoomIdentityHash(db)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun ensureLegacyV1Columns(
+        file: File,
+        targetIdentityHash: String? = CURRENT_SCHEMA_IDENTITY_HASH,
+        referenceDb: SupportSQLiteDatabase? = null
+    ) {
+        val resolvedHash = targetIdentityHash?.takeIf { it.isNotBlank() }
+        try {
+            val db = SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READWRITE
+            )
+            db.use { sqlite ->
+                val envCols = readTableColumns(sqlite, "envelope_transactions")
+                val snapCols = readTableColumns(sqlite, "account_fiscal_snapshots")
+                val missingMovementSource = "movement_source" !in envCols
+                val missingIsPruned = "is_pruned" !in snapCols
+                if (missingMovementSource || missingIsPruned) {
+                    val allowedMissing = buildMap<String, Set<String>> {
+                        if (missingMovementSource) put(
+                            "envelope_transactions",
+                            setOf("movement_source")
+                        )
+                        if (missingIsPruned) put("account_fiscal_snapshots", setOf("is_pruned"))
+                    }
+                    if (referenceDb != null) {
+                        val (preOk, preReason) = verifySchemaParityAgainstReference(
+                            candidateDb = sqlite,
+                            referenceDb = referenceDb,
+                            allowLegacyMissingColumns = allowedMissing
+                        )
+                        if (!preOk) {
+                            throw IllegalStateException(
+                                "Candidate schema does not match expected Room schema: $preReason"
+                            )
+                        }
+                    }
+                    sqlite.beginTransaction()
+                    try {
+                        if (missingMovementSource) {
+                            sqlite.execSQL(
+                                "ALTER TABLE `envelope_transactions` ADD COLUMN `movement_source` TEXT NOT NULL DEFAULT 'SYSTEM'"
+                            )
+                            // Set-based classification in SQL (zero Kotlin row loops / heap allocations)
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'BACKFILL' " +
+                                        "WHERE COALESCE(notes, '') LIKE 'Backfill credit%' " +
+                                        "OR COALESCE(notes, '') LIKE 'Backfill debit%'"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'TRANSFER' " +
+                                        "WHERE movement_source != 'BACKFILL' AND transfer_to_envelope_id IS NOT NULL"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
+                                        "WHERE movement_source != 'BACKFILL' AND source_rule_id IS NOT NULL " +
+                                        "AND transfer_to_envelope_id IS NULL"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'INCOME_RULE' " +
+                                        "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NOT NULL " +
+                                        "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL AND amount > 0"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'EXPENSE_LINK' " +
+                                        "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NOT NULL " +
+                                        "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL AND amount <= 0"
+                            )
+                            sqlite.execSQL(
+                                "UPDATE envelope_transactions SET movement_source = 'MANUAL' " +
+                                        "WHERE movement_source != 'BACKFILL' AND journal_entry_id IS NULL " +
+                                        "AND transfer_to_envelope_id IS NULL AND source_rule_id IS NULL " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Auto-released on archive%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Auto-offset deficit on archive%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Backfill%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Depreciation%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'Sinking%' " +
+                                        "AND COALESCE(notes, '') NOT LIKE 'System%'"
+                            )
+                        }
+                        if (missingIsPruned) {
+                            sqlite.execSQL(
+                                "ALTER TABLE `account_fiscal_snapshots` ADD COLUMN `is_pruned` INTEGER NOT NULL DEFAULT 0"
+                            )
+                            // Keep legacy closed snapshots as is_pruned = 0 because export-only
+                            // archives also set is_closed = 1. FiscalYearArchiveEngine detects
+                            // genuinely pruned legacy years by checking retained journals in range.
+                        }
+                        if (referenceDb != null) {
+                            val (postOk, postReason) = verifySchemaParityAgainstReference(
+                                candidateDb = sqlite,
+                                referenceDb = referenceDb,
+                                allowLegacyMissingColumns = emptyMap()
+                            )
+                            if (!postOk) {
+                                throw IllegalStateException(
+                                    "Upgraded candidate schema does not match expected Room schema: $postReason"
+                                )
+                            }
+                        }
+                        if (resolvedHash != null) {
+                            sqlite.execSQL(
+                                "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)"
+                            )
+                            sqlite.execSQL(
+                                "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, ?)",
+                                arrayOf(resolvedHash)
+                            )
+                        }
+                        sqlite.setTransactionSuccessful()
+                    } finally {
+                        sqlite.endTransaction()
+                    }
+                    if (resolvedHash != null) {
+                        val updatedHash = readRoomIdentityHash(sqlite)
+                        if (updatedHash != resolvedHash) {
+                            throw IllegalStateException(
+                                "Room identity hash mismatch after legacy upgrade ($updatedHash != $resolvedHash)"
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Failed to upgrade legacy v1 columns: ${e.message}")
+            throw IllegalStateException(
+                "Failed to upgrade legacy v1 schema columns: ${e.message}",
+                e
+            )
+        }
+    }
+
+    private data class ColumnSpec(
+        val name: String,
+        val type: String,
+        val notNull: Int,
+        val pk: Int
+    )
+
+    private fun readColumnSpecs(
+        db: android.database.Cursor?,
+        skipColumns: Set<String> = emptySet()
+    ): List<ColumnSpec> {
+        if (db == null) return emptyList()
+        val result = mutableListOf<ColumnSpec>()
+        db.use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            val typeIdx = cursor.getColumnIndex("type")
+            val notNullIdx = cursor.getColumnIndex("notnull")
+            val pkIdx = cursor.getColumnIndex("pk")
+            if (nameIdx < 0) return emptyList()
+            while (cursor.moveToNext()) {
+                val colName = cursor.getString(nameIdx)?.lowercase() ?: continue
+                if (colName in skipColumns) continue
+                val colType = cursor.getString(typeIdx)?.trim()?.uppercase().orEmpty()
+                val notNull = if (notNullIdx >= 0) cursor.getInt(notNullIdx) else 0
+                val pk = if (pkIdx >= 0) cursor.getInt(pkIdx) else 0
+                result.add(ColumnSpec(colName, colType, notNull, pk))
+            }
+        }
+        return result
+    }
+
+    private fun readForeignKeySpecs(cursor: android.database.Cursor?): Set<String> {
+        if (cursor == null) return emptySet()
+        val result = mutableSetOf<String>()
+        cursor.use { c ->
+            val tableIdx = c.getColumnIndex("table")
+            val fromIdx = c.getColumnIndex("from")
+            val toIdx = c.getColumnIndex("to")
+            val onUpdateIdx = c.getColumnIndex("on_update")
+            val onDeleteIdx = c.getColumnIndex("on_delete")
+            while (c.moveToNext()) {
+                val table = c.getString(tableIdx)?.lowercase().orEmpty()
+                val from = c.getString(fromIdx)?.lowercase().orEmpty()
+                val to = c.getString(toIdx)?.lowercase().orEmpty()
+                val onUpdate = c.getString(onUpdateIdx)?.uppercase().orEmpty()
+                val onDelete = c.getString(onDeleteIdx)?.uppercase().orEmpty()
+                result.add("$table:$from->$to|$onUpdate|$onDelete")
+            }
+        }
+        return result
+    }
+
+    private fun readIndexSpecs(
+        tableName: String,
+        listCursor: android.database.Cursor?,
+        infoProvider: (String) -> android.database.Cursor
+    ): Set<String> {
+        if (listCursor == null) return emptySet()
+        val indexes = mutableListOf<Pair<String, Int>>()
+        listCursor.use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            val uniqueIdx = c.getColumnIndex("unique")
+            val originIdx = c.getColumnIndex("origin")
+            while (c.moveToNext()) {
+                val origin = if (originIdx >= 0) c.getString(originIdx) else "c"
+                if (origin != "c") continue
+                val name = c.getString(nameIdx)?.lowercase() ?: continue
+                val unique = if (uniqueIdx >= 0) c.getInt(uniqueIdx) else 0
+                indexes.add(name to unique)
+            }
+        }
+        val result = mutableSetOf<String>()
+        for ((idxName, unique) in indexes) {
+            val cols = mutableListOf<String>()
+            infoProvider(idxName).use { c ->
+                val nameIdx = c.getColumnIndex("name")
+                while (c.moveToNext()) {
+                    cols.add(c.getString(nameIdx)?.lowercase().orEmpty())
+                }
+            }
+            result.add("$tableName:$idxName:u$unique(${cols.joinToString(",")})")
+        }
+        return result
+    }
+
+    private fun verifySchemaParityAgainstReference(
+        candidateDb: SQLiteDatabase,
+        referenceDb: SupportSQLiteDatabase,
+        allowLegacyMissingColumns: Map<String, Set<String>>
+    ): Pair<Boolean, String> {
+        for (tableName in REQUIRED_TABLE_COLUMNS.keys) {
+            val skipCols = allowLegacyMissingColumns[tableName].orEmpty()
+
+            val candidateCols = readColumnSpecs(
+                candidateDb.rawQuery("PRAGMA table_info(\"$tableName\");", null),
+                skipColumns = skipCols
+            )
+            val referenceCols = readColumnSpecs(
+                referenceDb.query("PRAGMA table_info(\"$tableName\");"),
+                skipColumns = skipCols
+            )
+            if (candidateCols.toSet() != referenceCols.toSet()) {
+                return Pair(false, "Column definition mismatch in table '$tableName'")
+            }
+
+            val candidateFks = readForeignKeySpecs(
+                candidateDb.rawQuery("PRAGMA foreign_key_list(\"$tableName\");", null)
+            )
+            val referenceFks = readForeignKeySpecs(
+                referenceDb.query("PRAGMA foreign_key_list(\"$tableName\");")
+            )
+            if (candidateFks != referenceFks) {
+                return Pair(false, "Foreign key mismatch in table '$tableName'")
+            }
+
+            if (tableName != "transactions_fts") {
+                val candidateIndexes = readIndexSpecs(
+                    tableName = tableName,
+                    listCursor = candidateDb.rawQuery("PRAGMA index_list(\"$tableName\");", null),
+                    infoProvider = { idx ->
+                        candidateDb.rawQuery(
+                            "PRAGMA index_info(\"$idx\");",
+                            null
+                        )
+                    }
+                )
+                val referenceIndexes = readIndexSpecs(
+                    tableName = tableName,
+                    listCursor = referenceDb.query("PRAGMA index_list(\"$tableName\");"),
+                    infoProvider = { idx -> referenceDb.query("PRAGMA index_info(\"$idx\");") }
+                )
+                if (candidateIndexes != referenceIndexes) {
+                    return Pair(false, "Index mismatch in table '$tableName'")
+                }
+            }
+        }
+        return Pair(true, "OK")
+    }
+
     fun verifyDatabaseIntegrity(
         file: File,
         requireExportMetadata: Boolean = true,
-        allowLegacyMissingPostingTag: Boolean = false
+        allowLegacyMissingPostingTag: Boolean = false,
+        allowLegacyMissingMovementSource: Boolean = allowLegacyMissingPostingTag,
+        allowLegacyMissingIsPruned: Boolean = false
     ): Pair<Boolean, String> {
         return try {
             // Must use OPEN_READWRITE so SQLite can initialize companion -shm/-wal in cacheDir for WAL-mode files
@@ -218,13 +525,24 @@ internal object BackupSqliteValidator {
                 } else {
                     REQUIRED_TABLE_COLUMNS - "export_metadata"
                 }
-                val requiredSchema = if (allowLegacyMissingPostingTag) {
-                    baseSchema.mapValues { (table, cols) ->
-                        if (table == "ledger_entries") cols - "posting_tag" else cols
+                val allowedLegacyColumns = buildMap<String, Set<String>> {
+                    if (allowLegacyMissingPostingTag) put("ledger_entries", setOf("posting_tag"))
+                    if (allowLegacyMissingMovementSource) {
+                        put("envelope_transactions", setOf("movement_source"))
                     }
-                } else {
-                    baseSchema
+                    if (allowLegacyMissingIsPruned) {
+                        put("account_fiscal_snapshots", setOf("is_pruned"))
+                    }
                 }
+                val requiredSchema =
+                    if (allowedLegacyColumns.isNotEmpty()) {
+                        baseSchema.mapValues { (table, cols) ->
+                            val skipped = allowedLegacyColumns[table]
+                            if (skipped != null) cols - skipped else cols
+                        }
+                    } else {
+                        baseSchema
+                    }
 
                 val missingTables =
                     requiredSchema.keys.filterNot { tableNames.contains(it) }

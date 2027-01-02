@@ -39,9 +39,9 @@ import com.fidluc.moneymanager.core.ui.icons.Storage
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.DatabaseStats
 import com.fidluc.moneymanager.feature.qalab.QaAuditResult
+import com.fidluc.moneymanager.feature.qalab.QaPerformanceProfiler
 import com.fidluc.moneymanager.ui.theme.financialColors
 import java.io.File
-import java.util.Locale
 
 @Composable
 internal fun QaAuditResultCard(
@@ -262,12 +262,8 @@ internal fun SystemDiagnosticsCard(refreshKey: Int = 0) {
         val cores = rt.availableProcessors()
         val dbFile = context.getDatabasePath("money_manager.db")
         val walFile = File("${dbFile.path}-wal")
-        val totalKb = ((dbFile.length() + walFile.length()) / 1024.0).coerceAtLeast(0.0)
-        val dbSizeLabel = if (totalKb >= 1024.0) {
-            String.format(Locale.US, "%.2f MB", totalKb / 1024.0)
-        } else {
-            String.format(Locale.US, "%.0f KB", totalKb)
-        }
+        val dbSizeBytes = (dbFile.length() + walFile.length()).coerceAtLeast(0L)
+        val dbSizeLabel = QaPerformanceProfiler.formatBytes(dbSizeBytes)
         Triple("$usedMb / $maxMb MB", dbSizeLabel, "$cores cores")
     }
 

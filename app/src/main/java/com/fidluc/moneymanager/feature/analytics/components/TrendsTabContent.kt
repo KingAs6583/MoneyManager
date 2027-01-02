@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -277,10 +279,12 @@ fun TrendsTabContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(
@@ -656,16 +660,7 @@ private fun TrendsTimeframeRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val options = remember {
-            listOf(
-                TrendsTimeframe.THREE_M to "3M",
-                TrendsTimeframe.SIX_M to "6M",
-                TrendsTimeframe.TWELVE_M to "12M",
-                TrendsTimeframe.FY to "FY",
-                TrendsTimeframe.CUSTOM to "Custom"
-            )
-        }
-        options.forEach { (tf, label) ->
+        TRENDS_TIMEFRAME_OPTIONS.forEach { (tf, label) ->
             FilterChip(
                 selected = selected == tf,
                 onClick = {
@@ -711,5 +706,13 @@ private fun LegendDotLabel(color: Color, label: String) {
         )
     }
 }
+
+private val TRENDS_TIMEFRAME_OPTIONS = listOf(
+    TrendsTimeframe.THREE_M to "3M",
+    TrendsTimeframe.SIX_M to "6M",
+    TrendsTimeframe.TWELVE_M to "12M",
+    TrendsTimeframe.FY to "FY",
+    TrendsTimeframe.CUSTOM to "Custom"
+)
 
 

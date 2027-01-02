@@ -62,7 +62,9 @@ internal fun AddTransactionModals(
             initialName = inlinePrefillName,
             allowSpecializedTypes = false,
             onDismiss = onDismissInlineAccount,
-            onAccountCreated = onCreateInlineAccount
+            onAccountCreated = { name, type, subType, initialBalance, _ ->
+                onCreateInlineAccount(name, type, subType, initialBalance)
+            }
         )
     }
 

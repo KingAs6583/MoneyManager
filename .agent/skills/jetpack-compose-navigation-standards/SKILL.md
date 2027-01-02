@@ -25,9 +25,6 @@ sealed interface AppRoutes {
     data object LedgerRoute : AppRoutes
 
     @Serializable
-    data object EnvelopesRoute : AppRoutes
-
-    @Serializable
     data object InvestmentsRoute : AppRoutes
 
     @Serializable

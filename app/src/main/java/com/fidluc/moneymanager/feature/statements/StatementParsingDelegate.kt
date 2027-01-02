@@ -8,13 +8,14 @@ import com.fidluc.moneymanager.core.data.portability.StatementCategoryMatcher
 import com.fidluc.moneymanager.core.data.portability.StatementColumnMapping
 import com.fidluc.moneymanager.core.data.portability.StatementImportPreview
 import com.fidluc.moneymanager.core.data.portability.StatementKind
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.entity.StagedDuplicateStatus
 import com.fidluc.moneymanager.data.database.entity.StagedTransactionEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
-import java.text.SimpleDateFormat
+import kotlinx.coroutines.CancellationException
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -45,21 +46,42 @@ internal sealed interface StatementStageResult {
  * Stateless helper encapsulating streaming statement file inspection, sheet switching,
  * auto-categorization, and sandbox staging for [StatementImportViewModel].
  */
+internal interface StatementParserGateway {
+    fun resolveDisplayName(uri: Uri): String
+    fun inspectFile(
+        uri: Uri,
+        password: String?,
+        activeAccounts: List<AccountEntity>,
+        selectedTargetAccountId: Long?,
+        isStatementKindOverridden: Boolean,
+        currentKind: StatementKind
+    ): StatementInspectResult
+
+    fun detectSheet(
+        uri: Uri,
+        sheetIndex: Int
+    ): Pair<StatementColumnMapping, List<List<String>>>
+
+    suspend fun parseAndStage(
+        uri: Uri,
+        wizard: StatementWizardUiState,
+        aux: StatementTriageAuxUiState,
+        pdfPassword: String?,
+        rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
+    ): StatementStageResult
+}
+
 internal class StatementParsingDelegate(
     private val appContext: Context,
     private val sandboxRepository: StatementSandboxRepository
-) {
-
-    private val previewDateFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
-    }
+) : StatementParserGateway {
 
     fun buildPreviewFromStaged(
         staged: List<StagedTransactionEntity>,
         capitalAssetsById: Map<Long, AssetHoldingEntity>,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
     ): StatementImportPreview {
-        val fmt = previewDateFormat.get()!!
+        val fmt = DateUtils.getFormatter("dd MMM yyyy", Locale.US)
         var totalInflow = 0.0
         var totalOutflow = 0.0
         var dupCount = 0
@@ -92,6 +114,10 @@ internal class StatementParsingDelegate(
                     ?: row.description,
                 extractedReference = row.extractedReference
                     ?: rawDescriptionMap[row.fingerprint]?.second,
+                extractedMerchant = row.extractedMerchant,
+                paymentRail = row.paymentRail,
+                matchSource = row.matchSource,
+                narrationQuality = row.narrationQuality,
                 linkedAssetId = row.linkedAssetId,
                 linkedAssetName = row.linkedAssetId?.let { capitalAssetsById[it]?.assetName }
                     .orEmpty(),
@@ -116,12 +142,17 @@ internal class StatementParsingDelegate(
         fallbackCategoryId: Long?,
         preview: StatementImportPreview?,
         onlyCategorized: Boolean,
+        onlyUncategorized: Boolean = false,
         useRawDescriptions: Boolean,
         rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>,
         accountIdFilter: Long? = null,
-        titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.BANK_NARRATION,
+        titleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
         includeRawInNotesForClassified: Boolean = true,
-        includeRawInNotesForUncategorized: Boolean = true
+        includeRawInNotesForUncategorized: Boolean = true,
+        onSkippedMissingAccount: ((Int) -> Unit)? = null,
+        onSkippedZeroAmount: ((Int) -> Unit)? = null,
+        startTimestamp: Long? = null,
+        endTimestamp: Long? = null
     ): Int {
         return if (batchId != null || isAllSandbox) {
             sandboxRepository.bulkMoveStagedToLedger(
@@ -130,22 +161,27 @@ internal class StatementParsingDelegate(
                 fallbackExpenseId = 0L,
                 fallbackIncomeId = 0L,
                 onlyCategorized = onlyCategorized,
+                onlyUncategorized = onlyUncategorized,
                 useRawDescriptions = useRawDescriptions,
                 rawDetailsByFingerprint = rawDescriptionMap.toMap(),
                 accountIdFilter = accountIdFilter,
                 titleMode = titleMode,
                 includeRawInNotesForClassified = includeRawInNotesForClassified,
-                includeRawInNotesForUncategorized = includeRawInNotesForUncategorized
+                includeRawInNotesForUncategorized = includeRawInNotesForUncategorized,
+                onSkippedMissingAccount = onSkippedMissingAccount,
+                onSkippedZeroAmount = onSkippedZeroAmount,
+                startTimestamp = startTimestamp,
+                endTimestamp = endTimestamp
             )
         } else if (preview != null) {
             val (defaultUncatExpenseId, _) = sandboxRepository.ensureUncategorizedCategoryIds()
             sandboxRepository.importStatementTransactions(
                 targetAccountId = targetAccountId,
                 fallbackCategoryId = fallbackCategoryId ?: defaultUncatExpenseId,
-                rows = if (onlyCategorized) {
-                    preview.validRows.filter { it.suggestedCategoryId != null }
-                } else {
-                    preview.validRows
+                rows = when {
+                    onlyCategorized -> preview.validRows.filter { it.suggestedCategoryId != null }
+                    onlyUncategorized -> preview.validRows.filter { it.suggestedCategoryId == null }
+                    else -> preview.validRows
                 }
             )
         } else {
@@ -153,18 +189,20 @@ internal class StatementParsingDelegate(
         }
     }
 
-    fun resolveDisplayName(uri: Uri): String {
+    override fun resolveDisplayName(uri: Uri): String {
         return try {
             appContext.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
             } ?: uri.lastPathSegment ?: "statement"
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             uri.lastPathSegment ?: "statement"
         }
     }
 
-    fun inspectFile(
+    override fun inspectFile(
         uri: Uri,
         password: String?,
         activeAccounts: List<AccountEntity>,
@@ -183,7 +221,12 @@ internal class StatementParsingDelegate(
         if (sampleRows.isEmpty()) return StatementInspectResult.EmptyTable
 
         val formatLabel = when {
-            mapping.sheetNames.isNotEmpty() -> "Excel"
+            mapping.detectedFormat.equals("PDF", ignoreCase = true) -> "PDF"
+            mapping.detectedFormat.equals(
+                "EXCEL",
+                ignoreCase = true
+            ) || mapping.sheetNames.isNotEmpty() -> "Excel"
+
             displayName.endsWith(".pdf", ignoreCase = true) -> "PDF"
             displayName.endsWith(".xls", ignoreCase = true) ||
                     displayName.endsWith(".xlsx", ignoreCase = true) -> "Excel"
@@ -215,7 +258,7 @@ internal class StatementParsingDelegate(
         )
     }
 
-    fun detectSheet(
+    override fun detectSheet(
         uri: Uri,
         sheetIndex: Int
     ): Pair<StatementColumnMapping, List<List<String>>> = BankStatementParser.detectHeaderMapping(
@@ -226,7 +269,7 @@ internal class StatementParsingDelegate(
         preferredSheetIndex = sheetIndex
     )
 
-    suspend fun parseAndStage(
+    override suspend fun parseAndStage(
         uri: Uri,
         wizard: StatementWizardUiState,
         aux: StatementTriageAuxUiState,
@@ -237,6 +280,7 @@ internal class StatementParsingDelegate(
             "Please select a target account before importing."
         }
         val learnedRules = sandboxRepository.getMerchantRules()
+        val historyMap = sandboxRepository.loadLedgerHistoryMap()
 
         val rawPreview = BankStatementParser.parseStatementSource(
             openStream = {
@@ -263,7 +307,8 @@ internal class StatementParsingDelegate(
             formalLoans = aux.liabilityAccounts.filter { it.subType == AccountSubType.LOAN },
             brokerageAccounts = aux.assetAccounts.filter { it.subType == AccountSubType.BROKERAGE },
             primaryCashAccount = aux.assetAccounts.firstOrNull { it.subType == AccountSubType.CASH },
-            allTransferAccounts = aux.assetAccounts + aux.liabilityAccounts
+            allTransferAccounts = aux.assetAccounts + aux.liabilityAccounts,
+            historyMap = historyMap
         )
 
         if (preview.validRows.isEmpty()) return StatementStageResult.EmptyRows
@@ -289,7 +334,8 @@ internal class StatementParsingDelegate(
             fileName = fileName,
             rows = preview.validRows,
             existingCandidates = existingCandidates,
-            isCreditCard = isCreditCard
+            isCreditCard = isCreditCard,
+            sourceFormat = wizard.columnMapping.detectedFormat.ifBlank { "CSV" }
         )
         val hasTriage = sandboxRepository.hasTriageItemsInBatch(batchId)
         return StatementStageResult.Success(

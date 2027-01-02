@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.accounts
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -13,16 +12,18 @@ import com.fidluc.moneymanager.data.repository.TransactionRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoinSuspend
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CategoryDetailViewModelTest : BaseDatabaseTest() {
@@ -116,7 +117,7 @@ class CategoryDetailViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -139,10 +140,13 @@ class CategoryDetailViewModelTest : BaseDatabaseTest() {
     @Test
     fun periodAndMonthNavigation_coerceFutureOffsetToZero() = runTest {
         viewModel.stepMonth(5)
-        assertEquals(0, viewModel.monthOffset.value)
+        assertEquals(0, viewModel.summaryUiState.first { !it.isLoading }.monthOffset)
 
         viewModel.stepMonth(-2)
-        assertEquals(-2, viewModel.monthOffset.value)
+        assertEquals(
+            -2,
+            viewModel.summaryUiState.first { !it.isLoading && it.monthOffset == -2 }.monthOffset
+        )
 
         viewModel.setSelectedPeriod(CategoryPeriodScope.THIS_FISCAL_YEAR)
         assertEquals(CategoryPeriodScope.THIS_FISCAL_YEAR, viewModel.selectedPeriod.value)
@@ -160,5 +164,50 @@ class CategoryDetailViewModelTest : BaseDatabaseTest() {
         viewModel.deleteRule(savedRule)
         assertTrue(viewModel.userMessage.first().contains("removed", ignoreCase = true))
         assertTrue(viewModel.envelopeRulesUiState.first { it.envelopeRules.isEmpty() }.envelopeRules.isEmpty())
+    }
+
+    @Test
+    fun saveAllocationRule_rejectsInvalidPercentages() = runTest {
+        for (invalid in listOf(0.0, -1.0, 101.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertFalse(viewModel.saveAllocationRule(envId, invalid))
+            assertEquals(
+                "Allocation percentage must be greater than 0 and at most 100.",
+                viewModel.userMessage.first()
+            )
+        }
+    }
+
+    @Test
+    fun incomeCategory_alwaysReportsZeroSpendShare() = runTest {
+        val incomeId = accountRepo.createAccount(
+            name = "Freelance",
+            type = AccountType.INCOME,
+            subType = AccountSubType.INCOME_CATEGORY
+        )
+        val bankId = accountRepo.createAccount(
+            name = "Checking",
+            type = AccountType.ASSET,
+            subType = AccountSubType.BANK
+        )
+        transactionRepo.recordIncome(
+            amount = 5000.0,
+            toAccountId = bankId,
+            categoryAccountId = incomeId,
+            description = "Client Payment"
+        )
+        val incomeVm = CategoryDetailViewModel(
+            categoryId = incomeId,
+            accountRepository = accountRepo,
+            transactionRepository = transactionRepo,
+            envelopeRepository = envelopeRepo,
+            initialPeriod = CategoryPeriodScope.ALL_TIME
+        )
+        try {
+            val summary = incomeVm.summaryUiState.first { !it.isLoading }
+            assertTrue(summary.isIncome)
+            assertEquals(0.0, summary.spendSharePercentage, 0.0001)
+        } finally {
+            cancelViewModelsAndJoinSuspend(incomeVm)
+        }
     }
 }

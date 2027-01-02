@@ -122,7 +122,11 @@ internal object SecurityPortfolioImportHelper {
 
         for (row in rows) {
             val sym = row.symbol.trim().uppercase()
-            if (sym.isBlank() || row.quantity <= 0.0) {
+            if (sym.isBlank() ||
+                !row.quantity.isFinite() || row.quantity <= 0.0 ||
+                !row.buyPrice.isFinite() || row.buyPrice < 0.0 ||
+                !row.currentPrice.isFinite() || row.currentPrice < 0.0
+            ) {
                 skipped++
                 continue
             }

@@ -1,5 +1,6 @@
 package com.fidluc.moneymanager.feature.investments.portfolio
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +19,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,10 +29,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
+import com.fidluc.moneymanager.core.ui.components.ConfirmationDialog
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
+import com.fidluc.moneymanager.core.ui.components.InlineDisclaimerStrip
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.IntentTag
 import com.fidluc.moneymanager.feature.investments.InvestmentsViewModel
@@ -62,6 +65,20 @@ fun AddSecurityPositionScreen(
     initialSymbol: String = "",
     initialCompanyName: String = "",
     initialPrice: Double? = null,
+    editingPosition: com.fidluc.moneymanager.data.database.entity.InvestmentPositionEntity? = null,
+    onUpdateFixedIncome: (
+        positionId: Long,
+        symbol: String,
+        name: String,
+        assetType: String,
+        interestRate: Double,
+        startDate: Long,
+        maturityDate: Long?,
+        compoundingFrequency: String,
+        isCumulative: Boolean,
+        faceValue: Double,
+        payoutBankAccountId: Long?
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onConfirm: (
         symbol: String,
         name: String,
@@ -83,54 +100,109 @@ fun AddSecurityPositionScreen(
         payoutBankAccountId: Long?
     ) -> Unit
 ) {
-    val resolvedInitialPrice = initialPrice?.takeIf { it > 0.0 }?.toString() ?: ""
-    var symbol by remember(initialSymbol) { mutableStateOf(initialSymbol) }
-    var name by remember(initialCompanyName) { mutableStateOf(initialCompanyName) }
-    var selectedIntent by remember { mutableStateOf(IntentTag.LONG_TERM) }
-    var selectedAssetType by remember(initialAssetType) {
-        mutableStateOf(initialAssetType.ifBlank { "EQUITY" }.uppercase())
+    val isEditMode = editingPosition != null
+    val resolvedInitialPrice = editingPosition?.averageBuyPrice?.takeIf { it > 0.0 }?.toString()
+        ?: initialPrice?.takeIf { it > 0.0 }?.toString()
+        ?: ""
+    var symbol by remember(editingPosition?.id, initialSymbol) {
+        mutableStateOf(editingPosition?.symbol ?: initialSymbol)
     }
-    var quantityText by remember { mutableStateOf("") }
+    var name by remember(editingPosition?.id, initialCompanyName) {
+        mutableStateOf(editingPosition?.name ?: initialCompanyName)
+    }
+    var selectedIntent by remember(editingPosition?.id) {
+        mutableStateOf(editingPosition?.intentTag ?: IntentTag.LONG_TERM)
+    }
+    var selectedAssetType by remember(editingPosition?.id, initialAssetType) {
+        mutableStateOf((editingPosition?.assetType ?: initialAssetType).ifBlank { "EQUITY" }
+            .uppercase())
+    }
+    var quantityText by remember(editingPosition?.id) {
+        mutableStateOf(
+            editingPosition?.quantity?.takeIf { it > 0.0 }?.let {
+                if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+            } ?: ""
+        )
+    }
     var amountText by remember { mutableStateOf("") }
-    var buyPriceText by remember(resolvedInitialPrice) { mutableStateOf(resolvedInitialPrice) }
-    var currentPriceText by remember(resolvedInitialPrice) { mutableStateOf(resolvedInitialPrice) }
+    var buyPriceText by remember(editingPosition?.id, resolvedInitialPrice) {
+        mutableStateOf(resolvedInitialPrice)
+    }
+    var currentPriceText by remember(editingPosition?.id, resolvedInitialPrice) {
+        mutableStateOf(
+            editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
+        )
+    }
+    var equityCurrentPriceText by remember(editingPosition?.id, resolvedInitialPrice) {
+        mutableStateOf(
+            editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
+        )
+    }
 
-    var interestRateText by remember { mutableStateOf("") }
-    var tenureMonthsText by remember { mutableStateOf("12") }
-    var compoundingFrequency by remember { mutableStateOf("QUARTERLY") }
-    var isCumulative by remember { mutableStateOf(true) }
-    var faceValueText by remember { mutableStateOf("1000") }
-    var selectedPayoutBankAccountId by remember { mutableStateOf(bankAccounts.firstOrNull()?.id) }
+    var interestRateText by remember(editingPosition?.id) {
+        mutableStateOf(editingPosition?.interestRate?.takeIf { it > 0.0 }?.toString() ?: "")
+    }
+    var tenureMonthsText by remember(editingPosition?.id) {
+        val computed = editingPosition?.let { pos ->
+            val mat = pos.maturityDate
+            if (mat != null && mat > pos.startDate) {
+                val startCal = Calendar.getInstance().apply { timeInMillis = pos.startDate }
+                val matCal = Calendar.getInstance().apply { timeInMillis = mat }
+                val months = (matCal.get(Calendar.YEAR) - startCal.get(Calendar.YEAR)) * 12 +
+                        (matCal.get(Calendar.MONTH) - startCal.get(Calendar.MONTH))
+                months.takeIf { it > 0 }?.toString()
+            } else null
+        }
+        mutableStateOf(computed ?: "12")
+    }
+    var compoundingFrequency by remember(editingPosition?.id) {
+        mutableStateOf(editingPosition?.compoundingFrequency?.ifBlank { "QUARTERLY" }
+            ?: "QUARTERLY")
+    }
+    var isCumulative by remember(editingPosition?.id) {
+        mutableStateOf(editingPosition?.isCumulative ?: true)
+    }
+    var tenureMonthsEdited by remember(editingPosition?.id) {
+        mutableStateOf(false)
+    }
+    var startDateEdited by remember(editingPosition?.id) {
+        mutableStateOf(false)
+    }
+    var faceValueText by remember(editingPosition?.id) {
+        mutableStateOf(
+            if (editingPosition != null) {
+                if (editingPosition.faceValue == 0.0) "0" else editingPosition.faceValue.toString()
+            } else {
+                "1000"
+            }
+        )
+    }
+    var selectedPayoutBankAccountId by remember(editingPosition?.id) {
+        mutableStateOf(editingPosition?.payoutBankAccountId)
+    }
 
-    var startTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var startTimestamp by remember(editingPosition?.id) {
+        mutableLongStateOf(editingPosition?.startDate?.takeIf { it > 0L }
+            ?: System.currentTimeMillis())
+    }
     var showDatePicker by remember { mutableStateOf(false) }
     var isOpeningBalance by remember { mutableStateOf(false) }
-    var selectedBrokerAccountId by remember { mutableStateOf(brokerageAccounts.firstOrNull()?.id) }
+    var selectedBrokerAccountId by remember { mutableStateOf<Long?>(null) }
     var customBrokerName by remember { mutableStateOf("Demat Brokerage Vault") }
     var brokerageFeeText by remember { mutableStateOf("") }
     var taxesText by remember { mutableStateOf("") }
 
     val isFixedDeposit = selectedAssetType == "FIXED_DEPOSIT"
-    val isBond = selectedAssetType == "BOND"
+    val isBond = selectedAssetType == "BOND" || (isEditMode && selectedAssetType == "SGB")
     val isFixedIncome = isFixedDeposit || isBond
-
-    LaunchedEffect(brokerageAccounts) {
-        if (selectedBrokerAccountId == null && brokerageAccounts.isNotEmpty()) {
-            selectedBrokerAccountId = brokerageAccounts.first().id
-        }
-    }
-
-    LaunchedEffect(bankAccounts) {
-        if (selectedPayoutBankAccountId == null && bankAccounts.isNotEmpty()) {
-            selectedPayoutBankAccountId = bankAccounts.first().id
-        }
-    }
 
     val assetTypes =
         SECURITY_ASSET_TYPES
     val compoundingOptions = COMPOUNDING_OPTIONS
 
     val isFormValid = remember(
+        editingPosition,
+        isEditMode,
         isFixedDeposit,
         isBond,
         isFixedIncome,
@@ -146,19 +218,23 @@ fun AddSecurityPositionScreen(
         selectedPayoutBankAccountId,
         selectedBrokerAccountId
     ) {
-        val price = buyPriceText.toDoubleOrNull()
-        val qty = quantityText.toDoubleOrNull()
+        val price = FinancialMathUtils.parseDecimalInput(buyPriceText)
+        val qty = FinancialMathUtils.parseDecimalInput(quantityText)
         val rateValid = !isFixedIncome || interestRateText.isBlank() ||
-                (interestRateText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
+                (FinancialMathUtils.parseDecimalInput(interestRateText)?.let { it >= 0.0 } == true)
         val tenureValid = !isFixedIncome || tenureMonthsText.isBlank() ||
                 (tenureMonthsText.trim().toIntOrNull()?.let { it > 0 } == true)
         val faceValueValid = !isBond || faceValueText.isBlank() ||
-                (faceValueText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true)
+                (FinancialMathUtils.parseDecimalInput(faceValueText)?.let {
+                    it > 0.0 || (isEditMode && it == 0.0 && editingPosition.faceValue == 0.0)
+                } == true)
         val feeValid = isOpeningBalance || isFixedIncome || brokerageFeeText.isBlank() ||
-                (brokerageFeeText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
+                (FinancialMathUtils.parseDecimalInput(brokerageFeeText)?.let { it >= 0.0 } == true)
         val taxValid = isOpeningBalance || isFixedIncome || taxesText.isBlank() ||
-                (taxesText.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)
-        if (isFixedDeposit) {
+                (FinancialMathUtils.parseDecimalInput(taxesText)?.let { it >= 0.0 } == true)
+        if (isEditMode && isFixedIncome) {
+            symbol.isNotBlank() && rateValid && tenureValid && faceValueValid
+        } else if (isFixedDeposit) {
             symbol.isNotBlank() &&
                     price != null && price.isFinite() && price > 0.0 &&
                     rateValid && tenureValid &&
@@ -172,15 +248,94 @@ fun AddSecurityPositionScreen(
         }
     }
 
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
+    val initialSecuritySnapshot = remember(
+        editingPosition?.id,
+        resolvedInitialPrice,
+        initialSymbol,
+        initialCompanyName,
+        initialAssetType
+    ) {
+        val computedTenure = editingPosition?.let { pos ->
+            val mat = pos.maturityDate
+            if (mat != null && mat > pos.startDate) {
+                val startCal = Calendar.getInstance().apply { timeInMillis = pos.startDate }
+                val matCal = Calendar.getInstance().apply { timeInMillis = mat }
+                val months = (matCal.get(Calendar.YEAR) - startCal.get(Calendar.YEAR)) * 12 +
+                        (matCal.get(Calendar.MONTH) - startCal.get(Calendar.MONTH))
+                months.takeIf { it > 0 }?.toString()
+            } else null
+        } ?: "12"
+        val initQty = editingPosition?.quantity?.takeIf { it > 0.0 }?.let {
+            if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+        } ?: ""
+        val initCurPrice =
+            editingPosition?.currentPrice?.takeIf { it > 0.0 }?.toString() ?: resolvedInitialPrice
+        val initRate = editingPosition?.interestRate?.takeIf { it > 0.0 }?.toString() ?: ""
+        val initFaceValue = if (editingPosition != null) {
+            if (editingPosition.faceValue == 0.0) "0" else editingPosition.faceValue.toString()
+        } else {
+            "1000"
+        }
+        val initAssetType =
+            (editingPosition?.assetType ?: initialAssetType).ifBlank { "EQUITY" }.uppercase()
+        SecurityPositionFormSnapshot(
+            symbol = editingPosition?.symbol ?: initialSymbol,
+            name = editingPosition?.name ?: initialCompanyName,
+            assetType = initAssetType,
+            quantityText = initQty,
+            buyPriceText = resolvedInitialPrice,
+            currentPriceText = initCurPrice,
+            interestRateText = initRate,
+            tenureMonthsText = computedTenure,
+            faceValueText = initFaceValue,
+            payoutBankAccountId = editingPosition?.payoutBankAccountId,
+            brokerageFeeText = "",
+            taxesText = ""
+        )
+    }
+    val isFormDirty = symbol != initialSecuritySnapshot.symbol ||
+            name != initialSecuritySnapshot.name ||
+            selectedAssetType != initialSecuritySnapshot.assetType ||
+            quantityText != initialSecuritySnapshot.quantityText ||
+            buyPriceText != initialSecuritySnapshot.buyPriceText ||
+            (!isFixedIncome && currentPriceText != initialSecuritySnapshot.currentPriceText) ||
+            interestRateText != initialSecuritySnapshot.interestRateText ||
+            tenureMonthsText != initialSecuritySnapshot.tenureMonthsText ||
+            faceValueText != initialSecuritySnapshot.faceValueText ||
+            selectedPayoutBankAccountId != initialSecuritySnapshot.payoutBankAccountId ||
+            brokerageFeeText != initialSecuritySnapshot.brokerageFeeText ||
+            taxesText != initialSecuritySnapshot.taxesText
+    val handleDismiss: () -> Unit = {
+        if (isFormDirty) showDiscardConfirmDialog = true else onNavigateBack()
+    }
+    BackHandler { handleDismiss() }
+
+    if (showDiscardConfirmDialog) {
+        ConfirmationDialog(
+            title = "Discard Position",
+            message = "You have unsaved position details. Discard and go back?",
+            confirmButtonText = "Discard",
+            isDestructive = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardConfirmDialog = false }
+        )
+    }
+
     AppScreenContainer(
         topBar = {
             EditorTopBar(
                 title = when {
+                    isEditMode && isFixedDeposit -> "Edit Term Deposit (FD)"
+                    isEditMode && isBond -> "Edit Bond / SGB"
                     isFixedDeposit -> "Add Term Deposit (FD)"
                     isBond -> "Add Bond / SGB"
                     else -> "Add Security Position"
                 },
-                onDismiss = onNavigateBack,
+                onDismiss = handleDismiss,
                 actions = {
                     InfoIconButton(
                         topic = HelpTopic.SECURITY_POSITION_GUIDE,
@@ -202,15 +357,32 @@ fun AddSecurityPositionScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            InlineDisclaimerStrip(
+                text = "Manual prices & self-logged holdings only — not investment advice."
+            )
+
             SecurityHeaderInputsSection(
                 isFixedIncome = isFixedIncome,
                 isFixedDeposit = isFixedDeposit,
                 isBond = isBond,
                 selectedIntent = selectedIntent,
                 onSelectIntent = { selectedIntent = it },
-                assetTypes = assetTypes,
+                assetTypes = if (isEditMode) listOf("FIXED_DEPOSIT", "BOND", "SGB") else assetTypes,
                 selectedAssetType = selectedAssetType,
-                onSelectAssetType = { selectedAssetType = it },
+                onSelectAssetType = { newType ->
+                    if (!isEditMode || newType in setOf("FIXED_DEPOSIT", "BOND", "SGB")) {
+                        val wasFixed =
+                            selectedAssetType == "BOND" || selectedAssetType == "FIXED_DEPOSIT"
+                        val willBeFixed = newType == "BOND" || newType == "FIXED_DEPOSIT"
+                        if (!wasFixed && willBeFixed) {
+                            equityCurrentPriceText = currentPriceText
+                            currentPriceText = ""
+                        } else if (wasFixed && !willBeFixed) {
+                            currentPriceText = equityCurrentPriceText
+                        }
+                        selectedAssetType = newType
+                    }
+                },
                 symbol = symbol,
                 onSymbolChange = { symbol = it },
                 name = name,
@@ -226,7 +398,10 @@ fun AddSecurityPositionScreen(
                     interestRateText = interestRateText,
                     onInterestRateChange = { interestRateText = it },
                     tenureMonthsText = tenureMonthsText,
-                    onTenureMonthsChange = { tenureMonthsText = it },
+                    onTenureMonthsChange = {
+                        tenureMonthsText = it
+                        tenureMonthsEdited = true
+                    },
                     compoundingFrequency = compoundingFrequency,
                     onCompoundingFrequencyChange = { compoundingFrequency = it },
                     compoundingOptions = compoundingOptions,
@@ -234,7 +409,8 @@ fun AddSecurityPositionScreen(
                     onIsCumulativeChange = { isCumulative = it },
                     bankAccounts = bankAccounts,
                     selectedPayoutBankAccountId = selectedPayoutBankAccountId,
-                    onSelectPayoutBankAccount = { selectedPayoutBankAccountId = it }
+                    onSelectPayoutBankAccount = { selectedPayoutBankAccountId = it },
+                    isEditMode = isEditMode
                 )
 
                 isBond -> BondFieldsSection(
@@ -247,7 +423,11 @@ fun AddSecurityPositionScreen(
                     buyPriceText = buyPriceText,
                     onBuyPriceChange = { buyPriceText = it },
                     tenureMonthsText = tenureMonthsText,
-                    onTenureMonthsChange = { tenureMonthsText = it }
+                    onTenureMonthsChange = {
+                        tenureMonthsText = it
+                        tenureMonthsEdited = true
+                    },
+                    isEditMode = isEditMode
                 )
 
                 else -> SecurityEquityFieldsSection(
@@ -262,31 +442,39 @@ fun AddSecurityPositionScreen(
                 )
             }
 
-            SecurityFundingSection(
-                isOpeningBalance = isOpeningBalance,
-                onOpeningBalanceChange = { isOpeningBalance = it },
-                isFixedIncome = isFixedIncome,
-                isFixedDeposit = isFixedDeposit,
-                brokerageAccounts = brokerageAccounts,
-                brokerBalances = brokerBalances,
-                selectedBrokerAccountId = selectedBrokerAccountId,
-                onSelectBrokerAccount = { selectedBrokerAccountId = it },
-                bankAccounts = bankAccounts,
-                selectedBankAccountId = selectedPayoutBankAccountId,
-                onSelectBankAccount = { selectedPayoutBankAccountId = it },
-                customBrokerName = customBrokerName,
-                onCustomBrokerNameChange = { customBrokerName = it },
-                onCreateBrokerageAccount = { accountName ->
-                    if (viewModel != null) viewModel.createDefaultBrokerageAccount(accountName)
-                    else onCreateBrokerageAccount(accountName)
-                },
-                brokerageFeeText = brokerageFeeText,
-                onBrokerageFeeChange = { brokerageFeeText = it },
-                taxesText = taxesText,
-                onTaxesChange = { taxesText = it },
-                quantityText = quantityText,
-                buyPriceText = buyPriceText
-            )
+            if (!isEditMode) {
+                SecurityFundingSection(
+                    isOpeningBalance = isOpeningBalance,
+                    onOpeningBalanceChange = { isOpeningBalance = it },
+                    isFixedIncome = isFixedIncome,
+                    isFixedDeposit = isFixedDeposit,
+                    brokerageAccounts = brokerageAccounts,
+                    brokerBalances = brokerBalances,
+                    selectedBrokerAccountId = selectedBrokerAccountId,
+                    onSelectBrokerAccount = { selectedBrokerAccountId = it },
+                    bankAccounts = bankAccounts,
+                    selectedBankAccountId = selectedPayoutBankAccountId,
+                    onSelectBankAccount = { selectedPayoutBankAccountId = it },
+                    customBrokerName = customBrokerName,
+                    onCustomBrokerNameChange = { customBrokerName = it },
+                    onCreateBrokerageAccount = { accountName ->
+                        if (viewModel != null) viewModel.createDefaultBrokerageAccount(accountName)
+                        else onCreateBrokerageAccount(accountName)
+                    },
+                    brokerageFeeText = brokerageFeeText,
+                    onBrokerageFeeChange = { brokerageFeeText = it },
+                    taxesText = taxesText,
+                    onTaxesChange = { taxesText = it },
+                    quantityText = quantityText,
+                    buyPriceText = buyPriceText
+                )
+            } else {
+                Text(
+                    text = "Principal and original funding account are locked to preserve ledger integrity. You can update metadata, interest rate, dates, compounding, and payout bank.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -294,7 +482,8 @@ fun AddSecurityPositionScreen(
                 onClick = {
                     val rate =
                         if (!isFixedIncome || interestRateText.isBlank()) 0.0
-                        else (interestRateText.toDoubleOrNull() ?: return@Button)
+                        else (FinancialMathUtils.parseDecimalInput(interestRateText)
+                            ?: return@Button)
                     val tenureMonths =
                         if (!isFixedIncome || tenureMonthsText.isBlank()) 12
                         else (tenureMonthsText.trim().toIntOrNull()?.takeIf { it > 0 }
@@ -305,17 +494,46 @@ fun AddSecurityPositionScreen(
                     }.timeInMillis
                     val fees =
                         if (isOpeningBalance || isFixedIncome || brokerageFeeText.isBlank()) 0.0
-                        else (brokerageFeeText.toDoubleOrNull()
-                            ?.takeIf { it.isFinite() && it >= 0.0 } ?: return@Button)
+                        else (FinancialMathUtils.parseDecimalInput(brokerageFeeText)
+                            ?.takeIf { it >= 0.0 } ?: return@Button)
                     val taxes =
                         if (isOpeningBalance || isFixedIncome || taxesText.isBlank()) 0.0
-                        else (taxesText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                        else (FinancialMathUtils.parseDecimalInput(taxesText)?.takeIf { it >= 0.0 }
                             ?: return@Button)
+
+                    if (editingPosition != null) {
+                        val effectiveMaturityDate = if (!tenureMonthsEdited && !startDateEdited) {
+                            editingPosition.maturityDate
+                        } else {
+                            maturityDate
+                        }
+                        val faceVal =
+                            FinancialMathUtils.parseDecimalInput(faceValueText)
+                                ?.takeIf { it >= 0.0 }
+                                ?: editingPosition.faceValue
+                        if (symbol.isNotBlank()) {
+                            onUpdateFixedIncome(
+                                editingPosition.id,
+                                symbol,
+                                name.ifBlank { symbol },
+                                selectedAssetType,
+                                rate,
+                                startTimestamp,
+                                effectiveMaturityDate,
+                                compoundingFrequency,
+                                isCumulative,
+                                faceVal,
+                                selectedPayoutBankAccountId
+                            )
+                        }
+                        return@Button
+                    }
 
                     when {
                         isFixedDeposit -> {
                             val principal =
-                                buyPriceText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                                FinancialMathUtils.parseDecimalInput(buyPriceText)
+                                    ?.takeIf { it > 0.0 }
                                     ?: return@Button
                             val fdFundingAccountId =
                                 if (isOpeningBalance) null else (selectedPayoutBankAccountId
@@ -345,11 +563,11 @@ fun AddSecurityPositionScreen(
                         }
 
                         isBond -> {
-                            val faceVal = faceValueText.toDoubleOrNull() ?: 1000.0
-                            val bondQty = quantityText.toDoubleOrNull() ?: 1.0
-                            val buyP = buyPriceText.toDoubleOrNull() ?: faceVal
-                            val currP =
-                                currentPriceText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: buyP
+                            val faceVal =
+                                FinancialMathUtils.parseDecimalInput(faceValueText) ?: 1000.0
+                            val bondQty = FinancialMathUtils.parseDecimalInput(quantityText) ?: 1.0
+                            val buyP = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: faceVal
+                            val currP = buyP
                             if (symbol.isNotBlank() && bondQty > 0.0 && buyP > 0.0) {
                                 onConfirm(
                                     symbol,
@@ -375,10 +593,11 @@ fun AddSecurityPositionScreen(
                         }
 
                         else -> {
-                            val qty = quantityText.toDoubleOrNull() ?: 0.0
-                            val buyP = buyPriceText.toDoubleOrNull() ?: 0.0
+                            val qty = FinancialMathUtils.parseDecimalInput(quantityText) ?: 0.0
+                            val buyP = FinancialMathUtils.parseDecimalInput(buyPriceText) ?: 0.0
                             val currP =
-                                currentPriceText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: buyP
+                                FinancialMathUtils.parseDecimalInput(currentPriceText)
+                                    ?.takeIf { it > 0.0 } ?: buyP
                             if (symbol.isNotBlank() && qty > 0.0 && buyP > 0.0) {
                                 onConfirm(
                                     symbol,
@@ -412,6 +631,7 @@ fun AddSecurityPositionScreen(
             ) {
                 Text(
                     text = when {
+                        isEditMode -> "Save Changes"
                         isFixedDeposit -> "Add Term Deposit"
                         isBond -> "Add Bond"
                         else -> "Add Security Position"
@@ -431,9 +651,29 @@ fun AddSecurityPositionScreen(
             state = datePickerState,
             onDismissRequest = { showDatePicker = false },
             onConfirm = {
-                datePickerState.selectedDateMillis?.let { startTimestamp = it }
+                datePickerState.selectedDateMillis?.let { picked ->
+                    if (picked != startTimestamp) {
+                        startTimestamp = picked
+                        startDateEdited = true
+                    }
+                }
                 showDatePicker = false
             }
         )
     }
 }
+
+private data class SecurityPositionFormSnapshot(
+    val symbol: String,
+    val name: String,
+    val assetType: String,
+    val quantityText: String,
+    val buyPriceText: String,
+    val currentPriceText: String,
+    val interestRateText: String,
+    val tenureMonthsText: String,
+    val faceValueText: String,
+    val payoutBankAccountId: Long?,
+    val brokerageFeeText: String,
+    val taxesText: String
+)

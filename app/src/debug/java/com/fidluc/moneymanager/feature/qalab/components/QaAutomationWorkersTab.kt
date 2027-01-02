@@ -14,7 +14,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,21 +28,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.SettingsGroup
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.feature.qalab.QaWorkerTarget
 import com.fidluc.moneymanager.feature.qalab.WorkerRunLogEntry
 import com.fidluc.moneymanager.feature.qalab.WorkerStatusUi
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 private fun formatRunTimestamp(epochMs: Long): String =
-    SimpleDateFormat("dd MMM HH:mm:ss", Locale.US).format(Date(epochMs))
+    DateUtils.formatDate(epochMs, "dd MMM HH:mm:ss", Locale.US)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,6 +53,7 @@ internal fun QaAutomationWorkersTab(
     taxWorkerStatus: WorkerStatusUi,
     workerRunLog: List<WorkerRunLogEntry>,
     hasNotificationPermission: Boolean,
+    bottomPadding: Dp = 0.dp,
     onSimulateTimeJump: (days: Int, runCatchUp: Boolean) -> Unit,
     onRunCatchUp: () -> Unit,
     onRunWorker: (target: QaWorkerTarget, forceTest: Boolean, bypassConstraints: Boolean, simulateFailure: Boolean) -> Unit,
@@ -79,7 +79,7 @@ internal fun QaAutomationWorkersTab(
                 pickerState.selectedDateMillis?.let { selected ->
                     val deltaDays = ((selected - System.currentTimeMillis()) / 86_400_000L)
                         .toInt()
-                        .coerceAtLeast(1)
+                        .coerceIn(1, 3650)
                     onSimulateTimeJump(deltaDays, runCatchUpAfterJump)
                 }
                 showDatePicker = false
@@ -89,7 +89,12 @@ internal fun QaAutomationWorkersTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = bottomPadding + 24.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier.fillMaxSize()
     ) {
@@ -272,34 +277,18 @@ private fun WorkerInspectorRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = badgeColorFor(status.stateLabel).copy(alpha = 0.14f)
-            ) {
-                Text(
-                    text = "Periodic: ${status.stateLabel}",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = badgeColorFor(status.stateLabel),
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
+            QaStatusBadge(
+                text = "Periodic: ${status.stateLabel}",
+                color = badgeColorFor(status.stateLabel),
+                modifier = Modifier.weight(1f, fill = false)
+            )
             val modeSuffix =
                 if (status.testModeLabel.isNotBlank()) " ${status.testModeLabel}" else ""
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = badgeColorFor(status.testStateLabel).copy(alpha = 0.14f)
-            ) {
-                Text(
-                    text = "Run$modeSuffix: ${status.testStateLabel} (a${status.testRunAttemptCount})",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = badgeColorFor(status.testStateLabel),
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
+            QaStatusBadge(
+                text = "Run$modeSuffix: ${status.testStateLabel} (a${status.testRunAttemptCount})",
+                color = badgeColorFor(status.testStateLabel),
+                modifier = Modifier.weight(1f, fill = false)
+            )
         }
         if (status.lastOutputMessage.isNotBlank()) {
             val durSuffix = status.lastDurationMs?.let { " • ${it}ms" } ?: ""

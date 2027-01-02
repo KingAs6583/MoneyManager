@@ -28,10 +28,12 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +72,14 @@ fun ScheduledRulesScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val dateFormatPattern = LocalDateFormat.current
+    val snackbarHostState = remember { SnackbarHostState() }
     var rulePendingDelete by remember { mutableStateOf<RecurringTransactionEntity?>(null) }
+
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     rulePendingDelete?.let { rule ->
         ConfirmationDialog(
@@ -110,6 +119,7 @@ fun ScheduledRulesScreen(
                 Icon(Icons.Default.Add, contentDescription = "New Rule")
             }
         },
+        snackbarHostState = snackbarHostState,
         isStandalone = true,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
@@ -147,7 +157,11 @@ fun ScheduledRulesScreen(
                             modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                         )
                     }
-                    items(uiState.dueReminders, key = { "due_${it.id}" }) { reminder ->
+                    items(
+                        items = uiState.dueReminders,
+                        key = { "due_${it.id}" },
+                        contentType = { "due_reminder" }
+                    ) { reminder ->
                         val fromAcc = uiState.accountNameMap[reminder.fromAccountId]
                             ?: "Account #${reminder.fromAccountId}"
                         val toAcc = uiState.accountNameMap[reminder.toAccountId]
@@ -230,7 +244,11 @@ fun ScheduledRulesScreen(
                         )
                     }
                 }
-                items(uiState.rules, key = { it.id }) { rule ->
+                items(
+                    items = uiState.rules,
+                    key = { it.id },
+                    contentType = { "scheduled_rule" }
+                ) { rule ->
                     ScheduledRuleCard(
                         rule = rule,
                         fromAccount = uiState.accountNameMap[rule.fromAccountId]

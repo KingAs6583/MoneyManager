@@ -151,8 +151,8 @@ internal fun filterAndSortHoldings(
     val filtered = holdings.filter { h ->
         when (selectedFilter) {
             HoldingFilter.ALL -> true
-            HoldingFilter.GAINERS -> h.unrealizedPnl >= 0.0
-            HoldingFilter.LOSERS -> h.unrealizedPnl < 0.0
+            HoldingFilter.GAINERS -> h.unrealizedPnl > 0.005
+            HoldingFilter.LOSERS -> h.unrealizedPnl < -0.005
         }
     }
     return when (selectedSort) {

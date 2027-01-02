@@ -33,8 +33,10 @@ object FixedIncomeCalculator {
         tenureMonths: Int,
         compoundingPerYear: Int = 4
     ): Double {
-        if (principal <= 0.0 || tenureMonths <= 0) return principal
-        if (annualRatePercent <= 0.0) return principal
+        if (!principal.isFinite() || principal <= 0.0 || tenureMonths <= 0) {
+            return if (principal.isFinite()) principal else 0.0
+        }
+        if (!annualRatePercent.isFinite() || annualRatePercent <= 0.0) return principal
 
         val rateDecimal = (annualRatePercent / 100.0)
         val n = if (compoundingPerYear > 0) compoundingPerYear.toDouble() else 4.0
@@ -58,7 +60,9 @@ object FixedIncomeCalculator {
         currentDate: Long,
         compoundingPerYear: Int = 4
     ): Double {
-        if (principal <= 0.0 || annualRatePercent <= 0.0 || currentDate <= startDate) return 0.0
+        if (!principal.isFinite() || !annualRatePercent.isFinite() ||
+            principal <= 0.0 || annualRatePercent <= 0.0 || currentDate <= startDate
+        ) return 0.0
 
         val elapsedMs = (currentDate - startDate).toDouble()
         val elapsedDays = elapsedMs / MS_PER_DAY
@@ -87,7 +91,9 @@ object FixedIncomeCalculator {
         annualCouponPercent: Double,
         frequencyPerYear: Int = 2
     ): Double {
-        if (faceValue <= 0.0 || annualCouponPercent <= 0.0) return 0.0
+        if (!faceValue.isFinite() || !annualCouponPercent.isFinite() ||
+            faceValue <= 0.0 || annualCouponPercent <= 0.0
+        ) return 0.0
         val freq = if (frequencyPerYear > 0) frequencyPerYear.toDouble() else 2.0
         return (faceValue * (annualCouponPercent / 100.0)) / freq
     }
@@ -115,7 +121,9 @@ object FixedIncomeCalculator {
         startDate: Long,
         currentDate: Long
     ): Double {
-        if (principal <= 0.0 || annualRatePercent <= 0.0 || currentDate <= startDate) return 0.0
+        if (!principal.isFinite() || !annualRatePercent.isFinite() ||
+            principal <= 0.0 || annualRatePercent <= 0.0 || currentDate <= startDate
+        ) return 0.0
         val elapsedDays = (currentDate - startDate).toDouble() / MS_PER_DAY
         val years = elapsedDays / DAYS_PER_YEAR
         return (principal * (annualRatePercent / 100.0) * years).coerceAtLeast(0.0)

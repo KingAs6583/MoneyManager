@@ -25,6 +25,7 @@ import com.fidluc.moneymanager.core.ui.components.FinancialListItem
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
 import com.fidluc.moneymanager.core.ui.components.StandardTransactionCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.model.JournalWithLegs
@@ -131,7 +132,11 @@ internal fun AccountCategorySlicesTab(
                 )
             }
 
-            items(slices, key = { "slice_${it.categoryId}" }) { slice ->
+            items(
+                items = slices,
+                key = { "slice_${it.categoryId}" },
+                contentType = { "category_slice" }
+            ) { slice ->
                 FinancialListItem(
                     title = slice.categoryName,
                     subtitle = "",
@@ -152,7 +157,12 @@ internal fun AccountCategorySlicesTab(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "%.1f%% of total account activity".format(slice.percentageOfTotal),
+                                text = "${
+                                    formatFixed(
+                                        slice.percentageOfTotal,
+                                        1
+                                    )
+                                }% of total account activity",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

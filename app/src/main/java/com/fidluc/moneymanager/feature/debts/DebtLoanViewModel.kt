@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fidluc.moneymanager.core.utils.SingleFlightGuard
+import com.fidluc.moneymanager.core.utils.launchGuardedMutation
 import com.fidluc.moneymanager.data.database.entity.AssetHoldingEntity
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
@@ -13,19 +15,22 @@ import com.fidluc.moneymanager.data.database.model.InterestCalculationType
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.AssetRepository
 import com.fidluc.moneymanager.data.repository.DebtLoanRepository
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 data class CounterpartyOption(
     val accountId: Long,
@@ -47,10 +52,11 @@ class DebtLoanViewModel(
     private val _userMessage = Channel<String>(Channel.BUFFERED)
     val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
-    private val _isSaving = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val saveGuard = SingleFlightGuard()
+    private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving
 
-    val counterpartyOptions: StateFlow<List<CounterpartyOption>> = combine(
+    val counterpartyOptions: StateFlow<ImmutableList<CounterpartyOption>> = combine(
         debtLoanRepository.observeDebtLoanSummaries(),
         accountRepository.observeAllActiveAccounts()
     ) { summaries, accounts ->
@@ -118,12 +124,15 @@ class DebtLoanViewModel(
                 }
             }
         }
-        options.distinctBy { "${it.debtType}_${it.name.lowercase()}" }
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = emptyList()
-    )
+        options.distinctBy { it.debtType to it.name.lowercase() }.toImmutableList()
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = persistentListOf()
+        )
 
     val bankAccountsUiState: StateFlow<DebtLoanBankAccountsUiState> =
         accountRepository.observeAccountsByType(AccountType.ASSET)
@@ -171,41 +180,38 @@ class DebtLoanViewModel(
         directAssetAccountId: Long? = null,
         onSuccess: (() -> Unit)? = null
     ) {
-        if (!_isSaving.compareAndSet(expect = false, update = true)) return
-        viewModelScope.launch {
-            try {
-                debtLoanRepository.createLoanWithLedgerEntry(
-                    counterpartyName = counterpartyName,
-                    debtType = debtType,
-                    amount = amount,
-                    bankAccountId = bankAccountId,
-                    startDate = startDate,
-                    dueDate = dueDate,
-                    interestRate = interestRate,
-                    notes = notes,
-                    existingAccountId = existingAccountId,
-                    tenureMonths = tenureMonths,
-                    emiAmount = emiAmount,
-                    paymentDueDay = paymentDueDay,
-                    assetId = assetId,
-                    isOpeningBalance = isOpeningBalance,
-                    openingRemainingAmount = openingRemainingAmount,
-                    interestType = interestType,
-                    isDirectToSeller = isDirectToSeller,
-                    directAssetAccountId = directAssetAccountId
-                )
-                _userMessage.trySend(
-                    when (debtType) {
-                        DebtType.LENT_TO_OTHER -> "Lent to $counterpartyName recorded."
-                        DebtType.FORMAL_LOAN -> "Loan from $counterpartyName recorded."
-                        else -> "Borrowed from $counterpartyName recorded."
-                    }
-                )
-                onSuccess?.invoke()
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to record loan")
-            } finally {
-                _isSaving.value = false
+        launchGuardedMutation(
+            guard = saveGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to record loan",
+            onStart = { _isSaving.value = true },
+            onFinish = { _isSaving.value = false },
+            onSuccess = onSuccess
+        ) {
+            debtLoanRepository.createLoanWithLedgerEntry(
+                counterpartyName = counterpartyName,
+                debtType = debtType,
+                amount = amount,
+                bankAccountId = bankAccountId,
+                startDate = startDate,
+                dueDate = dueDate,
+                interestRate = interestRate,
+                notes = notes,
+                existingAccountId = existingAccountId,
+                tenureMonths = tenureMonths,
+                emiAmount = emiAmount,
+                paymentDueDay = paymentDueDay,
+                assetId = assetId,
+                isOpeningBalance = isOpeningBalance,
+                openingRemainingAmount = openingRemainingAmount,
+                interestType = interestType,
+                isDirectToSeller = isDirectToSeller,
+                directAssetAccountId = directAssetAccountId
+            )
+            when (debtType) {
+                DebtType.LENT_TO_OTHER -> "Lent to $counterpartyName recorded."
+                DebtType.FORMAL_LOAN -> "Loan from $counterpartyName recorded."
+                else -> "Borrowed from $counterpartyName recorded."
             }
         }
     }
@@ -227,31 +233,36 @@ class DebtLoanViewModel(
         assetId: Long? = null,
         interestType: InterestCalculationType? = null,
         clearAssetLink: Boolean = false,
+        clearTenureMonths: Boolean = false,
+        clearPaymentDueDay: Boolean = false,
+        clearEmiAmount: Boolean = false,
         onSuccess: (() -> Unit)? = null
     ) {
-        if (!_isSaving.compareAndSet(expect = false, update = true)) return
-        viewModelScope.launch {
-            try {
-                debtLoanRepository.updateDebtLoanDetails(
-                    debtId = debtId,
-                    counterpartyName = counterpartyName,
-                    dueDate = dueDate,
-                    interestRate = interestRate,
-                    notes = notes,
-                    tenureMonths = tenureMonths,
-                    paymentDueDay = paymentDueDay,
-                    emiAmount = emiAmount,
-                    assetId = assetId,
-                    interestType = interestType,
-                    clearAssetLink = clearAssetLink
-                )
-                _userMessage.trySend("Loan for $counterpartyName updated successfully.")
-                onSuccess?.invoke()
-            } catch (e: Exception) {
-                _userMessage.trySend(e.message ?: "Failed to update loan")
-            } finally {
-                _isSaving.value = false
-            }
+        launchGuardedMutation(
+            guard = saveGuard,
+            userMessage = _userMessage,
+            errorMessage = "Failed to update loan",
+            onStart = { _isSaving.value = true },
+            onFinish = { _isSaving.value = false },
+            onSuccess = onSuccess
+        ) {
+            debtLoanRepository.updateDebtLoanDetails(
+                debtId = debtId,
+                counterpartyName = counterpartyName,
+                dueDate = dueDate,
+                interestRate = interestRate,
+                notes = notes,
+                tenureMonths = tenureMonths,
+                paymentDueDay = paymentDueDay,
+                emiAmount = emiAmount,
+                assetId = assetId,
+                interestType = interestType,
+                clearAssetLink = clearAssetLink,
+                clearTenureMonths = clearTenureMonths,
+                clearPaymentDueDay = clearPaymentDueDay,
+                clearEmiAmount = clearEmiAmount
+            )
+            "Loan for $counterpartyName updated successfully."
         }
     }
 

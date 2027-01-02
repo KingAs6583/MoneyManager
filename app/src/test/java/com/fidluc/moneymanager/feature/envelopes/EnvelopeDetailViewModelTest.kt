@@ -1,6 +1,5 @@
 package com.fidluc.moneymanager.feature.envelopes
 
-import androidx.lifecycle.viewModelScope
 import com.fidluc.moneymanager.core.MainDispatcherRule
 import com.fidluc.moneymanager.data.database.entity.JournalEntryEntity
 import com.fidluc.moneymanager.data.database.entity.LedgerEntryEntity
@@ -12,16 +11,17 @@ import com.fidluc.moneymanager.data.repository.EnvelopeRepository
 import com.fidluc.moneymanager.database.BaseDatabaseTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import com.fidluc.moneymanager.testutil.cancelViewModelsAndJoin
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
@@ -85,7 +85,7 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
 
     @After
     override fun tearDown() {
-        viewModel.viewModelScope.cancel()
+        cancelViewModelsAndJoin(viewModel)
         super.tearDown()
     }
 
@@ -98,9 +98,9 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
             0.001
         )
 
-        // Over-funding rejected
+        // Over-funding rejected atomically by DAO
         viewModel.fundEnvelope(9_000.0, "Too much")
-        assertTrue(viewModel.userMessage.first().contains("exceeds", ignoreCase = true))
+        assertTrue(viewModel.userMessage.first().contains("Insufficient", ignoreCase = true))
 
         // Valid funding
         viewModel.fundEnvelope(2_000.0, "Top up")
@@ -120,9 +120,9 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
             0.001
         )
 
-        // Over-release rejected
+        // Over-release rejected atomically by DAO
         viewModel.releaseToPool(5_000.0, "Too high")
-        assertTrue(viewModel.userMessage.first().contains("exceeds", ignoreCase = true))
+        assertTrue(viewModel.userMessage.first().contains("Insufficient", ignoreCase = true))
 
         // Valid release
         viewModel.releaseToPool(500.0, "Back to pool")
@@ -142,5 +142,95 @@ class EnvelopeDetailViewModelTest : BaseDatabaseTest() {
         assertTrue(msg.contains("archived", ignoreCase = true))
         assertTrue(succeeded)
         assertTrue(envelopeRepo.observeActiveEnvelopes().first().none { it.id == envId })
+    }
+
+    @Test
+    fun backfillPreview_clearAndApplyStateFlowCleanly() = runTest {
+        viewModel.computeBackfillPreview(
+            accountId = 9999L,
+            startTime = 0L,
+            endTime = Long.MAX_VALUE,
+            isFill = true,
+            isFixedAmount = true,
+            value = 500.0,
+            skipExistingLinked = true
+        )
+        val preview = viewModel.backfillPreview.first { it != null }
+        assertEquals(0, preview!!.matchedCount)
+
+        viewModel.clearBackfillPreview()
+        assertEquals(null, viewModel.backfillPreview.value)
+    }
+
+    @Test
+    fun avgMonthlyInflow_updatesReactivelyAfterFunding() = runTest {
+        val before = viewModel.avgMonthlyInflow.first { it > 0.0 }
+        envelopeRepo.allocateFunds(envId, 900.0, "Reactive inflow test")
+        val after = viewModel.avgMonthlyInflow.first { it > before }
+        // New envelope (< 1 month old) divides by elapsed months clamped to 1.0
+        assertEquals(before + 900.0, after, 0.01)
+    }
+
+    @Test
+    fun deleteManualMovement_deletesManualAndRejectsLinked() = runTest {
+        val manualId = envelopeDao.insertEnvelopeTransaction(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                envelopeId = envId,
+                amount = 250.0,
+                timestamp = 2_000L,
+                notes = "Manual top-up"
+            )
+        )
+        val journalId = ledgerDao.insertJournalEntry(
+            JournalEntryEntity(description = "Linked ledger", timestamp = 3_000L)
+        )
+        val linkedId = envelopeDao.insertEnvelopeTransaction(
+            com.fidluc.moneymanager.data.database.entity.EnvelopeTransactionEntity(
+                envelopeId = envId,
+                journalEntryId = journalId,
+                amount = 500.0,
+                timestamp = 3_000L,
+                notes = "Linked allocation"
+            )
+        )
+
+        viewModel.deleteManualMovement(linkedId)
+        assertTrue(viewModel.userMessage.first().contains("Only manual", ignoreCase = true))
+
+        viewModel.deleteManualMovement(manualId)
+        assertTrue(viewModel.userMessage.first().contains("deleted", ignoreCase = true))
+        val txns = envelopeDao.observeEnvelopeMovementLedger(envId).first()
+        assertTrue(txns.none { it.id == manualId })
+        assertTrue(txns.any { it.id == linkedId })
+    }
+
+    @Test
+    fun fundAndRelease_rejectNonFiniteAndNonPositiveAmounts() = runTest {
+        for (bad in listOf(0.0, -50.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertFalse(viewModel.fundEnvelope(bad, "bad fund"))
+            assertTrue(
+                viewModel.userMessage.first().contains("greater than zero", ignoreCase = true)
+            )
+
+            assertFalse(viewModel.releaseToPool(bad, "bad release"))
+            assertTrue(
+                viewModel.userMessage.first().contains("greater than zero", ignoreCase = true)
+            )
+        }
+    }
+
+    @Test
+    fun computeBackfillPreview_reversedDatesEmitsErrorAndClearsPreview() = runTest {
+        viewModel.computeBackfillPreview(
+            accountId = 1L,
+            startTime = 5_000L,
+            endTime = 1_000L,
+            isFill = true,
+            isFixedAmount = true,
+            value = 100.0,
+            skipExistingLinked = true
+        )
+        assertTrue(viewModel.userMessage.first().contains("Start date", ignoreCase = true))
+        assertEquals(null, viewModel.backfillPreview.value)
     }
 }

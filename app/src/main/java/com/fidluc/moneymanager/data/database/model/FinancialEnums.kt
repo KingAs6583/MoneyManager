@@ -87,9 +87,30 @@ enum class RuleType {
  */
 enum class SourceType {
     MANUAL,
-    CSV_IMPORT,
+    STATEMENT_IMPORT,
     RECURRING_RULE,
     DEPRECIATION
+}
+
+/**
+ * Explains how an imported statement row received its suggested category or account.
+ */
+enum class StatementMatchSource {
+    NONE,
+    LEARNED_RULE,
+    HISTORY,
+    LOAN_EMI,
+    TRANSFER_GUARD,
+    USER_TOKEN,
+    KEYWORD
+}
+
+/**
+ * Indicates whether a readable merchant/counterparty could be extracted from a bank narration.
+ */
+enum class NarrationQuality {
+    CLEAR,
+    UNCLEAR
 }
 
 /**
@@ -137,7 +158,8 @@ enum class EnvelopeType {
     SPENDING,
     SAVINGS_GOAL,
     ASSET_RESERVE,
-    DEBT_PAYOFF
+    DEBT_PAYOFF,
+    RESERVE
 }
 
 /**

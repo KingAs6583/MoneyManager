@@ -16,6 +16,9 @@
         <exclude
             domain="root"
             path="files/datastore" />
+        <exclude
+            domain="file"
+            path="backups" />
     </cloud-backup>
     <device-transfer>
         <exclude
@@ -33,5 +36,8 @@
         <exclude
             domain="root"
             path="files/datastore" />
+        <exclude
+            domain="file"
+            path="backups" />
     </device-transfer>
 </data-extraction-rules>

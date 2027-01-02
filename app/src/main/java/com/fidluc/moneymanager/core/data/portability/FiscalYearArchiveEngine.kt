@@ -5,7 +5,9 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.Immutable
 import androidx.core.database.sqlite.transaction
 import androidx.room.withTransaction
+import com.fidluc.moneymanager.core.utils.DateUtils
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.data.database.MoneyManagerDatabase
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.AccountFiscalSnapshotEntity
@@ -22,7 +24,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -73,8 +74,8 @@ data class FyCloseResult(
 )
 
 /**
- * Handles Mode A (Fresh Start Reset keeping accounts + mandatory 5-day local backup),
- * Mode B (Fiscal Year Close, Marked Archive Export, Safe Pruning with 5-day rollback),
+ * Handles Mode A (Fresh Start Reset keeping accounts + mandatory local rollback backup, up to 5 retained),
+ * Mode B (Fiscal Year Close, Marked Archive Export, Safe Pruning with local rollback backup),
  * and isolated Read-Only Audit Archive inspection.
  */
 object FiscalYearArchiveEngine {
@@ -87,7 +88,7 @@ object FiscalYearArchiveEngine {
         context: Context,
         database: MoneyManagerDatabase
     ): LocalBackupItem = withContext(Dispatchers.IO) {
-        // 1. Mandatory 5-day local backup BEFORE wiping
+        // 1. Mandatory local rollback backup (up to 5 retained) BEFORE wiping
         val backup = DatabaseBackupEngine.createQuickBackup(
             context = context,
             database = database,
@@ -167,15 +168,18 @@ object FiscalYearArchiveEngine {
         exportOutputStream: OutputStream,
         password: String? = null,
         pruneAfterExport: Boolean = true,
-        onProgress: ((String, Float) -> Unit)? = null
+        onProgress: ((String, Float) -> Unit)? = null,
+        onRollbackBackupCreated: ((String) -> Unit)? = null,
+        onPruneCommitted: (() -> Unit)? = null
     ): FyCloseResult = withContext(Dispatchers.IO) {
-        // Step 1: Mandatory 5-day local rollback snapshot (acquires its own maintenance lock)
-        onProgress?.invoke("Saving 5-day rollback backup...", 0.15f)
+        // Step 1: Mandatory local rollback snapshot (up to 5 retained; acquires its own maintenance lock)
+        onProgress?.invoke("Saving local rollback backup (up to 5 retained)...", 0.15f)
         val rollbackBackup = DatabaseBackupEngine.createQuickBackup(
             context = context,
             database = database,
             password = null
         )
+        onRollbackBackupCreated?.invoke(rollbackBackup.fileName)
 
         val liveDb = context.getDatabasePath(MoneyManagerDatabase.DATABASE_NAME)
         val walFile = File("${liveDb.absolutePath}-wal")
@@ -198,6 +202,11 @@ object FiscalYearArchiveEngine {
                             result = database.withTransaction {
                                 if (walFile.exists() && walFile.length() > 0L) {
                                     throw RetryWalSnapshotException()
+                                }
+                                if (snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
+                                    throw IllegalStateException(
+                                        "Fiscal Year $fiscalYearLabel has already been closed and pruned."
+                                    )
                                 }
                                 val allAccounts = accountDao.getAllAccounts()
                                 val periodFlows = ledgerDao
@@ -276,6 +285,7 @@ object FiscalYearArchiveEngine {
                                             totalCredit = credit,
                                             closingBalance = closing,
                                             isClosed = true,
+                                            isPruned = pruneAfterExport,
                                             lastRecalculatedAt = System.currentTimeMillis()
                                         )
                                     )
@@ -290,7 +300,8 @@ object FiscalYearArchiveEngine {
                                     (ledgerDao.getAllTradeJournalIds() +
                                             ledgerDao.getAllDepreciationJournalIds() +
                                             ledgerDao.getAllBadDebtJournalIds()).toSet()
-                                val candidateIds = ledgerDao.getJournalIdsUpTo(fyEndMillis)
+                                val candidateIds =
+                                    ledgerDao.getJournalIdsBetween(fyStartMillis, fyEndMillis)
                                 val toDelete = ArrayList<Long>(candidateIds.size)
                                 var preservedCount = 0
                                 for (id in candidateIds) {
@@ -322,7 +333,7 @@ object FiscalYearArchiveEngine {
                     result ?: throw IllegalStateException("Failed to capture Fiscal Year snapshot.")
                 }
 
-                // Step 3: Transform and stream the already-captured snapshot without holding SQLite write lock
+                // Step 3: Transform, stream, and finalize/close the archive BEFORE committing prune.
                 onProgress?.invoke("Exporting marked FY Audit Archive...", 0.55f)
                 writeAndStreamFyArchive(
                     tempArchive = tempArchive,
@@ -333,6 +344,8 @@ object FiscalYearArchiveEngine {
                     exportOutputStream = exportOutputStream,
                     password = password
                 )
+                exportOutputStream.flush()
+                exportOutputStream.close()
 
                 // Step 4: Verify no intervening writes changed the FY boundary before saving snapshots & pruning
                 var prunedCount = 0
@@ -340,12 +353,18 @@ object FiscalYearArchiveEngine {
                 if (pruneAfterExport) {
                     onProgress?.invoke("Posting carry-forward opening balances & pruning...", 0.80f)
                     database.withTransaction {
+                        if (snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
+                            throw IllegalStateException(
+                                "Fiscal Year $fiscalYearLabel has already been closed and archived. No data was pruned."
+                            )
+                        }
                         val currentStamp = readFyStateStamp(database, fyEndMillis)
                         val freshProtected =
                             (ledgerDao.getAllTradeJournalIds() +
                                     ledgerDao.getAllDepreciationJournalIds() +
                                     ledgerDao.getAllBadDebtJournalIds()).toSet()
-                        val freshCandidates = ledgerDao.getJournalIdsUpTo(fyEndMillis)
+                        val freshCandidates =
+                            ledgerDao.getJournalIdsBetween(fyStartMillis, fyEndMillis)
                         if (currentStamp != captured.stateStamp ||
                             freshProtected != captured.protectedIds ||
                             freshCandidates != captured.candidateIds
@@ -386,8 +405,14 @@ object FiscalYearArchiveEngine {
                             }
                         }
                     }
+                    onPruneCommitted?.invoke()
                 } else {
                     database.withTransaction {
+                        if (snapshotDao.getPrunedSnapshotCountForFiscalYear(fiscalYearLabel) > 0) {
+                            throw IllegalStateException(
+                                "Fiscal Year $fiscalYearLabel has already been closed and pruned. No snapshots were overwritten."
+                            )
+                        }
                         val currentStamp = readFyStateStamp(database, fyEndMillis)
                         if (currentStamp != captured.stateStamp) {
                             throw IllegalStateException(
@@ -462,8 +487,8 @@ object FiscalYearArchiveEngine {
                             INSERT OR REPLACE INTO account_fiscal_snapshots (
                                 account_id, fiscal_year, fy_start_timestamp, fy_end_timestamp,
                                 opening_balance, total_debit, total_credit, closing_balance,
-                                is_closed, last_recalculated_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                is_closed, is_pruned, last_recalculated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                             """.trimIndent(),
                             arrayOf<Any>(
                                 snap.accountId,
@@ -475,12 +500,31 @@ object FiscalYearArchiveEngine {
                                 snap.totalCredit,
                                 snap.closingBalance,
                                 if (snap.isClosed) 1 else 0,
+                                if (snap.isPruned) 1 else 0,
                                 snap.lastRecalculatedAt
                             )
                         )
                     }
                 }
             }
+            db.execSQL(
+                """
+                DELETE FROM envelope_transactions
+                WHERE journal_entry_id IN (
+                    SELECT id FROM journal_entries
+                    WHERE (timestamp < ? OR timestamp > ?)
+                      AND NOT (
+                          is_voided = 1
+                          AND id IN (
+                              SELECT reversal_of_id FROM journal_entries
+                              WHERE timestamp BETWEEN ? AND ?
+                                AND reversal_of_id IS NOT NULL
+                          )
+                      )
+                );
+                """.trimIndent(),
+                arrayOf<Any>(fyStartMillis, fyEndMillis, fyStartMillis, fyEndMillis)
+            )
             db.execSQL(
                 """
                 DELETE FROM ledger_entries
@@ -607,7 +651,7 @@ object FiscalYearArchiveEngine {
         data: ArchiveLoadedData,
         outputStream: OutputStream
     ) = withContext(Dispatchers.IO) {
-        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val dateFmt = DateUtils.getFormatter("yyyy-MM-dd HH:mm", Locale.US)
         outputStream.bufferedWriter().use { writer ->
             writer.appendLine("ArchiveType,FiscalYear,Date,Description,Type,Routing,Amount,Voided")
             for (row in data.transactions) {
@@ -623,7 +667,12 @@ object FiscalYearArchiveEngine {
                                 row.timestamp
                             )
                         )
-                    },$safeDesc,${row.kind},$safeRouting,${row.amount},${row.isVoided}"
+                    },$safeDesc,${row.kind},$safeRouting,${
+                        formatFixed(
+                            row.amount,
+                            2
+                        )
+                    },${row.isVoided}"
                 )
             }
         }

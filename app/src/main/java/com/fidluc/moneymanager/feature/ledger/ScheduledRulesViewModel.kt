@@ -7,16 +7,21 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fidluc.moneymanager.core.automation.StartupCatchUpEngine
+import com.fidluc.moneymanager.core.utils.KeyedFlightGuard
 import com.fidluc.moneymanager.data.database.entity.RecurringTransactionEntity
 import com.fidluc.moneymanager.data.repository.AccountRepository
 import com.fidluc.moneymanager.data.repository.RecurringTransactionRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -36,8 +41,9 @@ class ScheduledRulesViewModel(
 
     private val _isLoading = MutableStateFlow(false)
     private val _dueCutoffMillis = MutableStateFlow(System.currentTimeMillis())
-    private val inFlightRuleIds: MutableSet<Long> =
-        java.util.Collections.synchronizedSet(mutableSetOf())
+    private val ruleFlightGuard = KeyedFlightGuard<Long>()
+    private val _userMessage = Channel<String>(Channel.BUFFERED)
+    val userMessage: Flow<String> = _userMessage.receiveAsFlow()
 
     fun refreshDueReminders() {
         _dueCutoffMillis.value = System.currentTimeMillis()
@@ -51,7 +57,7 @@ class ScheduledRulesViewModel(
     val uiState: StateFlow<ScheduledRulesUiState> = combine(
         recurringRepo.observeAllRecurring(),
         dueRemindersFlow,
-        accountRepo.observeAllActiveAccounts(),
+        accountRepo.observeAllAccountsIncludingArchived(),
         _isLoading
     ) { rules, dueReminders, accounts, loading ->
         val nameMap = accounts.associate { it.id to it.name }
@@ -69,37 +75,69 @@ class ScheduledRulesViewModel(
 
     fun confirmDueReminder(rule: RecurringTransactionEntity) {
         val engine = startupCatchUpEngine ?: return
-        if (!inFlightRuleIds.add(rule.id)) return
+        if (!ruleFlightGuard.tryAcquire(rule.id)) return
         viewModelScope.launch {
             try {
                 engine.confirmAndPostRule(rule)
+                _userMessage.trySend("Posted '${rule.title}'")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to post recurring rule")
             } finally {
-                inFlightRuleIds.remove(rule.id)
+                ruleFlightGuard.release(rule.id)
             }
         }
     }
 
     fun skipDueReminder(rule: RecurringTransactionEntity) {
         val engine = startupCatchUpEngine ?: return
-        if (!inFlightRuleIds.add(rule.id)) return
+        if (!ruleFlightGuard.tryAcquire(rule.id)) return
         viewModelScope.launch {
             try {
                 engine.skipRuleCycle(rule)
+                _userMessage.trySend("Skipped cycle for '${rule.title}'")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to skip recurring cycle")
             } finally {
-                inFlightRuleIds.remove(rule.id)
+                ruleFlightGuard.release(rule.id)
             }
         }
     }
 
     fun toggleActive(rule: RecurringTransactionEntity) {
+        if (!ruleFlightGuard.tryAcquire(rule.id)) return
         viewModelScope.launch {
-            recurringRepo.updateRecurring(rule.copy(isActive = !rule.isActive))
+            try {
+                recurringRepo.updateRecurring(rule.copy(isActive = !rule.isActive))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to update recurring rule")
+            } finally {
+                ruleFlightGuard.release(rule.id)
+            }
         }
     }
 
     fun deleteRule(rule: RecurringTransactionEntity) {
+        if (!ruleFlightGuard.tryAcquire(rule.id)) {
+            _userMessage.trySend("Already processing '${rule.title}'. Please wait.")
+            return
+        }
         viewModelScope.launch {
-            recurringRepo.deleteRecurring(rule)
+            try {
+                recurringRepo.deleteRecurring(rule)
+                _userMessage.trySend("Deleted '${rule.title}'")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.trySend(e.message ?: "Failed to delete recurring rule")
+            } finally {
+                ruleFlightGuard.release(rule.id)
+            }
         }
     }
 

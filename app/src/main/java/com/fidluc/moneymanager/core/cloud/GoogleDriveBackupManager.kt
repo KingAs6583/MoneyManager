@@ -30,7 +30,7 @@ import java.io.FileOutputStream
  * Built with Google Identity Services (GIS) `AuthorizationClient` - the modern,
  * non-deprecated replacement for GoogleSignIn.
  *
- * Implements Google Drive API v3 workflows with zero-knowledge AES-256 encryption.
+ * Implements Google Drive API v3 workflows with optional passphrase-encrypted AES-256-GCM backups.
  * Automatically discovers/creates the "MoneyManager Backups" folder in the user's
  * Google Drive and provides live upload, download, and deletion.
  */
@@ -78,9 +78,10 @@ class GoogleDriveBackupManager(
 
             authClient.authorize(request)
                 .addOnSuccessListener { result ->
-                    if (!result.hasResolution() && !result.accessToken.isNullOrBlank()) {
+                    val token = result.accessToken
+                    if (!result.hasResolution() && !token.isNullOrBlank()) {
                         AppLogger.i(TAG, "Restored active Google Identity session")
-                        connectWithToken(result.accessToken!!)
+                        connectWithToken(token)
                     }
                 }
                 .addOnFailureListener { e ->

@@ -1,7 +1,7 @@
 package com.fidluc.moneymanager.core.automation
 
-import android.util.Log
 import com.fidluc.moneymanager.core.datastore.AppConfigDataStore
+import com.fidluc.moneymanager.core.utils.AppLogger
 import com.fidluc.moneymanager.core.utils.FinancialMathUtils
 import com.fidluc.moneymanager.data.database.dao.AccountDao
 import com.fidluc.moneymanager.data.database.dao.EnvelopeDao
@@ -125,13 +125,13 @@ class StartupCatchUpEngine(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: IllegalArgumentException) {
-                Log.w(
+                AppLogger.w(
                     "StartupCatchUpEngine",
                     "Deactivating invalid recurring rule #${recurring.id}: ${e.message}"
                 )
                 recurringTransactionDao.setRecurringActive(recurring.id, isActive = false)
             } catch (e: IllegalStateException) {
-                Log.w(
+                AppLogger.w(
                     "StartupCatchUpEngine",
                     "Deactivating invalid recurring rule #${recurring.id}: ${e.message}"
                 )
@@ -229,13 +229,8 @@ class StartupCatchUpEngine(
                         currentBalances = currentBalances
                     )
 
-                    val allocationPairs = result.allocations.flatMap { alloc ->
-                        val list = mutableListOf(Pair(alloc.envelopeId, alloc.allocatedAmount))
-                        if (alloc.spilloverEnvelopeId != null && alloc.spilloverAmount > 0.0) {
-                            list.add(Pair(alloc.spilloverEnvelopeId, alloc.spilloverAmount))
-                        }
-                        list
-                    }
+                    val (allocationPairs, spilloverFlags) =
+                        EnvelopeAllocationEngine.flattenAllocations(result)
 
                     transactionRepository.recordIncomeWithAllocations(
                         amount = recurring.amount,
@@ -244,7 +239,8 @@ class StartupCatchUpEngine(
                         description = recurring.title,
                         allocations = allocationPairs,
                         notes = recurring.notes,
-                        timestamp = executionTimestamp
+                        timestamp = executionTimestamp,
+                        spilloverFlags = spilloverFlags
                     )
                 } else {
                     transactionRepository.recordIncome(

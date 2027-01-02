@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +39,8 @@ import com.fidluc.moneymanager.core.ui.components.AccountAvatar
 import com.fidluc.moneymanager.core.ui.components.FinanceCard
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
-import com.fidluc.moneymanager.data.database.model.EnvelopeType
 import com.fidluc.moneymanager.data.database.model.RolloverMode
+import com.fidluc.moneymanager.domain.envelope.EnvelopeGoalMath
 import com.fidluc.moneymanager.ui.theme.financialColors
 import com.fidluc.moneymanager.ui.theme.financialTypography
 import kotlin.math.abs
@@ -59,87 +60,104 @@ fun EnvelopeHeroCard(
     val formatter = LocalFinancialPrivacyFormatter.current
     val finColors = MaterialTheme.financialColors
     val isOverspent = envelope.currentBalance < 0.0
-    val isSpending =
-        envelope.envelopeType == EnvelopeType.SPENDING || envelope.rolloverMode == RolloverMode.SWEEP_TO_POOL
+    val progressMetrics = remember(
+        envelope.envelopeType,
+        envelope.rolloverMode,
+        envelope.currentBalance,
+        envelope.totalSpent,
+        envelope.monthlyTarget,
+        envelope.capAmount
+    ) {
+        EnvelopeGoalMath.computeEnvelopeProgress(
+            envelopeType = envelope.envelopeType,
+            rolloverMode = envelope.rolloverMode,
+            currentBalance = envelope.currentBalance,
+            totalSpent = envelope.totalSpent,
+            monthlyTarget = envelope.monthlyTarget,
+            capAmount = envelope.capAmount
+        )
+    }
+    val isSpending = progressMetrics.isSpending
 
     FinanceCard(
         modifier = modifier,
         contentPadding = 16.dp
     ) {
         Column {
-            // Row 1: Avatar + Name + Strategy Badge on Left | Available Balance on Right
+            // Row 1: Avatar + full-width Name (prevents truncation at 720p @ 1.5x)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AccountAvatar(
+                    name = envelope.envelopeName,
+                    size = 38.dp
+                )
+
+                Text(
+                    text = envelope.envelopeName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Row 2: Strategy Badges on Left | Available Balance on Right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    AccountAvatar(
-                        name = envelope.envelopeName,
-                        size = 38.dp
-                    )
-
-                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) {
+                            finColors.gold.copy(alpha = 0.12f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    ) {
                         Text(
-                            text = envelope.envelopeName,
-                            style = MaterialTheme.typography.titleMedium,
+                            text = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) "SINKING FUND" else "MONTHLY RESET",
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            color = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(
+                                horizontal = 5.dp,
+                                vertical = 1.5.dp
+                            )
                         )
+                    }
 
-                        Spacer(modifier = Modifier.height(2.dp))
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                    if (envelope.isProtected) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = finColors.gold.copy(alpha = 0.15f)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) {
-                                    finColors.gold.copy(alpha = 0.12f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                }
-                            ) {
-                                Text(
-                                    text = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) "SINKING FUND" else "MONTHLY RESET",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    color = if (envelope.rolloverMode == RolloverMode.ACCUMULATE) finColors.gold else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(
-                                        horizontal = 5.dp,
-                                        vertical = 1.5.dp
-                                    )
+                            Text(
+                                text = "PROTECTED",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                color = finColors.gold,
+                                modifier = Modifier.padding(
+                                    horizontal = 5.dp,
+                                    vertical = 1.5.dp
                                 )
-                            }
-
-                            if (envelope.isProtected) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = finColors.gold.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = "PROTECTED",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = finColors.gold,
-                                        modifier = Modifier.padding(
-                                            horizontal = 5.dp,
-                                            vertical = 1.5.dp
-                                        )
-                                    )
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -165,8 +183,8 @@ fun EnvelopeHeroCard(
             }
 
             // Row 2: Target & Cap Header (if set)
-            val hasTarget = envelope.monthlyTarget > 0.0
-            val hasCap = envelope.capAmount > 0.0
+            val hasTarget = progressMetrics.hasTarget
+            val hasCap = progressMetrics.hasCap
 
             if (hasTarget || hasCap) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -194,39 +212,22 @@ fun EnvelopeHeroCard(
                         Spacer(modifier = Modifier.width(1.dp))
                     }
 
-                    if (isSpending) {
-                        val pct =
-                            if (envelope.monthlyTarget > 0.0) ((envelope.totalSpent / envelope.monthlyTarget) * 100.0).toInt() else 0
-                        Text(
-                            text = "$pct% Spent",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (pct > 100) finColors.rose else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        val ceiling =
-                            if (envelope.capAmount > 0.0) envelope.capAmount else envelope.monthlyTarget
-                        val pct =
-                            ((envelope.currentBalance / ceiling) * 100.0).toInt()
-                                .coerceAtLeast(0)
-                        Text(
-                            text = "$pct% Accumulated",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = finColors.income
-                        )
-                    }
+                    Text(
+                        text = progressMetrics.label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            isSpending && progressMetrics.progressPercent > 100 -> finColors.rose
+                            isSpending -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> finColors.income
+                        }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
                 // 8dp Sleek Rounded Progress Bar
-                val progressRatio = if (isSpending && hasTarget) {
-                    (envelope.totalSpent / envelope.monthlyTarget).toFloat().coerceIn(0f, 1f)
-                } else if (!isSpending) {
-                    val ceiling = if (hasCap) envelope.capAmount else envelope.monthlyTarget
-                    (envelope.currentBalance / ceiling).toFloat().coerceIn(0f, 1f)
-                } else 0f
+                val progressRatio = progressMetrics.progressRatio
 
                 LinearProgressIndicator(
                     progress = { progressRatio },
@@ -310,11 +311,18 @@ fun EnvelopeHeroCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Fund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Fund",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
                     onClick = onTransferClick,
+                    enabled = !envelope.isProtected,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -327,7 +335,13 @@ fun EnvelopeHeroCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Move", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Move",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

@@ -15,7 +15,8 @@ data class CalendarCandidate(
     val isDebit: Boolean,
     val description: String,
     val fingerprint: String,
-    val referenceNo: String = ""
+    val referenceNo: String = "",
+    val isTransferLeg: Boolean = false
 )
 
 /**
@@ -31,6 +32,11 @@ object CalendarDayDeduplicator {
         val signedCents: Long
     )
 
+    private data class RefSignedKey(
+        val normalizedRef: String,
+        val signedCents: Long
+    )
+
     private data class MutableCandidateEntry(
         val candidate: CalendarCandidate,
         var consumed: Boolean = false
@@ -43,7 +49,8 @@ object CalendarDayDeduplicator {
     ) {
         private val byFingerprint =
             HashMap<String, ArrayDeque<MutableCandidateEntry>>(ledgerCandidates.size + pendingSandboxCandidates.size)
-        private val byReference = HashMap<String, CalendarCandidate>(ledgerCandidates.size)
+        private val byRefSignedKey =
+            HashMap<RefSignedKey, ArrayDeque<MutableCandidateEntry>>(ledgerCandidates.size + pendingSandboxCandidates.size)
         private val byDaySignedKey = HashMap<DaySignedKey, ArrayDeque<MutableCandidateEntry>>()
         private val ledgerFuzzyWindow =
             ArrayList<Pair<ExistingLedgerCandidate, MutableCandidateEntry>>(ledgerCandidates.size)
@@ -60,10 +67,12 @@ object CalendarDayDeduplicator {
                     byFingerprint.getOrPut(cand.fingerprint) { ArrayDeque(2) }
                         .addLast(entry)
                 }
-                if (cand.referenceNo.startsWith("REF-")) {
-                    byReference.putIfAbsent(cand.referenceNo, cand)
-                }
                 val cents = toSignedCents(cand.amount, cand.isDebit)
+                val normalizedRef = normalizeRefKey(cand.referenceNo)
+                if (normalizedRef != null && cents != 0L) {
+                    byRefSignedKey.getOrPut(RefSignedKey(normalizedRef, cents)) { ArrayDeque(2) }
+                        .addLast(entry)
+                }
                 if (cents != 0L) {
                     val key = DaySignedKey(toEpochDay(cand.timestamp, timeZone), cents)
                     byDaySignedKey.getOrPut(key) { ArrayDeque(2) }
@@ -93,14 +102,28 @@ object CalendarDayDeduplicator {
             referenceNo: String? = null,
             excludeStagedId: Long? = null
         ): DuplicateMatchResult {
-            val refExact = referenceNo?.takeIf { it.startsWith("REF-") }?.let { byReference[it] }
-            if (refExact != null && (excludeStagedId == null || refExact.stagedId != excludeStagedId)) {
-                markConsumed(refExact, timeZone)
-                return DuplicateMatchResult(
-                    status = StagedDuplicateStatus.EXACT_DUPLICATE,
-                    matchedJournalId = refExact.journalId,
-                    matchedDescription = refExact.description
-                )
+            val signedCents = toSignedCents(amount, isDebit)
+            val normalizedRef = normalizeRefKey(referenceNo)
+            if (normalizedRef != null && signedCents != 0L) {
+                val refEntry = byRefSignedKey[RefSignedKey(normalizedRef, signedCents)]
+                    ?.firstOrNull { entry ->
+                        val isSameExcludedRow =
+                            excludeStagedId != null && entry.candidate.stagedId == excludeStagedId
+                        val available = entry.candidate.journalId == null || !entry.consumed
+                        available && !isSameExcludedRow
+                    }
+                if (refEntry != null) {
+                    if (refEntry.candidate.journalId != null) {
+                        refEntry.consumed = true
+                    }
+                    val matched = refEntry.candidate
+                    return DuplicateMatchResult(
+                        status = StagedDuplicateStatus.EXACT_DUPLICATE,
+                        matchedJournalId = matched.journalId,
+                        matchedDescription = matched.description,
+                        matchedStagedId = if (matched.journalId == null) matched.stagedId else null
+                    )
+                }
             }
 
             val fpExactEntry = byFingerprint[fingerprint]?.firstOrNull { entry ->
@@ -117,11 +140,11 @@ object CalendarDayDeduplicator {
                 return DuplicateMatchResult(
                     status = StagedDuplicateStatus.EXACT_DUPLICATE,
                     matchedJournalId = fpExact.journalId,
-                    matchedDescription = fpExact.description
+                    matchedDescription = fpExact.description,
+                    matchedStagedId = if (fpExact.journalId == null) fpExact.stagedId else null
                 )
             }
 
-            val signedCents = toSignedCents(amount, isDebit)
             if (signedCents != 0L) {
                 val epochDay = toEpochDay(timestamp, timeZone)
                 val queue = byDaySignedKey[DaySignedKey(epochDay, signedCents)]
@@ -168,7 +191,8 @@ object CalendarDayDeduplicator {
                         return DuplicateMatchResult(
                             status = StagedDuplicateStatus.EXACT_DUPLICATE,
                             matchedJournalId = exactMatch.candidate.journalId,
-                            matchedDescription = exactMatch.candidate.description
+                            matchedDescription = exactMatch.candidate.description,
+                            matchedStagedId = if (exactMatch.candidate.journalId == null) exactMatch.candidate.stagedId else null
                         )
                     }
 
@@ -176,7 +200,8 @@ object CalendarDayDeduplicator {
                         return DuplicateMatchResult(
                             status = StagedDuplicateStatus.POSSIBLE_DUPLICATE,
                             matchedJournalId = fuzzySandboxMatch.candidate.journalId,
-                            matchedDescription = "Same date & amt in Sandbox · ${fuzzySandboxMatch.candidate.description}"
+                            matchedDescription = "Same date & amt in Sandbox · ${fuzzySandboxMatch.candidate.description}",
+                            matchedStagedId = if (fuzzySandboxMatch.candidate.journalId == null) fuzzySandboxMatch.candidate.stagedId else null
                         )
                     }
                 }
@@ -231,6 +256,12 @@ object CalendarDayDeduplicator {
                 }
             }
         }
+    }
+
+    private fun normalizeRefKey(raw: String?): String? {
+        if (raw.isNullOrBlank() || !raw.startsWith("REF-")) return null
+        return raw.removePrefix("REF-").trim().uppercase(java.util.Locale.ROOT)
+            .takeIf { it.isNotEmpty() }
     }
 
     fun toEpochDay(timestampMs: Long, timeZone: TimeZone = TimeZone.getDefault()): Long {

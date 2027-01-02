@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,13 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.DistributeFreeCashSheet
-import com.fidluc.moneymanager.core.ui.components.FeatureInfoBottomSheet
 import com.fidluc.moneymanager.core.ui.components.LiquidReconciliationHeroCard
 import com.fidluc.moneymanager.core.ui.components.SectionHeader
-import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.utils.screenListContentPadding
 import com.fidluc.moneymanager.data.database.model.EnvelopeBalanceTuple
-import com.fidluc.moneymanager.feature.accounts.EnvelopesTabUiState
+import com.fidluc.moneymanager.feature.envelopes.EnvelopesTabUiState
 import com.fidluc.moneymanager.ui.theme.financialColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,7 +41,8 @@ fun EnvelopesTabContent(
     searchQuery: String = "",
     onNavigateToEditEnvelope: (envelopeId: Long) -> Unit = {},
     onNavigateToEnvelopeDetail: (envelopeId: Long) -> Unit = {},
-    onNavigateToEnvelopeRules: () -> Unit = {}
+    onNavigateToEnvelopeRules: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {}
 ) {
     val finColors = MaterialTheme.financialColors
 
@@ -51,14 +52,6 @@ fun EnvelopesTabContent(
     var transferInitialAmount by remember { mutableStateOf<Double?>(null) }
     var showDistributeSheet by remember { mutableStateOf(false) }
     var selectedFundingEnvelope by remember { mutableStateOf<EnvelopeBalanceTuple?>(null) }
-    var showEnvelopesInfoSheet by remember { mutableStateOf(false) }
-
-    if (showEnvelopesInfoSheet) {
-        FeatureInfoBottomSheet(
-            topic = HelpTopic.VIRTUAL_ENVELOPES,
-            onDismissRequest = { showEnvelopesInfoSheet = false }
-        )
-    }
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -72,8 +65,7 @@ fun EnvelopesTabContent(
                 totalAllocated = uiState.totalAllocatedEnvelopes,
                 unallocatedCash = uiState.unallocatedCash,
                 onDistributeCashClick = { showDistributeSheet = true },
-                onRulesClick = onNavigateToEnvelopeRules,
-                onInfoClick = { showEnvelopesInfoSheet = true }
+                onRulesClick = onNavigateToEnvelopeRules
             )
         }
 
@@ -89,7 +81,18 @@ fun EnvelopesTabContent(
             )
         }
 
-        if (uiState.envelopes.isEmpty()) {
+        if (uiState.isLoading) {
+            item(key = "env_loading", contentType = "loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                }
+            }
+        } else if (uiState.envelopes.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -118,16 +121,24 @@ fun EnvelopesTabContent(
                     envelope = env,
                     onFundClick = { selectedFundingEnvelope = env },
                     onTransferClick = {
-                        transferInitialFromId = env.envelopeId
-                        transferInitialToId = null
-                        transferInitialAmount = null
-                        showTransferDialog = true
+                        if (uiState.envelopes.size < 2) {
+                            onShowMessage("Create at least two envelopes to transfer funds.")
+                        } else {
+                            transferInitialFromId = env.envelopeId
+                            transferInitialToId = null
+                            transferInitialAmount = null
+                            showTransferDialog = true
+                        }
                     },
                     onCoverDeficitClick = {
-                        transferInitialFromId = null
-                        transferInitialToId = env.envelopeId
-                        transferInitialAmount = kotlin.math.abs(env.currentBalance)
-                        showTransferDialog = true
+                        if (uiState.envelopes.size < 2) {
+                            selectedFundingEnvelope = env
+                        } else {
+                            transferInitialFromId = null
+                            transferInitialToId = env.envelopeId
+                            transferInitialAmount = kotlin.math.abs(env.currentBalance)
+                            showTransferDialog = true
+                        }
                     },
                     onEditClick = { onNavigateToEditEnvelope(env.envelopeId) },
                     onDetailClick = { onNavigateToEnvelopeDetail(env.envelopeId) }

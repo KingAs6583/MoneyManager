@@ -44,14 +44,18 @@ import com.fidluc.moneymanager.core.ui.components.AppScreenContainer
 import com.fidluc.moneymanager.core.ui.components.EditorTopBar
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerDatePickerDialog
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
 import com.fidluc.moneymanager.core.ui.help.HelpTopic
 import com.fidluc.moneymanager.core.ui.help.InfoIconButton
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.entity.AccountEntity
 import com.fidluc.moneymanager.data.database.entity.DebtLoanEntity
 import com.fidluc.moneymanager.feature.ledger.components.TransactionBottomSheetSelector
 import com.fidluc.moneymanager.feature.ledger.components.TransactionFormHeader
 import com.fidluc.moneymanager.ui.theme.financialColors
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /**
@@ -71,16 +75,19 @@ fun LoanTransactionScreen(
     initialForeclosureCharges: Double? = null,
     initialBankAccountId: Long? = null,
     initialInterestExpenseAccountId: Long? = null,
+    initialForeclosureExpenseAccountId: Long? = null,
     initialNotes: String? = null,
     initialTimestamp: Long? = null,
     initialTab: Int = 0,
     isEditDataReady: Boolean = true,
+    isSaving: Boolean = false,
+    externalMessages: Flow<String>? = null,
     activeLoans: List<DebtLoanEntity>,
     loanRemainingBalances: Map<Long, Double> = emptyMap(),
     bankAccounts: List<AccountEntity>,
     bankAccountBalances: Map<Long, Double> = emptyMap(),
     expenseCategories: List<AccountEntity> = emptyList(),
-    onSaveEmiOrPrepay: suspend (
+    onSaveEmiOrPrepay: (
         debtId: Long,
         loanAccountId: Long,
         principal: Double,
@@ -88,10 +95,11 @@ fun LoanTransactionScreen(
         foreclosureCharges: Double,
         bankAccountId: Long,
         interestExpenseAccountId: Long?,
+        foreclosureExpenseAccountId: Long?,
         notes: String,
         timestamp: Long
     ) -> Unit,
-    onSaveTopUp: suspend (
+    onSaveTopUp: (
         debtId: Long,
         amount: Double,
         bankAccountId: Long,
@@ -108,6 +116,12 @@ fun LoanTransactionScreen(
     val formatter = LocalFinancialPrivacyFormatter.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(externalMessages) {
+        externalMessages?.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     val isEditMode = editJournalId != null && editJournalId > 0L
     val isEditingTopUp = isEditMode && initialTab == 2
@@ -151,16 +165,11 @@ fun LoanTransactionScreen(
     LaunchedEffect(calculatorResult) {
         if (calculatorResult != null && calculatorResult.isFinite() && calculatorResult >= 0.0) {
             autoPrefilledEmi = false
-            principalText = if (calculatorResult % 1.0 == 0.0) {
-                calculatorResult.toLong().toString()
-            } else {
-                String.format(java.util.Locale.US, "%.2f", calculatorResult)
-            }
+            principalText = FinancialMathUtils.formatEditableAmount(calculatorResult)
             onClearCalculatorResult()
         }
     }
     var didPrefillEdit by rememberSaveable(editJournalId) { mutableStateOf(false) }
-    var isSubmitting by remember { mutableStateOf(false) }
 
     LaunchedEffect(
         isEditMode,
@@ -180,17 +189,12 @@ fun LoanTransactionScreen(
             selectedBankId = initialBankAccountId
             selectedInterestExpenseAccountId = initialInterestExpenseAccountId
             initialTimestamp?.let { selectedTimestamp = it }
-            principalText = initialPrincipal?.let {
-                if (it % 1.0 == 0.0) it.toLong().toString()
-                else String.format(java.util.Locale.US, "%.2f", it)
-            } ?: ""
-            interestText = initialInterest?.let {
-                if (it % 1.0 == 0.0) it.toLong().toString()
-                else String.format(java.util.Locale.US, "%.2f", it)
-            } ?: ""
+            principalText =
+                initialPrincipal?.let { FinancialMathUtils.formatEditableAmount(it) } ?: ""
+            interestText =
+                initialInterest?.let { FinancialMathUtils.formatEditableAmount(it) } ?: ""
             foreclosureChargesText = initialForeclosureCharges?.takeIf { it > 0.0 }?.let {
-                if (it % 1.0 == 0.0) it.toLong().toString()
-                else String.format(java.util.Locale.US, "%.2f", it)
+                FinancialMathUtils.formatEditableAmount(it)
             } ?: ""
             notesText = initialNotes ?: ""
             didPrefillEdit = true
@@ -217,17 +221,9 @@ fun LoanTransactionScreen(
                 } else {
                     rawPrincipal
                 }
-                principalText = if (cappedPrincipal % 1.0 == 0.0) {
-                    cappedPrincipal.toLong().toString()
-                } else {
-                    String.format(java.util.Locale.US, "%.2f", cappedPrincipal)
-                }
+                principalText = FinancialMathUtils.formatEditableAmount(cappedPrincipal)
                 if (cappedInterest > 0.0 && (interestText.isBlank() || isNewLoan)) {
-                    interestText = if (cappedInterest % 1.0 == 0.0) {
-                        cappedInterest.toLong().toString()
-                    } else {
-                        String.format(java.util.Locale.US, "%.2f", cappedInterest)
-                    }
+                    interestText = FinancialMathUtils.formatEditableAmount(cappedInterest)
                 } else if (selectedLoan.interestRate <= 0.0 && (interestText.isBlank() || isNewLoan)) {
                     interestText = "0"
                 }
@@ -276,7 +272,7 @@ fun LoanTransactionScreen(
                 ) {
                     Button(
                         onClick = {
-                            if (isSubmitting) return@Button
+                            if (!isEditDataReady || isSaving) return@Button
                             val bankId = selectedBankId
                             if (selectedLoan == null) {
                                 scope.launch { snackbarHostState.showSnackbar("Please select a loan") }
@@ -288,7 +284,7 @@ fun LoanTransactionScreen(
                             }
                             val trimmedPrincipal = principalText.trim()
                             val principal = if (trimmedPrincipal.isEmpty()) 0.0 else {
-                                trimmedPrincipal.toDoubleOrNull()
+                                FinancialMathUtils.parseDecimalInput(trimmedPrincipal)
                                     ?.takeIf { it.isFinite() && it >= 0.0 }
                                     ?: run {
                                         scope.launch { snackbarHostState.showSnackbar("Principal must be a valid non-negative number") }
@@ -298,7 +294,7 @@ fun LoanTransactionScreen(
                             val interest = if (selectedTab == 0 || selectedTab == 1) {
                                 val trimmedInterest = interestText.trim()
                                 if (trimmedInterest.isEmpty()) 0.0 else {
-                                    trimmedInterest.toDoubleOrNull()
+                                    FinancialMathUtils.parseDecimalInput(trimmedInterest)
                                         ?.takeIf { it.isFinite() && it >= 0.0 }
                                         ?: run {
                                             scope.launch { snackbarHostState.showSnackbar("Interest must be a valid non-negative number") }
@@ -311,7 +307,7 @@ fun LoanTransactionScreen(
                             val foreclosureCharges = if (selectedTab == 1) {
                                 val trimmedCharges = foreclosureChargesText.trim()
                                 if (trimmedCharges.isEmpty()) 0.0 else {
-                                    trimmedCharges.toDoubleOrNull()
+                                    FinancialMathUtils.parseDecimalInput(trimmedCharges)
                                         ?.takeIf { it.isFinite() && it >= 0.0 }
                                         ?: run {
                                             scope.launch { snackbarHostState.showSnackbar("Foreclosure charges must be a valid non-negative number") }
@@ -346,40 +342,30 @@ fun LoanTransactionScreen(
                                     return@Button
                                 }
                             }
-                            isSubmitting = true
-                            scope.launch {
-                                try {
-                                    if (selectedTab == 2) {
-                                        onSaveTopUp(
-                                            selectedLoan.id,
-                                            principal,
-                                            bankId,
-                                            notesText,
-                                            selectedTimestamp
-                                        )
-                                    } else {
-                                        onSaveEmiOrPrepay(
-                                            selectedLoan.id,
-                                            selectedLoan.accountId,
-                                            principal,
-                                            interest,
-                                            foreclosureCharges,
-                                            bankId,
-                                            selectedInterestExpenseAccountId,
-                                            notesText,
-                                            selectedTimestamp
-                                        )
-                                    }
-                                    onNavigateBack()
-                                } catch (e: Exception) {
-                                    isSubmitting = false
-                                    snackbarHostState.showSnackbar(
-                                        e.message ?: "Failed to save loan transaction"
-                                    )
-                                }
+                            if (selectedTab == 2) {
+                                onSaveTopUp(
+                                    selectedLoan.id,
+                                    principal,
+                                    bankId,
+                                    notesText,
+                                    selectedTimestamp
+                                )
+                            } else {
+                                onSaveEmiOrPrepay(
+                                    selectedLoan.id,
+                                    selectedLoan.accountId,
+                                    principal,
+                                    interest,
+                                    foreclosureCharges,
+                                    bankId,
+                                    selectedInterestExpenseAccountId,
+                                    initialForeclosureExpenseAccountId,
+                                    notesText,
+                                    selectedTimestamp
+                                )
                             }
                         },
-                        enabled = !isSubmitting,
+                        enabled = isEditDataReady && !isSaving,
                         colors = ButtonDefaults.buttonColors(containerColor = accentColor),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -388,7 +374,7 @@ fun LoanTransactionScreen(
                     ) {
                         Text(
                             text = when {
-                                isSubmitting -> "Saving..."
+                                isSaving -> "Saving..."
                                 isEditMode -> "Save Changes"
                                 else -> "Save ${tabs.getOrElse(selectedTab) { "Payment" }}"
                             },
@@ -438,7 +424,11 @@ fun LoanTransactionScreen(
                     autoPrefilledEmi = false
                     principalText = it
                 },
-                onCalculatorClick = { onNavigateToCalculator(principalText) },
+                onCalculatorClick = {
+                    onNavigateToCalculator(
+                        NumericInputGrouping.normalizeDecimalCommaForCalculator(principalText)
+                    )
+                },
                 currencySymbol = formatter.currencySymbol,
                 themeTabColor = accentColor
             )
@@ -514,16 +504,22 @@ fun LoanTransactionScreen(
                 searchPlaceholder = "Search bank account..."
             )
 
+            val currencyVisualTransformation = rememberCurrencyVisualTransformation()
             if (selectedTab == 0) {
                 MoneyManagerTextField(
                     value = interestText,
                     onValueChange = {
                         autoPrefilledEmi = false
-                        interestText = it
+                        interestText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                            it
+                        } else {
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        }
                     },
                     label = "Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -535,6 +531,7 @@ fun LoanTransactionScreen(
                     items = expenseCategories,
                     selectedItem = expenseCategories.find { it.id == selectedInterestExpenseAccountId },
                     onSelect = { selectedInterestExpenseAccountId = it.id },
+                    onClearSelection = { selectedInterestExpenseAccountId = null },
                     itemLabel = { it.name },
                     itemKey = { it.id },
                     itemSecondaryLabel = { "Expense Category" },
@@ -555,7 +552,9 @@ fun LoanTransactionScreen(
                     } else {
                         String.format(java.util.Locale.US, "%.2f", targetForeclosure)
                     }
-                    val isFullForeclosureSelected = principalText == formattedRemaining
+                    val parsedPrincipal = FinancialMathUtils.parseDecimalInput(principalText) ?: 0.0
+                    val isFullForeclosureSelected =
+                        kotlin.math.abs(parsedPrincipal - targetForeclosure) < 0.005
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -591,7 +590,11 @@ fun LoanTransactionScreen(
                     value = interestText,
                     onValueChange = {
                         autoPrefilledEmi = false
-                        interestText = it
+                        interestText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                            it
+                        } else {
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                        }
                     },
                     label = "Accrued Interest (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00",
@@ -599,16 +602,25 @@ fun LoanTransactionScreen(
                         Text("Interest accumulated since your last payment. Tracked separately from principal (no double-counting).")
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 MoneyManagerTextField(
                     value = foreclosureChargesText,
-                    onValueChange = { foreclosureChargesText = it },
+                    onValueChange = {
+                        foreclosureChargesText =
+                            if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                                it
+                            } else {
+                            NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                            }
+                    },
                     label = "Foreclosure / Prepayment Charges (${formatter.currencySymbol}) - Optional",
                     placeholder = "0.00 (e.g. 2% bank penalty + GST)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = currencyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -618,9 +630,9 @@ fun LoanTransactionScreen(
                     interestText,
                     foreclosureChargesText
                 ) {
-                    val pVal = principalText.toDoubleOrNull() ?: 0.0
-                    val iVal = interestText.toDoubleOrNull() ?: 0.0
-                    val cVal = foreclosureChargesText.toDoubleOrNull() ?: 0.0
+                    val pVal = FinancialMathUtils.parseDecimalInput(principalText) ?: 0.0
+                    val iVal = FinancialMathUtils.parseDecimalInput(interestText) ?: 0.0
+                    val cVal = FinancialMathUtils.parseDecimalInput(foreclosureChargesText) ?: 0.0
                     (iVal > 0.0 || cVal > 0.0) to (pVal + iVal + cVal)
                 }
                 if (totalOutflow > 0.0 && hasExtras) {

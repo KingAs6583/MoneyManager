@@ -30,8 +30,8 @@ import com.fidluc.moneymanager.core.data.portability.UserWorkspaceFolders
 import com.fidluc.moneymanager.core.ui.privacy.LocalDateFormat
 import com.fidluc.moneymanager.core.ui.privacy.LocalFinancialPrivacyFormatter
 import com.fidluc.moneymanager.core.utils.DateUtils
+import com.fidluc.moneymanager.core.utils.formatFixed
 import com.fidluc.moneymanager.ui.theme.financialColors
-import java.util.Locale
 
 /**
  * Card for User-Space Workspace Folder (Backups/, Reports/, Statements/),
@@ -221,8 +221,8 @@ fun UserFolderBackupCard(
 private fun formatSize(bytes: Long): String {
     val kb = bytes / 1024.0
     return if (kb >= 1024.0) {
-        String.format(Locale.US, "%.1f MB", kb / 1024.0)
+        "${formatFixed(kb / 1024.0, 1)} MB"
     } else {
-        String.format(Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
+        "${formatFixed(kb.coerceAtLeast(1.0), 0)} KB"
     }
 }

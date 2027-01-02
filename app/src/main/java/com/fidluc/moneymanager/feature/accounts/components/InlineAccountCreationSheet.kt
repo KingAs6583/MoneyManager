@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
 import com.fidluc.moneymanager.core.ui.components.MoneyManagerTextField
+import com.fidluc.moneymanager.core.ui.components.rememberCurrencyVisualTransformation
+import com.fidluc.moneymanager.core.utils.FinancialMathUtils
+import com.fidluc.moneymanager.core.utils.NumericInputGrouping
 import com.fidluc.moneymanager.data.database.model.AccountSubType
 import com.fidluc.moneymanager.data.database.model.AccountType
 
@@ -87,7 +88,13 @@ fun InlineAccountCreationSheet(
     initialBalance: String = "",
     allowSpecializedTypes: Boolean = true,
     onDismiss: () -> Unit,
-    onAccountCreated: (name: String, type: AccountType, subType: AccountSubType, initialBalance: Double) -> Unit,
+    onAccountCreated: (
+        name: String,
+        type: AccountType,
+        subType: AccountSubType,
+        initialBalance: Double,
+        annualInterestRate: Double
+    ) -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     val availableOptions = remember(allowSpecializedTypes) {
@@ -103,7 +110,7 @@ fun InlineAccountCreationSheet(
     }
     var name by remember(initialName) { mutableStateOf(initialName) }
     var nameError by remember { mutableStateOf<String?>(null) }
-    var selectedOption by remember(availableOptions) {
+    var selectedOption by remember(availableOptions, initialSubType) {
         mutableStateOf(
             availableOptions.firstOrNull { it.subType == initialSubType }
                 ?: availableOptions[0]
@@ -111,6 +118,9 @@ fun InlineAccountCreationSheet(
     }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var initialBalanceText by remember { mutableStateOf(initialBalance) }
+    var balanceError by remember { mutableStateOf<String?>(null) }
+    var annualInterestRateText by remember { mutableStateOf("") }
+    var interestRateError by remember { mutableStateOf<String?>(null) }
 
     MoneyManagerModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -120,8 +130,6 @@ fun InlineAccountCreationSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .navigationBarsPadding()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -237,13 +245,45 @@ fun InlineAccountCreationSheet(
                 )
             }
 
+            if (selectedOption.subType == AccountSubType.LOAN) {
+                OutlinedTextField(
+                    value = annualInterestRateText,
+                    onValueChange = {
+                        annualInterestRateText =
+                            if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                                it
+                            } else {
+                                NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                            }
+                        interestRateError = null
+                    },
+                    label = { Text("Annual Interest Rate (%) *") },
+                    placeholder = { Text("e.g. 9.5 (enter 0 for interest-free)") },
+                    isError = interestRateError != null,
+                    supportingText = interestRateError?.let { err -> { Text(err) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
             // Opening Balance
             MoneyManagerTextField(
                 value = initialBalanceText,
-                onValueChange = { initialBalanceText = it },
+                onValueChange = {
+                    initialBalanceText = if (NumericInputGrouping.isPendingDecimalComma(it)) {
+                        it
+                    } else {
+                        NumericInputGrouping.sanitizeDecimalInput(it, maxDecimals = 2)
+                    }
+                    balanceError = null
+                },
                 label = "Opening Balance (Optional)",
                 placeholder = "0.00",
+                isError = balanceError != null,
+                supportingText = balanceError?.let { err -> { Text(err) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = rememberCurrencyVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -256,12 +296,40 @@ fun InlineAccountCreationSheet(
                         nameError = "Account name is required"
                         return@Button
                     }
-                    val balance = initialBalanceText.toDoubleOrNull() ?: 0.0
+                    val balance = if (initialBalanceText.isBlank()) {
+                        0.0
+                    } else {
+                        FinancialMathUtils.parseDecimalInput(initialBalanceText)
+                    }
+                    if (balance == null || !balance.isFinite() || balance < 0.0) {
+                        balanceError = "Enter a valid non-negative opening balance"
+                        return@Button
+                    }
+                    val annualInterestRate = if (selectedOption.subType == AccountSubType.LOAN) {
+                        if (annualInterestRateText.isBlank()) {
+                            interestRateError =
+                                "Enter annual interest rate (use 0 for interest-free loan)"
+                            return@Button
+                        }
+                        val parsedRate = FinancialMathUtils.parseBoundedDecimal(
+                            raw = annualInterestRateText,
+                            min = 0.0,
+                            max = 100.0
+                        )
+                        if (parsedRate == null) {
+                            interestRateError = "Enter a valid interest rate between 0 and 100%"
+                            return@Button
+                        }
+                        parsedRate
+                    } else {
+                        0.0
+                    }
                     onAccountCreated(
                         name.trim(),
                         selectedOption.type,
                         selectedOption.subType,
-                        balance
+                        balance,
+                        annualInterestRate
                     )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),

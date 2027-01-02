@@ -19,6 +19,7 @@ import com.fidluc.moneymanager.data.database.model.AccountType
 import com.fidluc.moneymanager.data.database.model.DebtLoanSummaryTuple
 import com.fidluc.moneymanager.data.repository.StatementSandboxRepository
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableSet
 import java.util.concurrent.ConcurrentHashMap
 
 internal data class WizardState(
@@ -28,12 +29,14 @@ internal data class WizardState(
     val preferredSandboxTab: SandboxTab? = null,
     val sandboxAccountFilterId: Long? = null,
     val sandboxPageLimit: Int = 60,
-    val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.CLEAN_CATEGORY_MERCHANT,
+    val ledgerTitleMode: StatementSandboxRepository.LedgerTitleMode = StatementSandboxRepository.LedgerTitleMode.MERCHANT_AND_CATEGORY,
     val includeRawInNotesForClassified: Boolean = true,
     val includeRawInNotesForUncategorized: Boolean = true,
     val classificationTarget: SandboxClassificationTarget? = null,
     val readyCategoryFilterId: Long? = null,
     val groupByCleanDescription: Boolean = true,
+    val dateRangeStartMillis: Long? = null,
+    val dateRangeEndMillis: Long? = null,
     val selectedFileUri: Uri? = null,
     val selectedTargetAccountId: Long? = null,
     val selectedFallbackCategoryId: Long? = null,
@@ -52,6 +55,7 @@ internal data class WizardState(
     val searchQuery: String = "",
     val activeFilter: SandboxRowFilter = SandboxRowFilter.ALL,
     val advancedOptionsEnabled: Boolean = false,
+    val showImportOptions: Boolean = false,
     val isMultiSelectMode: Boolean = false,
     val selectedStagedIds: Set<Long> = emptySet(),
     val statementClosingBalanceInput: String = "",
@@ -75,12 +79,15 @@ internal data class SandboxPageQueryKey(
     val filterMode: Int,
     val searchQuery: String,
     val fetchLimit: Int,
-    val groupByCleanDescription: Boolean
+    val groupByCleanDescription: Boolean,
+    val startTimestamp: Long? = null,
+    val endTimestamp: Long? = null
 )
 
 internal data class SandboxDataStreams(
     val triageRows: List<StagedTransactionEntity>,
     val accountSummaries: List<SandboxAccountSummaryTuple>,
+    val scopedAccountSummaries: List<SandboxAccountSummaryTuple> = accountSummaries,
     val rawPagedRows: List<StagedSandboxRowTuple>,
     val readyBreakdown: List<SandboxCategoryBreakdownTuple> = emptyList(),
     val uncategorizedGroups: List<SandboxDescriptionGroup> = emptyList()
@@ -133,10 +140,11 @@ internal fun buildWizardUiState(
     currency: String,
     lastImportedCount: Int?
 ): StatementWizardUiState {
-    val selectedTargetId = wizard.selectedTargetAccountId ?: aux.activeAccounts.firstOrNull()?.id
+    val selectedTargetId = wizard.selectedTargetAccountId
     val selectedTargetAcc = aux.activeAccounts.firstOrNull { it.id == selectedTargetId }
+    val balanceAccountId = wizard.sandboxAccountFilterId ?: selectedTargetId
     val targetBalance =
-        balances.firstOrNull { it.accountId == selectedTargetId }?.currentBalance ?: 0.0
+        balances.firstOrNull { it.accountId == balanceAccountId }?.currentBalance ?: 0.0
 
     val effectiveMapping = if (
         wizard.importStep == 1 &&
@@ -180,8 +188,9 @@ internal fun buildWizardUiState(
         searchQuery = wizard.searchQuery,
         activeFilter = wizard.activeFilter,
         advancedOptionsEnabled = wizard.advancedOptionsEnabled,
+        showImportOptions = wizard.showImportOptions,
         isMultiSelectMode = wizard.isMultiSelectMode,
-        selectedStagedIds = wizard.selectedStagedIds,
+        selectedStagedIds = wizard.selectedStagedIds.toImmutableSet(),
         statementClosingBalanceInput = wizard.statementClosingBalanceInput,
         targetAccountBalance = targetBalance,
         isAllSandboxMode = wizard.isAllSandboxMode,
@@ -197,7 +206,9 @@ internal fun buildWizardUiState(
         includeRawInNotesForUncategorized = wizard.includeRawInNotesForUncategorized,
         classificationTarget = wizard.classificationTarget,
         readyCategoryFilterId = wizard.readyCategoryFilterId,
-        groupByCleanDescription = wizard.groupByCleanDescription
+        groupByCleanDescription = wizard.groupByCleanDescription,
+        dateRangeStartMillis = wizard.dateRangeStartMillis,
+        dateRangeEndMillis = wizard.dateRangeEndMillis
     )
 }
 
@@ -211,7 +222,7 @@ internal fun buildSandboxPreviewUiState(
     rawDescriptionMap: ConcurrentHashMap<String, Pair<String, String?>>
 ): StatementSandboxPreviewUiState {
     val capitalAssetsById = aux.capitalAssets.associateBy { it.id }
-    val selectedTargetId = wizard.selectedTargetAccountId ?: aux.activeAccounts.firstOrNull()?.id
+    val selectedTargetId = wizard.selectedTargetAccountId
     val selectedTargetAcc = aux.activeAccounts.firstOrNull { it.id == selectedTargetId }
 
     val livePreview = if (stagedData.triageRows.isNotEmpty()) {
@@ -239,9 +250,9 @@ internal fun buildSandboxPreviewUiState(
     }
 
     val scopedSummaries = if (wizard.sandboxAccountFilterId != null) {
-        stagedData.accountSummaries.filter { it.accountId == wizard.sandboxAccountFilterId }
+        stagedData.scopedAccountSummaries.filter { it.accountId == wizard.sandboxAccountFilterId }
     } else {
-        stagedData.accountSummaries
+        stagedData.scopedAccountSummaries
     }
     val readyTotalForScope = scopedSummaries.sumOf { it.readyCount }
     val effectiveSandboxTab = wizard.preferredSandboxTab ?: if (readyTotalForScope > 0) {
@@ -263,6 +274,7 @@ internal fun buildSandboxPreviewUiState(
         activeSandboxTab = effectiveSandboxTab,
         sandboxAccountFilterId = wizard.sandboxAccountFilterId,
         sandboxAccountSummaries = stagedData.accountSummaries.toImmutableList(),
+        scopedSandboxAccountSummaries = stagedData.scopedAccountSummaries.toImmutableList(),
         pagedSandboxRows = visiblePagedRows.toImmutableList(),
         hasMoreSandboxRows = hasMoreRows,
         readyCategoryBreakdown = stagedData.readyBreakdown.toImmutableList(),

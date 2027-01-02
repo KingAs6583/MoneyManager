@@ -4,6 +4,8 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.fidluc.moneymanager.data.database.model.NarrationQuality
+import com.fidluc.moneymanager.data.database.model.StatementMatchSource
 
 enum class StagedDuplicateStatus {
     NONE,
@@ -68,6 +70,18 @@ data class StagedTransactionEntity(
 
     @ColumnInfo(name = "extracted_reference")
     val extractedReference: String? = null,
+
+    @ColumnInfo(name = "extracted_merchant", defaultValue = "NULL")
+    val extractedMerchant: String? = null,
+
+    @ColumnInfo(name = "payment_rail", defaultValue = "NULL")
+    val paymentRail: String? = null,
+
+    @ColumnInfo(name = "match_source", defaultValue = "'NONE'")
+    val matchSource: StatementMatchSource = StatementMatchSource.NONE,
+
+    @ColumnInfo(name = "narration_quality", defaultValue = "'CLEAR'")
+    val narrationQuality: NarrationQuality = NarrationQuality.CLEAR,
 
     @ColumnInfo(name = "debit_amount")
     val debitAmount: Double,

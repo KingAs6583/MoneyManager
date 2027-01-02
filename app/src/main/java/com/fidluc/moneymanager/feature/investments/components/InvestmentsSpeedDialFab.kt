@@ -167,28 +167,6 @@ fun InvestmentsSpeedDialFab(
                         Surface(
                             onClick = {
                                 onDismissSpeedDial()
-                                onRecordTrade()
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            shadowElevation = 3.dp
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    text = "Buy / Sell Trade",
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-
-                        Surface(
-                            onClick = {
-                                onDismissSpeedDial()
                                 onAddPosition()
                             },
                             shape = RoundedCornerShape(20.dp),
@@ -203,6 +181,28 @@ fun InvestmentsSpeedDialFab(
                                     text = "+ Add Holding / FD",
                                     fontWeight = FontWeight.Bold,
                                     color = finColors.onWalletBlue,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                onDismissSpeedDial()
+                                onRecordTrade()
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            shadowElevation = 3.dp
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "Buy / Sell Trade",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                     fontSize = 12.sp
                                 )
                             }

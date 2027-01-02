@@ -1,0 +1,249 @@
+package com.fidluc.moneymanager.feature.ledger.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.fidluc.moneymanager.core.ui.components.MoneyManagerModalBottomSheet
+import com.fidluc.moneymanager.data.database.entity.AccountEntity
+
+/**
+ * Compact post-import feedback sheet allowing users to rename an imported transaction,
+ * reassign its category or transfer account, and save/update a MerchantRuleEntity.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditImportedRuleSheet(
+    initialTitle: String,
+    initialCategoryId: Long?,
+    initialRulePattern: String,
+    isExpense: Boolean,
+    isTransfer: Boolean = false,
+    categories: List<AccountEntity>,
+    transferAccounts: List<AccountEntity>,
+    onDismiss: () -> Unit,
+    onSave: (
+        newTitle: String,
+        newCategoryId: Long,
+        saveRule: Boolean,
+        rulePattern: String
+    ) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var titleInput by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var selectedCategoryId by remember(initialCategoryId) {
+        mutableStateOf(initialCategoryId ?: categories.firstOrNull()?.id)
+    }
+    var saveRule by remember { mutableStateOf(true) }
+    var rulePattern by remember(initialRulePattern) { mutableStateOf(initialRulePattern) }
+    var searchQuery by remember { mutableStateOf("") }
+    var tabIndex by remember {
+        mutableIntStateOf(
+            if (isTransfer || (initialCategoryId != null && transferAccounts.any { it.id == initialCategoryId })) 1 else 0
+        )
+    }
+    val selectedAccountName = remember(selectedCategoryId, categories, transferAccounts) {
+        (categories + transferAccounts).firstOrNull { it.id == selectedCategoryId }?.name
+    }
+
+    val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase() }
+    val activeList = remember(tabIndex, categories, transferAccounts, normalizedQuery) {
+        val base = if (tabIndex == 0) categories else transferAccounts
+        if (normalizedQuery.isEmpty()) base
+        else base.filter { it.name.lowercase().contains(normalizedQuery) }
+    }
+
+    MoneyManagerModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Edit & Save Import Rule",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            OutlinedTextField(
+                value = titleInput,
+                onValueChange = { titleInput = it },
+                label = { Text("Transaction Title") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Save rule for future imports",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = saveRule,
+                    onCheckedChange = { saveRule = it }
+                )
+            }
+
+            if (saveRule) {
+                OutlinedTextField(
+                    value = rulePattern,
+                    onValueChange = { rulePattern = it },
+                    label = { Text("Match Keyword") },
+                    placeholder = { Text("e.g. corner bakery") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = tabIndex == 0,
+                    onClick = { tabIndex = 0 },
+                    label = {
+                        Text(
+                            when {
+                                isTransfer -> "Category"
+                                isExpense -> "Expense Category"
+                                else -> "Income Category"
+                            }
+                        )
+                    }
+                )
+                FilterChip(
+                    selected = tabIndex == 1,
+                    onClick = { tabIndex = 1 },
+                    label = { Text("Transfer / Loan") }
+                )
+            }
+
+            selectedAccountName?.let { name ->
+                Text(
+                    text = "Selected: $name",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search account or category") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+            ) {
+                items(
+                    items = activeList,
+                    key = { it.id },
+                    contentType = { "account_option" }
+                ) { acc ->
+                    val isSelected = acc.id == selectedCategoryId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedCategoryId = acc.id }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = acc.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        val catId = selectedCategoryId ?: return@Button
+                        onSave(
+                            titleInput.trim().ifBlank { initialTitle },
+                            catId,
+                            saveRule,
+                            rulePattern.trim()
+                        )
+                    },
+                    enabled = selectedCategoryId != null &&
+                            (!saveRule || rulePattern.isNotBlank())
+                ) {
+                    Text("Save Changes")
+                }
+            }
+        }
+    }
+}

@@ -1,13 +1,9 @@
 package com.fidluc.moneymanager.uitest
 
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -193,14 +189,14 @@ class Section05LoansCardsAndP2pUiTest {
     private fun selectFromBottomSheet(
         triggerText: String,
         optionText: String
-    ) {
-        composeRule.onNodeWithText(triggerText, substring = true).performScrollTo().performClick()
-        composeRule.waitForText(optionText)
-        composeRule.onNode(
-            hasText(optionText) and hasAnyAncestor(isDialog())
-        ).performClick()
-        composeRule.waitForIdle()
-    }
+    ) = composeRule.selectFromBottomSheet(
+        triggerText = triggerText,
+        optionText = optionText,
+        substringTrigger = true,
+        substringOption = false,
+        requireClickAction = false,
+        waitForDismiss = true
+    )
 
     /**
      * TC-05-01: Create Formal Bank Loan (Reducing vs Flat)
@@ -261,7 +257,11 @@ class Section05LoansCardsAndP2pUiTest {
         // Verify Collateral switch is present
         composeRule.onNodeWithText("COLLATERAL / SECURITY").performScrollTo().assertIsDisplayed()
 
-        // Select destination account HDFC Bank and save
+        // Select destination account HDFC Bank and save.
+        // Scroll the outer vertical container past the bank chip card first because
+        // performScrollTo() directly on a chip inside Row.horizontalScroll can stop at
+        // the inner horizontal scrollable while the chip is still off-screen vertically.
+        composeRule.onNodeWithText("LOAN DATES").performScrollTo()
         composeRule.onNodeWithText("HDFC Bank").performScrollTo().performClick()
         composeRule.onNodeWithText("Save Loan Setup").performClick()
 
@@ -293,7 +293,7 @@ class Section05LoansCardsAndP2pUiTest {
 
         openWealthDebtsTab()
         composeRule.waitForText("Car Loan", substring = true)
-        composeRule.onNodeWithText("Car Loan", substring = true).performClick()
+        composeRule.onAllNodesWithText("Car Loan", substring = true).onLast().performClick()
 
         composeRule.waitForText("REMAINING LIABILITY")
         composeRule.onNodeWithText("Monthly EMI").assertIsDisplayed()
@@ -456,6 +456,15 @@ class Section05LoansCardsAndP2pUiTest {
 
         composeRule.waitForText("OWES YOU")
         composeRule.onAllNodesWithText("All Time").onLast().performClick()
+        composeRule.waitForIdle()
+        assertTrue(
+            "PeriodSummaryHeader should hide Previous arrow in All Time mode",
+            composeRule.onAllNodesWithContentDescription("Previous").fetchSemanticsNodes().isEmpty()
+        )
+        assertTrue(
+            "PeriodSummaryHeader should hide Next arrow in All Time mode",
+            composeRule.onAllNodesWithContentDescription("Next").fetchSemanticsNodes().isEmpty()
+        )
         composeRule.onAllNodesWithText("Month").onLast().performClick()
 
         // Overdue-only buttons must be visible
